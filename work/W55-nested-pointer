@@ -1,0 +1,30 @@
+W55 NESTED WAYLAND POINTER
+
+Date: 2026-11-28
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-dock"
+  Fred: "Proceed"
+
+DONE
+
+  - Mapped nested pointer motion to the named output and normalized
+    the axes using the current host viewport dimensions.
+  - Ran make test. The regression sends Wayland pointer events to
+    both 34-pixel bars at 1.0 and 1.25, before and after resizing.
+  - Ran the tam-dock smoke test and launched both live nested
+    previews. The bottom preview opened Go from live input.
+
+FAILED
+
+  - On 0.4.6 at 1.25, a top click at (200, 17) reached (160, 13.6),
+    and the bottom bar got no button events. Both failures recurred
+    after resize. The same cases pass on 0.4.7.
+
+HANDOFF
+
+  Fred's tam-dock prototype acceptance is pending. The session-owner
+  decision and the 0.4.6 installed development trial remain open.

@@ -25,6 +25,8 @@
 #include <signal.h>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -62,6 +64,7 @@
 #include "ext-data-control-v1-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "viewporter-client-protocol.h"
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "test" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "test" };
@@ -109,6 +112,9 @@ struct test_client {
 	size_t output_count;
 	struct wl_keyboard *keyboard;
 	struct wl_pointer *pointer;
+	struct wl_surface *pointer_focus;
+	double pointer_x, pointer_y;
+	struct wp_viewporter *viewporter;
 	struct xdg_wm_base *wm_base;
 	struct zwlr_layer_shell_v1 *layer_shell;
 	struct wp_security_context_manager_v1 *security_context_mgr;
@@ -271,14 +277,22 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 	struct test_client *client = data;
 	client->pointer_enters++;
 	client->pointer_enter_serial = serial;
+	client->pointer_focus = surface;
+	client->pointer_x = wl_fixed_to_double(sx);
+	client->pointer_y = wl_fixed_to_double(sy);
 }
 
 static void pointer_leave(void *data, struct wl_pointer *pointer,
-		uint32_t serial, struct wl_surface *surface) {}
+		uint32_t serial, struct wl_surface *surface) {
+	((struct test_client *)data)->pointer_focus = NULL;
+}
 
 static void pointer_motion(void *data, struct wl_pointer *pointer,
 		uint32_t time, wl_fixed_t sx, wl_fixed_t sy) {
-	((struct test_client *)data)->pointer_motions++;
+	struct test_client *client = data;
+	client->pointer_motions++;
+	client->pointer_x = wl_fixed_to_double(sx);
+	client->pointer_y = wl_fixed_to_double(sy);
 }
 
 static void pointer_button(void *data, struct wl_pointer *pointer,
@@ -1178,6 +1192,7 @@ static void registry_global(void *data, struct wl_registry *registry,
 			&wp_security_context_manager_v1_interface, 1);
 	} else if (!strcmp(interface, "wp_viewporter")) {
 		client->has_viewporter = true;
+		client->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
 	} else if (!strcmp(interface, "wp_fractional_scale_manager_v1")) {
 		client->has_fractional_scale = true;
 	} else if (!strcmp(interface, "wp_presentation")) {
@@ -1381,6 +1396,7 @@ struct test_layer {
 	struct test_client *client;
 	struct wl_surface *surface;
 	struct zwlr_layer_surface_v1 *layer_surface;
+	struct wp_viewport *viewport;
 	uint32_t width, height;
 	bool configured, closed;
 };
@@ -1391,12 +1407,16 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *ls,
 	l->width = width;
 	l->height = height;
 	zwlr_layer_surface_v1_ack_configure(ls, serial);
+	if (l->configured && !l->viewport)
+		return;
 	if (!l->configured) {
 		l->configured = true;
 		wl_surface_attach(l->surface, l->client->buffer, 0, 0);
 		wl_surface_damage(l->surface, 0, 0, 2, 2);
-		wl_surface_commit(l->surface);
-	}
+		}
+	if (l->viewport)
+		wp_viewport_set_destination(l->viewport, width, height);
+	wl_surface_commit(l->surface);
 }
 
 static void layer_closed(void *data, struct zwlr_layer_surface_v1 *ls) {
@@ -1425,6 +1445,8 @@ static void create_layer(struct test_client *client, struct test_layer *l,
 }
 
 static void destroy_layer(struct test_layer *l) {
+	if (l->viewport)
+		wp_viewport_destroy(l->viewport);
 	if (l->layer_surface)
 		zwlr_layer_surface_v1_destroy(l->layer_surface);
 	if (l->surface)
@@ -1696,7 +1718,157 @@ static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener test_si_listene
 	.inactive = test_si_inactive,
 };
 
-int main(void) {
+/* The parent sends real Wayland seat events to a separate nested backend.
+ * Probe its scene with the same size and anchors as the dock. */
+static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
+		struct test_client *client, struct wl_surface *target,
+		const struct tp_rect *window, bool bottom) {
+	const double x = 200.0, y = bottom ? window->h - 17.0 : 17.0;
+	const unsigned int buttons = client->pointer_buttons;
+	/* Wayland enter carries a position, but the nested backend updates
+	 * its cursor on motion. Enter the parent surface before the click. */
+	if (!wlr_cursor_warp(host->cursor, &pointer->base,
+			window->x + x, window->y + window->h / 2.0))
+		return false;
+	emit_motion(host, pointer, 0, 0, 199);
+	if (!wlr_cursor_warp(host->cursor, &pointer->base,
+			window->x + x, window->y + y))
+		return false;
+	emit_motion(host, pointer, 0, 0, 200);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 201);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+	wl_signal_emit_mutable(&host->cursor->events.frame, pointer);
+	for (int i = 0; i < 100 && client->pointer_buttons == buttons; i++)
+		if (!pump(client, host))
+			return false;
+	bool hit = client->pointer_focus == target &&
+		client->pointer_buttons == buttons + 2 &&
+		fabs(client->pointer_x - x) < 2.0 &&
+		fabs(client->pointer_y - 17.0) < 2.0;
+	if (!hit)
+		fprintf(stderr, "nested %s: host %.1f,%.1f, target %s, "
+			"client %.1f,%.1f, %u button events\n",
+			bottom ? "bottom" : "top", x, y,
+			client->pointer_focus == target ? "hit" : "missed",
+			client->pointer_x, client->pointer_y,
+			client->pointer_buttons - buttons);
+	return hit;
+}
+
+static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *pointer,
+		const char *pane, float scale) {
+	struct test_client client = { .shm_fd = -1 };
+	struct test_layer bars[2] = {0};
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char parent[PATH_MAX], child[PATH_MAX], nested_runtime[PATH_MAX];
+	snprintf(parent, sizeof(parent), "%s/%s", runtime, host->socket);
+	snprintf(nested_runtime, sizeof(nested_runtime), "%s/nested", runtime);
+	snprintf(child, sizeof(child), "%s/nested/wayland-0", runtime);
+	if (mkdir(nested_runtime, 0700) != 0 ||
+			!tp_monitor_set_scale(host, NULL, scale))
+		goto fail;
+
+	pid_t pid = fork();
+	if (pid < 0)
+		goto fail;
+	if (pid == 0) {
+		setenv("XDG_RUNTIME_DIR", nested_runtime, 1);
+		setenv("WAYLAND_DISPLAY", parent, 1);
+		unsetenv("WAYLAND_SOCKET");
+		setenv("WLR_BACKENDS", "wayland", 1);
+		setenv("WLR_WL_OUTPUTS", "1", 1);
+		execl(pane, pane, "-c", "/dev/null", (char *)NULL);
+		_exit(127);
+	}
+	struct timespec delay = { .tv_nsec = 2000000 };
+	for (int i = 0; i < 1000 && !client.display; i++) {
+		wl_event_loop_dispatch(host->loop, 0);
+		wl_display_flush_clients(host->display);
+		client.display = wl_display_connect(child);
+		if (!client.display)
+			nanosleep(&delay, NULL);
+	}
+	if (!client.display)
+		goto cleanup;
+	client.registry = wl_display_get_registry(client.display);
+	wl_registry_add_listener(client.registry, &registry_listener, &client);
+	for (int i = 0; i < 1000 && !globals_ready(&client); i++)
+		if (!pump(&client, host))
+			goto cleanup;
+	if (!globals_ready(&client) || create_shm_buffer(&client) < 0)
+		goto cleanup;
+	for (int i = 0; i < 2; i++) {
+		create_layer(&client, &bars[i], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+			ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+			ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
+			(i ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM :
+				ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP),
+			0, 34, 34, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+		bars[i].viewport = wp_viewporter_get_viewport(client.viewporter, bars[i].surface);
+	}
+
+	struct tp_client *window = NULL;
+	uint32_t old_width = 0;
+	for (int pass = 0; pass < 2; pass++) {
+		for (int i = 0; i < 1000; i++) {
+			if (!pump(&client, host))
+				goto cleanup;
+			window = tp_focused(host);
+			if (window && bars[0].configured && bars[1].configured &&
+					bars[0].width > 0 && bars[0].width != old_width &&
+					bars[0].width == bars[1].width &&
+					abs((int)bars[0].width - window->content_geom.w) <= 1)
+				break;
+			window = NULL;
+		}
+		if (!window)
+			goto cleanup;
+		fprintf(stderr, "nested pointer: scale %.2f, %s, %dx%d logical\n",
+			scale, pass ? "resized" : "initial",
+			window->content_geom.w, window->content_geom.h);
+		CHECK(nested_click(host, pointer, &client, bars[0].surface,
+			&window->content_geom, false));
+		CHECK(nested_click(host, pointer, &client, bars[1].surface,
+			&window->content_geom, true));
+		if (pass == 0) {
+			old_width = bars[0].width;
+			tp_client_set_floating(window, true);
+			tp_client_resize_exact(window, 603, 427);
+		}
+	}
+	goto done;
+
+cleanup:
+	CHECK(false);
+done:
+	if (client.display) {
+		destroy_layer(&bars[0]);
+		destroy_layer(&bars[1]);
+		wl_display_disconnect(client.display);
+	}
+	if (client.shm_data && client.shm_data != MAP_FAILED)
+		munmap(client.shm_data, 16);
+	if (client.shm_fd >= 0)
+		close(client.shm_fd);
+	kill(pid, SIGTERM);
+	for (int i = 0; i < 100; i++) {
+		if (waitpid(pid, NULL, WNOHANG) == pid)
+			goto reaped;
+		wl_event_loop_dispatch(host->loop, 0);
+		wl_display_flush_clients(host->display);
+		nanosleep(&delay, NULL);
+	}
+	kill(pid, SIGKILL);
+	while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+reaped:
+	CHECK_DONE("test_nested_pointer");
+
+fail:
+	CHECK(false);
+	CHECK_DONE("test_nested_pointer");
+}
+
+int main(int argc, char **argv) {
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
 	struct wlr_pointer pointer;
@@ -1712,6 +1884,14 @@ int main(void) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (argc == 3) {
+		int status = test_nested_pointer(&server, &pointer, argv[1],
+			(float)atof(argv[2]));
+		wlr_pointer_finish(&pointer);
+		wlr_keyboard_finish(&keyboard);
+		tp_server_finish(&server);
+		return status;
+	}
 	client.display = wl_display_connect(NULL);
 	if (!client.display) {
 		fprintf(stderr, "headless input: cannot connect test client\n");

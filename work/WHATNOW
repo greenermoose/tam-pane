@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-28, with W54
+Updated: 2026-11-28, with W55
 
 
 STATE
+
+  Version 0.4.7 on dev (W55): nested Wayland pointers use each host
+  viewport's logical dimensions. The nested input test covers top
+  and bottom layer surfaces at 1.0 and 1.25, before and after resize.
+  The build-tree tam-dock preview opened Go from the bottom bar.
 
   Session ownership (W54): arch/session-ownership.md records what the
   compositor provides, the three owner choices (tam-pane, a systemd

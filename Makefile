@@ -109,6 +109,7 @@ PROTO_SRCS = build/protocols/viewporter-protocol.c \
 	build/protocols/fractional-scale-v1-protocol.c
 PROTO_OBJS = $(PROTO_SRCS:.c=.o)
 CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
+	build/protocols/viewporter-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
 	build/protocols/security-context-v1-client-protocol.h \
 	build/protocols/wlr-foreign-toplevel-management-unstable-v1-client-protocol.h \
@@ -489,6 +490,9 @@ test: $(TESTS) build/tam-pane build/tests/test_input_headless \
 	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
+	@for scale in 1 1.25; do \
+		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
+	done
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
 install: build/tam-pane

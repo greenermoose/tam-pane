@@ -17,12 +17,15 @@
 #include <stdlib.h>
 #include <tam.h>
 #include <time.h>
+#include <wlr/backend/wayland.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xcursor_manager.h>
@@ -198,7 +201,23 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, cursor_motion_absolute);
 	struct wlr_pointer_motion_absolute_event *ev = data;
 	tp_idle_notify_activity(s);
-	wlr_cursor_warp_absolute(s->cursor, &ev->pointer->base, ev->x, ev->y);
+	struct wlr_input_device *device = &ev->pointer->base;
+	double x = ev->x, y = ev->y;
+	if (wlr_input_device_is_wl(device)) {
+		struct tp_monitor *m = tp_monitor_by_name(s, ev->pointer->output_name);
+		if (!m || !wlr_output_layout_get(s->output_layout, m->output))
+			return;
+
+		wlr_cursor_map_input_to_output(s->cursor, device, m->output);
+		/* wlroots divides host-surface coordinates by the buffer size.
+		 * With a host viewport, normalize by its logical destination. */
+		if (m->host_viewport && m->host_scale > 0 &&
+				m->host_w > 0 && m->host_h > 0) {
+			x = x * m->output->width / m->host_w;
+			y = y * m->output->height / m->host_h;
+		}
+	}
+	wlr_cursor_warp_absolute(s->cursor, device, x, y);
 	after_motion(s, ev->time_msec);
 }
 
