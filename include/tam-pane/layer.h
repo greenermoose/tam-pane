@@ -34,6 +34,7 @@ struct tp_layer_surface {
 	struct wl_listener new_popup;
 };
 
+void tp_layer_popup_cancel(struct tp_server *s);
 void tp_layers_init(struct tp_server *s);
 void tp_layers_finish(struct tp_server *s);
 

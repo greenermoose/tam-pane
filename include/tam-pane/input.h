@@ -41,6 +41,7 @@ void tp_keyboards_apply_settings(struct tp_server *s);
 bool tp_keyboard_next_layout(struct tp_server *s, const char *name);
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods,
 						  uint32_t sym);
+void tp_keyboard_enter_popup(struct tp_server *s, struct wlr_surface *surface);
 void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface);
 void tp_keyboard_cancel_pending_releases(struct tp_server *s);
 bool tp_keyboard_key_consumed(const struct tp_server *s, uint32_t code);

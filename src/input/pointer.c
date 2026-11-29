@@ -387,6 +387,12 @@ static void on_button(struct wl_listener *l, void *data) {
 		return;
 	}
 
+	if (s->layer_popup) {
+		wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
+			ev->state);
+		return;
+	}
+
 	if (s->grab.mode != TP_GRAB_NONE) {
 		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED &&
 			ev->button == s->grab.button) {

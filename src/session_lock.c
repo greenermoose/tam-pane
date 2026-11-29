@@ -5,6 +5,7 @@
 #include "tam-pane/focus.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
+#include "tam-pane/layer.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
@@ -215,6 +216,7 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 	}
 
 	s->locked = true;
+	tp_layer_popup_cancel(s);
 	tp_keyboard_cancel_pending_releases(s);
 	s->active_lock = lock;
 	tp_capture_unfreeze(s);

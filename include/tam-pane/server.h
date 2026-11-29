@@ -58,6 +58,7 @@ struct wlr_ext_data_control_manager_v1;
 struct wlr_xdg_decoration_manager_v1;
 struct wlr_xcursor_manager;
 struct wlr_xdg_shell;
+struct wlr_xdg_popup;
 struct wlr_layer_shell_v1;
 struct wlr_xwayland;
 struct tp_chord_overlay;
@@ -143,6 +144,7 @@ struct tp_server {
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;
 	struct tp_layer_surface *focused_layer;
+	struct wlr_xdg_popup *layer_popup;
 
 	struct wlr_security_context_manager_v1 *security_context_mgr;
 	struct wl_client *locker_client; /* granted ext_session_lock_manager_v1 */

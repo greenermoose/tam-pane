@@ -1868,6 +1868,239 @@ fail:
 	CHECK_DONE("test_nested_pointer");
 }
 
+static struct wlr_xdg_popup *dock_popup_at(struct tp_server *s, int x, int y)
+{
+	struct wlr_surface *surface = NULL;
+	tp_client_at(s, x, y, &surface, NULL, NULL);
+	return surface ? wlr_xdg_popup_try_from_wlr_surface(surface) : NULL;
+}
+
+static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
+	int x, int y, unsigned button)
+{
+	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 200);
+	emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_PRESSED, 201);
+}
+
+static bool dock_layout(const char *path, bool bottom)
+{
+	FILE *file = fopen(path, "w");
+	if (!file)
+		return false;
+	fprintf(file, "{\"position\":\"%s\"}\n", bottom ? "bottom" : "top");
+	return fclose(file) == 0;
+}
+
+static void dock_key(struct wlr_keyboard *keyboard, uint32_t code)
+{
+	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_PRESSED, 205);
+	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_RELEASED, 206);
+}
+
+static bool dock_redrawn(struct tp_server *s, struct test_client *client,
+	struct wlr_xdg_popup *popup, int x, int y, uint32_t seq)
+{
+	for (int i = 0; i < 200; i++) {
+		if (!pump(client, s) || dock_popup_at(s, x, y) != popup)
+			return false;
+		if (popup->base->surface->current.seq != seq)
+			return true;
+	}
+	return false;
+}
+
+static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
+	struct wlr_keyboard *keyboard, const char *dock, const char *menu)
+{
+	struct test_client client = { .shm_fd = -1 };
+	struct tp_monitor *primary = s->selmon;
+	pid_t child = -1;
+	int result = 1;
+
+	client.display = wl_display_connect(NULL);
+	if (!client.display || !primary)
+		goto cleanup;
+	client.registry = wl_display_get_registry(client.display);
+	wl_registry_add_listener(client.registry, &registry_listener, &client);
+	for (int i = 0; i < 200 && !globals_ready(&client); i++)
+		if (!pump(&client, s)) goto cleanup;
+	if (!globals_ready(&client) || create_shm_buffer(&client) < 0)
+		goto cleanup;
+	configure_window(&client, &client.windows[0], "before-go");
+	for (int i = 0; i < 200 && !client.keyboard_focus; i++)
+		if (!pump(&client, s)) goto cleanup;
+	if (client.keyboard_focus != client.windows[0].surface)
+		goto cleanup;
+
+	struct wlr_output *output = wlr_headless_add_output(primary->output->backend, 440, 480);
+	if (!output || !output->data || !tp_monitor_set_scale(s, output->name, 1.25))
+		goto cleanup;
+	struct tp_monitor *narrow = output->data;
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char layout[PATH_MAX], hidden[PATH_MAX];
+	snprintf(layout, sizeof(layout), "%s/dock-layout.json", runtime);
+	const char *dirs[] = {".local", ".local/state", ".local/state/tamlinux",
+		".local/state/tamlinux/toggles"};
+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		snprintf(hidden, sizeof(hidden), "%s/%s", runtime, dirs[i]);
+		if (mkdir(hidden, 0700) < 0 && errno != EEXIST)
+			goto cleanup;
+	}
+	snprintf(hidden, sizeof(hidden), "%s/.local/state/tamlinux/toggles/bar-off", runtime);
+	for (int bottom = 0; bottom < 2; bottom++) {
+		struct tp_monitor *m = bottom ? narrow : primary;
+		if (!dock_layout(layout, bottom))
+			goto cleanup;
+		child = fork();
+		if (child == 0) {
+			sigset_t mask;
+			sigemptyset(&mask);
+			sigprocmask(SIG_SETMASK, &mask, NULL);
+			setenv("HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			setenv("XDG_CONFIG_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
+			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
+			unsetenv("TAMLINUX_OUTPUT");
+			execl(dock, dock, "--menu", menu, (char *)NULL);
+			_exit(127);
+		}
+		if (child < 0)
+			goto cleanup;
+		for (int i = 0; i < 200 && m->area.h - m->usable.h != 34; i++)
+			if (!pump(&client, s)) goto cleanup;
+		if (m->area.h - m->usable.h != 34)
+			goto cleanup;
+		for (int trial = 0; trial < (bottom ? 7 : 5); trial++) {
+			int bar_y = m->area.y + (bottom ? m->area.h - 10 : 10);
+			int popup_y = m->area.y + (bottom ? m->area.h - 39 : 39);
+			bool right = trial % 2;
+			int x = m->area.x + (right ? m->area.w - 2 : 1);
+			unsigned button = right ? BTN_RIGHT : BTN_LEFT;
+			dock_press(s, pointer, x, bar_y, button);
+			struct wlr_xdg_popup *popup = NULL;
+			for (int i = 0; i < 200 && !popup; i++) {
+				if (!pump(&client, s)) goto cleanup;
+				popup = dock_popup_at(s, x, popup_y);
+			}
+			emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+			if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface !=
+					popup->base->surface) {
+				fprintf(stderr, "Go %s: popup %d, grab %d, keyboard focus %d\n",
+					bottom ? "bottom" : "top", popup != NULL, popup && popup->seat,
+					popup && s->seat->keyboard_state.focused_surface == popup->base->surface);
+				goto cleanup;
+			}
+			struct wlr_box box = popup->current.geometry;
+			if (box.x < 0 || box.x + box.width > m->area.w ||
+			    (bottom ? box.y != -box.height : box.y != 34) ||
+			    box.height + 34 > m->area.h)
+				goto cleanup;
+			switch (trial) {
+			case 0: {
+				const uint32_t keys[] = {KEY_Q, KEY_TAB, KEY_ENTER};
+				for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+					uint32_t seq = popup->base->surface->current.seq;
+					dock_key(keyboard, keys[i]);
+					if (!dock_redrawn(s, &client, popup, x, popup_y, seq)) {
+						fprintf(stderr, "Go: key %u did not redraw the popup\n", keys[i]);
+						goto cleanup;
+					}
+				}
+				uint32_t seq = popup->base->surface->current.seq;
+				dock_press(s, pointer, m->area.x + box.x + 20,
+					(bottom ? m->area.y + m->area.h - 34 - box.height :
+					 m->area.y + 34) + 24, BTN_LEFT);
+				emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+				if (!dock_redrawn(s, &client, popup, x, popup_y, seq))
+					goto cleanup;
+				dock_key(keyboard, KEY_ESC);
+				break;
+			}
+			case 1:
+			case 2: {
+				/* Hit another client, then a bar on the other output. */
+				struct tp_monitor *other = bottom ? primary : narrow;
+				int outside_x = trial == 2 ? other->area.x + 1 :
+					primary->area.x + primary->area.w / 2;
+				int outside_y = trial == 2 ? other->area.y +
+					(bottom ? other->area.h - 10 : 10) :
+					primary->area.y + primary->area.h / 2;
+				dock_press(s, pointer, outside_x, outside_y, BTN_LEFT);
+				emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+				break;
+			}
+			case 3: {
+				int fd = open(hidden, O_CREAT | O_WRONLY, 0600);
+				if (fd < 0)
+					goto cleanup;
+				close(fd);
+				break;
+			}
+			case 4:
+				if (!dock_layout(layout, !bottom))
+					goto cleanup;
+				break;
+			case 5:
+				destroy_window(&client.windows[0]);
+				for (int i = 0; i < 15; i++)
+					if (!pump(&client, s)) goto cleanup;
+				if (!tp_monitor_set_enabled(s, output->name, false, NULL, 0))
+					goto cleanup;
+				break;
+			case 6:
+				dock_key(keyboard, KEY_ESC);
+				break;
+			}
+			for (int i = 0; i < 900 && (s->layer_popup ||
+			     client.keyboard_focus != client.windows[0].surface); i++)
+				if (!pump(&client, s)) goto cleanup;
+			if (client.keyboard_focus != client.windows[0].surface || s->layer_popup ||
+			    dock_popup_at(s, x, popup_y) != NULL) {
+				fprintf(stderr, "Go %s trial %d: dismissal or focus restoration failed "
+					"(grab %d, focus %d, reservation %d)\n",
+					bottom ? "bottom" : "top", trial, s->layer_popup != NULL,
+					client.keyboard_focus == client.windows[0].surface,
+					m->area.h - m->usable.h);
+				goto cleanup;
+			}
+			if (trial == 3 && unlink(hidden) < 0)
+				goto cleanup;
+			if (trial == 4 && !dock_layout(layout, bottom))
+				goto cleanup;
+			if (trial == 5 && bottom &&
+			    !tp_monitor_set_enabled(s, output->name, true, NULL, 0))
+				goto cleanup;
+			if (trial >= 3 && trial <= 5) {
+				for (int i = 0; i < 900; i++) {
+					if ((bottom ? m->area.h - m->usable.h == 34 &&
+					     m->usable.y == m->area.y :
+					     m->usable.y - m->area.y == 34))
+						break;
+					if (!pump(&client, s)) goto cleanup;
+				}
+			}
+		}
+		kill(child, SIGTERM);
+		waitpid(child, NULL, 0);
+		child = -1;
+		for (int i = 0; i < 200 && m->area.h != m->usable.h; i++)
+			if (!pump(&client, s)) goto cleanup;
+	}
+	puts("headless: Go opens inward, takes input and returns keyboard focus on both edges");
+	result = 0;
+cleanup:
+	if (child > 0) {
+		kill(child, SIGTERM);
+		waitpid(child, NULL, 0);
+	}
+	if (client.display)
+		wl_display_disconnect(client.display);
+	if (result)
+		fprintf(stderr, "headless: Go popup proof failed\n");
+	return result;
+}
+
 int main(int argc, char **argv) {
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
@@ -1884,6 +2117,13 @@ int main(int argc, char **argv) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (argc == 4 && strcmp(argv[1], "--dock") == 0) {
+		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3]);
+		wlr_pointer_finish(&pointer);
+		wlr_keyboard_finish(&keyboard);
+		tp_server_finish(&server);
+		return status;
+	}
 	if (argc == 3) {
 		int status = test_nested_pointer(&server, &pointer, argv[1],
 			(float)atof(argv[2]));

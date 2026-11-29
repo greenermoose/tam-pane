@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-28, with W55
+Updated: 2026-11-28, with W56
 
 
 STATE
+
+  Version 0.4.8 on dev (W56): grabbing layer popups take keyboard focus
+  and restore it on dismissal. tam-dock exercises Go on both edges,
+  including a narrow fractional-scale output.
 
   Version 0.4.7 on dev (W55): nested Wayland pointers use each host
   viewport's logical dimensions. The nested input test covers top

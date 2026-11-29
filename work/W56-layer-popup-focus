@@ -1,0 +1,31 @@
+W56 LAYER POPUP FOCUS
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W55
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Focus grabbing layer popups on map. On dismissal restore the
+    previous layer or window if available. A non-focusable bar remap
+    preserves keyboard focus on other outputs.
+  - make test passed. The dock's seat-driven check verified focus and
+    dismissal on both edges, including layout and output removal.
+  - Compositor executable SHA-256:
+    0614059a4a138c5966143083c51647469ff61a0dd0dd090f090c9f0d98d34960
+
+FAILED
+
+  - The initial dock proof mapped Go and grabbed the pointer, but
+    keyboard focus stayed on the old window.
+
+HANDOFF
+
+  The existing session-owner decision and physical hardware checks
+  remain the pending items in WHATNOW.

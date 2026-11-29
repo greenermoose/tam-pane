@@ -580,10 +580,14 @@ bool tp_keyboard_key_consumed(const struct tp_server *s, uint32_t code) {
 	return (s->kb_consumed_keys[word] & (UINT64_C(1) << (code % 64))) != 0;
 }
 
-void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface) {
+static void keyboard_enter(struct tp_server *s, struct wlr_surface *surface,
+	bool direct) {
+	void (*enter)(struct wlr_seat *, struct wlr_surface *, const uint32_t *,
+		size_t, const struct wlr_keyboard_modifiers *) = direct ?
+		wlr_seat_keyboard_enter : wlr_seat_keyboard_notify_enter;
 	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 	if (!kb) {
-		wlr_seat_keyboard_notify_enter(s->seat, surface, NULL, 0, NULL);
+		enter(s->seat, surface, NULL, 0, NULL);
 		return;
 	}
 	uint32_t keys[WLR_KEYBOARD_KEYS_CAP];
@@ -593,5 +597,14 @@ void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface) {
 			keys[n++] = kb->keycodes[i];
 	}
 	struct wlr_keyboard_modifiers mods = sanitized_mods(s, kb);
-	wlr_seat_keyboard_notify_enter(s->seat, surface, keys, n, &mods);
+	enter(s->seat, surface, keys, n, &mods);
+}
+
+void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface) {
+	keyboard_enter(s, surface, false);
+}
+
+void tp_keyboard_enter_popup(struct tp_server *s, struct wlr_surface *surface) {
+	/* The xdg-popup grab suppresses ordinary keyboard notify_enter. */
+	keyboard_enter(s, surface, true);
 }
