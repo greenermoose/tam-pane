@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-29, with W58
+Updated: 2026-11-29, with W59
 
 
 STATE
@@ -13,6 +13,7 @@ STATE
   including a narrow fractional-scale output. W57 extends that proof
   to dock Overflow, keyboard traversal and live output widening.
   W58 adds real dock shortcut input and transparent-layer dismissal.
+  W59 extends the fixture to select and input results and cancellation.
 
   Version 0.4.7 on dev (W55): nested Wayland pointers use each host
   viewport's logical dimensions. The nested input test covers top

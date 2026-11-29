@@ -2192,6 +2192,211 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client);
 }
 
+static pid_t run_prompt_command(const char *dock, const char *verb, const char *payload)
+{
+	pid_t pid = fork();
+	if (pid == 0) {
+		execl(dock, dock, "menu", verb, payload, (char *)NULL);
+		_exit(127);
+	}
+	return pid;
+}
+
+static bool wait_prompt_command(pid_t pid, int expected, struct tp_server *s,
+	struct test_client *client)
+{
+	if (pid < 0)
+		return false;
+	for (int i = 0; i < 750; i++) {
+		int status;
+		pid_t exited = waitpid(pid, &status, WNOHANG);
+		if (exited != 0)
+			return exited == pid && WIFEXITED(status) && WEXITSTATUS(status) == expected;
+		if (!pump(client, s))
+			break;
+	}
+	kill(pid, SIGKILL);
+	waitpid(pid, NULL, 0);
+	return false;
+}
+
+static bool prompt_result(const char *path, const char *expected)
+{
+	FILE *file = fopen(path, "r");
+	if (!file)
+		return false;
+	char result[128];
+	size_t size = fread(result, 1, sizeof(result), file);
+	bool ok = !ferror(file) && size == strlen(expected) && !memcmp(result, expected, size);
+	fclose(file);
+	return ok;
+}
+
+static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	const char *dock, bool bottom)
+{
+	struct tp_client *previous = tp_focused(s);
+	struct tp_monitor *previous_monitor = s->selmon;
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	for (int trial = 0; trial < 8; trial++) {
+		s->selmon = m;
+		char result[PATH_MAX], done[PATH_MAX], payload[PATH_MAX * 2 + 512];
+		snprintf(result, sizeof(result), "%s/result-%d-%d", runtime, bottom, trial);
+		snprintf(done, sizeof(done), "%s/done-%d-%d", runtime, bottom, trial);
+		FILE *file = fopen(result, "w");
+		if (!file || fclose(file) != 0)
+			return false;
+		bool select = trial == 0 || trial == 1;
+		snprintf(payload, sizeof(payload),
+			"{\"mode\":\"%s\",\"prompt\":\"Proof\",\"options\":["
+			"\"Plain\",\"*\\tSame\\tNorth\",\"+\\tSame\\tSouth\"],"
+			"\"width\":310,\"maxHeight\":132,\"selectionFile\":\"%s\",\"doneFile\":\"%s\"}",
+			select ? "select" : "input", result, done);
+		if (!wait_prompt_command(run_prompt_command(dock, "open", payload), 0, s, client)) {
+			fprintf(stderr, "dock prompt %d could not open\n", trial);
+			return false;
+		}
+		struct tp_layer_surface *layer = NULL;
+		for (int i = 0; i < 500; i++) {
+			layer = dock_menu_layer(s);
+			if (layer)
+				break;
+			if (!pump(client, s))
+				return false;
+		}
+		if (!layer || layer->mon != m ||
+		    s->seat->keyboard_state.focused_surface != layer->layer_surface->surface ||
+		    m->area.h - m->usable.h != 34 || access(done, F_OK) == 0) {
+			fprintf(stderr, "dock prompt %d: layer=%d output=%d focus=%d reservation=%d done=%d\n",
+				trial, layer != NULL, layer && layer->mon == m,
+				layer && s->seat->keyboard_state.focused_surface == layer->layer_surface->surface,
+				m->area.h - m->usable.h, access(done, F_OK) == 0);
+			return false;
+		}
+		const char *expected = "";
+		switch (trial) {
+		case 0:
+			dock_key(keyboard, KEY_Z);
+			dock_key(keyboard, KEY_ENTER);
+			for (int i = 0; i < 20; i++)
+				if (!pump(client, s))
+					return false;
+			if (!dock_menu_layer(s) || access(done, F_OK) == 0) {
+				fprintf(stderr, "dock prompt: Enter closed the no-match result\n");
+				return false;
+			}
+			dock_key(keyboard, KEY_BACKSPACE);
+			dock_key(keyboard, KEY_O);
+			dock_key(keyboard, KEY_DOWN);
+			dock_key(keyboard, KEY_ENTER);
+			expected = "Same\tSouth\n";
+			break;
+		case 1: {
+			int y = bottom ? m->area.h - 34 - 186 : 34;
+			dock_press(s, pointer, m->area.x + m->area.w / 2, m->area.y + y + 55, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+			expected = "Plain\n";
+			break;
+		}
+		case 2:
+			dock_key(keyboard, KEY_SPACE);
+			dock_key(keyboard, KEY_X);
+			dock_key(keyboard, KEY_SPACE);
+			dock_key(keyboard, KEY_ENTER);
+			expected = " x \n";
+			break;
+		case 3:
+			dock_key(keyboard, KEY_ENTER);
+			expected = "\n";
+			break;
+		case 4:
+			if (!wait_prompt_command(run_prompt_command(dock, "open", "{\"mode\":\"input\"}"),
+			    1, s, client) || dock_menu_layer(s) != layer || access(done, F_OK) == 0)
+				return false;
+			dock_key(keyboard, KEY_X);
+			dock_key(keyboard, KEY_ESC);
+			break;
+		case 5:
+			dock_press(s, pointer, m->area.x + 1, m->area.y + m->area.h / 2, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+			break;
+		case 6: {
+			char next_done[PATH_MAX];
+			snprintf(next_done, sizeof(next_done), "%s/replacement-done-%d", runtime, bottom);
+			snprintf(payload, sizeof(payload), "{\"mode\":\"input\","
+				"\"selectionFile\":\"%s/replacement-%d\",\"doneFile\":\"%s\"}",
+				runtime, bottom, next_done);
+			if (!wait_prompt_command(run_prompt_command(dock, "open", payload), 0, s, client) ||
+			    access(done, F_OK) != 0 || access(next_done, F_OK) == 0 ||
+			    !wait_prompt_command(run_prompt_command(dock, "close", NULL), 0, s, client) ||
+			    access(next_done, F_OK) != 0)
+				return false;
+			break;
+		}
+		case 7:
+			if (bottom) {
+				if (!tp_monitor_set_enabled(s, m->output->name, false, NULL, 0))
+					return false;
+			} else if (!wait_prompt_command(run_prompt_command(dock, "close", NULL), 0, s, client)) {
+				return false;
+			}
+			break;
+		}
+		for (int i = 0; i < 900 && (dock_menu_layer(s) || access(done, F_OK) != 0); i++)
+			if (!pump(client, s))
+				return false;
+		if (dock_menu_layer(s) || !prompt_result(done, "") || !prompt_result(result, expected)) {
+			fprintf(stderr, "dock prompt result failed on %s edge, trial %d\n",
+				bottom ? "bottom" : "top", trial);
+			return false;
+		}
+		if (!(bottom && trial == 7) && m == previous_monitor && !dock_wait_dismissal(s, client)) {
+			fprintf(stderr, "dock prompt %d: focus did not return\n", trial);
+			return false;
+		}
+	}
+	if (m->disabled && !tp_monitor_set_enabled(s, m->output->name, true, NULL, 0))
+		return false;
+	tp_focus(s, previous);
+	return dock_wait_dismissal(s, client);
+}
+
+static bool dock_legacy_select_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_keyboard *keyboard, const char *helper)
+{
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	for (int cancel = 0; cancel <= 1; cancel++) {
+		char output[PATH_MAX];
+		snprintf(output, sizeof(output), "%s/legacy-%d", runtime, cancel);
+		pid_t pid = fork();
+		if (pid < 0)
+			return false;
+		if (pid == 0) {
+			int fd = open(output, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+			if (fd < 0 || dup2(fd, STDOUT_FILENO) < 0 || setenv("TMPDIR", runtime, 1) != 0)
+				_exit(127);
+			close(fd);
+			execl(helper, helper, "Choose", "Plain", "*\tSame\tStable",
+				"--", "--width", "310", "--maxheight", "88", (char *)NULL);
+			_exit(127);
+		}
+		for (int i = 0; i < 500 && !dock_menu_layer(s); i++)
+			if (!pump(client, s))
+				break;
+		if (dock_menu_layer(s)) {
+			dock_key(keyboard, KEY_DOWN);
+			dock_key(keyboard, cancel ? KEY_ESC : KEY_ENTER);
+		}
+		if (!wait_prompt_command(pid, cancel, s, client) ||
+		    !prompt_result(output, cancel ? "" : "Same\tStable\n") ||
+		    !dock_wait_dismissal(s, client))
+			return false;
+	}
+	puts("headless: legacy tam-menu-select stdout and cancellation passed");
+	return true;
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2397,6 +2602,18 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (preview && getenv("TAM_DOCK_PROMPT_PROOF") &&
+		    !dock_prompt_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
+			fprintf(stderr, "headless: dock prompt proof failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
+		const char *helper = getenv("TAM_DOCK_SELECT_HELPER");
+		if (!bottom && preview && helper &&
+		    !dock_legacy_select_trial(s, &client, keyboard, helper)) {
+			fputs("headless: legacy tam-menu-select proof failed\n", stderr);
+			goto cleanup;
+		}
 		if (!dock_overflow_layout(layout, bottom))
 			goto cleanup;
 		/* Allow the dock's one-second config refresh to see the fixture. */
@@ -2416,6 +2633,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	puts("headless: Go and Overflow take input and return focus on both edges");
 	if (preview)
 		puts("headless: dock shortcut routes take input on both edges");
+	if (preview && getenv("TAM_DOCK_PROMPT_PROOF"))
+		puts("headless: dock select and input return results and cancel on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {

@@ -1,0 +1,22 @@
+W59 DOCK PROMPT SEAT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W58
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Plan approved. Proceed."
+
+DONE
+
+  - The dock fixture optionally tests prompt filtering, activation,
+    cancellation, replacement, output loss and focus on both edges.
+  - The optional legacy helper check verifies stdout and exit status.
+    The extended fixture passed in tam-dock's make test.
+
+HANDOFF
+
+  Run the prompt check through tam-dock's make test.
