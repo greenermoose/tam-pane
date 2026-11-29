@@ -1,6 +1,8 @@
 # P5: Visuals (0.4.x)
 
-**Status:** done (`0.4.0`, `0.4.3`, and `0.4.4` landed on `dev` 2026-11-27–2026-11-28).
+**Status:** done (`0.4.0`, `0.4.3`, and `0.4.4` landed on `dev`
+2026-11-27–2026-11-28; `0.4.6` carries two dogfood follow-ups from
+Tamlinux 0.7.8).
 
 ## Goal
 
@@ -23,6 +25,10 @@ own small renderer module on Mesa, without scenefx.
   the frame clock and off by default on battery (`animations_enabled`,
   `animations_on_battery`, `animation_duration_ms`, `animation_curve`). —
   **Done (2026-11-28).**
+- **0.4.6** Dogfood follow-ups already in the 0.7.8 source pin:
+  `zwp_keyboard_shortcuts_inhibit_manager_v1` for clients that need their
+  own shortcuts, and `tp.focused_window()` for terminal-aware copy/paste
+  bindings. — **Landed on `dev` (2026-11-28).**
 
 ## Acceptance
 

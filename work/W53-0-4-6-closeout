@@ -1,0 +1,42 @@
+W53 CLOSE OUT 0.4.6
+
+Date: 2026-11-28
+AI harness: OpenCode 2.2.5
+AI model: big-pickle
+Commits: Same commit as this record.
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane"
+  Fred approved the proposed W53 plan: "Make it so".
+
+DONE
+
+  - Bumped VERSION 0.4.5 -> 0.4.6. Two commits already at dev's head
+    (9688bc8, shortcuts inhibit; 3343910, tp.focused_window) shipped
+    in the 0.7.8 source pin but kept a 0.4.5 version; arch/lua-api.md
+    already called the second one "Shipped in 0.4.6".
+  - make test passes $(VERSION) to tests/smoke-headless.sh. Check 0
+    now compares -v/--version with VERSION, so a feature cannot ship
+    under an unchanged version without failing the suite. Running
+    the script without the argument still checks flag agreement.
+  - ROADMAP.md: current version 0.4.6, 0.4.5 marked Done with Fred's
+    live W52 acceptance, 0.4.6 row for the two follow-ups. plans/
+    P5-visuals.md notes the same follow-ups.
+  - make test rc=0: test_lua 753, test_input_headless 1095,
+    test_visuals_gles2 73, smoke 6/6, all other suites 0 failed.
+    build/tam-pane --version reports 0.4.6; readelf -d shows no
+    libxcb NEEDED. A deliberately wrong VERSION makes check 0 fail.
+  - Installed the 0.4.6 development build at ~/.local/bin/tam-pane.
+  - WHATNOW revised.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - 0.4.6 is a record and provenance closeout; it adds no compositor
+    code beyond the version check.
+  - P4 real-hardware checks still wait on Fred's Test/Run. P6 needs
+    libtam's evdev/keymap layer, deferred to libtam PH08.

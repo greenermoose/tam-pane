@@ -3,7 +3,8 @@
 # private XDG_RUNTIME_DIR, so there is no screen, no input device and no
 # effect on the running desktop.
 #
-#   0. -v and --version print identical version lines and exit 0;
+#   0. -v and --version print identical version lines, exit 0, and match
+#      the VERSION passed by make test (when one is given);
 #   1. start, open the Wayland socket, exit 0 on SIGTERM;
 #   2. when foot is installed: map two windows, let one close, and still
 #      exit 0 on SIGTERM while the other is connected;
@@ -13,6 +14,9 @@
 #   5. SIGHUP shuts down cleanly with exit status 0 (R1 finding 17).
 set -u
 bin=${1:-build/tam-pane}
+# make test passes the expected VERSION, so the binary and VERSION file
+# cannot drift apart without failing the suite.
+expected=${2:-}
 fail=0
 
 # wait_for MAX_TICKS CONDITION_CMD: poll every 50ms until condition succeeds.
@@ -84,10 +88,11 @@ ver_flag_rc=$?
 log=$(printf '%s\n%s\n' "$v_out" "$ver_flag_out")
 if [ "$v_rc" -eq 0 ] && [ "$ver_flag_rc" -eq 0 ] &&
 	[ "$v_out" = "$ver_flag_out" ] &&
-	printf '%s\n' "$v_out" | grep -q '^tam-pane '; then
+	printf '%s\n' "$v_out" | grep -q '^tam-pane ' &&
+	{ [ -z "$expected" ] || [ "$v_out" = "tam-pane $expected" ]; }; then
 	report ok
 else
-	report bad "-v rc=$v_rc out='$v_out', --version rc=$ver_flag_rc out='$ver_flag_out'"
+	report bad "-v rc=$v_rc out='$v_out', --version rc=$ver_flag_rc out='$ver_flag_out', want 'tam-pane $expected'"
 fi
 
 run start-stop socket

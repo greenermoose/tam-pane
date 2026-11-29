@@ -3,15 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-28, with W52
+Updated: 2026-11-28, with W53
 
 
 STATE
 
-  Version 0.4.5 on dev (W52): releasing a Meta-dragged tiled window over
-  another tiled window now splits that window's tile, by the same split
-  rules as a new window (new `tp_layout_drop`, dwindle only). Before, a
-  tiled drag on one monitor did nothing on release. Fred accepted it live.
+  Version 0.4.6 on dev (W53): closes out the two features already in
+  the 0.7.8 source pin, `zwp_keyboard_shortcuts_inhibit_manager_v1`
+  for focused clients and `tp.focused_window()` for terminal-aware
+  bindings. make test now checks --version against VERSION.
+  Version 0.4.5 (W52) releases a Meta-dragged tiled window over another
+  tiled window to split that window's tile, by the same split rules as
+  a new window (new `tp_layout_drop`, dwindle only). Before, a tiled
+  drag on one monitor did nothing on release. Fred accepted it live.
 
   Version 0.4.4 on dev (W51) completes Phase P5 (Visuals) with frame-clock
   animations for window open, close, move, and tag change inside
@@ -208,11 +212,16 @@ NEXT
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
   2. Phase P6 (plans/P6-own-the-stack.md): 0.5.x `libtam` input (evdev and
-     keymaps) replacing libinput and xkbcommon.
+     keymaps) replacing libinput and xkbcommon. Blocked until libtam's
+     input layer lands in PH08 (its P03 queued requests); do not start
+     it inside tam-pane alone.
 
 
 WAITING FOR FRED
 
+  - The 0.4.6 development build at ~/.local/bin/tam-pane: try
+    terminal-aware Meta+C/V in tam-last and a client that inhibits
+    shortcuts (Keybinding Explorer). Installed 2026-11-28.
   - After the next login on 0.2.14: a resume where the MSI workaround
     logs "Modeset DP-2 -> 1920x1080@60 reached DRM" (W40).
   - A suspend that drops a display, on 0.2.13 (B10): the display comes
