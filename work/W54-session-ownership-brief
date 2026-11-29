@@ -1,0 +1,32 @@
+W54 SESSION OWNER BRIEF
+
+Date: 2026-11-28
+AI harness: OpenCode 2.2.5
+AI model: big-pickle
+Commits: Same commit as this record.
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane"
+  Fred chose the session-owner brief from the options offered.
+
+DONE
+
+  - Added arch/session-ownership.md: what tam-pane provides now, what
+    a session owner provides, the three owner choices with proof and
+    retirement conditions, and a staged recommendation. No code change.
+  - Counted the current UWSM wiring in Tamlinux by kind: uwsm-app in
+    26 files, uwsm start in 2, uwsm finalize in 2, uwsm stop in 1,
+    uwsm-env in 6. The counts date this record only.
+  - README-arch lists the new document. WHATNOW carries the open
+    decision and keeps the P4 and P6 next items accurate.
+  - make test still passes after the documentation change.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred still chooses who owns tam-pane sessions. Any session-owner
+    code slice waits for that choice; no compositor behaviour changed.

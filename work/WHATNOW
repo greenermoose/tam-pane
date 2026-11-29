@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-28, with W53
+Updated: 2026-11-28, with W54
 
 
 STATE
+
+  Session ownership (W54): arch/session-ownership.md records what the
+  compositor provides, the three owner choices (tam-pane, a systemd
+  user target, UWSM) and a staged recommendation. No code changed;
+  Fred still chooses the owner. The choice gates any session code.
 
   Version 0.4.6 on dev (W53): closes out the two features already in
   the 0.7.8 source pin, `zwp_keyboard_shortcuts_inhibit_manager_v1`
@@ -208,10 +213,13 @@ STATE
 
 NEXT
 
-  1. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
+  1. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
+     tam-pane itself, a systemd user target, or UWSM temporarily. Record
+     the choice before starting any session-owner code slice.
+  2. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
-  2. Phase P6 (plans/P6-own-the-stack.md): 0.5.x `libtam` input (evdev and
+  3. Phase P6 (plans/P6-own-the-stack.md): 0.5.x `libtam` input (evdev and
      keymaps) replacing libinput and xkbcommon. Blocked until libtam's
      input layer lands in PH08 (its P03 queued requests); do not start
      it inside tam-pane alone.
@@ -219,6 +227,9 @@ NEXT
 
 WAITING FOR FRED
 
+  - Which session owner to build toward (W54). Recommendation: keep
+    UWSM until app-scope, environment and logout replacements are
+    proved, then move to a systemd user target.
   - The 0.4.6 development build at ~/.local/bin/tam-pane: try
     terminal-aware Meta+C/V in tam-last and a client that inhibits
     shortcuts (Keybinding Explorer). Installed 2026-11-28.
