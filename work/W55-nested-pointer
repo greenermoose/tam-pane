@@ -8,6 +8,7 @@ GUIDANCE
 
   Fred: "Do the next work slice for tam-dock"
   Fred: "Proceed"
+  Fred: "All passed"
 
 DONE
 
@@ -16,7 +17,8 @@ DONE
   - Ran make test. The regression sends Wayland pointer events to
     both 34-pixel bars at 1.0 and 1.25, before and after resizing.
   - Ran the tam-dock smoke test and launched both live nested
-    previews. The bottom preview opened Go from live input.
+    previews. Go opened from live input at both edges. Fred passed
+    the repeat dock trial on 2026-11-29.
 
 FAILED
 
@@ -26,5 +28,5 @@ FAILED
 
 HANDOFF
 
-  Fred's tam-dock prototype acceptance is pending. The session-owner
-  decision and the 0.4.6 installed development trial remain open.
+  The session-owner decision and the 0.4.6 installed development
+  trial remain open.
