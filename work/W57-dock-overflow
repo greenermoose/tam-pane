@@ -1,0 +1,29 @@
+W57 DOCK OVERFLOW INPUT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W56
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Extended the dock seat-input test for Overflow on both edges,
+    including keyboard traversal, Go, focus restoration and a wider
+    output mode with the popup open. The other output stays at 1x.
+  - The dock suite passed. This is a test-only compositor change.
+
+FAILED
+
+  - The first fixture was too wide for centered placement on the wide
+    output. The revised fixture fits there and overflows at 1.25x on
+    the narrow output. The proof caught a bottom-edge popup overlap,
+    fixed in the dock.
+
+HANDOFF
+
+  Keep using the dock seat-input test for native menu work.

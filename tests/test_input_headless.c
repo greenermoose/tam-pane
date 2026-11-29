@@ -1910,6 +1910,140 @@ static bool dock_redrawn(struct tp_server *s, struct test_client *client,
 	return false;
 }
 
+static bool dock_overflow_layout(const char *path, bool bottom)
+{
+	FILE *file = fopen(path, "w");
+	if (!file)
+		return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[",
+		bottom ? "bottom" : "top");
+	for (int i = 0; i < 10; i++)
+		fprintf(file, "%s\"app:fixture.desktop\"", i ? "," : "");
+	fputs("],\"center\":[\"fred.clock\"", file);
+	for (int i = 0; i < 8; i++)
+		fputs(",\"app:fixture.desktop\"", file);
+	fputs("]}}\n", file);
+	return fclose(file) == 0;
+}
+
+static struct wlr_xdg_popup *dock_open_at(struct tp_server *s,
+	struct test_client *client, struct wlr_pointer *pointer,
+	struct tp_monitor *m, bool bottom, int *x, int *y)
+{
+	*x = m->area.x + m->area.w - 20;
+	*y = m->area.y + (bottom ? m->area.h - 39 : 39);
+	int bar_y = m->area.y + (bottom ? m->area.h - 15 : 15);
+	struct wlr_surface *surface = NULL;
+	for (int i = 0; i < 200; i++) {
+		tp_client_at(s, *x, bar_y, &surface, NULL, NULL);
+		if (surface && tp_layer_from_surface(surface))
+			break;
+		if (!pump(client, s))
+			return NULL;
+	}
+	if (!surface || !tp_layer_from_surface(surface))
+		return NULL;
+	dock_press(s, pointer, *x, bar_y, BTN_LEFT);
+	struct wlr_xdg_popup *popup = NULL;
+	for (int i = 0; i < 200 && !popup; i++) {
+		if (!pump(client, s))
+			break;
+		popup = dock_popup_at(s, *x, *y);
+	}
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+	return popup;
+}
+
+static bool dock_wait_dismissal(struct tp_server *s, struct test_client *client)
+{
+	for (int i = 0; i < 900; i++) {
+		if (!s->layer_popup && client->keyboard_focus == client->windows[0].surface)
+			return true;
+		if (!pump(client, s))
+			break;
+	}
+	return false;
+}
+
+static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_monitor *narrow, struct tp_monitor *wide, bool bottom)
+{
+	int x, y;
+	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
+	if (!popup || s->seat->keyboard_state.focused_surface != popup->base->surface) {
+		fprintf(stderr, "Overflow: no focused popup (mapped %d)\n", popup != NULL);
+		return false;
+	}
+	struct wlr_box geometry = popup->current.geometry;
+	if (geometry.x < 0 || geometry.x + geometry.width > narrow->area.w ||
+	    (bottom ? geometry.y != -geometry.height : geometry.y != 34)) {
+		fprintf(stderr, "Overflow: popup geometry %d,%d %dx%d\n",
+			geometry.x, geometry.y, geometry.width, geometry.height);
+		return false;
+	}
+	/* Focus runs from Go through the final pin, including offscreen rows. */
+	for (int i = 0; i < 18; i++) {
+		uint32_t seq = popup->base->surface->current.seq;
+		dock_key(keyboard, KEY_TAB);
+		if (!dock_redrawn(s, client, popup, x, y, seq)) {
+			fprintf(stderr, "Overflow: Tab %d did not move focus\n", i + 1);
+			return false;
+		}
+	}
+	dock_key(keyboard, KEY_ESC);
+	if (!dock_wait_dismissal(s, client)) {
+		fprintf(stderr, "Overflow: Escape did not restore focus\n");
+		return false;
+	}
+	popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
+	if (!popup) {
+		fprintf(stderr, "Overflow: did not reopen\n");
+		return false;
+	}
+	/* Enter on Go replaces the overflow contents in the same popup. */
+	uint32_t seq = popup->base->surface->current.seq;
+	dock_key(keyboard, KEY_ENTER);
+	if (!dock_redrawn(s, client, popup, x, y, seq)) {
+		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
+		return false;
+	}
+	seq = popup->base->surface->current.seq;
+	dock_key(keyboard, KEY_Q);
+	if (!dock_redrawn(s, client, popup, x, y, seq)) {
+		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
+		return false;
+	}
+
+	/* Widen while the popup is open, then prove that this output and the
+	 * original wide output now both give direct Go from blank space. */
+	if (!tp_monitor_set_mode(s, narrow->output->name, 1600, 480, 0, NULL, 0) ||
+	    !dock_wait_dismissal(s, client)) {
+		fprintf(stderr, "Overflow: resize did not close the popup and return focus\n");
+		return false;
+	}
+	struct tp_monitor *outputs[] = { narrow, wide };
+	for (size_t i = 0; i < sizeof(outputs) / sizeof(outputs[0]); i++) {
+		popup = dock_open_at(s, client, pointer, outputs[i], bottom, &x, &y);
+		if (!popup) {
+			fprintf(stderr, "Overflow: no popup on %s after widening\n",
+				outputs[i]->output->name);
+			return false;
+		}
+		seq = popup->base->surface->current.seq;
+		dock_key(keyboard, KEY_Q);
+		if (!dock_redrawn(s, client, popup, x, y, seq)) {
+			fprintf(stderr, "Overflow: expected direct Go on %s after widening\n",
+				outputs[i]->output->name);
+			return false;
+		}
+		dock_key(keyboard, KEY_ESC);
+		if (!dock_wait_dismissal(s, client))
+			return false;
+	}
+	return tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu)
 {
@@ -1948,6 +2082,17 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			goto cleanup;
 	}
 	snprintf(hidden, sizeof(hidden), "%s/.local/state/tamlinux/toggles/bar-off", runtime);
+	char desktop[PATH_MAX];
+	snprintf(desktop, sizeof(desktop), "%s/applications", runtime);
+	if (mkdir(desktop, 0700) < 0 && errno != EEXIST)
+		goto cleanup;
+	snprintf(desktop, sizeof(desktop), "%s/applications/fixture.desktop", runtime);
+	FILE *entry = fopen(desktop, "w");
+	if (!entry)
+		goto cleanup;
+	fputs("[Desktop Entry]\nType=Application\nName=P\nExec=/usr/bin/true\n", entry);
+	if (fclose(entry) != 0)
+		goto cleanup;
 	for (int bottom = 0; bottom < 2; bottom++) {
 		struct tp_monitor *m = bottom ? narrow : primary;
 		if (!dock_layout(layout, bottom))
@@ -1959,6 +2104,7 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			sigprocmask(SIG_SETMASK, &mask, NULL);
 			setenv("HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("XDG_CONFIG_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			setenv("XDG_DATA_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
 			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
 			unsetenv("TAMLINUX_OUTPUT");
@@ -2081,13 +2227,28 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				}
 			}
 		}
+		if (bottom) {
+			configure_window(&client, &client.windows[0], "before-overflow");
+			for (int i = 0; i < 200 && !client.keyboard_focus; i++)
+				if (!pump(&client, s)) goto cleanup;
+		}
+		if (!dock_overflow_layout(layout, bottom))
+			goto cleanup;
+		/* Allow the dock's one-second config refresh to see the fixture. */
+		for (int i = 0; i < 650; i++)
+			if (!pump(&client, s)) goto cleanup;
+		if (!dock_overflow_trial(s, &client, pointer, keyboard, narrow, primary, bottom)) {
+			fprintf(stderr, "headless: dock overflow failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		kill(child, SIGTERM);
 		waitpid(child, NULL, 0);
 		child = -1;
 		for (int i = 0; i < 200 && m->area.h != m->usable.h; i++)
 			if (!pump(&client, s)) goto cleanup;
 	}
-	puts("headless: Go opens inward, takes input and returns keyboard focus on both edges");
+	puts("headless: Go and Overflow take input and return focus on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {
