@@ -13,6 +13,7 @@
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
 #include "tam-pane/session_lock.h"
+#include <drm_fourcc.h>
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -21,6 +22,7 @@
 #include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
 #include "tam-pane/shortcuts_inhibit.h"
+#include "tam-pane/spawn.h"
 #include <poll.h>
 #include <signal.h>
 #include <fcntl.h>
@@ -35,8 +37,10 @@
 #include <wayland-client.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include "security-context-v1-client-protocol.h"
@@ -1936,12 +1940,12 @@ static struct wlr_xdg_popup *dock_open_at(struct tp_server *s,
 	struct wlr_surface *surface = NULL;
 	for (int i = 0; i < 200; i++) {
 		tp_client_at(s, *x, bar_y, &surface, NULL, NULL);
-		if (surface && tp_layer_from_surface(surface))
+		if (surface && tp_layer_from_surface(surface) && surface->current.width == m->area.w)
 			break;
 		if (!pump(client, s))
 			return NULL;
 	}
-	if (!surface || !tp_layer_from_surface(surface))
+	if (!surface || !tp_layer_from_surface(surface) || surface->current.width != m->area.w)
 		return NULL;
 	dock_press(s, pointer, *x, bar_y, BTN_LEFT);
 	struct wlr_xdg_popup *popup = NULL;
@@ -2044,8 +2048,152 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 	return tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0);
 }
 
+static struct tp_layer_surface *dock_menu_layer(struct tp_server *s)
+{
+	struct tp_monitor *monitor;
+	wl_list_for_each(monitor, &s->monitors, link) {
+		struct tp_layer_surface *layer;
+		wl_list_for_each(layer, &monitor->layers, link)
+			if (layer->mapped && layer->layer_surface->namespace && strcmp(layer->layer_surface->namespace,
+					"org.tamlinux.dock.menu") == 0)
+				return layer;
+	}
+	return NULL;
+}
+
+static bool dock_overlay_pixels(struct tp_layer_surface *layer)
+{
+	struct wlr_client_buffer *client_buffer = layer->layer_surface->surface->buffer;
+	struct wlr_buffer *buffer = client_buffer ? client_buffer->source : NULL;
+	void *pixels = NULL;
+	uint32_t format;
+	size_t stride;
+	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
+			WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
+		return false;
+
+	const uint32_t *row = (const uint32_t *)((const char *)pixels + stride * (buffer->height / 2));
+	bool ok = format == DRM_FORMAT_ARGB8888 && row[0] == 0 &&
+		(row[buffer->width / 2] >> 24) == 255;
+	wlr_buffer_end_data_ptr_access(buffer);
+	return ok;
+}
+
+static bool dock_layer_redrawn(struct tp_server *s, struct test_client *client,
+	struct tp_layer_surface *layer, uint32_t seq)
+{
+	for (int i = 0; i < 200; i++) {
+		if (!pump(client, s) || dock_menu_layer(s) != layer)
+			return false;
+		if (layer->layer_surface->surface->current.seq != seq)
+			return true;
+	}
+	return false;
+}
+
+static void dock_chord(struct wlr_keyboard *keyboard, uint32_t mod, uint32_t key)
+{
+	send_key(keyboard, mod, WL_KEYBOARD_KEY_STATE_PRESSED, 203);
+	dock_key(keyboard, key);
+	send_key(keyboard, mod, WL_KEYBOARD_KEY_STATE_RELEASED, 207);
+}
+
+static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_monitor *m, const char *dock, bool bottom)
+{
+	struct tp_client *previous = tp_focused(s);
+	struct tp_monitor *previous_monitor = s->selmon;
+	for (int trial = 0; trial < 4; trial++) {
+		s->selmon = m;
+		int outside_x = m->area.x + 1, outside_y = m->area.y + m->area.h / 2;
+		switch (trial) {
+		case 0:
+			dock_chord(keyboard, KEY_LEFTMETA, KEY_SPACE);
+			break;
+		case 1:
+			send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 203);
+			dock_press(s, pointer, outside_x, outside_y, BTN_RIGHT);
+			emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+			send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 207);
+			break;
+		case 2:
+			dock_chord(keyboard, KEY_LEFTCTRL, KEY_F12);
+			break;
+		case 3: {
+			const char *argv[] = {dock, "menu", "toggle", "quicklaunch", NULL};
+			tp_spawn_argv(argv);
+			break;
+		}
+		}
+		struct tp_layer_surface *layer = NULL;
+		for (int i = 0; i < 500; i++) {
+			layer = dock_menu_layer(s);
+			if (layer)
+				break;
+			if (!pump(client, s))
+				return false;
+		}
+		if (!layer || layer->mon != m || s->layer_popup ||
+		    s->seat->keyboard_state.focused_surface != layer->layer_surface->surface ||
+		    m->area.h - m->usable.h != 34) {
+			fprintf(stderr, "dock shortcut route %d failed to map on %s\n",
+				trial, m->output->name);
+			return false;
+		}
+		if (!dock_overlay_pixels(layer)) {
+			fprintf(stderr, "dock shortcut backdrop or card has incorrect alpha\n");
+			return false;
+		}
+		/* The fixtures give each route a matching row. A search edit and
+		 * a focus move must each commit a new buffer. */
+		const uint32_t queries[] = {KEY_Q, KEY_B, KEY_P, KEY_T};
+		const uint32_t keys[] = {queries[trial], KEY_TAB, KEY_ENTER};
+		size_t key_count = trial == 1 || trial == 3 ? 3 : 2;
+		for (size_t k = 0; k < key_count; k++) {
+			uint32_t seq = layer->layer_surface->surface->current.seq;
+			dock_key(keyboard, keys[k]);
+			if (!dock_layer_redrawn(s, client, layer, seq)) {
+				fprintf(stderr, "dock shortcut route %d did not take key %u\n", trial, keys[k]);
+				return false;
+			}
+		}
+		if (trial == 1) {
+			/* Activate Go back by pointer inside the card, then dismiss outside. */
+			int card_top = bottom && m->area.h > 568 ? m->area.h - 534 : 34;
+			uint32_t seq = layer->layer_surface->surface->current.seq;
+			dock_press(s, pointer, m->area.x + m->area.w / 2,
+				m->area.y + card_top + 20, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+			if (!dock_layer_redrawn(s, client, layer, seq))
+				return false;
+		}
+		if (trial == 0) {
+			dock_chord(keyboard, KEY_LEFTMETA, KEY_SPACE);
+		} else if (trial == 1) {
+			dock_press(s, pointer, outside_x, outside_y, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+		} else if (trial == 3 && m != previous_monitor) {
+			if (!tp_monitor_set_enabled(s, m->output->name, false, NULL, 0))
+				return false;
+		} else {
+			dock_key(keyboard, KEY_ESC);
+		}
+		for (int i = 0; i < 900 && dock_menu_layer(s); i++)
+			if (!pump(client, s)) return false;
+		if (dock_menu_layer(s))
+			return false;
+		if (m == previous_monitor && !dock_wait_dismissal(s, client))
+			return false;
+	}
+	if (m->disabled && !tp_monitor_set_enabled(s, m->output->name, true, NULL, 0))
+		return false;
+	tp_focus(s, previous);
+	return dock_wait_dismissal(s, client);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
-	struct wlr_keyboard *keyboard, const char *dock, const char *menu)
+	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
 	struct test_client client = { .shm_fd = -1 };
 	struct tp_monitor *primary = s->selmon;
@@ -2072,6 +2220,15 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 		goto cleanup;
 	struct tp_monitor *narrow = output->data;
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	if (preview) {
+		char path[PATH_MAX * 2];
+		const char *slash = strrchr(dock, '/');
+		if (!slash || snprintf(path, sizeof(path), "%.*s:%s",
+				(int)(slash - dock), dock, getenv("PATH")) >= (int)sizeof(path) ||
+		    setenv("PATH", path, 1) != 0 ||
+		    !tp_lua_load_file(s->lua, preview, true, &s->settings, &s->settings))
+			goto cleanup;
+	}
 	char layout[PATH_MAX], hidden[PATH_MAX];
 	snprintf(layout, sizeof(layout), "%s/dock-layout.json", runtime);
 	const char *dirs[] = {".local", ".local/state", ".local/state/tamlinux",
@@ -2108,7 +2265,10 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
 			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
 			unsetenv("TAMLINUX_OUTPUT");
-			execl(dock, dock, "--menu", menu, (char *)NULL);
+			if (preview)
+				execl(dock, dock, "--menu", menu, "--menu-control", (char *)NULL);
+			else
+				execl(dock, dock, "--menu", menu, (char *)NULL);
 			_exit(127);
 		}
 		if (child < 0)
@@ -2232,6 +2392,11 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			for (int i = 0; i < 200 && !client.keyboard_focus; i++)
 				if (!pump(&client, s)) goto cleanup;
 		}
+		if (preview && !dock_shortcut_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
+			fprintf(stderr, "headless: dock shortcut proof failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		if (!dock_overflow_layout(layout, bottom))
 			goto cleanup;
 		/* Allow the dock's one-second config refresh to see the fixture. */
@@ -2249,6 +2414,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			if (!pump(&client, s)) goto cleanup;
 	}
 	puts("headless: Go and Overflow take input and return focus on both edges");
+	if (preview)
+		puts("headless: dock shortcut routes take input on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {
@@ -2278,8 +2445,9 @@ int main(int argc, char **argv) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
-	if (argc == 4 && strcmp(argv[1], "--dock") == 0) {
-		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3]);
+	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--dock") == 0) {
+		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3],
+			argc == 5 ? argv[4] : NULL);
 		wlr_pointer_finish(&pointer);
 		wlr_keyboard_finish(&keyboard);
 		tp_server_finish(&server);

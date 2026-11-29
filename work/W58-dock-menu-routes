@@ -1,0 +1,23 @@
+W58 DOCK MENU SHORTCUT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W57
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Implement the plan."
+
+DONE
+
+  - The dock fixture loads the preview bindings, exercises four routes
+    and reads ARGB pixels from the shortcut layer. It covers selection,
+    outside press, toggle, Escape, focus return, and output loss.
+  - The existing dock proof waits for the resized bar buffer before
+    clicking at its new edge. Both edges and mixed scales passed.
+
+HANDOFF
+
+  Keep the dock shortcut proof available through the --dock fixture.
