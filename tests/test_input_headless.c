@@ -7101,18 +7101,18 @@ int main(int argc, char **argv) {
 	}
 
 #if defined(TP_XWAYLAND) && TP_XWAYLAND
-	/* Real XWayland integration check: spawn build/sandbox/demo-x11 with an
+	/* Real XWayland integration check: spawn build/playpen/demo-x11 with an
 	 * override-redirect popup against the compositor's lazy Xwayland display.
 	 * Verifies lazy startup, WM_CLASS/WM_NAME -> app_id/title, tiling, IPC
 	 * xwayland=1, foreign-toplevel export, OR popup on TP_LAYER_OVERLAY,
 	 * float/fullscreen/scratchpad transitions, and WM_DELETE_WINDOW close. */
 	if (server.xwayland && server.xwayland_display &&
-		access("build/sandbox/demo-x11", X_OK) == 0) {
+		access("build/playpen/demo-x11", X_OK) == 0) {
 		pid_t xpid = fork();
 		CHECK(xpid >= 0);
 		if (xpid == 0) {
 			setenv("DISPLAY", server.xwayland_display, 1);
-			execl("build/sandbox/demo-x11", "demo-x11", "--title", "x11-check",
+			execl("build/playpen/demo-x11", "demo-x11", "--title", "x11-check",
 				  "--popup", (char *)NULL);
 			_exit(127);
 		}

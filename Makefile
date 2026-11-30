@@ -466,7 +466,7 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 		$(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
-build/sandbox/demo-locker: sandbox/demo-locker.c \
+build/playpen/demo-locker: playpen/demo-locker.c \
 	build/protocols/ext-session-lock-v1-client-protocol.h \
 	build/protocols/ext-session-lock-v1-protocol.c
 	@mkdir -p $(@D)
@@ -474,10 +474,10 @@ build/sandbox/demo-locker: sandbox/demo-locker.c \
 		build/protocols/ext-session-lock-v1-protocol.c \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
-DEMO_BINS = build/sandbox/demo-locker
+DEMO_BINS = build/playpen/demo-locker
 ifeq ($(XWAYLAND),1)
-DEMO_BINS += build/sandbox/demo-x11
-build/sandbox/demo-x11: sandbox/demo-x11.c
+DEMO_BINS += build/playpen/demo-x11
+build/playpen/demo-x11: playpen/demo-x11.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(XCB_CFLAGS) -o $@ $< $(XCB_LIBS)
 endif

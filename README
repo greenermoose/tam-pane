@@ -129,7 +129,7 @@ WHERE THINGS ARE
   reviews/         one record per review (R1, R2, ...)
   work/            WHATNOW (read it first: what is next) and one record
                    per work session (W1, W2, ...)
-  sandbox/         demos and ways for Fred to play with tam-pane
+  playpen/         demos and ways for Fred to play with tam-pane
   tools/           helper scripts for developing tam-pane
   ROADMAP.md       milestones with their version numbers
   UPSTREAM.md      every piece of code we took from another project
