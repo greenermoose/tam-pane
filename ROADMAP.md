@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.4.9` (branch `dev`)
+- **Current version:** `0.4.10` (branch `dev`)
 - **Progress:** 4 of 7 phases done (P1–P3, P5 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.

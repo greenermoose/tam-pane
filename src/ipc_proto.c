@@ -16,6 +16,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <tam_parse.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -289,28 +291,24 @@ static bool parse_positive_int(const char *s, long min_v, long max_v,
 							   long *out) {
 	if (!s || !*s || isspace((unsigned char)s[0]) || s[0] == '+' || s[0] == '-')
 		return false;
-	char *end = NULL;
-	errno = 0;
-	long v = strtol(s, &end, 10);
-	if (errno != 0 || !end || *end != '\0')
+	int64_t v = 0;
+	if (tam_parse_i64(s, strlen(s), 10, 0, &v) != 0)
 		return false;
 	if (v < min_v || v > max_v)
 		return false;
-	*out = v;
+	*out = (long)v;
 	return true;
 }
 
 static bool parse_signed_int(const char *s, long min_v, long max_v, long *out) {
 	if (!s || !*s || isspace((unsigned char)s[0]))
 		return false;
-	char *end = NULL;
-	errno = 0;
-	long v = strtol(s, &end, 10);
-	if (errno != 0 || !end || *end != '\0')
+	int64_t v = 0;
+	if (tam_parse_i64(s, strlen(s), 10, 0, &v) != 0)
 		return false;
 	if (v < min_v || v > max_v)
 		return false;
-	*out = v;
+	*out = (long)v;
 	return true;
 }
 
@@ -321,10 +319,8 @@ static bool parse_window_id(const char *token, uint64_t *out) {
 	if (hex_len == 0 || hex_len > 16 ||
 		strspn(token + 2, "0123456789abcdefABCDEF") != hex_len)
 		return false;
-	char *end = NULL;
-	errno = 0;
-	unsigned long long v = strtoull(token + 2, &end, 16);
-	if (errno != 0 || !end || *end != '\0' || v == 0)
+	uint64_t v = 0;
+	if (tam_parse_u64(token + 2, hex_len, 16, 0, &v) != 0 || v == 0)
 		return false;
 	*out = (uint64_t)v;
 	return true;
@@ -653,20 +649,18 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 							 "monitor mode expects <output|focused> <W>x<H>[@<Hz>]");
 				return false;
 			}
-			char *end = NULL;
-			long w = strtol(mode_tok, &end, 10);
-			long h = 0;
+			/* <W>x<H>[@<Hz>], each part read with tam_parse. */
+			int64_t w = 0, h = 0;
 			double hz = 0.0;
-			bool ok = end && *end == 'x';
-			if (ok) {
-				h = strtol(end + 1, &end, 10);
-				if (*end == '@') {
-					const char *hz_start = end + 1;
-					hz = strtod(hz_start, &end);
-					ok = end != hz_start && hz >= 1.0 && hz <= 1000.0;
-				}
-				ok = ok && *end == '\0';
-			}
+			const char *xp = strchr(mode_tok, 'x');
+			const char *at = xp ? strchr(xp + 1, '@') : NULL;
+			const char *h_end = at ? at : xp ? xp + strlen(xp) : NULL;
+			bool ok = xp &&
+				tam_parse_i64(mode_tok, (size_t)(xp - mode_tok), 10, 0, &w) == 0 &&
+				tam_parse_i64(xp + 1, (size_t)(h_end - xp - 1), 10, 0, &h) == 0;
+			if (ok && at)
+				ok = tam_parse_f64(at + 1, strlen(at + 1), 0, &hz) == 0 &&
+					 hz >= 1.0 && hz <= 1000.0;
 			if (!ok || w < 1 || w > 16384 || h < 1 || h > 16384) {
 				if (err && err_size > 0)
 					snprintf(err, err_size,
@@ -692,9 +686,11 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 							 "monitor scale expects <output|focused> <scale>");
 				return false;
 			}
-			char *end = NULL;
-			float sc = strtof(scale_tok, &end);
-			if (!end || *end != '\0' || !(sc >= 0.5f && sc <= 8.0f)) {
+			double scd = 0;
+			if (tam_parse_f64(scale_tok, strlen(scale_tok), 0, &scd) != 0)
+				scd = 0;
+			float sc = (float)scd;
+			if (!(sc >= 0.5f && sc <= 8.0f)) {
 				if (err && err_size > 0)
 					snprintf(err, err_size, "scale out of range [0.5, 8.0]");
 				return false;
@@ -881,12 +877,11 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		strcmp(verb, "send_key_if_focused") == 0) {
 		if (strcmp(verb, "send_key_if_focused") == 0) {
 			char token[19];
-			char *end = NULL;
+			uint64_t id = 0;
 			if (!next_token(&p, token, sizeof(token)) ||
 				strncmp(token, "0x", 2) != 0 ||
-				token[2] == '\0' ||
-				strspn(token + 2, "0123456789abcdefABCDEF") != strlen(token + 2) ||
-				(out->target_id = strtoull(token + 2, &end, 16)) == 0 || *end) {
+				tam_parse_u64(token + 2, strlen(token + 2), 16, 0, &id) != 0 ||
+				(out->target_id = id) == 0) {
 				if (err && err_size > 0)
 					snprintf(err, err_size, "send_key_if_focused requires a window ID");
 				return false;
@@ -946,10 +941,8 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 			out->gamma_temp = TP_GAMMA_TEMP_IDENTITY;
 			return true;
 		}
-		char *end = NULL;
-		errno = 0;
-		unsigned long val = strtoul(arg, &end, 10);
-		if (errno != 0 || !end || *end != '\0' || arg[0] == '-' ||
+		uint64_t val = 0;
+		if (tam_parse_u64(arg, strlen(arg), 10, 0, &val) != 0 ||
 			val < TP_GAMMA_TEMP_MIN || val > TP_GAMMA_TEMP_MAX) {
 			if (err && err_size > 0)
 				snprintf(err, err_size,

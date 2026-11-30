@@ -8,6 +8,10 @@ Updated: 2026-11-30, with the libtam 0.20.7 upgrade (libtam work/W36)
 
 STATE
 
+  0.4.10 on dev: IPC integers, window IDs, monitor mode WxH@Hz and scale, gamma,
+  Lua code:N and mouse:N keys and TAM_PANE_SCALE are parsed with libtam's
+  strict, locale-independent tam_parse (libtam P04).
+
   0.4.9 on dev: built and tested against libtam 0.20.7, which is
   now the floor (libtam work/W36).
 

@@ -441,11 +441,11 @@ static float requested_scale(void) {
 	const char *env = getenv("TAM_PANE_SCALE");
 	if (!env || !*env)
 		return 0.0f;
-	char *end = NULL;
-	float scale = strtof(env, &end);
-	if (end == env || *end != '\0' || !(scale >= 0.5f && scale <= 8.0f))
+	double scale = 0;
+	if (tam_parse_f64(env, strlen(env), 0, &scale) != 0 ||
+		!(scale >= 0.5 && scale <= 8.0))
 		return 0.0f;
-	return scale;
+	return (float)scale;
 }
 
 static struct wlr_output_mode *

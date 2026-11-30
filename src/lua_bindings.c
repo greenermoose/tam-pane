@@ -234,9 +234,8 @@ bool tp_binding_parse_chord(const char *str, struct tp_key_spec *out, char *err,
 		}
 		memcpy(cbuf, key_str + 5, nlen);
 		cbuf[nlen] = '\0';
-		char *end = NULL;
-		long code = strtol(cbuf, &end, 10);
-		if (!end || *end != '\0' || code < 9 || code > 255) {
+		int64_t code = 0;
+		if (tam_parse_i64(cbuf, strlen(cbuf), 10, 0, &code) != 0 || code < 9 || code > 255) {
 			if (err && err_size > 0)
 				snprintf(err, err_size, "keycode out of range [9, 255]: '%s'",
 						 cbuf);
@@ -317,9 +316,8 @@ bool tp_binding_parse_mouse(const char *str, struct tp_mouse_spec *out,
 		}
 		memcpy(bbuf, btn_str + 6, nlen);
 		bbuf[nlen] = '\0';
-		char *end = NULL;
-		long b = strtol(bbuf, &end, 10);
-		if (!end || *end != '\0' || b < 272 || b > 279) {
+		int64_t b = 0;
+		if (tam_parse_i64(bbuf, strlen(bbuf), 10, 0, &b) != 0 || b < 272 || b > 279) {
 			if (err && err_size > 0)
 				snprintf(err, err_size, "mouse button out of range [272, 279]");
 			return false;

@@ -530,14 +530,13 @@ static bool parse_int32_token(const char **cursor, int32_t *out) {
 		p++;
 	if (!*p)
 		return false;
-	char *end = NULL;
-	errno = 0;
-	long val = strtol(p, &end, 10);
-	if (errno != 0 || end == p || (*end != '\0' && *end != ' ' && *end != '\t') ||
+	size_t n = strcspn(p, " \t");
+	int64_t val = 0;
+	if (tam_parse_i64(p, n, 10, 0, &val) != 0 ||
 		val < INT32_MIN || val > INT32_MAX)
 		return false;
 	*out = (int32_t)val;
-	*cursor = end;
+	*cursor = p + n;
 	return true;
 }
 
