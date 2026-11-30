@@ -1,0 +1,31 @@
+W65 DOCK TIDES SEAT FIXTURE
+
+Date: 2026-11-30
+AI harness: Claude Code 2.1.332
+AI model: claude-opus-5-5
+Continues: W64
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-dock"
+  Fred chose "Yes, add tam-pane proof (Recommended)" for native tides,
+  then approved the plan.
+
+DONE
+
+  - TAM_DOCK_TIDES_FIXTURE seeds tide state and cache, as the weather
+    fixture does, and the dock runs with TAMLINUX_TIDES_OFFLINE=1.
+  - dock_tides_trial runs on both edges. It covers:
+    - passive hover without a popup or focus change;
+    - middle click with no popup or notice;
+    - right click with the "Tides" title and headline;
+    - the panel opening inward with focus;
+    - the location editor and its Escape;
+    - Tab to the curve, with Right and Home each redrawing it;
+    - dismissal on the other output with focus returning;
+    - the panel opening from Overflow.
+  - Passed on both edges in the tam-dock 0.2.6 make test run.
+
+HANDOFF
+
+  This is a test change. The compositor stays at 0.4.10.

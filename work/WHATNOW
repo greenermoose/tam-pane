@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-30, with W64
+Updated: 2026-11-30, with W65
 
 
 STATE
@@ -15,7 +15,9 @@ STATE
   0.4.9 on dev: built and tested against libtam 0.20.7, which is
   now the floor (libtam work/W36).
 
-  W64 adds the dock weather seat proof on both bar edges. W63 adds
+  W65 adds the dock tides seat proof on both bar edges, including
+  keyboard scrubbing of the tide curve. W64 adds the dock weather seat
+  proof on both bar edges. W63 adds
   clock gestures and Overflow to the fixture.
   Version 0.4.8 on dev (W56): grabbing layer popups take keyboard focus
   and restore it on dismissal. tam-dock exercises Go on both edges,
