@@ -3,11 +3,12 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-29, with W62
+Updated: 2026-11-29, with W63
 
 
 STATE
 
+  W63 adds clock gestures and Overflow to the dock seat fixture.
   Version 0.4.8 on dev (W56): grabbing layer popups take keyboard focus
   and restore it on dismissal. tam-dock exercises Go on both edges,
   including a narrow fractional-scale output. W57 extends that proof

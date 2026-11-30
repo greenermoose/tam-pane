@@ -1,0 +1,23 @@
+W63 DOCK CLOCK SEAT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W62
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred selected "Clock and agenda (Recommended)".
+  Fred: "Implement the plan."
+
+DONE
+
+  - Extended the dock fixture to cover clock gestures, format updates
+    on both outputs, a fixture timezone change, and keyboard access
+    to the calendar from Overflow. The proof passed on both edges,
+    including 1.25x, with tam-dock 0.2.3. Pane stays at 0.4.8.
+
+HANDOFF
+
+  Extend the dock fixture as further widgets arrive.

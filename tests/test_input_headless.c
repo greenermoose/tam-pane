@@ -2793,6 +2793,129 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }
 
+static bool dock_clock_cache(const char *runtime)
+{
+	char path[PATH_MAX], key[16], json[512];
+	const char *const dirs[] = { "tamlinux", "tamlinux/clock", "tamlinux/shell" };
+	for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+		snprintf(path, sizeof(path), "%s/%s", runtime, dirs[i]);
+		if (mkdir(path, 0700) < 0 && errno != EEXIST)
+			return false;
+	}
+	time_t now = time(NULL);
+	struct tm day;
+	if (!localtime_r(&now, &day) || !strftime(key, sizeof(key), "%F", &day))
+		return false;
+	snprintf(json, sizeof(json), "{\"updatedAt\":%lld,\"events\":[{"
+		"\"summary\":\"Fixture appointment\",\"account\":\"Test\","
+		"\"dateKey\":\"%s\",\"startTs\":%lld,\"endTs\":%lld}]}",
+		(long long)now, key, (long long)now + 1200, (long long)now + 1800);
+	snprintf(path, sizeof(path), "%s/tamlinux/clock/events.json", runtime);
+	return dock_write_file(path, json) && chmod(path, 0600) == 0;
+}
+
+static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_monitor *other, const char *layout, bool bottom)
+{
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char settings[PATH_MAX], zone[PATH_MAX], config[256];
+	snprintf(settings, sizeof(settings), "%s/tamlinux/shell/settings.json", runtime);
+	snprintf(zone, sizeof(zone), "%s/clock-zone", runtime);
+	unlink(zone);
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"layout\":{\"center\":[\"fred.clock\"]}}",
+		bottom ? "bottom" : "top");
+	if (!dock_write_file(settings,
+	    "{\"version\":1,\"entries\":{\"fred.clock\":{\"format\":\"HH:mm\"}}}") ||
+	    !dock_write_file(layout, config))
+		return false;
+	for (int i = 0; i < 650; i++)
+		if (!pump(client, s)) return false;
+	int x = m->area.x + m->area.w / 2;
+	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
+	int other_y = other->area.y + (bottom ? other->area.h - 12 : 12);
+	int inside = y + (bottom ? -28 : 28);
+	uint64_t first = dock_bar_pixels(s, m, y), second = dock_bar_pixels(s, other, other_y);
+	dock_press(s, pointer, x, y, BTN_RIGHT);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 231);
+	if (!first || !second || !dock_wait_pixels(s, client, m, y, first, false) ||
+	    !dock_wait_pixels(s, client, other, other_y, second, false) || s->layer_popup)
+		return false;
+	FILE *file = fopen(settings, "r");
+	char content[512] = {0};
+	if (!file)
+		return false;
+	fread(content, 1, sizeof(content) - 1, file);
+	fclose(file);
+	if (!strstr(content, "h:mm AP"))
+		return false;
+
+	const uint32_t gestures[] = { BTN_LEFT, BTN_MIDDLE };
+	for (size_t i = 0; i < sizeof(gestures) / sizeof(gestures[0]); i++) {
+		dock_press(s, pointer, x, y, gestures[i]);
+		struct wlr_xdg_popup *popup = NULL;
+		for (int n = 0; n < 400 && !popup; n++) {
+			if (!pump(client, s)) return false;
+			popup = dock_popup_at(s, x, inside);
+		}
+		emit_button(s, pointer, gestures[i], WL_POINTER_BUTTON_STATE_RELEASED, 232);
+		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface)
+			return false;
+		struct wlr_box geometry = popup->current.geometry;
+		if (geometry.x < 0 || geometry.x + geometry.width > m->area.w ||
+		    (bottom ? geometry.y != -geometry.height : geometry.y != 34))
+			return false;
+		if (i == 0) {
+			uint32_t seq = popup->base->surface->current.seq;
+			dock_key(keyboard, KEY_ENTER);
+			if (!dock_redrawn(s, client, popup, x, inside, seq)) return false;
+			dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 233);
+		} else {
+			const uint32_t keys[] = { KEY_U, KEY_T, KEY_C, KEY_TAB, KEY_TAB, KEY_ENTER };
+			for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+				dock_key(keyboard, keys[k]);
+				for (int n = 0; n < 30; n++)
+					if (!pump(client, s)) return false;
+			}
+			for (int n = 0; n < 400 && access(zone, F_OK) != 0; n++)
+				if (!pump(client, s)) return false;
+			if (access(zone, F_OK) != 0) return false;
+			dock_key(keyboard, KEY_ESC);
+		}
+		if (!dock_wait_dismissal(s, client))
+			return false;
+	}
+
+	file = fopen(layout, "w");
+	if (!file)
+		return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.clock\"",
+		bottom ? "bottom" : "top");
+	for (int i = 0; i < 18; i++)
+		fputs(",\"app:fixture.desktop\"", file);
+	fputs("]}}", file);
+	if (fclose(file) != 0)
+		return false;
+	struct tp_monitor *narrow = bottom ? m : other;
+	for (int i = 0; i < 650; i++)
+		if (!pump(client, s)) return false;
+	int px, py;
+	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || s->layer_popup != popup)
+		return false;
+	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_TAB };
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		uint32_t seq = popup->base->surface->current.seq;
+		dock_key(keyboard, keys[i]);
+		if (!dock_redrawn(s, client, popup, px, py, seq))
+			return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2852,6 +2975,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	fputs("[Desktop Entry]\nType=Application\nName=P\nExec=/usr/bin/true\n", entry);
 	if (fclose(entry) != 0)
 		goto cleanup;
+	if (getenv("TAM_DOCK_TEST_TIMEZONE") && !dock_clock_cache(runtime))
+		goto cleanup;
 	for (int bottom = 0; bottom < 2; bottom++) {
 		struct tp_monitor *m = bottom ? narrow : primary;
 		if (!dock_layout(layout, bottom))
@@ -2864,6 +2989,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			setenv("HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("XDG_CONFIG_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("XDG_DATA_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			setenv("XDG_CACHE_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			setenv("TAMLINUX_CLOCK_OFFLINE", "1", 1);
 			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
 			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
 			if (getenv("TAM_DOCK_VERSION_PROOF")) {
@@ -3037,12 +3164,20 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			fprintf(stderr, "headless: dock version proof failed on %s edge\n", bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (getenv("TAM_DOCK_TEST_TIMEZONE") &&
+		    !dock_clock_trial(s, &client, pointer, keyboard, m,
+			bottom ? primary : narrow, layout, bottom)) {
+			fprintf(stderr, "headless: dock clock proof failed on %s edge\n", bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		kill(child, SIGTERM);
 		waitpid(child, NULL, 0);
 		child = -1;
 		for (int i = 0; i < 200 && m->area.h != m->usable.h; i++)
 			if (!pump(&client, s)) goto cleanup;
 	}
+	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
+		puts("headless: dock clock gestures and Overflow on both edges");
 	puts("headless: Go and Overflow take input and return focus on both edges");
 	if (preview)
 		puts("headless: dock shortcut routes take input on both edges");
