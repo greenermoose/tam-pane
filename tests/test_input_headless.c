@@ -2397,6 +2397,233 @@ static bool dock_legacy_select_trial(struct tp_server *s, struct test_client *cl
 	return true;
 }
 
+static bool dock_write_file(const char *path, const char *text)
+{
+	FILE *file = fopen(path, "w");
+	if (!file)
+		return false;
+	fputs(text, file);
+	return fclose(file) == 0;
+}
+
+static uint64_t dock_bar_pixels(struct tp_server *s, struct tp_monitor *m, int y)
+{
+	struct wlr_surface *surface = NULL;
+	tp_client_at(s, m->area.x + 20, y, &surface, NULL, NULL);
+	if (!surface || !tp_layer_from_surface(surface) || !surface->buffer)
+		return 0;
+	struct wlr_buffer *buffer = surface->buffer->source;
+	void *pixels;
+	uint32_t format;
+	size_t stride;
+	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
+	    WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
+		return 0;
+	uint64_t hash = 1;
+	for (int row = 0; row < buffer->height; row++) {
+		const uint32_t *line = (const uint32_t *)((char *)pixels + stride * row);
+		for (int col = 0; col < buffer->width; col++)
+			hash = (hash ^ line[col]) * UINT64_C(1099511628211);
+	}
+	wlr_buffer_end_data_ptr_access(buffer);
+	return hash;
+}
+
+static bool dock_wait_pixels(struct tp_server *s, struct test_client *client,
+	struct tp_monitor *m, int y, uint64_t previous, bool same)
+{
+	for (int i = 0; i < 900; i++) {
+		if (!pump(client, s))
+			return false;
+		uint64_t pixels = dock_bar_pixels(s, m, y);
+		if (pixels && ((pixels == previous) == same))
+			return true;
+	}
+	return false;
+}
+
+static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_monitor *other, const char *layout, bool bottom)
+{
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char settings[PATH_MAX], dnd[PATH_MAX], unavailable[PATH_MAX], invalid[PATH_MAX];
+	snprintf(settings, sizeof(settings), "%s/tamlinux", runtime);
+	if (mkdir(settings, 0700) < 0 && errno != EEXIST)
+		return false;
+	snprintf(settings, sizeof(settings), "%s/tamlinux/shell", runtime);
+	if (mkdir(settings, 0700) < 0 && errno != EEXIST)
+		return false;
+	snprintf(settings, sizeof(settings), "%s/tamlinux/shell/settings.json", runtime);
+	snprintf(dnd, sizeof(dnd), "%s/dock-dnd", runtime);
+	snprintf(invalid, sizeof(invalid), "%s/dock-tags-invalid", runtime);
+	snprintf(unavailable, sizeof(unavailable), "%s/dock-dnd-unavailable", runtime);
+	unlink(dnd);
+	unlink(unavailable);
+	const int x = m->area.x + 20;
+	const int y = m->area.y + (bottom ? m->area.h - 15 : 15);
+	const int outside = m->area.y + m->area.h / 2;
+	const tp_tags_t other_view = tp_tagview_current(&other->view);
+	const tp_tags_t old_view = tp_tagview_current(&m->view);
+	unsigned tag = old_view == tp_tag_mask(1) ? 2 : 1;
+	char config[160];
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.workspaces\"]}}",
+		bottom ? "bottom" : "top");
+	if (!dock_write_file(layout, config))
+		return false;
+	for (int i = 0; i < 900 && tp_tagview_current(&m->view) != tp_tag_mask(tag); i++) {
+		if (i % 40 == 0) {
+			if (s->layer_popup)
+				dock_key(keyboard, KEY_ESC);
+			dock_press(s, pointer, x + (tag == 2 ? 34 : 0), y, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+		}
+		if (!pump(client, s))
+			return false;
+	}
+	if (tp_tagview_current(&m->view) != tp_tag_mask(tag) ||
+	    tp_tagview_current(&other->view) != other_view || s->layer_popup) {
+		fprintf(stderr, "dock workspace: tag %u on %s expected (masks %u and %u, popup %d)\n",
+			tag, m->output->name, tp_tagview_current(&m->view),
+			tp_tagview_current(&other->view), s->layer_popup != NULL);
+		return false;
+	}
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 203);
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s)) return false;
+	uint64_t selected = dock_bar_pixels(s, m, y);
+	tp_tagview_show(&m->view, old_view);
+	tp_arrange(m);
+	tp_focus_refresh(s);
+	if (!selected || !dock_wait_pixels(s, client, m, y, selected, false)) {
+		fputs("dock workspace: restoring the original tag did not redraw the bar\n", stderr);
+		return false;
+	}
+	for (int i = 0; i < 100; i++)
+		if (!pump(client, s)) return false;
+	struct tp_client *window = tp_focused(s);
+	if (window && window->mon == m) {
+		const tp_tags_t previous_tags = window->tags;
+		uint64_t pixels = dock_bar_pixels(s, m, y);
+		tp_client_set_tags(window, previous_tags | tp_tag_mask(5));
+		bool changed = pixels && dock_wait_pixels(s, client, m, y, pixels, false);
+		tp_client_set_tags(window, previous_tags);
+		if (!changed) {
+			fputs("dock workspace: external occupancy update did not reach the bar\n", stderr);
+			return false;
+		}
+	}
+	if (!dock_write_file(invalid, ""))
+		return false;
+	for (int i = 0; i < 700; i++)
+		if (!pump(client, s)) return false;
+	dock_press(s, pointer, x + (tag == 2 ? 34 : 0), y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+	for (int i = 0; i < 60; i++)
+		if (!pump(client, s)) return false;
+	if (tp_tagview_current(&m->view) != old_view || s->layer_popup || unlink(invalid) < 0) {
+		fputs("dock workspace: invalid snapshot left a workspace enabled\n", stderr);
+		return false;
+	}
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 203);
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"layout\":{\"left\":[\"tamlinux.indicators\"]}}",
+		bottom ? "bottom" : "top");
+	if (!dock_write_file(settings, "{\"version\":1,\"entries\":{\"tamlinux.indicators\":{\"items\":[\"Dnd\"]}}}") ||
+	    !dock_write_file(layout, config))
+		return false;
+	for (int i = 0; i < 700; i++)
+		if (!pump(client, s)) return false;
+	uint64_t hidden = dock_bar_pixels(s, m, y);
+	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w - 20, y);
+	emit_motion(s, pointer, 0, 0, 204);
+	if (!hidden || !dock_wait_pixels(s, client, m, y, hidden, false)) {
+		fputs("dock indicators: entering the bar did not reveal DND\n", stderr);
+		return false;
+	}
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 205);
+	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
+		if (!pump(client, s)) return false;
+	if (access(dnd, F_OK) != 0 || s->layer_popup) {
+		fputs("dock indicators: revealed DND did not invoke its helper\n", stderr);
+		return false;
+	}
+	for (int i = 0; i < 150; i++)
+		if (!pump(client, s)) return false;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 206);
+	for (int i = 0; i < 900 && access(dnd, F_OK) == 0; i++)
+		if (!pump(client, s)) return false;
+	if (access(dnd, F_OK) == 0) {
+		fputs("dock indicators: second press did not clear DND\n", stderr);
+		return false;
+	}
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 207);
+	if (!dock_wait_pixels(s, client, m, y, hidden, true)) {
+		fputs("dock indicators: leaving the bar did not hide inactive DND\n", stderr);
+		return false;
+	}
+	if (!dock_write_file(unavailable, "") ||
+	    !dock_write_file(settings, "{\"version\":1,\"entries\":{\"tamlinux.indicators\":{"
+		"\"alwaysShow\":true,\"indicators\":[{\"id\":\"Dnd\"}]}}}") ||
+	    !dock_wait_pixels(s, client, m, y, hidden, false)) {
+		fputs("dock indicators: alwaysShow did not display DND after reload\n", stderr);
+		return false;
+	}
+	for (int i = 0; i < 150; i++)
+		if (!pump(client, s)) return false;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s)) return false;
+	bool ok = access(dnd, F_OK) != 0 && !s->layer_popup;
+	if (!ok)
+		fputs("dock indicators: unavailable DND accepted a press\n", stderr);
+	unlink(unavailable);
+	if (!ok)
+		return false;
+	/* The same inactive control remains keyboard reachable when displaced. */
+	struct tp_monitor *narrow = bottom ? m : other;
+	FILE *file = fopen(layout, "w");
+	if (!file)
+		return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"tamlinux.indicators\"",
+		bottom ? "bottom" : "top");
+	for (int i = 0; i < 12; i++)
+		fputs(",\"app:fixture.desktop\"", file);
+	fputs("],\"center\":[\"fred.clock\"]}}", file);
+	if (fclose(file) != 0)
+		return false;
+	for (int i = 0; i < 700; i++)
+		if (!pump(client, s)) return false;
+	int popup_x, popup_y;
+	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom,
+		&popup_x, &popup_y);
+	if (!popup) {
+		fputs("dock indicators: Overflow did not open\n", stderr);
+		return false;
+	}
+	uint32_t seq = popup->base->surface->current.seq;
+	dock_key(keyboard, KEY_TAB);
+	if (!dock_redrawn(s, client, popup, popup_x, popup_y, seq))
+		return false;
+	dock_key(keyboard, KEY_ENTER);
+	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
+		if (!pump(client, s)) return false;
+	ok = access(dnd, F_OK) == 0;
+	if (!ok)
+		fputs("dock indicators: Overflow did not activate DND by keyboard\n", stderr);
+	dock_key(keyboard, KEY_ESC);
+	unlink(dnd);
+	unlink(settings);
+	return ok && dock_wait_dismissal(s, client);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2624,6 +2851,13 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (getenv("TAM_DOCK_WIDGET_PROOF") &&
+		    !dock_widget_trial(s, &client, pointer, keyboard, m,
+		        bottom ? primary : narrow, layout, bottom)) {
+			fprintf(stderr, "headless: dock widget proof failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		kill(child, SIGTERM);
 		waitpid(child, NULL, 0);
 		child = -1;
@@ -2635,6 +2869,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 		puts("headless: dock shortcut routes take input on both edges");
 	if (preview && getenv("TAM_DOCK_PROMPT_PROOF"))
 		puts("headless: dock select and input return results and cancel on both edges");
+	if (getenv("TAM_DOCK_WIDGET_PROOF"))
+		puts("headless: workspaces and indicator hover on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {

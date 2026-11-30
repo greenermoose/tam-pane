@@ -1,0 +1,30 @@
+W60 DOCK WIDGET SEAT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W59
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-dock"
+  Fred: "Preserve hover reveal"
+  Fred: "Plan approved. Proceed."
+
+DONE
+
+  - Extended the dock seat fixture to switch tags from the bar without
+    changing the other output. It covers outside tag and occupancy
+    changes, a malformed snapshot, DND hover, settings reload, an
+    unavailable helper, and keyboard activation through Overflow.
+  - The dock suite passed with the extended fixture on both edges.
+    The fixture uses isolated helper state and keeps pane at 0.4.8.
+
+FAILED
+
+  - The first fixture left a client on an inactive tag. Restoring the
+    original tag before the next trial fixed the focus check.
+
+HANDOFF
+
+  Tam-dock can use the same fixture as further widgets arrive.
