@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-29, with W60
+Updated: 2026-11-29, with W61
 
 
 STATE
@@ -15,7 +15,9 @@ STATE
   W58 adds real dock shortcut input and transparent-layer dismissal.
   W59 extends the fixture to select and input results and cancellation.
   W60 exercises output-bound workspace clicks and indicator hover and
-  Overflow with tam-dock 0.2.1.
+  Overflow with tam-dock 0.2.1. W61 fixes the test_nested_pointer flake:
+  the test now round-trips the nested client before clicking, so the
+  click can no longer overtake the commits that map the bars.
 
   Version 0.4.7 on dev (W55): nested Wayland pointers use each host
   viewport's logical dimensions. The nested input test covers top
@@ -274,6 +276,11 @@ WATCH OUT
     Tamlinux." Keep his checks brief and record the exact build he ran
     (its SHA-256).
   - Every code change bumps VERSION in the same commit.
+  - In a nested test, input from the host and requests from the client
+    reach the nested compositor on different sockets, in no fixed order.
+    Round-trip the client (client_roundtrip) before clicking a surface it
+    just configured; a configure does not mean the surface is mapped
+    (W61).
   - Never link with -rdynamic or export lua_* symbols (libinput loads
     liblua 5.4 at runtime); make test enforces nm -D build/tam-pane.
   - Never toggle anything on Fred's active monitor; the nested window is

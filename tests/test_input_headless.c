@@ -1722,6 +1722,27 @@ static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener test_si_listene
 	.inactive = test_si_inactive,
 };
 
+static void sync_done(void *data, struct wl_callback *cb, uint32_t time) {
+	(void)time;
+	*(bool *)data = true;
+	wl_callback_destroy(cb);
+}
+
+static const struct wl_callback_listener sync_listener = { .done = sync_done };
+
+/* Wait until the compositor has handled every request the client sent so
+ * far. Input from the host reaches the nested compositor on another socket,
+ * so without this a click can overtake the commits that map the bars. */
+static bool client_roundtrip(struct test_client *client, struct tp_server *host) {
+	bool done = false;
+	struct wl_callback *cb = wl_display_sync(client->display);
+	wl_callback_add_listener(cb, &sync_listener, &done);
+	for (int i = 0; i < 1000 && !done; i++)
+		if (!pump(client, host))
+			return false;
+	return done;
+}
+
 /* The parent sends real Wayland seat events to a separate nested backend.
  * Probe its scene with the same size and anchors as the dock. */
 static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
@@ -1825,7 +1846,9 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 				break;
 			window = NULL;
 		}
-		if (!window)
+		/* The bars have their configure; wait until the nested compositor
+		 * has also mapped them, before the click is sent. */
+		if (!window || !client_roundtrip(&client, host))
 			goto cleanup;
 		fprintf(stderr, "nested pointer: scale %.2f, %s, %dx%d logical\n",
 			scale, pass ? "resized" : "initial",

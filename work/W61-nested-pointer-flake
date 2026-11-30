@@ -1,0 +1,48 @@
+W61 NESTED POINTER TEST FLAKE
+
+Date: 2026-11-29
+AI harness: Claude Code 2.1.332
+AI model: Claude Opus 5.5 (claude-opus-5-5)
+Continues: W60
+
+GUIDANCE
+
+  Fred, after a libtam test run showed test_nested_pointer failing now
+  and then: "Explain why test_nested_pointer is flaky. I understand it
+  sometimes works and sometimes does not, but why?", then "Fix it
+  yourself."
+
+DONE
+
+  - Cause, from probes in a scratch copy: the test waits until its bars
+    have a configure, then clicks. The bars map only when the nested
+    tam-pane handles their first buffer commit, which travels on the
+    client's socket, while the click comes through the host on another
+    socket. When the click wins, the nested compositor hit-tests no
+    mapped layer, clears pointer focus and drops the press and release;
+    the bars map a moment later and the pointer then enters them, so the
+    failure showed the right surface and position with 0 button events.
+    It failed 8 of 20 runs at scale 1.25 (first click only) and is not
+    a compositor bug: no one can click a surface before it is mapped.
+  - Fix, test only: client_roundtrip() in tests/test_input_headless.c
+    (wl_display_sync on the nested connection) runs before each pass's
+    clicks, so the bars' commits are handled first. 0 of 40 runs failed
+    at 1.25 and 0 of 20 at 1.0; make test passes. VERSION unchanged
+    (0.4.8): no product code changed.
+
+FAILED
+
+  - First diagnosis was wrong: the probe showed the click arriving
+    before an arrange, and tp_arrange does defer to an idle callback, so
+    I blamed the deferred arrange and flushed pending arranges before
+    pointer hit tests. That fix left 14 of 30 runs failing and broke the
+    drag-coalescing checks (arrange_count during a resize grab); a probe
+    of the layers' mapped state found the real cause. The change was
+    reverted, along with an in-process test that passed with or without
+    it. Layer surfaces are placed synchronously (tp_layers_arrange on
+    map and commit); only tiling is deferred.
+
+HANDOFF
+
+  A nested test that clicks a client surface must first round-trip the
+  client connection (client_roundtrip), not only wait for configure.
