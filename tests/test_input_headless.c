@@ -2647,6 +2647,152 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	return ok && dock_wait_dismissal(s, client);
 }
 
+static void find_passive_popup(struct wlr_scene_buffer *buffer, int x, int y, void *data)
+{
+	(void)x;
+	(void)y;
+	struct wlr_scene_surface *scene = wlr_scene_surface_try_from_buffer(buffer);
+	if (!scene)
+		return;
+	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(scene->surface);
+	if (popup && !popup->seat)
+		*(struct wlr_xdg_popup **)data = popup;
+}
+
+static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y)
+{
+	struct wlr_surface *surface = NULL;
+	tp_client_at(s, x, y, &surface, NULL, NULL);
+	struct tp_layer_surface *bar = surface ? tp_layer_from_surface(surface) : NULL;
+	struct wlr_xdg_popup *popup = NULL;
+	if (bar && bar->popup_tree)
+		wlr_scene_node_for_each_buffer(&bar->popup_tree->node, find_passive_popup, &popup);
+	return popup;
+}
+
+static struct wlr_xdg_popup *wait_passive(struct tp_server *s, struct test_client *client,
+	int x, int y)
+{
+	for (int i = 0; i < 500; i++) {
+		if (!pump(client, s))
+			break;
+		struct wlr_xdg_popup *popup = dock_passive_at(s, x, y);
+		if (popup)
+			return popup;
+	}
+	return NULL;
+}
+
+static bool version_popup_fits(struct wlr_xdg_popup *popup, struct tp_monitor *m, bool bottom)
+{
+	if (!popup)
+		return false;
+	struct wlr_box box = popup->current.geometry;
+	return box.x >= 0 && box.x + box.width <= m->area.w &&
+		(bottom ? box.y == -box.height : box.y == 34) &&
+		box.height + 34 <= m->area.h &&
+		!pixman_region32_not_empty(&popup->base->surface->input_region);
+}
+
+static bool dock_version_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_monitor *narrow, const char *layout, const char *notes, bool bottom)
+{
+	char settings[PATH_MAX], config[256];
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	snprintf(settings, sizeof(settings), "%s/tamlinux", runtime);
+	if (mkdir(settings, 0700) < 0 && errno != EEXIST)
+		return false;
+	snprintf(settings, sizeof(settings), "%s/tamlinux/shell", runtime);
+	if (mkdir(settings, 0700) < 0 && errno != EEXIST)
+		return false;
+	snprintf(settings, sizeof(settings), "%s/tamlinux/shell/settings.json", runtime);
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.tamversion\"]}}",
+		bottom ? "bottom" : "top");
+	if (!dock_write_file(layout, config) || !dock_write_file(notes,
+	    "Tamlinux 0.7.8-a version notes\n\nFirst.\nSecond.\nThird.\nFourth.\nFifth.\nSixth.\n"))
+		return false;
+	int x = m->area.x + 20;
+	int y = m->area.y + (bottom ? m->area.h - 15 : 15);
+	int outside = m->area.y + m->area.h / 2;
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 219);
+	for (int i = 0; i < 650; i++)
+		if (!pump(client, s)) return false;
+	uint64_t before = dock_bar_pixels(s, m, y);
+	if (!before || !dock_write_file(settings,
+	    "{\"version\":1,\"entries\":{\"fred.tamversion\":{\"milestoneVersion\":\"0.7.8\"}}}") ||
+	    !dock_wait_pixels(s, client, m, y, before, false))
+		return false;
+	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 220);
+	struct wlr_xdg_popup *popup = wait_passive(s, client, x, y);
+	if (!version_popup_fits(popup, m, bottom) || s->layer_popup ||
+	    client->keyboard_focus != client->windows[0].surface) {
+		struct wlr_box box = popup ? popup->current.geometry : (struct wlr_box){0};
+		fprintf(stderr, "dock version: hover popup %d at %d,%d %dx%d, grab %d, focus %d\n",
+			popup != NULL, box.x, box.y, box.width, box.height, s->layer_popup != NULL,
+			client->keyboard_focus == client->windows[0].surface);
+		return false;
+	}
+	int hover_height = popup->current.geometry.height;
+	dock_press(s, pointer, x, y, BTN_RIGHT);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 221);
+	for (int i = 0; i < 40; i++)
+		if (!pump(client, s)) return false;
+	if (dock_passive_at(s, x, y) || s->layer_popup)
+		return false;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 222);
+	popup = wait_passive(s, client, x, y);
+	if (!version_popup_fits(popup, m, bottom) || s->layer_popup ||
+	    popup->current.geometry.height <= hover_height ||
+	    client->keyboard_focus != client->windows[0].surface) {
+		fputs("dock version: click did not show passive version notes\n", stderr);
+		return false;
+	}
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 223);
+	for (int i = 0; i < 150 && dock_passive_at(s, x, y); i++)
+		if (!pump(client, s)) return false;
+	if (dock_passive_at(s, x, y))
+		return false;
+
+	/* Reload while the hint is open and push the widget into Overflow. */
+	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 224);
+	if (!wait_passive(s, client, x, y))
+		return false;
+	FILE *file = fopen(layout, "w");
+	if (!file)
+		return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.tamversion\"",
+		bottom ? "bottom" : "top");
+	for (int i = 0; i < 12; i++)
+		fputs(",\"app:fixture.desktop\"", file);
+	fputs("],\"center\":[\"fred.clock\"]}}", file);
+	if (fclose(file) != 0)
+		return false;
+	for (int i = 0; i < 700; i++)
+		if (!pump(client, s)) return false;
+	if (dock_passive_at(s, x, y))
+		return false;
+	int px, py;
+	popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || s->layer_popup != popup)
+		return false;
+	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_ENTER };
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		uint32_t seq = popup->base->surface->current.seq;
+		dock_key(keyboard, keys[i]);
+		if (!dock_redrawn(s, client, popup, px, py, seq))
+			return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2684,7 +2830,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 		    !tp_lua_load_file(s->lua, preview, true, &s->settings, &s->settings))
 			goto cleanup;
 	}
-	char layout[PATH_MAX], hidden[PATH_MAX];
+	char layout[PATH_MAX], hidden[PATH_MAX], version_notes[PATH_MAX];
+	snprintf(version_notes, sizeof(version_notes), "%s/dock-version-notes", runtime);
 	snprintf(layout, sizeof(layout), "%s/dock-layout.json", runtime);
 	const char *dirs[] = {".local", ".local/state", ".local/state/tamlinux",
 		".local/state/tamlinux/toggles"};
@@ -2719,6 +2866,10 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			setenv("XDG_DATA_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
 			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
+			if (getenv("TAM_DOCK_VERSION_PROOF")) {
+				setenv("TAMLINUX_VERSION", "0.7.8-a", 1);
+				setenv("TAMLINUX_VERSION_NOTES", version_notes, 1);
+			}
 			unsetenv("TAMLINUX_OUTPUT");
 			if (preview)
 				execl(dock, dock, "--menu", menu, "--menu-control", (char *)NULL);
@@ -2881,6 +3032,11 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (getenv("TAM_DOCK_VERSION_PROOF") &&
+		    !dock_version_trial(s, &client, pointer, keyboard, m, narrow, layout, version_notes, bottom)) {
+			fprintf(stderr, "headless: dock version proof failed on %s edge\n", bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		kill(child, SIGTERM);
 		waitpid(child, NULL, 0);
 		child = -1;
@@ -2894,6 +3050,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 		puts("headless: dock select and input return results and cancel on both edges");
 	if (getenv("TAM_DOCK_WIDGET_PROOF"))
 		puts("headless: workspaces and indicator hover on both edges");
+	if (getenv("TAM_DOCK_VERSION_PROOF"))
+		puts("headless: dock version hover, notes and Overflow on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {

@@ -1,0 +1,23 @@
+W62 DOCK VERSION SEAT PROOF
+
+Date: 2026-11-29
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W60
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Extended the dock seat fixture to exercise the live milestone
+    override, passive hover and notes, and Overflow keyboard actions.
+  - The test checks inward placement and an empty input region.
+    The fixture passed on both bar edges, including 1.25x, with dock
+    0.2.2. Pane stays at 0.4.8.
+
+HANDOFF
+
+  Extend the dock fixture as further widgets arrive.

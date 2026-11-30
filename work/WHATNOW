@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-29, with W61
+Updated: 2026-11-29, with W62
 
 
 STATE
@@ -14,6 +14,7 @@ STATE
   to dock Overflow, keyboard traversal and live output widening.
   W58 adds real dock shortcut input and transparent-layer dismissal.
   W59 extends the fixture to select and input results and cancellation.
+  W62 checks passive version tooltips and keyboard notes in Overflow.
   W60 exercises output-bound workspace clicks and indicator hover and
   Overflow with tam-dock 0.2.1. W61 fixes the test_nested_pointer flake:
   the test now round-trips the nested client before clicking, so the
