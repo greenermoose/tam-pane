@@ -1,0 +1,22 @@
+W64 DOCK WEATHER SEAT FIXTURE
+
+Date: 2026-11-30
+AI harness: codex 0.172.0
+AI model: gpt-6.2-sol
+Continues: W63
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-dock"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Add fixture-driven weather input checks to the dock seat harness.
+    The trial exercises passive hover, all three mouse buttons, the
+    keyboard location editor, dismissal, focus return, and Overflow.
+  - Passed on both edges in the tam-dock 0.2.5 make test run.
+
+HANDOFF
+
+  This is a test change. The compositor stays at 0.4.10.

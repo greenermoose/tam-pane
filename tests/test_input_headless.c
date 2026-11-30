@@ -2916,6 +2916,125 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }
 
+static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
+{
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char config[256], notice[PATH_MAX];
+	snprintf(notice, sizeof(notice), "%s/dock-weather-notice", runtime);
+	unlink(notice);
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"centerAnchor\":\"fred.weather\","
+		"\"layout\":{\"center\":[\"fred.weather\"]}}", bottom ? "bottom" : "top");
+	if (!dock_write_file(layout, config))
+		return false;
+	int x = m->area.x + m->area.w / 2;
+	int outside = m->area.y + m->area.h / 2;
+	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
+	int inside = y + (bottom ? -28 : 28);
+	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	emit_motion(s, pointer, 0, 0, 240);
+	for (int i = 0; i < 650; i++)
+		if (!pump(client, s)) return false;
+	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 241);
+	if (!version_popup_fits(wait_passive(s, client, x, y), m, bottom) || s->layer_popup ||
+	    client->keyboard_focus != client->windows[0].surface) {
+		fputs("dock weather: passive hover or focus failed\n", stderr);
+		return false;
+	}
+
+	dock_press(s, pointer, x, y, BTN_MIDDLE);
+	emit_button(s, pointer, BTN_MIDDLE, WL_POINTER_BUTTON_STATE_RELEASED, 242);
+	if (!pump(client, s) || s->layer_popup || access(notice, F_OK) == 0)
+		return false;
+	dock_press(s, pointer, x, y, BTN_RIGHT);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 243);
+	for (int i = 0; i < 400 && access(notice, F_OK) != 0; i++)
+		if (!pump(client, s)) return false;
+	FILE *file = fopen(notice, "r");
+	char headline[128];
+	if (!file) {
+		fputs("dock weather: right-click did not notify\n", stderr);
+		return false;
+	}
+	bool correct = fgets(headline, sizeof(headline), file) &&
+		strcmp(headline, "Fixture City, Maine 50°F\n") == 0;
+	fclose(file);
+	if (!correct || s->layer_popup) {
+		fputs("dock weather: unexpected notification or popup\n", stderr);
+		return false;
+	}
+
+	for (int trial = 0; trial < 2; trial++) {
+		struct wlr_xdg_popup *popup = NULL;
+		dock_press(s, pointer, x, y, BTN_LEFT);
+		for (int i = 0; i < 400 && !popup; i++) {
+			if (!pump(client, s)) return false;
+			popup = dock_popup_at(s, x, inside);
+		}
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 244);
+		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface) {
+			fprintf(stderr, "dock weather: forecast popup not focused (%d)\n", popup != NULL);
+			return false;
+		}
+		struct wlr_box bounds = popup->current.geometry;
+		if (bounds.x < 0 || bounds.x + bounds.width > m->area.w ||
+		    (bottom ? bounds.y != -bounds.height : bounds.y != 34)) {
+			fprintf(stderr, "dock weather: forecast bounds %d,%d %dx%d\n",
+				bounds.x, bounds.y, bounds.width, bounds.height);
+			return false;
+		}
+		if (trial == 0) {
+			uint32_t seq = popup->base->surface->current.seq;
+			dock_key(keyboard, KEY_ENTER); /* Open the location editor. */
+			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
+				fputs("dock weather: location editor did not open\n", stderr);
+				return false;
+			}
+			seq = popup->base->surface->current.seq;
+			dock_key(keyboard, KEY_ESC); /* Cancel the location editor. */
+			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
+				fputs("dock weather: location editor did not dismiss\n", stderr);
+				return false;
+			}
+			dock_key(keyboard, KEY_ESC);
+		} else {
+			dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 245);
+		}
+		if (!dock_wait_dismissal(s, client)) {
+			fprintf(stderr, "dock weather: dismissal %d did not return focus\n", trial);
+			return false;
+		}
+	}
+
+	file = fopen(layout, "w");
+	if (!file) return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.weather\"", bottom ? "bottom" : "top");
+	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
+	fputs("]}}", file);
+	if (fclose(file) != 0) return false;
+	for (int i = 0; i < 650; i++)
+		if (!pump(client, s)) return false;
+	int px, py;
+	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || popup != s->layer_popup) {
+		fputs("dock weather: Overflow did not open\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_TAB);
+	uint32_t seq = popup->base->surface->current.seq;
+	dock_key(keyboard, KEY_ENTER);
+	if (!dock_redrawn(s, client, popup, px, py, seq)) {
+		fputs("dock weather: forecast did not open from Overflow\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	return dock_wait_dismissal(s, client);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2951,6 +3070,17 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				(int)(slash - dock), dock, getenv("PATH")) >= (int)sizeof(path) ||
 		    setenv("PATH", path, 1) != 0 ||
 		    !tp_lua_load_file(s->lua, preview, true, &s->settings, &s->settings))
+			goto cleanup;
+	}
+	const char *weather_fixture = getenv("TAM_DOCK_WEATHER_FIXTURE");
+	if (weather_fixture) {
+		pid_t seed = fork();
+		if (seed == 0) {
+			execl(weather_fixture, weather_fixture, runtime, (char *)NULL);
+			_exit(127);
+		}
+		int status;
+		if (seed < 0 || waitpid(seed, &status, 0) != seed || !WIFEXITED(status) || WEXITSTATUS(status))
 			goto cleanup;
 	}
 	char layout[PATH_MAX], hidden[PATH_MAX], version_notes[PATH_MAX];
@@ -2991,6 +3121,12 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			setenv("XDG_DATA_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("XDG_CACHE_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			setenv("TAMLINUX_CLOCK_OFFLINE", "1", 1);
+			setenv("TAMLINUX_WEATHER_OFFLINE", "1", 1);
+			const char *weather_bin = getenv("TAM_DOCK_WEATHER_BIN");
+			if (weather_fixture && weather_bin) {
+				setenv("TAMLINUX_BIN", weather_bin, 1);
+				setenv("XDG_STATE_HOME", getenv("XDG_RUNTIME_DIR"), 1);
+			}
 			setenv("TAMLINUX_BAR_EXCLUSIVE", "1", 1);
 			setenv("TAMLINUX_BAR_LAYOUT", layout, 1);
 			if (getenv("TAM_DOCK_VERSION_PROOF")) {
@@ -3170,6 +3306,11 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			fprintf(stderr, "headless: dock clock proof failed on %s edge\n", bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (weather_fixture && !dock_weather_trial(s, &client, pointer, keyboard, m,
+		    narrow, bottom ? primary : narrow, layout, bottom)) {
+			fprintf(stderr, "headless: dock weather proof failed on %s edge\n", bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		kill(child, SIGTERM);
 		waitpid(child, NULL, 0);
 		child = -1;
@@ -3178,6 +3319,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	}
 	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
 		puts("headless: dock clock gestures and Overflow on both edges");
+	if (weather_fixture)
+		puts("headless: dock weather hover, gestures and Overflow on both edges");
 	puts("headless: Go and Overflow take input and return focus on both edges");
 	if (preview)
 		puts("headless: dock shortcut routes take input on both edges");
