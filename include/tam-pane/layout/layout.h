@@ -72,11 +72,22 @@ bool tp_layout_insert(struct tp_layout *l, void *item, void *near,
 					  const struct tp_layout_insert_ctx *ctx);
 bool tp_layout_remove(struct tp_layout *l, void *item);
 
-/* Move `item` next to `target`, splitting target's tile by the same rules a
- * new window uses (ctx carries the pointer). `item` need not be in the layout
- * yet. Only dwindle splits; other layouts return false and change nothing. */
+/* Move `item` next to `target`. When both are direct siblings in dwindle,
+ * thirds of `target`'s tile perpendicular to the current split either flip
+ * the split orientation or swap the two windows; otherwise `target`'s tile
+ * is split by the same rules a new window uses (ctx carries the pointer).
+ * `item` need not be in the layout yet. Only dwindle splits; other layouts
+ * return false and change nothing. */
 bool tp_layout_drop(struct tp_layout *l, void *item, void *target,
 					const struct tp_layout_insert_ctx *ctx);
+
+/* Preview the landing rectangle for dropping `item` onto `target` at ctx's
+ * pointer coordinates with sibling `gap`. Returns false when a drop would
+ * do nothing or `target` has no laid-out box. */
+bool tp_layout_drop_preview(const struct tp_layout *l, const void *item,
+							const void *target,
+							const struct tp_layout_insert_ctx *ctx, int32_t gap,
+							struct tp_rect *out);
 
 /* Remove `item` from every layout engine in this slot. */
 void tp_layout_forget(struct tp_layout *l, void *item);

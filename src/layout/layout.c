@@ -213,9 +213,38 @@ bool tp_layout_drop(struct tp_layout *l, void *item, void *target,
 		l->kind != TP_LAYOUT_DWINDLE ||
 		!tp_dwindle_find(&l->dwindle, target))
 		return false;
+	if (ctx && tp_dwindle_drop_sibling(&l->dwindle, item, target,
+									   ctx->cursor_x, ctx->cursor_y,
+									   ctx->split_ratio))
+		return true;
 	/* Absent after a move from another monitor, so the result is ignored. */
 	tp_dwindle_remove(&l->dwindle, item);
 	return tp_layout_insert(l, item, target, ctx);
+}
+
+bool tp_layout_drop_preview(const struct tp_layout *l, const void *item,
+							const void *target,
+							const struct tp_layout_insert_ctx *ctx, int32_t gap,
+							struct tp_rect *out) {
+	if (!l || !item || !target || item == target || !ctx || !out ||
+		l->kind != TP_LAYOUT_DWINDLE)
+		return false;
+	struct tp_dwindle_node *at = tp_dwindle_find(&l->dwindle, target);
+	if (!at || at->box.w <= 0 || at->box.h <= 0)
+		return false;
+	if (tp_dwindle_drop_sibling_preview(&l->dwindle, item, target,
+										ctx->cursor_x, ctx->cursor_y,
+										ctx->split_ratio, gap, out))
+		return true;
+	bool over = tp_rect_contains(at->box, ctx->cursor_x, ctx->cursor_y);
+	struct tp_dwindle_split split =
+		(ctx->smart_split && over)
+			? tp_dwindle_smart_split(at->box, ctx->cursor_x, ctx->cursor_y,
+									 ctx->split_ratio)
+			: tp_dwindle_auto_split(&l->dwindle, at->box, over, ctx->cursor_x,
+									ctx->cursor_y, ctx->split_ratio);
+	*out = tp_dwindle_split_rect(at->box, split, gap);
+	return true;
 }
 
 void tp_layout_forget(struct tp_layout *l, void *item) {

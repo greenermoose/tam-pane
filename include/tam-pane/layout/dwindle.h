@@ -95,6 +95,29 @@ bool tp_dwindle_remove(struct tp_dwindle *t, void *item);
 /* Exchange the places of two items. Returns false unless both are present. */
 bool tp_dwindle_swap(struct tp_dwindle *t, void *a, void *b);
 
+/* Re-orient or swap two direct sibling leaves when `item` is dropped onto
+ * `target` at `(px, py)`. Uses thirds of `target`'s last laid-out box along
+ * the axis perpendicular to the current split: outer thirds flip and lock
+ * the split orientation with `item` first/second and reset the ratio to
+ * `ratio`; the middle third swaps the two siblings in place. Returns false
+ * if `item` and `target` are not direct siblings or `target` has no box. */
+bool tp_dwindle_drop_sibling(struct tp_dwindle *t, void *item, void *target,
+							 double px, double py, float ratio);
+
+/* Preview the rectangle `item` would occupy if dropped onto its direct sibling
+ * `target` at `(px, py)`. Returns false when they are not direct siblings or
+ * `target` has no laid-out box. */
+bool tp_dwindle_drop_sibling_preview(const struct tp_dwindle *t,
+									 const void *item, const void *target,
+									 double px, double py, float ratio,
+									 int32_t gap, struct tp_rect *out);
+
+/* Return the half of `box` that a newly inserted window would take under
+ * `split` with sibling `gap`. */
+struct tp_rect tp_dwindle_split_rect(struct tp_rect box,
+									 struct tp_dwindle_split split,
+									 int32_t gap);
+
 /* Resize the split affecting `item` along `dir` by `delta` pixels.
  * Positive moves the boundary in `dir`, negative moves it opposite. */
 bool tp_dwindle_resize(struct tp_dwindle *t, const void *item, enum tp_dir dir,

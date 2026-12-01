@@ -318,6 +318,79 @@ int main(void) {
 	CHECK(placed[1].w == 720 && placed[3].w == 480 && placed[5].w == 480);
 	CHECK(placed[3].h == 300 && placed[5].h == 300);
 
+	/* Three-zone sibling drop: [A] [B] and [A] / [B] on 1920x1080. */
+	tp_dwindle_clear(&t);
+	t.proportional_split = false;
+	struct tp_rect hd = {0, 0, 1920, 1080};
+	CHECK(tp_dwindle_insert(&t, ITEM(1), NULL, hsplit));
+	CHECK(tp_dwindle_insert(&t, ITEM(2), ITEM(1), hsplit));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[1], 0, 0, 960, 1080));
+	CHECK(rect_eq(placed[2], 960, 0, 960, 1080));
+
+	struct tp_rect preview = {0};
+	/* Side-by-side: top third of B -> [A] over [B] (locked). */
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 1440, 100,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, 0, 0, 1920, 540));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 1440, 100, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[1], 0, 0, 1920, 540));
+	CHECK(rect_eq(placed[2], 0, 540, 1920, 540));
+
+	/* Stacked: middle third of B -> swap to [B] over [A] (stays stacked). */
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 960, 810,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, 0, 540, 1920, 540));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 960, 810, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[2], 0, 0, 1920, 540));
+	CHECK(rect_eq(placed[1], 0, 540, 1920, 540));
+
+	/* Stacked: left third of B -> [A] [B]. */
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 200, 270,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, 0, 0, 960, 1080));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 200, 270, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[1], 0, 0, 960, 1080));
+	CHECK(rect_eq(placed[2], 960, 0, 960, 1080));
+
+	/* Side-by-side: middle third of B -> swap to [B] [A], preserving ratio. */
+	t.root->ratio = 0.7f;
+	run_layout(&t, hd, 0);
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 1600, 540,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, placed[2].x, placed[2].y, placed[2].w, placed[2].h));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 1600, 540, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(placed[2].x == 0 && placed[2].w > placed[1].w);
+
+	/* Side-by-side: bottom third of B -> [B] over [A], ratio reset to 50/50. */
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 500, 900,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, 0, 540, 1920, 540));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 500, 900, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[2], 0, 0, 1920, 540));
+	CHECK(rect_eq(placed[1], 0, 540, 1920, 540));
+
+	/* Stacked: right third of B -> [B] [A]. */
+	CHECK(tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 1600, 270,
+										  0.5f, 0, &preview));
+	CHECK(rect_eq(preview, 960, 0, 960, 1080));
+	CHECK(tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 1600, 270, 0.5f));
+	run_layout(&t, hd, 0);
+	CHECK(rect_eq(placed[2], 0, 0, 960, 1080));
+	CHECK(rect_eq(placed[1], 960, 0, 960, 1080));
+
+	/* Non-siblings return false without modifying the tree. */
+	CHECK(tp_dwindle_insert(&t, ITEM(3), ITEM(2), vsplit));
+	run_layout(&t, hd, 0);
+	CHECK(!tp_dwindle_drop_sibling(&t, ITEM(1), ITEM(2), 100, 100, 0.5f));
+	CHECK(!tp_dwindle_drop_sibling_preview(&t, ITEM(1), ITEM(2), 100, 100,
+										   0.5f, 0, &preview));
+
 	tp_dwindle_clear(&t);
 	CHECK_DONE("test_dwindle");
 }

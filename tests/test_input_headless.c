@@ -4077,11 +4077,78 @@ int main(int argc, char **argv) {
 	wlr_cursor_warp(server.cursor, &pointer.base,
 		e1.x + e1.w * 0.25, e1.y + e1.h / 2.0);
 	emit_motion(&server, &pointer, 0, 0, 118);
+	CHECK(server.grab.drop_preview != NULL);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 119);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 120);
+	CHECK(server.grab.drop_preview == NULL);
 	wl_event_loop_dispatch(server.loop, 0);
 	CHECK(c0->geom.y == d0.y && c1->geom.y == d0.y && c0->geom.x == d0.x);
 	CHECK(c1->geom.x > c0->geom.x && c2->geom.y == d2.y && c2->geom.w == d2.w);
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
+
+	/* Sibling three-zone drop + live preview: c0 and c1 are side-by-side
+	 * siblings on the top half. Drag c0 onto c1's top third -> stacked
+	 * [c0 / c1], middle third -> swapped [c1 / c0], left third -> [c0 | c1]. */
+	struct tp_rect s0 = c0->geom, s1 = c1->geom;
+	wlr_cursor_warp(server.cursor, &pointer.base, s0.x + 1.0, s0.y + 1.0);
+	emit_motion(&server, &pointer, 0, 0, 121);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 122);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 123);
+	wlr_cursor_warp(server.cursor, &pointer.base,
+		s1.x + s1.w / 2.0, s1.y + s1.h * 0.15);
+	emit_motion(&server, &pointer, 0, 0, 124);
+	CHECK(server.grab.drop_preview != NULL);
+	CHECK(server.grab.drop_preview_box.x == s0.x &&
+		server.grab.drop_preview_box.y == s0.y &&
+		server.grab.drop_preview_box.w > s0.w &&
+		server.grab.drop_preview_box.h < s0.h);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 125);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 126);
+	CHECK(server.grab.drop_preview == NULL);
+	wl_event_loop_dispatch(server.loop, 0);
+	CHECK(c0->geom.x == s0.x && c1->geom.x == s0.x);
+	CHECK(c0->geom.y == s0.y && c1->geom.y > c0->geom.y);
+	CHECK(c0->geom.w == c1->geom.w && c0->geom.w > s0.w);
+
+	/* Stacked: drag c0 onto c1's middle third -> swap [c1 / c0]. */
+	struct tp_rect st0 = c0->geom, st1 = c1->geom;
+	wlr_cursor_warp(server.cursor, &pointer.base, st0.x + 1.0, st0.y + 1.0);
+	emit_motion(&server, &pointer, 0, 0, 127);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 128);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 129);
+	wlr_cursor_warp(server.cursor, &pointer.base,
+		st1.x + st1.w * 0.5, st1.y + st1.h * 0.5);
+	emit_motion(&server, &pointer, 0, 0, 130);
+	CHECK(server.grab.drop_preview != NULL);
+	CHECK(server.grab.drop_preview_box.x == st1.x &&
+		server.grab.drop_preview_box.y == st1.y &&
+		server.grab.drop_preview_box.w == st1.w &&
+		server.grab.drop_preview_box.h == st1.h);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 131);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 132);
+	wl_event_loop_dispatch(server.loop, 0);
+	CHECK(c1->geom.y == st0.y && c0->geom.y == st1.y);
+
+	/* Stacked: drag c0 onto c1's left third -> back to [c0 | c1]. */
+	wlr_cursor_warp(server.cursor, &pointer.base,
+		c0->geom.x + 1.0, c0->geom.y + 1.0);
+	emit_motion(&server, &pointer, 0, 0, 133);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 134);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 135);
+	wlr_cursor_warp(server.cursor, &pointer.base,
+		c1->geom.x + c1->geom.w * 0.15, c1->geom.y + c1->geom.h * 0.5);
+	emit_motion(&server, &pointer, 0, 0, 136);
+	CHECK(server.grab.drop_preview != NULL);
+	CHECK(server.grab.drop_preview_box.x == s0.x &&
+		server.grab.drop_preview_box.y == s0.y &&
+		server.grab.drop_preview_box.w == s0.w &&
+		server.grab.drop_preview_box.h == s0.h);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 137);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 138);
+	wl_event_loop_dispatch(server.loop, 0);
+	CHECK(c0->geom.x == s0.x && c0->geom.y == s0.y && c0->geom.w == s0.w);
+	CHECK(c1->geom.x == s1.x && c1->geom.y == s1.y && c1->geom.w == s1.w);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 

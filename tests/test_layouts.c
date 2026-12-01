@@ -360,6 +360,38 @@ static void test_layout_drop(void) {
 	/* Only dwindle splits; other layouts are left alone. */
 	CHECK(tp_layout_set_kind(&l, TP_LAYOUT_MASTER));
 	CHECK(!tp_layout_drop(&l, d, b, &ctx));
+	struct tp_rect preview = {0};
+	CHECK(!tp_layout_drop_preview(&l, d, b, &ctx, 0, &preview));
+
+	/* Two-window sibling three-zone drop & preview through tp_layout_drop. */
+	tp_layout_clear(&l);
+	CHECK(tp_layout_set_kind(&l, TP_LAYOUT_DWINDLE));
+	ctx.cursor_x = 1500, ctx.cursor_y = 500;
+	CHECK(tp_layout_insert(&l, a, NULL, &ctx));
+	CHECK(tp_layout_insert(&l, b, a, &ctx));
+	relayout(&l, &col);
+	CHECK(box_is(&col, a, 0, 0, 960, 1080));
+	CHECK(box_is(&col, b, 960, 0, 960, 1080));
+
+	/* Top third of B -> [A] / [B]. */
+	ctx.cursor_x = 1440, ctx.cursor_y = 100;
+	CHECK(tp_layout_drop_preview(&l, a, b, &ctx, 0, &preview));
+	CHECK(preview.x == 0 && preview.y == 0 && preview.w == 1920 &&
+		  preview.h == 540);
+	CHECK(tp_layout_drop(&l, a, b, &ctx));
+	relayout(&l, &col);
+	CHECK(box_is(&col, a, 0, 0, 1920, 540));
+	CHECK(box_is(&col, b, 0, 540, 1920, 540));
+
+	/* Right third of B -> [B] [A]. */
+	ctx.cursor_x = 1600, ctx.cursor_y = 800;
+	CHECK(tp_layout_drop_preview(&l, a, b, &ctx, 0, &preview));
+	CHECK(preview.x == 960 && preview.y == 0 && preview.w == 960 &&
+		  preview.h == 1080);
+	CHECK(tp_layout_drop(&l, a, b, &ctx));
+	relayout(&l, &col);
+	CHECK(box_is(&col, b, 0, 0, 960, 1080));
+	CHECK(box_is(&col, a, 960, 0, 960, 1080));
 
 	tp_layout_clear(&l);
 }

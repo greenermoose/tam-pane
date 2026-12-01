@@ -271,6 +271,53 @@ bool tp_dwindle_remove(struct tp_dwindle *t, void *item) {
 	return true;
 }
 
+static void split_box(struct tp_rect box, bool split_h, float ratio,
+					  int32_t gap, struct tp_rect *first_out,
+					  struct tp_rect *second_out) {
+	struct tp_rect a = box, b = box;
+	int32_t g_in = gap < 0 ? 0 : gap;
+	int32_t span = split_h ? box.w : box.h;
+	int32_t g = span > 2 * g_in ? g_in : 0;
+	int32_t first = (int32_t)((float)(span - g) * clamp_ratio(ratio) + 0.5f);
+	if (first < 1)
+		first = 1;
+	int32_t second = span - g - first;
+	if (second < 1)
+		second = 1;
+	if (split_h) {
+		a.w = first;
+		b.x = box.x + first + g;
+		b.w = second;
+	} else {
+		a.h = first;
+		b.y = box.y + first + g;
+		b.h = second;
+	}
+	*first_out = a;
+	*second_out = b;
+}
+
+enum sibling_drop_zone {
+	SIBLING_DROP_BEFORE,
+	SIBLING_DROP_SWAP,
+	SIBLING_DROP_AFTER,
+};
+
+static enum sibling_drop_zone sibling_drop_zone(const struct tp_dwindle_node *p,
+												struct tp_rect box, double px,
+												double py) {
+	double pos = p->split_h ? py : px;
+	double start = p->split_h ? (double)box.y : (double)box.x;
+	double span = p->split_h ? (double)box.h : (double)box.w;
+	double z1 = start + span / 3.0;
+	double z2 = start + 2.0 * span / 3.0;
+	if (pos < z1)
+		return SIBLING_DROP_BEFORE;
+	if (pos >= z2)
+		return SIBLING_DROP_AFTER;
+	return SIBLING_DROP_SWAP;
+}
+
 bool tp_dwindle_swap(struct tp_dwindle *t, void *a, void *b) {
 	struct tp_dwindle_node *na = find(t->root, a), *nb = find(t->root, b);
 	if (!na || !nb)
@@ -278,6 +325,84 @@ bool tp_dwindle_swap(struct tp_dwindle *t, void *a, void *b) {
 	na->item = b;
 	nb->item = a;
 	return true;
+}
+
+bool tp_dwindle_drop_sibling(struct tp_dwindle *t, void *item, void *target,
+							 double px, double py, float ratio) {
+	if (!t || !item || !target || item == target)
+		return false;
+	struct tp_dwindle_node *na = find(t->root, item);
+	struct tp_dwindle_node *nb = find(t->root, target);
+	if (!na || !nb || !na->parent || na->parent != nb->parent)
+		return false;
+
+	struct tp_rect box = nb->box;
+	if (box.w <= 0 || box.h <= 0)
+		return false;
+
+	struct tp_dwindle_node *p = na->parent;
+	switch (sibling_drop_zone(p, box, px, py)) {
+	case SIBLING_DROP_BEFORE:
+		p->split_h = !p->split_h;
+		p->locked = true;
+		p->ratio = clamp_ratio(ratio);
+		p->child[0] = na;
+		p->child[1] = nb;
+		break;
+	case SIBLING_DROP_AFTER:
+		p->split_h = !p->split_h;
+		p->locked = true;
+		p->ratio = clamp_ratio(ratio);
+		p->child[0] = nb;
+		p->child[1] = na;
+		break;
+	case SIBLING_DROP_SWAP: {
+		struct tp_dwindle_node *tmp = p->child[0];
+		p->child[0] = p->child[1];
+		p->child[1] = tmp;
+		break;
+	}
+	}
+	return true;
+}
+
+bool tp_dwindle_drop_sibling_preview(const struct tp_dwindle *t,
+									 const void *item, const void *target,
+									 double px, double py, float ratio,
+									 int32_t gap, struct tp_rect *out) {
+	if (!t || !item || !target || item == target || !out)
+		return false;
+	struct tp_dwindle_node *na = find(t->root, item);
+	struct tp_dwindle_node *nb = find(t->root, target);
+	if (!na || !nb || !na->parent || na->parent != nb->parent)
+		return false;
+
+	struct tp_rect box = nb->box;
+	if (box.w <= 0 || box.h <= 0)
+		return false;
+
+	struct tp_dwindle_node *p = na->parent;
+	struct tp_rect parent_box = p->box;
+	if (parent_box.w <= 0 || parent_box.h <= 0)
+		return false;
+
+	enum sibling_drop_zone zone = sibling_drop_zone(p, box, px, py);
+	if (zone == SIBLING_DROP_SWAP) {
+		*out = box;
+		return true;
+	}
+	struct tp_rect a, b;
+	split_box(parent_box, !p->split_h, ratio, gap, &a, &b);
+	*out = zone == SIBLING_DROP_BEFORE ? a : b;
+	return true;
+}
+
+struct tp_rect tp_dwindle_split_rect(struct tp_rect box,
+									 struct tp_dwindle_split split,
+									 int32_t gap) {
+	struct tp_rect a, b;
+	split_box(box, split.split_h, split.ratio, gap, &a, &b);
+	return split.before ? a : b;
 }
 
 bool tp_dwindle_resize(struct tp_dwindle *t, const void *item, enum tp_dir dir,
@@ -538,24 +663,8 @@ static void layout_node(struct tp_dwindle *t, struct tp_dwindle_node *n,
 	if (!n->locked)
 		n->split_h = (float)box.w > (float)box.h * t->width_bias;
 
-	struct tp_rect a = box, b = box;
-	int32_t span = n->split_h ? box.w : box.h;
-	int32_t g = span > 2 * gap ? gap : 0;
-	int32_t first = (int32_t)((float)(span - g) * n->ratio + 0.5f);
-	if (first < 1)
-		first = 1;
-	int32_t second = span - g - first;
-	if (second < 1)
-		second = 1;
-	if (n->split_h) {
-		a.w = first;
-		b.x = box.x + first + g;
-		b.w = second;
-	} else {
-		a.h = first;
-		b.y = box.y + first + g;
-		b.h = second;
-	}
+	struct tp_rect a, b;
+	split_box(box, n->split_h, n->ratio, gap, &a, &b);
 	layout_node(t, n->child[0], a, gap, place, data);
 	layout_node(t, n->child[1], b, gap, place, data);
 }

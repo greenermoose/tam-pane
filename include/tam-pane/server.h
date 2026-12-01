@@ -86,6 +86,8 @@ struct tp_pointer_grab {
 	uint32_t edges;
 	bool tiled;
 	struct wlr_scene_tree *move_outline;
+	struct wlr_scene_tree *drop_preview;
+	struct tp_rect drop_preview_box;
 	struct tp_layout_drag drag;
 };
 

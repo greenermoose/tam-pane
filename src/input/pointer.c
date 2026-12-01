@@ -61,6 +61,8 @@ void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
 	wlr_seat_pointer_notify_motion(s->seat, time_msec, sx, sy);
 }
 
+static void update_drop_preview(struct tp_server *s);
+
 void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 	if (s->grab.mode == TP_GRAB_NONE)
 		return;
@@ -68,6 +70,8 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 		return;
 	if (s->grab.move_outline)
 		wlr_scene_node_destroy(&s->grab.move_outline->node);
+	if (s->grab.drop_preview)
+		wlr_scene_node_destroy(&s->grab.drop_preview->node);
 	s->grab = (struct tp_pointer_grab){0};
 	if (s->cursor && s->cursor_mgr) {
 		s->cursor_shape_name = "default";
@@ -95,6 +99,7 @@ static void update_grab(struct tp_server *s) {
 				wlr_scene_node_set_position(&g->move_outline->node,
 											g->start_geom.x + (int32_t)dx,
 											g->start_geom.y + (int32_t)dy);
+			update_drop_preview(s);
 			return;
 		}
 		c->float_geom.x = g->start_geom.x + (int32_t)dx;
@@ -263,6 +268,87 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 			return c;
 	}
 	return NULL;
+}
+
+static struct wlr_scene_tree *drop_preview_tree(struct tp_server *s,
+												struct tp_rect box) {
+	struct wlr_scene_tree *tree =
+		wlr_scene_tree_create(s->layer[TP_LAYER_OVERLAY]);
+	if (!tree)
+		return NULL;
+	const float fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};
+	const float border[4] = {0.25f, 0.85f, 0.42f, 0.90f};
+	int32_t b = 2;
+	if (box.w <= 0 || box.h <= 0)
+		return tree;
+	wlr_scene_rect_create(tree, box.w, box.h, fill);
+	if (box.w >= b && box.h >= b) {
+		struct tp_rect edges[] = {
+			{0, 0, box.w, b}, {0, box.h - b, box.w, b},
+			{0, 0, b, box.h}, {box.w - b, 0, b, box.h},
+		};
+		for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+			struct tp_rect edge = edges[i];
+			struct wlr_scene_rect *rect =
+				wlr_scene_rect_create(tree, edge.w, edge.h, border);
+			if (rect)
+				wlr_scene_node_set_position(&rect->node, edge.x, edge.y);
+		}
+	}
+	wlr_scene_node_set_position(&tree->node, box.x, box.y);
+	return tree;
+}
+
+static void clear_drop_preview(struct tp_pointer_grab *g) {
+	if (g->drop_preview) {
+		wlr_scene_node_destroy(&g->drop_preview->node);
+		g->drop_preview = NULL;
+	}
+	g->drop_preview_box = (struct tp_rect){0};
+}
+
+static void update_drop_preview(struct tp_server *s) {
+	struct tp_pointer_grab *g = &s->grab;
+	struct tp_client *c = g->client;
+	double x = s->cursor->x, y = s->cursor->y;
+	struct tp_monitor *dest = tp_monitor_at(s, x, y);
+	if (!c || !c->mapped || !dest) {
+		clear_drop_preview(g);
+		return;
+	}
+	if (dest->arrange_dirty)
+		tp_arrange_flush(s);
+	struct tp_client *target = tiled_client_at(s, dest, c, x, y);
+	if (!target) {
+		clear_drop_preview(g);
+		return;
+	}
+	struct tp_layout_insert_ctx ctx = {
+		.fallback_box = dest->usable,
+		.cursor_x = x,
+		.cursor_y = y,
+		.smart_split = s->settings.smart_split,
+		.split_ratio = s->settings.split_ratio,
+	};
+	struct tp_rect preview = {0};
+	if (!tp_layout_drop_preview(tp_monitor_layout(dest), c, target, &ctx,
+								s->settings.gap_inner, &preview)) {
+		clear_drop_preview(g);
+		return;
+	}
+	if (g->drop_preview && preview.x == g->drop_preview_box.x &&
+		preview.y == g->drop_preview_box.y &&
+		preview.w == g->drop_preview_box.w &&
+		preview.h == g->drop_preview_box.h)
+		return;
+	clear_drop_preview(g);
+	g->drop_preview = drop_preview_tree(s, preview);
+	if (g->drop_preview) {
+		if (g->move_outline)
+			wlr_scene_node_place_below(&g->drop_preview->node,
+									   &g->move_outline->node);
+		g->drop_preview_box = preview;
+	}
 }
 
 /* End a tiled move where the pointer was released: on another monitor the
