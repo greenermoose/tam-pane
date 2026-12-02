@@ -99,6 +99,7 @@ Fred decided these on 2026-11-17:
 | **0.4.8** | Route keyboard focus to grabbing layer popups and restore it on dismissal (W56) | On dev |
 | **0.4.7** | Correct nested Wayland pointer mapping at fractional scale (W55) | On dev |
 | **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
+| **0.4.12** | Configurable native idle blanking, input wake and suspend | Implemented |
 
 ### Phase P6: Own the stack (0.5.x–0.7.x) — [P6-own-the-stack.md](plans/P6-own-the-stack.md)
 

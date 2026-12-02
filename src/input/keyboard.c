@@ -58,7 +58,8 @@ static void on_modifiers(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_server *s = wl_container_of(l, s, kb_group_modifiers);
 	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	tp_idle_notify_activity(s);
+	/* Key events already report activity. Modifier state can also be
+	 * updated by a keymap reload or a device change. */
 	if (wlr->modifiers.group != s->kb_last_layout_group) {
 		s->kb_last_layout_group = wlr->modifiers.group;
 		tp_events_emit_keyboard_layout(

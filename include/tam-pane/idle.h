@@ -10,6 +10,11 @@
 #include <stdbool.h>
 
 struct tp_server;
+struct tp_monitor;
+
+void tp_idle_reconfigure(struct tp_server *s);
+void tp_idle_output_added(struct tp_monitor *m, bool was_dark);
+void tp_idle_lock_changed(struct tp_server *s);
 
 bool tp_idle_init(struct tp_server *s);
 void tp_idle_finish(struct tp_server *s);

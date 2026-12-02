@@ -48,6 +48,8 @@ struct tp_settings {
 	int animation_curve;             /* enum tp_anim_curve */
 	bool focus_follows_mouse;
 	char locker[TP_SETTINGS_TERMINAL_MAX];
+	int32_t idle_blank_after, idle_suspend_after; /* seconds */
+	char idle_suspend_command[TP_SETTINGS_TERMINAL_MAX];
 	float split_ratio;	 /* first child's share for a new split */
 	float width_bias;	 /* dwindle: side by side when w > h * width_bias */
 	bool preserve_split;	 /* dwindle: keep each split's first orientation */

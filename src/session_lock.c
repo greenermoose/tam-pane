@@ -181,6 +181,7 @@ static void on_lock_unlock(struct wl_listener *l, void *data) {
 	tp_focus_refresh(s);
 	tp_shortcuts_inhibit_update(s);
 	tp_pointer_refocus_now(s);
+	tp_idle_lock_changed(s);
 	tp_events_emit_session_lock(s, false);
 	tam_log_info("session unlocked");
 }
@@ -244,6 +245,7 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 
 	wlr_session_lock_v1_send_locked(lock);
 	tp_idle_update_inhibit(s);
+	tp_idle_lock_changed(s);
 	tp_events_emit_session_lock(s, true);
 	tam_log_info("session locked");
 }

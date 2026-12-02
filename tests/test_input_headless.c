@@ -4,6 +4,7 @@
 #include "check.h"
 #include "tam-pane/client.h"
 #include "tam-pane/input.h"
+#include "tam-pane/idle.h"
 #include "tam-pane/ipc.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/layer.h"
@@ -19,6 +20,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <wlr/backend/headless.h>
+#include <wlr/backend/session.h>
 #include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
 #include "tam-pane/shortcuts_inhibit.h"
@@ -6001,11 +6003,15 @@ int main(int argc, char **argv) {
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 		idst.idled = false;
+		CHECK(server.idle_inhibited);
+		server.settings.idle_blank_after = 1;
+		tp_idle_reconfigure(&server);
+		CHECK(wl_event_source_timer_update(server.idle_blank_timer, 1) == 0);
 		for (unsigned int i = 0; i < 10; i++) {
 			usleep(10000);
 			if (!pump(&client, &server)) goto fail;
 		}
-		CHECK(!idst.idled);
+		CHECK(!idst.idled && !server.idle_blanked);
 
 		/* Switching to tag 2 hides iw, so idle inhibition lifts and idled fires. */
 		chord(&keyboard, KEY_2, false, false);
@@ -6013,7 +6019,9 @@ int main(int argc, char **argv) {
 			usleep(10000);
 			if (!pump(&client, &server)) goto fail;
 		}
-		CHECK(idst.idled);
+		CHECK(idst.idled && !server.idle_inhibited);
+		server.settings.idle_blank_after = 0;
+		tp_idle_reconfigure(&server);
 
 		zwp_idle_inhibitor_v1_destroy(inh);
 		ext_idle_notification_v1_destroy(notif);
@@ -6060,6 +6068,73 @@ int main(int argc, char **argv) {
 		zwlr_output_power_v1_destroy(op);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
+	}
+
+	/* Native idle power uses seat input, DPMS, and a single sleep request.
+	 * Give the headless compositor a fake active seat and an inert helper. */
+	{
+		char command[] = "/tmp/tam-pane-idle-XXXXXX";
+		int fd = mkstemp(command);
+		CHECK(fd >= 0);
+		if (fd < 0)
+			goto fail;
+		const char helper[] = "#!/bin/sh\nprintf x >> \"$0.count\"\n";
+		CHECK(write(fd, helper, sizeof(helper) - 1) == sizeof(helper) - 1);
+		CHECK(fchmod(fd, 0700) == 0);
+		close(fd);
+		char count[sizeof(command) + sizeof(".count")];
+		snprintf(count, sizeof(count), "%s.count", command);
+
+		struct wlr_output *dark = wlr_headless_add_output(headless, 320, 240);
+		CHECK(dark && tp_output_power_set(&server, dark, false));
+		server.settings.idle_blank_after = 1;
+		server.settings.idle_suspend_after = 2;
+		snprintf(server.settings.idle_suspend_command,
+				 sizeof(server.settings.idle_suspend_command), "%s", command);
+		tp_idle_reconfigure(&server);
+		for (int i = 0; i < 150 && !server.idle_blanked; i++) {
+			usleep(10000);
+			CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		}
+		CHECK(server.idle_blanked && !m1->output->enabled);
+		CHECK(!dark->enabled);
+		struct wlr_output *added = wlr_headless_add_output(headless, 320, 240);
+		CHECK(added && !added->enabled);
+		CHECK(tp_output_power_set(&server, m1->output, false));
+
+		struct wlr_session fake = {.active = true};
+		server.session = &fake;
+		CHECK(wl_event_source_timer_update(server.idle_suspend_timer, 1) == 0);
+		usleep(10000);
+		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		CHECK(server.idle_suspend_requested);
+		CHECK(wl_event_source_timer_update(server.idle_suspend_timer, 1) == 0);
+		usleep(10000);
+		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		struct stat st = {0};
+		for (int i = 0; i < 100 && stat(count, &st) != 0; i++)
+			usleep(10000);
+		CHECK(st.st_size == 1);
+		server.session = NULL;
+
+		send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 454);
+		send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 455);
+		CHECK(added->enabled && !dark->enabled && !m1->output->enabled);
+		CHECK(!server.idle_suspend_requested && !server.idle_blanked);
+		CHECK(tp_output_power_set(&server, m1->output, true));
+		CHECK(wl_event_source_timer_update(server.idle_blank_timer, 1) == 0);
+		usleep(10000);
+		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		CHECK(!m1->output->enabled);
+		server.settings.idle_blank_after = 0;
+		server.settings.idle_suspend_after = 0;
+		server.settings.idle_suspend_command[0] = '\0';
+		tp_idle_reconfigure(&server);
+		CHECK(m1->output->enabled && !dark->enabled);
+		wlr_output_destroy(added);
+		wlr_output_destroy(dark);
+		unlink(count);
+		unlink(command);
 	}
 
 	/* ---- 0.2.1: screens and capture ---- */

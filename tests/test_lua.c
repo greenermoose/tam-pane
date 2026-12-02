@@ -79,6 +79,24 @@ static void test_config_and_fallback(void) {
 	tp_settings_defaults(&base);
 	out = base;
 
+	const char power[] = "tp.idle_power{blank_after=300, suspend_after=900}\n"
+						 "tp.idle_power{suspend_command='/bin/true'}";
+	CHECK(tp_lua_exec_string(lua, power, strlen(power), "idle", 10000, 100,
+							 &base, &out, NULL, 0));
+	CHECK(out.idle_blank_after == 300 && out.idle_suspend_after == 900);
+	CHECK(strcmp(out.idle_suspend_command, "/bin/true") == 0);
+	const char *invalid_power[] = {
+		"tp.idle_power{suspend_after=10}",
+		"tp.idle_power{suspend_command='suspend'}",
+		"tp.idle_power{blank_after=2147484}",
+		"tp.idle_power{blank_after=1.5}",
+		"tp.idle_power{suspend_after=-1}",
+	};
+	for (size_t i = 0; i < sizeof(invalid_power) / sizeof(invalid_power[0]); i++)
+		CHECK(!tp_lua_exec_string(lua, invalid_power[i], strlen(invalid_power[i]),
+								  "idle", 10000, 100, &base, &out, NULL, 0));
+	out = base;
+
 	/* Missing file leaves defaults intact and returns false. */
 	CHECK(!tp_lua_load_file(lua, "/tmp/tam-pane-nonexistent-init.lua", false,
 							&base, &out));

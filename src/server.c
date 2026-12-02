@@ -318,6 +318,7 @@ bool tp_server_start(struct tp_server *s) {
 		tam_log_error("cannot start the IPC socket");
 		return false;
 	}
+	tp_idle_reconfigure(s);
 	/* Autostart: startup hooks run once, now that spawned programs can
 	 * reach this compositor. Reloads replace hooks but never re-send it. */
 	tp_events_emit(s, &(struct tp_event){.kind = TP_EVENT_STARTUP});
@@ -376,6 +377,7 @@ bool tp_server_reload(struct tp_server *s, char *err_buf, size_t err_buf_size) {
 	}
 
 	tp_keyboard_cancel_pending_releases(s);
+	tp_idle_reconfigure(s);
 	tp_monitors_apply_settings(s);
 	tp_monitors_apply_config(s);
 	tp_chord_configure(&s->chord, s->settings.chord_enabled,

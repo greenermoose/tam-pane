@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/output_power.h"
 #include "tam-pane/output_mgmt.h"
+#include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include <tam.h>
@@ -8,8 +9,8 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
 
-bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
-						 bool enable) {
+static bool set_power(struct tp_server *s, struct wlr_output *output,
+					  bool enable, bool idle) {
 	if (!s || !output || s->stopping)
 		return false;
 
@@ -37,8 +38,23 @@ bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
 	}
 	tp_output_mgmt_update(s);
 	if (output->name)
-		tp_events_emit_output_power(s, output->name, enable);
+		tp_events_emit_output_power(s, output->name, enable, idle);
 	return true;
+}
+
+bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
+						 bool enable) {
+	if (!set_power(s, output, enable, false))
+		return false;
+	struct tp_monitor *m = output->data;
+	if (m)
+		m->idle_powered_off = false;
+	return true;
+}
+
+bool tp_output_power_set_idle(struct tp_server *s, struct wlr_output *output,
+							  bool enable) {
+	return !wlr_output_is_wl(output) && set_power(s, output, enable, true);
 }
 
 static void on_set_mode(struct wl_listener *l, void *data) {

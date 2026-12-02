@@ -48,6 +48,7 @@ struct tp_monitor {
 	int32_t host_w, host_h;
 	struct tp_monitor_workspaces *workspaces;
 	bool disabled; /* logically disabled (clamshell / tp.monitor disabled) */
+	bool idle_powered_off; /* DPMS off owned by the compositor idle timer */
 	bool arrange_dirty;
 	uint64_t arrange_count;
 };
@@ -60,6 +61,7 @@ struct tp_monitor {
 struct tp_parked_monitor {
 	struct wl_list link; /* tp_server.parked_monitors */
 	char *name;
+	bool idle_was_dark; /* already dark before the idle blank */
 	struct tp_tagview view;
 	struct tp_layout layouts[TP_TAG_SLOTS];
 };

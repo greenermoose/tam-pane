@@ -31,6 +31,10 @@ WHAT IT DOES
   statically into tam-pane (0.1.0–0.1.4, hardened in 0.1.5–0.1.8 after
   review R1). Autostart goes in a startup hook.
 
+  Configurable idle DPMS blanking and suspend (0.4.12). Wake restores
+  only the displays blanked by the idle timer. See tp.idle_power in
+  arch/lua-api.md.
+
   Line-based IPC over a same-UID Unix socket
   ($XDG_RUNTIME_DIR/tam-pane/<socket>.sock, exported as TAM_PANE_SOCKET)
   with a built-in `tam-pane msg` client for queries, dispatchers, live

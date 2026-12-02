@@ -169,6 +169,10 @@ struct tp_server {
 	struct wlr_scene_tree *lock_bg_tree;
 	bool locked;
 
+	struct wl_event_source *idle_blank_timer, *idle_suspend_timer, *idle_wake_timer;
+	struct wl_listener idle_session_active;
+	bool idle_inhibited, idle_blanked, idle_wake_pending, idle_suspend_requested;
+	unsigned int idle_wake_retries;
 	struct wlr_idle_notifier_v1 *idle_notifier;
 	struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
 	struct wl_listener new_idle_inhibitor;

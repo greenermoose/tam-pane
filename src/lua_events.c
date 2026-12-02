@@ -216,6 +216,8 @@ static void push_event_table(lua_State *L, const struct tp_event *ev) {
 		lua_setfield(L, -2, "monitor");
 		lua_pushboolean(L, ev->output_power.dpms);
 		lua_setfield(L, -2, "dpms");
+		lua_pushboolean(L, ev->output_power.idle);
+		lua_setfield(L, -2, "idle");
 		break;
 	case TP_EVENT_KEYBOARD_LAYOUT:
 		lua_pushstring(L, ev->keyboard.name);

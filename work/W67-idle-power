@@ -1,0 +1,27 @@
+NATIVE IDLE POWER
+
+Date: 2026-12-02
+AI harness: Codex CLI 0.173.0
+AI model: gpt-6.2-sol
+Commits: This commit
+Continues: W66
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Add screen blanking and suspending to tam-pane"
+  Fred: "Implement the plan."
+
+DONE
+
+  Added Lua idle timers, per-output DPMS ownership, and an asynchronous
+  suspend handoff. make test passed, including headless and nested input.
+
+WHAT FAILED
+
+  The sandbox denied private Wayland sockets. The approved host run passed.
+
+HANDOFF
+
+  Hardware acceptance awaits a Tamlinux Test. Verify actual display
+  power, suspend, and wake by keyboard or pointer.

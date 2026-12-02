@@ -61,7 +61,7 @@ void tp_events_emit_monitor(struct tp_server *s, enum tp_event_kind kind,
 							const char *name, struct tp_rect area, float scale);
 void tp_events_emit_monitor_focus(struct tp_server *s, const char *name);
 void tp_events_emit_output_power(struct tp_server *s, const char *monitor,
-								 bool dpms);
+								 bool dpms, bool idle);
 void tp_events_emit_keyboard_layout(struct tp_server *s, const char *name,
 									const char *active_keymap,
 									uint32_t active_layout_index);

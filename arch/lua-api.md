@@ -194,6 +194,33 @@ cannot remove them:
 - `Ctrl+Alt+Shift+Backspace` is the emergency quit (gated while the session is
   locked in 0.2.0 so it cannot drop a locked session to an unlocked VT shell).
 
+### `tp.idle_power{...}` (0.4.12)
+
+Configure the session's idle timers while loading Lua. Both timers default
+to zero, which disables their respective action. Timeouts are whole seconds
+from the same keyboard or pointer activity. Calls override only the fields
+they supply.
+
+```lua
+tp.idle_power{
+  blank_after = 300,
+  suspend_after = 900,
+  suspend_command = "/usr/bin/tamlinux/tam-suspend-unless-stay-awake",
+}
+```
+
+The suspend command is an absolute executable path and receives no arguments.
+It runs asynchronously at most once per idle period on an active hardware
+session. Visible idle inhibitors pause both timers. When inhibition ends, the
+timeouts start again. A successful configuration reload restores the outputs
+blanked by the previous policy and starts fresh timers.
+
+Blanking uses DPMS. Input restores only the displays blanked by this policy.
+Explicit DPMS commands take precedence for the affected display. Blanking
+leaves nested Wayland windows mapped and yields to the locker while the
+session is locked. Idle suspend does not request a lock. An unattended wake
+leaves the displays dark until input.
+
 ### `tp.lock(cmd)` and `tp.lock{prog, arg, ...}` (0.2.0)
 
 Launches a screen locker (e.g. `tp.lock{"tam-hide"}`) over a pre-created
@@ -295,6 +322,7 @@ outside config load.
 | `"tag.change"` | `event`, `monitor`, `tags` (new bitmask), `prev_tags` (previous bitmask), `tag` (lowest active `1..9`) |
 | `"monitor.add"` | `event`, `name`, `x`, `y`, `w`, `h`, `scale` |
 | `"monitor.remove"` | `event`, `name`, `x`, `y`, `w`, `h`, `scale` |
+| `"output.power"` | `event`, `monitor`, `dpms` (boolean), `idle` (true for an idle blank or wake, since 0.4.12) |
 | `"session.lock"` (0.2.16) | `event`, `locked` (`true`) |
 | `"session.unlock"` (0.2.16) | `event`, `locked` (`false`) |
 | `"gamma.change"` (0.2.16) | `event`, `temperature` (Kelvin), `enabled` (`true` when `temperature ~= 6500`) |

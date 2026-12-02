@@ -74,6 +74,7 @@ struct tp_event_monitor {
 struct tp_event_output_power {
 	char monitor[64];
 	bool dpms;
+	bool idle;
 };
 
 struct tp_event_keyboard {

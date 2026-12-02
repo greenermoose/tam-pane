@@ -3,6 +3,7 @@
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/spawn.h"
 #include "tam-pane/visuals_math.h"
+#include <limits.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <lualib.h>
@@ -323,6 +324,33 @@ static void check_string_buf(lua_State *L, int idx, const char *key,
 		luaL_error(L, "tp.config.%s: string too long (max %d bytes)", key,
 				   (int)(dst_size - 1));
 	memcpy(dst, s, len + 1);
+}
+
+static int l_tp_idle_power(lua_State *L) {
+	struct tp_lua *lua = tp_lua_from_state(L);
+	if (!lua || !lua->staging)
+		return luaL_error(L, "tp.idle_power can only be called while loading config");
+	luaL_checktype(L, 1, LUA_TTABLE);
+	struct tp_settings *s = lua->staging;
+	lua_pushnil(L);
+	while (lua_next(L, 1) != 0) {
+		luaL_checktype(L, -2, LUA_TSTRING);
+		const char *key = lua_tostring(L, -2);
+		/* wl_event_source_timer_update takes a signed int in milliseconds. */
+		if (strcmp(key, "blank_after") == 0)
+			s->idle_blank_after = tp_lua_check_int(L, -1, key, 0, INT_MAX / 1000);
+		else if (strcmp(key, "suspend_after") == 0)
+			s->idle_suspend_after = tp_lua_check_int(L, -1, key, 0, INT_MAX / 1000);
+		else if (strcmp(key, "suspend_command") == 0) {
+			check_string_buf(L, -1, key, true, s->idle_suspend_command,
+							 sizeof(s->idle_suspend_command));
+			if (s->idle_suspend_command[0] && s->idle_suspend_command[0] != '/')
+				return luaL_error(L, "tp.idle_power: expected an absolute executable path");
+		} else
+			return luaL_error(L, "tp.idle_power: unknown key %s", key);
+		lua_pop(L, 1);
+	}
+	return 0;
 }
 
 static int l_tp_config(lua_State *L) {
@@ -919,6 +947,7 @@ static int l_tp_focused_window(lua_State *L) {
 
 static const luaL_Reg tp_funcs[] = {
 	{"config", l_tp_config},
+	{"idle_power", l_tp_idle_power},
 	{"spawn", l_tp_spawn},
 	{"lock", l_tp_lock},
 	{"capture", l_tp_capture},
@@ -1115,6 +1144,10 @@ bool tp_lua_exec_string(struct tp_lua *lua, const char *code, size_t code_len,
 	rc = tp_lua_guarded_pcall(lua, 0, 0, max_instructions, timeout_ms,
 							  chunk_name ? chunk_name : "lua");
 	lua->staging = prev_staging;
+	if (rc == LUA_OK && staged.idle_suspend_after && !staged.idle_suspend_command[0]) {
+		lua_pushliteral(L, "tp.idle_power: suspend_after requires suspend_command");
+		rc = LUA_ERRRUN;
+	}
 
 	if (rc != LUA_OK) {
 		const char *msg = lua_tostring(L, -1);

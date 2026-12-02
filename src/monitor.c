@@ -8,6 +8,7 @@
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
+#include "tam-pane/idle.h"
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
@@ -297,6 +298,8 @@ static bool park_monitor(struct tp_monitor *m, const char *name) {
 		return false;
 	}
 	p->view = m->view;
+	p->idle_was_dark = s->idle_blanked && !m->output->enabled &&
+					   !m->idle_powered_off;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
 		p->layouts[i] = m->layouts[i];
 		tp_layout_init(&m->layouts[i], &s->settings);
@@ -312,13 +315,14 @@ static bool park_monitor(struct tp_monitor *m, const char *name) {
 
 /* Give m back what its output showed before it was removed. True when
  * there was something to restore. */
-static bool unpark_monitor(struct tp_monitor *m) {
+static bool unpark_monitor(struct tp_monitor *m, bool *was_dark) {
 	struct tp_server *s = m->server;
 	struct tp_parked_monitor *p =
 		tp_monitor_parked_find(s, m->output ? m->output->name : NULL);
 	if (!p)
 		return false;
 	m->view = p->view;
+	*was_dark = p->idle_was_dark;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
 		tp_layout_clear(&m->layouts[i]);
 		m->layouts[i] = p->layouts[i];
@@ -561,7 +565,8 @@ static void on_new_output(struct wl_listener *l, void *data) {
 	tp_tagview_init(&m->view, tp_tag_mask(1));
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_init(&m->layouts[i], &s->settings);
-	bool restored = unpark_monitor(m);
+	bool was_dark = false;
+	bool restored = unpark_monitor(m, &was_dark);
 
 	m->frame.notify = on_frame;
 	wl_signal_add(&output->events.frame, &m->frame);
@@ -614,6 +619,7 @@ static void on_new_output(struct wl_listener *l, void *data) {
 		if (!tp_focused(s))
 			tp_focus_refresh(s);
 	}
+	tp_idle_output_added(m, was_dark);
 	log_modeset(output);
 	tam_log_info("output %s: %dx%d at %d,%d scale %.2f", output->name,
 				 m->area.w, m->area.h, m->area.x, m->area.y, output->scale);
@@ -897,6 +903,7 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 		struct tp_rect area = m->area;
 		struct tp_rect usable = m->usable;
 		m->disabled = true;
+		m->idle_powered_off = false;
 		wlr_output_layout_remove(s->output_layout, m->output);
 		m->area = (struct tp_rect){0};
 		m->usable = (struct tp_rect){0};

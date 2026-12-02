@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-01, with W66
+Updated: 2026-12-02, with W67
 
 
 STATE
+
+  0.4.12 on dev (W67): idle DPMS blanking, wake on seat input, and
+  opt-in idle suspend. Headless proofs pass. Hardware Test is pending.
 
   0.4.11 on dev (W66, B12): removing a monitor no longer aborts the
   compositor. on_destroy takes the output's scene output and layout

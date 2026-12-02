@@ -238,12 +238,13 @@ void tp_events_emit_monitor_focus(struct tp_server *s, const char *name) {
 }
 
 void tp_events_emit_output_power(struct tp_server *s, const char *monitor,
-								 bool dpms) {
+								 bool dpms, bool idle) {
 	if (!event_has_listeners(s, TP_EVENT_OUTPUT_POWER))
 		return;
 	struct tp_event ev = {.kind = TP_EVENT_OUTPUT_POWER};
 	copy_str(ev.output_power.monitor, sizeof(ev.output_power.monitor), monitor);
 	ev.output_power.dpms = dpms;
+	ev.output_power.idle = idle;
 	tp_events_emit(s, &ev);
 }
 
