@@ -40,5 +40,7 @@ WHAT FAILED
 
 HANDOFF
 
-  Install 0.4.11 as a development build only on Fred's word, and run it
-  through a suspend that drops displays before calling B12 verified.
+  Installed 0.4.11 to ~/.local/bin on Fred's word ("Install 0.4.11 and
+  disable hypridle"), 2026-12-02; hypridle.service disabled the same
+  day. Run it through a suspend that drops displays before calling B12
+  verified. Rollback: build 0.4.10 (e17e147) and make install it.
