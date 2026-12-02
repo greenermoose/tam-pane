@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.4.10` (branch `dev`)
+- **Current version:** `0.4.11` (branch `dev`)
 - **Progress:** 4 of 7 phases done (P1–P3, P5 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -98,6 +98,7 @@ Fred decided these on 2026-11-17:
 | **0.4.6** | Dogfood follow-ups from 0.7.8: shortcut inhibition for focused clients and `tp.focused_window()` for terminal-aware bindings (W53) | Landed on `dev` (2026-11-28) |
 | **0.4.8** | Route keyboard focus to grabbing layer popups and restore it on dismissal (W56) | On dev |
 | **0.4.7** | Correct nested Wayland pointer mapping at fractional scale (W55) | On dev |
+| **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
 
 ### Phase P6: Own the stack (0.5.x–0.7.x) — [P6-own-the-stack.md](plans/P6-own-the-stack.md)
 

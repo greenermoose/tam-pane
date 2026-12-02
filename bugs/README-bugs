@@ -120,3 +120,7 @@ IN THIS REPOSITORY
     B11-release-binding-stuck-key.md
                                       a release binding leaks a held
                                       shortcut key to the client
+    B12-abort-when-a-monitor-is-removed.md
+                                      the compositor aborts when a
+                                      display disconnects while its
+                                      windows move to another one

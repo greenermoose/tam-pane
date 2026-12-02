@@ -1,0 +1,44 @@
+W66 MONITOR REMOVAL ABORT (B12)
+
+Date: 2026-12-01
+AI harness: Claude Code 2.1.333
+AI model: claude-opus-5-5
+Continues: W65
+
+GUIDANCE
+
+  Fred: "what happened to my desktop? I see the kernel VT on tty1"
+  Fred: "yes, do a full crash diagnosis and track down where
+  fred-idle-dpms now lives"
+  Fred: "Do fix 1."
+
+DONE
+
+  - Diagnosed the 21:54:19 abort of tam-pane 0.4.10 on bosgame from its
+    core dump: one wlr_surface_output listener (an 1918x1052 xdg
+    toplevel) left on DP-1's bind signal, added during DP-1's destroy
+    signal. See bugs/B12-abort-when-a-monitor-is-removed.md.
+  - Traced the path in a headless run under gdb: on_destroy ->
+    tp_focus_refresh -> window.focus event -> tp_arrange_flush ->
+    arrange_monitor shows a window over the removed output while its
+    scene output still exists -> wlr_surface_send_enter for it.
+  - Fix (0.4.11): on_destroy destroys the scene output first and
+    removes the output from the layout before moving windows.
+  - Regression check at the end of tests/test_input_headless.c counts
+    output_enter for the removed output during removal. Fails on
+    0.4.10, passes on 0.4.11. make test passes.
+
+WHAT FAILED
+
+  - Two first attempts at the regression test did not reach the path:
+    an occluded window (wlroots keeps a covered or hidden buffer's
+    outputs, so raising it sends no new enter) and a window hidden on
+    the removed monitor (same reason).
+  - The headless test cannot reproduce the abort itself: wlroots'
+    scene-output add-on cleanup sends the matching leave before the
+    assertion. Why that leave did not happen on bosgame is not proven.
+
+HANDOFF
+
+  Install 0.4.11 as a development build only on Fred's word, and run it
+  through a suspend that drops displays before calling B12 verified.

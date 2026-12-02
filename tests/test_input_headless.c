@@ -3495,6 +3495,36 @@ cleanup:
 	return result;
 }
 
+/* B12: find a window's first buffer node, and count the times wlroots
+ * says that buffer entered one output. */
+static struct wlr_scene_buffer *first_scene_buffer(struct wlr_scene_node *node) {
+	if (node->type == WLR_SCENE_NODE_BUFFER)
+		return wlr_scene_buffer_from_node(node);
+	if (node->type != WLR_SCENE_NODE_TREE)
+		return NULL;
+	struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
+	struct wlr_scene_node *child;
+	wl_list_for_each(child, &tree->children, link) {
+		struct wlr_scene_buffer *b = first_scene_buffer(child);
+		if (b)
+			return b;
+	}
+	return NULL;
+}
+
+struct enter_watch {
+	struct wl_listener enter;
+	struct wlr_output *output;
+	int count;
+};
+
+static void on_watched_enter(struct wl_listener *l, void *data) {
+	struct enter_watch *w = wl_container_of(l, w, enter);
+	struct wlr_scene_output *so = data;
+	if (so && so->output == w->output)
+		w->count++;
+}
+
 int main(int argc, char **argv) {
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
@@ -8076,6 +8106,119 @@ int main(int argc, char **argv) {
 		for (unsigned int i = 0; i < 15; i++)
 			pump(&client, &server);
 		CHECK(!tp_shortcuts_inhibited(&server));
+	}
+
+	/* B12: removing a monitor must not tell a window it entered the
+	 * monitor that is going. cw is wider than m0 and hidden there (on a tag
+	 * m0 does not show) since before out_r, on m0's right, existed, so
+	 * wlroots never sent it wl_surface.enter for out_r. When out_r goes,
+	 * focus moves to cw, and with a window.focus hook (the shell subscribes
+	 * to focus events) the focus event arranges m0 at once, which shows cw
+	 * reaching into out_r's area. Before 0.4.11 out_r's scene output still
+	 * existed then, so wlroots sent cw enter for out_r during out_r's
+	 * destroy signal. Here wlroots' own cleanup sends the matching leave;
+	 * on bosgame the listener that enter added outlived it and
+	 * wlr_output_finish aborted. The check is that no enter happens. Last
+	 * in the run because it replaces the Lua configuration. */
+	{
+		FILE *cf = fopen(lua_cfg, "wb");
+		CHECK(cf != NULL);
+		if (cf) {
+			fputs("tp.on('window.focus', function(ev) end)\n", cf);
+			fclose(cf);
+		}
+		CHECK(tp_lua_load_file(server.lua, lua_cfg, true, &server.settings,
+							   &server.settings));
+		CHECK(tp_lua_has_hooks(server.lua, TP_EVENT_WINDOW_FOCUS));
+
+		/* m0 is the monitor that takes out_r's windows: the first
+		 * enabled one. out_r is added right of every monitor, and cw is
+		 * wide enough to reach past all of them from m0. */
+		struct tp_monitor *m0 = NULL, *it;
+		int32_t right = 0;
+		wl_list_for_each(it, &server.monitors, link) {
+			if (!m0 && !it->disabled && it->output && it->output->enabled)
+				m0 = it;
+			if (it->area.x + it->area.w > right)
+				right = it->area.x + it->area.w;
+		}
+		CHECK(m0 != NULL);
+		if (!m0) goto fail;
+		tp_monitor_focus(&server, m0);
+		struct wl_buffer *wide =
+			create_sized_buffer(&client, right - m0->area.x + 400, 200);
+		CHECK(wide != NULL);
+		struct test_window ww = {0}, wr = {0};
+		int n_before = wl_list_length(&server.clients);
+		configure_window(&client, &ww, "win-wide");
+		ww.buffer = wide;
+		for (unsigned int i = 0; i < 40 && wl_list_length(&server.clients) == n_before; i++)
+			pump(&client, &server);
+		struct tp_client *cw = tp_focused(&server);
+		CHECK(cw != NULL && cw->mon == m0);
+
+		tp_tags_t hidden = tp_tag_mask(7);
+		CHECK((tp_tagview_current(&m0->view) & hidden) == 0);
+		if (cw)
+			cw->tags = hidden;
+		tp_arrange(m0);
+		tp_arrange_flush(&server);
+		for (unsigned int i = 0; i < 20; i++)
+			pump(&client, &server);
+		CHECK(cw && !cw->tree->node.enabled);
+
+		struct wlr_output *out_r = wlr_headless_add_output(headless, 800, 600);
+		CHECK(out_r != NULL);
+		for (unsigned int i = 0; i < 10; i++)
+			pump(&client, &server);
+		struct tp_monitor *mr = out_r ? out_r->data : NULL;
+		CHECK(mr != NULL && mr->area.x >= right);
+		tp_monitor_focus(&server, mr);
+		n_before = wl_list_length(&server.clients);
+		configure_window(&client, &wr, "win-r");
+		for (unsigned int i = 0; i < 40 && wl_list_length(&server.clients) == n_before; i++)
+			pump(&client, &server);
+		struct tp_client *cr = tp_focused(&server);
+		CHECK(cr != NULL && cr != cw && cr->mon == mr);
+
+		if (cw && cr && mr && cr->mon == mr) {
+			bool cw_on_r = false;
+			struct wlr_surface_output *so;
+			wl_list_for_each(so, &cw->toplevel->base->surface->current_outputs,
+							link)
+				if (so->output == out_r) cw_on_r = true;
+			CHECK(!cw_on_r && server.selmon == mr);
+
+			/* m0 shows cw's tag from now on and remembers cw as its focus
+			 * there. No pump: cw stays hidden until m0 arranges. */
+			tp_tagview_show(&m0->view, hidden);
+			m0->focus[tp_tags_slot(hidden)] = cw;
+
+			struct wlr_scene_buffer *cwb = first_scene_buffer(&cw->tree->node);
+			CHECK(cwb != NULL);
+			struct enter_watch watch = {.output = out_r};
+			watch.enter.notify = on_watched_enter;
+			if (cwb)
+				wl_signal_add(&cwb->events.output_enter, &watch.enter);
+
+			wlr_output_destroy(out_r);
+			if (cwb)
+				wl_list_remove(&watch.enter.link);
+			/* Before 0.4.11 this was 1: cw entered the output being removed. */
+			CHECK(watch.count == 0);
+			for (unsigned int i = 0; i < 10; i++)
+				pump(&client, &server);
+			CHECK(cr->mon == m0 && server.selmon == m0);
+			CHECK(tp_focused(&server) == cw && cw->tree->node.enabled);
+		} else if (out_r) {
+			wlr_output_destroy(out_r);
+		}
+		destroy_window(&ww);
+		destroy_window(&wr);
+		for (unsigned int i = 0; i < 20; i++)
+			pump(&client, &server);
+		if (wide)
+			wl_buffer_destroy(wide);
 	}
 
 	unlink(lua_cfg);

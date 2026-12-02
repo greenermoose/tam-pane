@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-11-30, with W65
+Updated: 2026-12-01, with W66
 
 
 STATE
+
+  0.4.11 on dev (W66, B12): removing a monitor no longer aborts the
+  compositor. on_destroy takes the output's scene output and layout
+  place away before moving its windows, so no window can be told it
+  entered an output that is being destroyed. 0.4.10 aborted on bosgame
+  when a resume dropped HDMI-A-1 and then DP-1. Not yet run live.
 
   0.4.10 on dev: IPC integers, window IDs, monitor mode WxH@Hz and scale, gamma,
   Lua code:N and mouse:N keys and TAM_PANE_SCALE are parsed with libtam's

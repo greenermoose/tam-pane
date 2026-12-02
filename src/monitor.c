@@ -399,6 +399,18 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	struct tp_rect usable = m->usable;
 	float scale = m->output->scale;
 
+	/* Take the output out of the scene before anything below moves or
+	 * shows a window (B12). Moving this monitor's windows can arrange
+	 * another monitor at once, and while this output's scene output
+	 * exists, a window shown over its area is sent wl_surface.enter for
+	 * it. That adds a listener to the output during its own destroy
+	 * signal; the listener can outlive the scene output, and
+	 * wlr_output_finish then aborts. Destroying the scene output first
+	 * sends leave for everything on it, and nothing can enter it later.
+	 * dwl's cleanupmon does the same. */
+	wlr_scene_output_destroy(m->scene_output);
+	m->scene_output = NULL;
+
 	if (s->grab.client && s->grab.client->mon == m)
 		tp_pointer_cancel_grab(s, NULL);
 	if (s->frozen)
@@ -413,6 +425,8 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&m->commit.link);
 	wl_list_remove(&m->destroy.link);
 	wl_list_remove(&m->link);
+	/* Out of the layout too, so nothing placed below lands on it. */
+	wlr_output_layout_remove(s->output_layout, m->output);
 	bool parked = park_monitor(m, mon_name);
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_clear(&m->layouts[i]);
