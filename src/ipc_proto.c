@@ -178,6 +178,11 @@ tam_str_t tp_ipc_format_event(tam_str_t s, const struct tp_event *ev) {
 		return tam_str_cat_printf(s, "event\tgamma.change\ttemperature=%u\tenabled=%d\n",
 								  ev->gamma.temperature,
 								  ev->gamma.enabled ? 1 : 0);
+	case TP_EVENT_DESKTOP_CLICK:
+		s = tam_str_cat(s, "event\tdesktop.click\tmonitor=");
+		s = tp_ipc_escape_append(s, ev->desktop_click.monitor);
+		return tam_str_cat_printf(s, "\tx=%d\ty=%d\n",
+								  ev->desktop_click.x, ev->desktop_click.y);
 	case TP_EVENT_STARTUP:
 		return tam_str_cat(s, "event\tstartup\n");
 	case TP_EVENT_COUNT:

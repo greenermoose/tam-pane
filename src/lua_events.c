@@ -31,6 +31,7 @@ static const char *const event_names[TP_EVENT_COUNT] = {
 	[TP_EVENT_SESSION_LOCK] = "session.lock",
 	[TP_EVENT_SESSION_UNLOCK] = "session.unlock",
 	[TP_EVENT_GAMMA_CHANGE] = "gamma.change",
+	[TP_EVENT_DESKTOP_CLICK] = "desktop.click",
 };
 
 const char *tp_event_kind_name(enum tp_event_kind kind) {
@@ -206,6 +207,14 @@ static void push_event_table(lua_State *L, const struct tp_event *ev) {
 		lua_setfield(L, -2, "matches");
 		lua_pushinteger(L, (lua_Integer)ev->chord.selected);
 		lua_setfield(L, -2, "selected");
+		break;
+	case TP_EVENT_DESKTOP_CLICK:
+		lua_pushstring(L, ev->desktop_click.monitor);
+		lua_setfield(L, -2, "monitor");
+		lua_pushinteger(L, ev->desktop_click.x);
+		lua_setfield(L, -2, "x");
+		lua_pushinteger(L, ev->desktop_click.y);
+		lua_setfield(L, -2, "y");
 		break;
 	case TP_EVENT_MONITOR_FOCUS:
 		lua_pushstring(L, ev->monitor.name);

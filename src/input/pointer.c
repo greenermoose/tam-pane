@@ -10,10 +10,12 @@
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
+#include "tam-pane/server_events.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/spawn.h"
 #include "tam-pane/xwayland.h"
 #include <linux/input-event-codes.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <tam.h>
 #include <time.h>
@@ -456,6 +458,25 @@ static uint32_t pointer_mods_to_tp(uint32_t wlr_mods) {
 	return mods;
 }
 
+static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface) {
+	if (surface) {
+		struct tp_layer_surface *layer =
+			tp_layer_from_surface(wlr_surface_get_root_surface(surface));
+		if (!layer || layer->layer_surface->current.layer !=
+				ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+			return;
+	}
+	struct tp_monitor *m = tp_monitor_at(s, s->cursor->x, s->cursor->y);
+	if (!m)
+		return;
+	struct tp_event ev = {.kind = TP_EVENT_DESKTOP_CLICK};
+	snprintf(ev.desktop_click.monitor, sizeof(ev.desktop_click.monitor), "%s",
+			 m->output->name);
+	ev.desktop_click.x = (int)(s->cursor->x - m->area.x);
+	ev.desktop_click.y = (int)(s->cursor->y - m->area.y);
+	tp_events_emit(s, &ev);
+}
+
 static void on_button(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, cursor_button);
 	struct wlr_pointer_button_event *ev = data;
@@ -507,6 +528,10 @@ static void on_button(struct wl_listener *l, void *data) {
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		uint32_t tp_mods =
 			kb ? pointer_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+		if (tp_mods == 0 && ev->button == BTN_LEFT && !c &&
+			!wlr_seat_pointer_has_grab(s->seat) &&
+			s->seat->pointer_state.button_count == 0)
+			emit_desktop_click(s, surface);
 		if (tp_mods != 0) {
 			struct tp_action grab = {0};
 			if (tp_bindings_handle_mouse(s, tp_mods, ev->button, &grab)) {

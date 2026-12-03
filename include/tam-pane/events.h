@@ -35,6 +35,7 @@ enum tp_event_kind {
 	TP_EVENT_SESSION_LOCK,
 	TP_EVENT_SESSION_UNLOCK,
 	TP_EVENT_GAMMA_CHANGE,
+	TP_EVENT_DESKTOP_CLICK,
 	TP_EVENT_COUNT,
 };
 
@@ -92,6 +93,11 @@ struct tp_event_gamma {
 	bool enabled;
 };
 
+struct tp_event_desktop_click {
+	char monitor[64];
+	int x, y; /* Output-local logical pixels. */
+};
+
 struct tp_event {
 	enum tp_event_kind kind;
 	union {
@@ -103,6 +109,7 @@ struct tp_event {
 		struct tp_event_chord chord;
 		struct tp_event_session_lock session_lock;
 		struct tp_event_gamma gamma;
+		struct tp_event_desktop_click desktop_click;
 	};
 };
 

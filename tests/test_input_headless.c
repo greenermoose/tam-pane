@@ -1993,7 +1993,7 @@ static bool dock_overflow_layout(const char *path, bool bottom)
 		return false;
 	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[",
 		bottom ? "bottom" : "top");
-	for (int i = 0; i < 10; i++)
+	for (int i = 0; i < 9; i++)
 		fprintf(file, "%s\"app:fixture.desktop\"", i ? "," : "");
 	fputs("],\"center\":[\"fred.clock\"", file);
 	for (int i = 0; i < 8; i++)
@@ -2059,7 +2059,7 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 	/* Focus runs from Go through the final pin, including offscreen rows. */
-	for (int i = 0; i < 18; i++) {
+	for (int i = 0; i < 17; i++) {
 		uint32_t seq = popup->base->surface->current.seq;
 		dock_key(keyboard, KEY_TAB);
 		if (!dock_redrawn(s, client, popup, x, y, seq)) {
@@ -2519,6 +2519,9 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	struct tp_monitor *other, const char *layout, bool bottom)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	/* Leave room for Go and all workspace buttons on the fractional output. */
+	if (bottom && !tp_monitor_set_mode(s, m->output->name, 560, 480, 0, NULL, 0))
+		return false;
 	char settings[PATH_MAX], dnd[PATH_MAX], unavailable[PATH_MAX], invalid[PATH_MAX];
 	snprintf(settings, sizeof(settings), "%s/tamlinux", runtime);
 	if (mkdir(settings, 0700) < 0 && errno != EEXIST)
@@ -2532,7 +2535,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	snprintf(unavailable, sizeof(unavailable), "%s/dock-dnd-unavailable", runtime);
 	unlink(dnd);
 	unlink(unavailable);
-	const int x = m->area.x + 20;
+	const int x = m->area.x + 72; /* First widget after Go. */
 	const int y = m->area.y + (bottom ? m->area.h - 15 : 15);
 	const int outside = m->area.y + m->area.h / 2;
 	const tp_tags_t other_view = tp_tagview_current(&other->view);
@@ -2661,6 +2664,8 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	/* The same inactive control remains keyboard reachable when displaced. */
 	struct tp_monitor *narrow = bottom ? m : other;
+	if (bottom && !tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0))
+		return false;
 	FILE *file = fopen(layout, "w");
 	if (!file)
 		return false;
@@ -2750,7 +2755,7 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	if (!dock_write_file(layout, config) || !dock_write_file(notes,
 	    "Tamlinux 0.7.8-a version notes\n\nFirst.\nSecond.\nThird.\nFourth.\nFifth.\nSixth.\n"))
 		return false;
-	int x = m->area.x + 20;
+	int x = m->area.x + 72; /* First widget after Go. */
 	int y = m->area.y + (bottom ? m->area.h - 15 : 15);
 	int outside = m->area.y + m->area.h / 2;
 	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
@@ -2897,7 +2902,7 @@ static bool dock_clock_cache(const char *runtime)
 	if (!localtime_r(&now, &day) || !strftime(key, sizeof(key), "%F", &day))
 		return false;
 	snprintf(json, sizeof(json), "{\"updatedAt\":%lld,\"events\":[{"
-		"\"summary\":\"Fixture appointment\",\"account\":\"Test\","
+		"\"summary\":\"Meet\",\"account\":\"Test\","
 		"\"dateKey\":\"%s\",\"startTs\":%lld,\"endTs\":%lld}]}",
 		(long long)now, key, (long long)now + 1200, (long long)now + 1800);
 	snprintf(path, sizeof(path), "%s/tamlinux/clock/events.json", runtime);
@@ -3289,6 +3294,154 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client);
 }
 
+static bool go_test_failed(int line)
+{
+	fprintf(stderr, "Go seat check failed at line %d\n", line);
+	return false;
+}
+
+static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_monitor *m, bool bottom)
+{
+	int x = m->area.x + 20;
+	int bar = m->area.y + (bottom ? m->area.h - 16 : 16);
+	int inside = m->area.y + (bottom ? m->area.h - 36 : 36);
+	for (int pin = 0; pin < 3; pin++) {
+		struct wlr_xdg_popup *popup =
+			dock_hover_panel(s, client, pointer, x, bar, inside, 210);
+		if (!popup)
+			return go_test_failed(__LINE__);
+		wlr_cursor_warp(s->cursor, &pointer->base, x, inside);
+		emit_motion(s, pointer, 0, 0, 211);
+		for (int i = 0; i < 90; i++)
+			if (!pump(client, s))
+				return go_test_failed(__LINE__);
+		if (!dock_popup_focused(s, popup))
+			return go_test_failed(__LINE__);
+		if (pin == 1) {
+			dock_press(s, pointer, x, inside, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 212);
+		}
+		if (pin == 2)
+			dock_key(keyboard, KEY_G);
+		if (!dock_park_edge(s, client, pointer, m, bar))
+			return go_test_failed(__LINE__);
+		if (pin) {
+			if (!dock_popup_focused(s, popup))
+				return go_test_failed(__LINE__);
+			dock_key(keyboard, KEY_ESC);
+		}
+		if (!dock_wait_dismissal(s, client))
+			return go_test_failed(__LINE__);
+	}
+	return true;
+}
+
+static bool dock_desktop_open(struct tp_server *s)
+{
+	return s->focused_layer && !strcmp(s->focused_layer->layer_surface->namespace,
+		"org.tamlinux.dock.go");
+}
+
+static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_monitor *primary, struct tp_monitor *empty, bool bottom_bar)
+{
+	int x = empty->area.x + empty->area.w - 4;
+	int y = empty->area.y + empty->area.h / 2;
+	struct tp_client *app = tp_focused(s);
+	if (!app || app->mon != primary)
+		return go_test_failed(__LINE__);
+	int app_x, app_y;
+	if (!wlr_scene_node_coords(&app->content->node, &app_x, &app_y))
+		return go_test_failed(__LINE__);
+	/* The test toplevel attaches a 2×2 buffer. */
+	app_x++;
+	app_y++;
+	struct wlr_surface *hit = NULL;
+	tp_client_at(s, app_x, app_y, &hit, NULL, NULL);
+	if (hit != tp_client_surface(app))
+		return go_test_failed(__LINE__);
+	for (int trial = 0; trial < 2; trial++) {
+		dock_press(s, pointer, x, y, BTN_LEFT);
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+		/* Moving immediately must not retarget Go to the primary output. */
+		wlr_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
+		emit_motion(s, pointer, 0, 0, 203);
+		for (int i = 0; i < 400 && !dock_desktop_open(s); i++)
+			if (!pump(client, s))
+				return go_test_failed(__LINE__);
+		if (!dock_desktop_open(s) || s->focused_layer->mon != empty)
+			return go_test_failed(__LINE__);
+		if (trial == 0) {
+			/* The short display compresses Go to the usable height. */
+			int inside = empty->area.y + empty->area.h - (bottom_bar ? 36 : 2);
+			/* The initial layer configure uses the work area. Wait for the
+			 * full-output configure after the non-reserving zone applies. */
+			struct wlr_surface *surface = s->focused_layer->layer_surface->surface;
+			for (int i = 0; i < 200 && surface->current.height != empty->area.h; i++)
+				if (!pump(client, s))
+					return go_test_failed(__LINE__);
+			if (surface->current.height != empty->area.h)
+				return go_test_failed(__LINE__);
+			dock_press(s, pointer, x, inside, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+			for (int i = 0; i < 30; i++)
+				if (!pump(client, s))
+					return go_test_failed(__LINE__);
+			if (!dock_desktop_open(s))
+				return go_test_failed(__LINE__);
+			unsigned buttons = client->pointer_buttons;
+			dock_press(s, pointer, app_x, app_y, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 205);
+			if (!dock_wait_dismissal(s, client) || client->pointer_buttons != buttons)
+				return go_test_failed(__LINE__);
+		} else {
+			/* Exclusive layer focus selects its output when it maps.
+			 * Move back to the app output before testing focus return. */
+			wlr_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
+			emit_motion(s, pointer, 0, 0, 207);
+			dock_key(keyboard, KEY_ESC);
+		}
+		if (!dock_wait_dismissal(s, client) || dock_desktop_open(s))
+			return go_test_failed(__LINE__);
+	}
+	dock_press(s, pointer, app_x, app_y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 206);
+	for (int i = 0; i < 80; i++)
+		if (!pump(client, s))
+			return go_test_failed(__LINE__);
+	if (dock_desktop_open(s))
+		return go_test_failed(__LINE__);
+
+	/* Go fits below the original click on the wide display and shifts left
+	 * at the right edge. Probe just inside and just above the expected card. */
+	x = primary->area.x + primary->area.w - 4;
+	y = primary->area.y + 100;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
+	for (int i = 0; i < 400; i++) {
+		if (dock_desktop_open(s) &&
+		    s->focused_layer->layer_surface->surface->current.height == primary->area.h)
+			break;
+		if (!pump(client, s))
+			return go_test_failed(__LINE__);
+	}
+	if (!dock_desktop_open(s) || s->focused_layer->mon != primary)
+		return go_test_failed(__LINE__);
+	dock_press(s, pointer, x, y + 499, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
+	for (int i = 0; i < 30; i++)
+		if (!pump(client, s))
+			return go_test_failed(__LINE__);
+	if (!dock_desktop_open(s))
+		return go_test_failed(__LINE__);
+	dock_press(s, pointer, x, y - 1, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 210);
+	return dock_wait_dismissal(s, client) && !dock_desktop_open(s);
+}
+
 static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -3405,6 +3558,12 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			if (!pump(&client, s)) goto cleanup;
 		if (m->area.h - m->usable.h != 34)
 			goto cleanup;
+		if (!dock_go_hover_trial(s, &client, pointer, keyboard, m, bottom) ||
+		    !dock_desktop_trial(s, &client, pointer, keyboard, primary, narrow, bottom)) {
+			fprintf(stderr, "headless: Go entry points failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		for (int trial = 0; trial < (bottom ? 7 : 5); trial++) {
 			int bar_y = m->area.y + (bottom ? m->area.h - 10 : 10);
 			int popup_y = m->area.y + (bottom ? m->area.h - 39 : 39);
@@ -3498,8 +3657,11 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 					m->area.h - m->usable.h);
 				goto cleanup;
 			}
-			if (trial == 3 && unlink(hidden) < 0)
-				goto cleanup;
+			if (trial == 3) {
+				if (!dock_desktop_trial(s, &client, pointer, keyboard, primary, narrow, false) ||
+				    unlink(hidden) < 0)
+					goto cleanup;
+			}
 			if (trial == 4 && !dock_layout(layout, bottom))
 				goto cleanup;
 			if (trial == 5 && bottom &&
