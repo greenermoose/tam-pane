@@ -1,0 +1,48 @@
+HOVER-OPEN SEAT PROOF
+
+Date: 2026-12-03
+AI harness: Muse Code
+AI model: Muse Spark
+Transcript: Retained privately by the author.
+Commits: This record's commit.
+
+GUIDANCE
+
+  Needed by tam-dock W44: hovering a visible widget opens its panel
+  ephemeral with focus instead of showing a passive tooltip. Update
+  the seat proof to the new contract.
+
+DONE
+
+  - Added dock_hover_panel (hover through the dock dwell, wait for a
+    mapped, focused popup with a non-empty input region),
+    dock_park_edge (park on the bar's leading edge piece, which never
+    matches a panel and which panels never cover), and
+    dock_popup_focused helpers.
+  - version_popup_fits now requires a non-empty input region (panels);
+    passive tooltips had required an empty one.
+  - Version trial rewritten: hover opens ephemeral with focus,
+    mouse-out closes it, inside click pins it, Escape closes the
+    pinned panel, right-click and click open permanent panels, and an
+    outside click on the other output closes. Added the other-output
+    parameter for that click.
+  - Clock, weather, and tides trials park on the bar edge during
+    waits so the dwell cannot fire mid-trial; middle/right gestures
+    and Overflow keyboard flows are unchanged.
+  - Verified with the tam-dock 0.4.7 binary: every headless proof
+    passes on both edges.
+
+WHAT FAILED
+
+  - The first park point (mid-screen corner) landed inside wide
+    scaled panels, and hopping toward the center oscillated. Parking
+    on the bar edge piece fixed it deterministically.
+  - The bottom-edge "outside" click named the same output as the
+    panel and landed inside it; it now names the other output.
+  - Sandboxed runs cannot open Wayland sockets; the proof ran with
+    the approved escalated permission.
+
+HANDOFF
+
+  No open items. If a future panel grows past the bar edge piece,
+  park on a bar gap instead.

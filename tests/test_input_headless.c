@@ -1912,6 +1912,53 @@ static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
 	emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_PRESSED, 201);
 }
 
+/* Park the pointer on the bar's leading edge piece: every row variant
+ * starts with one, it never matches a panel widget, and panels never cover
+ * the bar, so an ephemeral popup always closes out its grace here. Pinned
+ * popups stay open; closure is asserted separately. */
+static bool dock_park_edge(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct tp_monitor *m, int bar_y)
+{
+	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + 1, bar_y);
+	emit_motion(s, pointer, 0, 0, 197);
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s))
+			return false;
+	return true;
+}
+
+static bool dock_popup_focused(struct tp_server *s, struct wlr_xdg_popup *popup)
+{
+	return popup && popup == s->layer_popup && popup->seat &&
+		s->seat->keyboard_state.focused_surface == popup->base->surface;
+}
+
+/* Hover the bar widget at (x, y) through the hover dwell and return the
+ * mapped, focused grabbing panel popup, or NULL. Probes (x, inside), which
+ * the panel covers. The popup must have a seat grab, keyboard focus and a
+ * configured geometry: a scene node exists before its first map. */
+static struct wlr_xdg_popup *dock_hover_panel(struct tp_server *s,
+	struct test_client *client, struct wlr_pointer *pointer,
+	int x, int y, int inside, uint32_t time)
+{
+	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, time);
+	struct wlr_xdg_popup *popup = NULL;
+	for (int i = 0; i < 500; i++) {
+		if (!pump(client, s))
+			return NULL;
+		struct wlr_xdg_popup *at = dock_popup_at(s, x, inside);
+		if (at && at->current.geometry.width > 0 &&
+		    dock_popup_focused(s, at) &&
+		    pixman_region32_not_empty(
+			&at->base->surface->input_region)) {
+			popup = at;
+			break;
+		}
+	}
+	return popup;
+}
+
 static bool dock_layout(const char *path, bool bottom)
 {
 	FILE *file = fopen(path, "w");
@@ -2672,19 +2719,6 @@ static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y)
 	return popup;
 }
 
-static struct wlr_xdg_popup *wait_passive(struct tp_server *s, struct test_client *client,
-	int x, int y)
-{
-	for (int i = 0; i < 500; i++) {
-		if (!pump(client, s))
-			break;
-		struct wlr_xdg_popup *popup = dock_passive_at(s, x, y);
-		if (popup)
-			return popup;
-	}
-	return NULL;
-}
-
 static bool version_popup_fits(struct wlr_xdg_popup *popup, struct tp_monitor *m, bool bottom)
 {
 	if (!popup)
@@ -2693,12 +2727,13 @@ static bool version_popup_fits(struct wlr_xdg_popup *popup, struct tp_monitor *m
 	return box.x >= 0 && box.x + box.width <= m->area.w &&
 		(bottom ? box.y == -box.height : box.y == 34) &&
 		box.height + 34 <= m->area.h &&
-		!pixman_region32_not_empty(&popup->base->surface->input_region);
+		pixman_region32_not_empty(&popup->base->surface->input_region);
 }
 
 static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
-	struct tp_monitor *narrow, const char *layout, const char *notes, bool bottom)
+	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout,
+	const char *notes, bool bottom)
 {
 	char settings[PATH_MAX], config[256];
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -2727,45 +2762,98 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	    "{\"version\":1,\"entries\":{\"fred.tamversion\":{\"milestoneVersion\":\"0.7.8\"}}}") ||
 	    !dock_wait_pixels(s, client, m, y, before, false))
 		return false;
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
-	emit_motion(s, pointer, 0, 0, 220);
-	struct wlr_xdg_popup *popup = wait_passive(s, client, x, y);
-	if (!version_popup_fits(popup, m, bottom) || s->layer_popup ||
-	    client->keyboard_focus != client->windows[0].surface) {
+	int inside = y + (bottom ? -28 : 28);
+	/* Hover opens the notes panel ephemeral with focus. */
+	struct wlr_xdg_popup *popup = dock_hover_panel(s, client, pointer,
+		x, y, inside, 220);
+	if (!version_popup_fits(popup, m, bottom) || !dock_popup_focused(s, popup)) {
 		struct wlr_box box = popup ? popup->current.geometry : (struct wlr_box){0};
 		fprintf(stderr, "dock version: hover popup %d at %d,%d %dx%d, grab %d, focus %d\n",
 			popup != NULL, box.x, box.y, box.width, box.height, s->layer_popup != NULL,
 			client->keyboard_focus == client->windows[0].surface);
 		return false;
 	}
-	int hover_height = popup->current.geometry.height;
-	dock_press(s, pointer, x, y, BTN_RIGHT);
-	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 221);
-	for (int i = 0; i < 40; i++)
-		if (!pump(client, s)) return false;
-	if (dock_passive_at(s, x, y) || s->layer_popup)
-		return false;
-	dock_press(s, pointer, x, y, BTN_LEFT);
-	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 222);
-	popup = wait_passive(s, client, x, y);
-	if (!version_popup_fits(popup, m, bottom) || s->layer_popup ||
-	    popup->current.geometry.height <= hover_height ||
-	    client->keyboard_focus != client->windows[0].surface) {
-		fputs("dock version: click did not show passive version notes\n", stderr);
+/* Mouse out closes the untouched ephemeral panel. */
+	if (!dock_park_edge(s, client, pointer, m, y) ||
+	    !dock_wait_dismissal(s, client)) {
+		fputs("dock version: mouse-out did not close the ephemeral panel\n", stderr);
 		return false;
 	}
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
-	emit_motion(s, pointer, 0, 0, 223);
-	for (int i = 0; i < 150 && dock_passive_at(s, x, y); i++)
+/* Hover again, then click inside pins it: parking out keeps it open. */
+	popup = dock_hover_panel(s, client, pointer, x, y, inside, 221);
+	if (!popup || !dock_popup_focused(s, popup)) {
+		fputs("dock version: hover did not reopen the notes panel\n", stderr);
+		return false;
+	}
+	dock_press(s, pointer, x, inside, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 222);
+	if (!dock_park_edge(s, client, pointer, m, y)) return false;
+	if (!dock_popup_focused(s, popup)) {
+		fputs("dock version: inside click did not pin the panel\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	if (!dock_wait_dismissal(s, client)) {
+		fputs("dock version: Escape did not close the pinned panel\n", stderr);
+		return false;
+	}
+/* Right-click opens the panel permanent. */
+	dock_press(s, pointer, x, y, BTN_RIGHT);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 223);
+	popup = NULL;
+	for (int i = 0; i < 400 && !popup; i++) {
 		if (!pump(client, s)) return false;
-	if (dock_passive_at(s, x, y))
+		popup = dock_popup_at(s, x, inside);
+	}
+	if (!dock_popup_focused(s, popup)) {
+		fputs("dock version: right-click did not open a focused panel\n", stderr);
 		return false;
+	}
+	if (!dock_park_edge(s, client, pointer, m, y)) return false;
+	if (!dock_popup_focused(s, popup)) {
+		fputs("dock version: right-click panel was not permanent\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	if (!dock_wait_dismissal(s, client)) {
+		fputs("dock version: Escape did not close the right-click panel\n", stderr);
+		return false;
+	}
+/* Click opens the panel permanent; an outside click closes it. */
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 224);
+	popup = NULL;
+	for (int i = 0; i < 400 && !popup; i++) {
+		if (!pump(client, s)) return false;
+		popup = dock_popup_at(s, x, inside);
+	}
+	if (!version_popup_fits(popup, m, bottom) || !dock_popup_focused(s, popup)) {
+		fputs("dock version: click did not open a focused notes panel\n", stderr);
+		return false;
+	}
+	if (!dock_park_edge(s, client, pointer, m, y)) return false;
+	if (!dock_popup_focused(s, popup)) {
+		fputs("dock version: click panel was not permanent\n", stderr);
+		return false;
+	}
+	dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2,
+		BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 225);
+	for (int i = 0; i < 900 && (s->layer_popup ||
+	    client->keyboard_focus != client->windows[0].surface); i++)
+		if (!pump(client, s)) return false;
+	if (s->layer_popup || client->keyboard_focus != client->windows[0].surface) {
+		fprintf(stderr, "dock version: outside click left popup %d focus %d\n",
+			s->layer_popup != NULL,
+			client->keyboard_focus == client->windows[0].surface);
+		return false;
+	}
+	if (!dock_park_edge(s, client, pointer, m, y)) {
+		fputs("dock version: final park failed\n", stderr);
+		return false;
+	}
 
-	/* Reload while the hint is open and push the widget into Overflow. */
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
-	emit_motion(s, pointer, 0, 0, 224);
-	if (!wait_passive(s, client, x, y))
-		return false;
+/* Reload and push the widget into Overflow. */
 	FILE *file = fopen(layout, "w");
 	if (!file)
 		return false;
@@ -2841,6 +2929,8 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	uint64_t first = dock_bar_pixels(s, m, y), second = dock_bar_pixels(s, other, other_y);
 	dock_press(s, pointer, x, y, BTN_RIGHT);
 	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 231);
+	if (!dock_park_edge(s, client, pointer, m, y))
+		return false;
 	if (!first || !second || !dock_wait_pixels(s, client, m, y, first, false) ||
 	    !dock_wait_pixels(s, client, other, other_y, second, false) || s->layer_popup)
 		return false;
@@ -2881,12 +2971,16 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 				for (int n = 0; n < 30; n++)
 					if (!pump(client, s)) return false;
 			}
+			if (!dock_park_edge(s, client, pointer, m, y))
+				return false;
 			for (int n = 0; n < 400 && access(zone, F_OK) != 0; n++)
 				if (!pump(client, s)) return false;
 			if (access(zone, F_OK) != 0) return false;
 			dock_key(keyboard, KEY_ESC);
 		}
 		if (!dock_wait_dismissal(s, client))
+			return false;
+		if (!dock_park_edge(s, client, pointer, m, y))
 			return false;
 	}
 
@@ -2939,11 +3033,16 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	emit_motion(s, pointer, 0, 0, 240);
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
-	emit_motion(s, pointer, 0, 0, 241);
-	if (!version_popup_fits(wait_passive(s, client, x, y), m, bottom) || s->layer_popup ||
-	    client->keyboard_focus != client->windows[0].surface) {
-		fputs("dock weather: passive hover or focus failed\n", stderr);
+	/* Hover opens the forecast ephemeral with focus; mouse out closes it. */
+	struct wlr_xdg_popup *hover = dock_hover_panel(s, client, pointer,
+		x, y, inside, 241);
+	if (!version_popup_fits(hover, m, bottom) || !dock_popup_focused(s, hover)) {
+		fputs("dock weather: hover did not open a focused forecast\n", stderr);
+		return false;
+	}
+	if (!dock_park_edge(s, client, pointer, m, y) ||
+	    !dock_wait_dismissal(s, client)) {
+		fputs("dock weather: mouse-out did not close the ephemeral forecast\n", stderr);
 		return false;
 	}
 
@@ -2953,6 +3052,8 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	dock_press(s, pointer, x, y, BTN_RIGHT);
 	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 243);
+	if (!dock_park_edge(s, client, pointer, m, y))
+		return false;
 	for (int i = 0; i < 400 && access(notice, F_OK) != 0; i++)
 		if (!pump(client, s)) return false;
 	FILE *file = fopen(notice, "r");
@@ -3010,6 +3111,8 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 			fprintf(stderr, "dock weather: dismissal %d did not return focus\n", trial);
 			return false;
 		}
+		if (!dock_park_edge(s, client, pointer, m, y))
+			return false;
 	}
 
 	file = fopen(layout, "w");
@@ -3061,11 +3164,16 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	emit_motion(s, pointer, 0, 0, 250);
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
-	emit_motion(s, pointer, 0, 0, 251);
-	if (!version_popup_fits(wait_passive(s, client, x, y), m, bottom) || s->layer_popup ||
-	    client->keyboard_focus != client->windows[0].surface) {
-		fputs("dock tides: passive hover or focus failed\n", stderr);
+	/* Hover opens the tides panel ephemeral with focus; mouse out closes it. */
+	struct wlr_xdg_popup *hover = dock_hover_panel(s, client, pointer,
+		x, y, inside, 251);
+	if (!version_popup_fits(hover, m, bottom) || !dock_popup_focused(s, hover)) {
+		fputs("dock tides: hover did not open a focused panel\n", stderr);
+		return false;
+	}
+	if (!dock_park_edge(s, client, pointer, m, y) ||
+	    !dock_wait_dismissal(s, client)) {
+		fputs("dock tides: mouse-out did not close the ephemeral panel\n", stderr);
 		return false;
 	}
 
@@ -3075,6 +3183,8 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	dock_press(s, pointer, x, y, BTN_RIGHT);
 	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 253);
+	if (!dock_park_edge(s, client, pointer, m, y))
+		return false;
 	for (int i = 0; i < 400 && access(notice, F_OK) != 0; i++)
 		if (!pump(client, s)) return false;
 	FILE *file = fopen(notice, "r");
@@ -3150,6 +3260,8 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 			fprintf(stderr, "dock tides: dismissal %d did not return focus\n", trial);
 			return false;
 		}
+		if (!dock_park_edge(s, client, pointer, m, y))
+			return false;
 	}
 
 	file = fopen(layout, "w");
@@ -3443,7 +3555,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			goto cleanup;
 		}
 		if (getenv("TAM_DOCK_VERSION_PROOF") &&
-		    !dock_version_trial(s, &client, pointer, keyboard, m, narrow, layout, version_notes, bottom)) {
+		    !dock_version_trial(s, &client, pointer, keyboard, m, narrow,
+		bottom ? primary : narrow, layout, version_notes, bottom)) {
 			fprintf(stderr, "headless: dock version proof failed on %s edge\n", bottom ? "bottom" : "top");
 			goto cleanup;
 		}

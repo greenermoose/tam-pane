@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-02, with W67
+Updated: 2026-12-03, with W68
 
 
 STATE
+
+  W68 on dev: seat proof follows tam-dock hover-open panels
+  (ephemeral with focus, pin, mouse-out close) on both bar edges.
 
   0.4.12 on dev (W67): idle DPMS blanking, wake on seat input, and
   opt-in idle suspend. Headless proofs pass. Hardware Test is pending.
