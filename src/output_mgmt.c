@@ -86,6 +86,7 @@ static void apply_or_test(struct tp_server *s,
 			}
 		}
 		s->output_mgmt_applying = false;
+		tp_desktop_update(s);
 		tp_output_mgmt_update(s);
 	}
 

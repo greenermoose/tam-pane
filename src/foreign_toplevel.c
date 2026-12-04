@@ -30,21 +30,8 @@ static void on_request_activate(struct wl_listener *l, void *data) {
 	struct tp_server *s = c->server;
 	if (!c->mapped || s->locked || s->stopping)
 		return;
-	if (c->mon && !tp_client_visible(c)) {
-		unsigned int first = tp_tags_first(c->tags);
-		if (first > 0) {
-			tp_tags_t prev = tp_tagview_current(&c->mon->view);
-			if (tp_tagview_show(&c->mon->view, tp_tag_mask(first))) {
-				tp_visuals_notify_tag_change(
-					s, c->mon, prev, tp_tagview_current(&c->mon->view));
-				tp_arrange(c->mon);
-				tp_events_emit_tag(s, c->mon, prev,
-								   tp_tagview_current(&c->mon->view));
-				tp_workspace_sync_monitor(c->mon);
-			}
-		}
-	}
-	tp_focus(s, c);
+	if (tp_desktop_reveal(c))
+		tp_focus(s, c);
 }
 
 static void on_request_fullscreen(struct wl_listener *l, void *data) {
@@ -182,6 +169,9 @@ void tp_foreign_toplevel_update_info(struct tp_client *c) {
 		wlr_ext_foreign_toplevel_handle_v1_update_state(ft->ext_handle,
 														&ext_state);
 	}
+	if (c->mapped)
+		tp_events_emit_window(c->server, TP_EVENT_WINDOW_CHANGE, c,
+			tp_focused(c->server) == c);
 }
 
 void tp_foreign_toplevel_set_activated(struct tp_client *c, bool activated) {

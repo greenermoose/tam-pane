@@ -30,6 +30,7 @@ enum tp_client_kind {
 struct tp_client {
 	struct wl_list link;  /* tp_server.clients */
 	struct wl_list flink; /* tp_server.focus_stack */
+	struct wl_list presentations; /* Secondary output scenes. */
 	uint64_t id;
 	struct tp_server *server;
 	struct tp_monitor *mon;
@@ -91,6 +92,8 @@ void tp_client_apply_unmap(struct tp_client *c);
 
 /* True when the window is mapped and its tags are in its monitor's view. */
 bool tp_client_visible(const struct tp_client *c);
+bool tp_client_visible_on(const struct tp_client *c, const struct tp_monitor *m);
+void tp_client_present_on(struct tp_client *c, struct tp_monitor *m);
 
 /* Move and resize the window. */
 bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface);

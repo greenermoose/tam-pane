@@ -9,6 +9,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/session_lock.h"
@@ -263,10 +264,11 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 	struct tp_layout *layout = tp_monitor_layout(m);
 	struct tp_client *c;
 	wl_list_for_each(c, &s->clients, link) {
-		if (c == skip || c->mon != m || !c->mapped || !tp_client_visible(c) ||
+		if (c == skip || !tp_client_visible_on(c, m) ||
 			c->floating || c->fullscreen || c->scratchpad)
 			continue;
-		if (tp_rect_contains(c->geom, x, y) && tp_layout_contains(layout, c))
+		if (tp_rect_contains(tp_presentation_geometry(c, m), x, y) &&
+			tp_layout_contains(layout, c))
 			return c;
 	}
 	return NULL;
@@ -383,6 +385,9 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 						   uint32_t button, enum tp_action_kind kind) {
 	if (!c || c->fullscreen)
 		return false;
+
+	if (c->mon && c->mon->arrange_dirty)
+		tp_arrange_flush(s);
 
 	if (kind == TP_ACT_MOUSE_MOVE) {
 		s->grab = (struct tp_pointer_grab){
@@ -516,7 +521,7 @@ static void on_button(struct wl_listener *l, void *data) {
 		struct tp_client *c =
 			tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
 		if (c) {
-			if (c != tp_focused(s))
+			if (c != tp_focused(s) || c->mon != s->selmon)
 				tp_focus(s, c);
 		} else if (surface) {
 			struct tp_layer_surface *ls = tp_layer_from_surface(surface);

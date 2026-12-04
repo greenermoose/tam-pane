@@ -7,6 +7,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
@@ -111,8 +112,10 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 
 	wl_list_remove(&c->flink);
 	wl_list_insert(&s->focus_stack, &c->flink);
+	tp_client_present_on(c, s->selmon);
 	if (c->tree)
 		wlr_scene_node_raise_to_top(&c->tree->node);
+	tp_presentations_schedule(s);
 	tp_client_set_activated(c, true);
 	tp_foreign_toplevel_set_activated(c, true);
 	if (c->mon)
@@ -140,7 +143,7 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 struct tp_client *tp_focus_top(struct tp_server *s, struct tp_monitor *m) {
 	struct tp_client *c;
 	wl_list_for_each(c, &s->focus_stack, flink) {
-		if (c->mon == m && tp_client_visible(c))
+		if (tp_client_visible_on(c, m))
 			return c;
 	}
 	return NULL;
@@ -157,7 +160,7 @@ void tp_focus_refresh(struct tp_server *s) {
 	struct tp_monitor *m = s->selmon;
 	struct tp_client *c =
 		m ? m->focus[tp_tags_slot(tp_tagview_current(&m->view))] : NULL;
-	if (!c || !c->mapped || c->mon != m || !tp_client_visible(c))
+	if (!tp_client_visible_on(c, m))
 		c = m ? tp_focus_top(s, m) : NULL;
 	tp_focus(s, c);
 }
@@ -174,7 +177,7 @@ void tp_focus_cycle(struct tp_server *s, int dir) {
 		if (pos == &s->clients)
 			continue;
 		struct tp_client *c = wl_container_of(pos, c, link);
-		if (c->mon == cur->mon && tp_client_visible(c)) {
+		if (tp_client_visible_on(c, cur->mon)) {
 			tp_focus(s, c);
 			return;
 		}
@@ -196,10 +199,13 @@ void tp_focus_dir(struct tp_server *s, enum tp_dir dir) {
 
 	struct tp_client *c;
 	wl_list_for_each(c, &s->clients, link) {
-		if (c == cur || c->mon != cur->mon || !tp_client_visible(c))
+		if (c == cur || !tp_client_visible_on(c, cur->mon))
 			continue;
-		int64_t dx = (c->geom.x + c->geom.w / 2) - cx;
-		int64_t dy = (c->geom.y + c->geom.h / 2) - cy;
+		struct tp_rect box = tp_presentation_geometry(c, cur->mon);
+		if (box.w <= 0 || box.h <= 0)
+			continue;
+		int64_t dx = (box.x + box.w / 2) - cx;
+		int64_t dy = (box.y + box.h / 2) - cy;
 		int64_t primary = 0, cross = 0;
 		switch (dir) {
 		case TP_DIR_LEFT:

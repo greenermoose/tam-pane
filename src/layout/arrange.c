@@ -5,20 +5,21 @@
 #include "tam-pane/input.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
+#include <limits.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
 
-static bool is_tiled(const struct tp_client *c) {
-	return tp_client_visible(c) && !c->floating && !c->fullscreen &&
+static bool is_tiled(const struct tp_client *c, const struct tp_monitor *m) {
+	return tp_client_visible_on(c, m) && !c->floating && !c->fullscreen &&
 		   !c->scratchpad;
 }
 
 static void place_tile(void *item, struct tp_rect box, bool visible, void *data) {
 	struct tp_client *c = item;
-	wlr_scene_node_set_enabled(&c->tree->node, visible);
-	tp_client_place(c, box);
+	tp_presentation_place(c, data, box, visible);
 }
 
 /* The most recently focused window on m that is already in the layout. A
@@ -29,7 +30,7 @@ static struct tp_client *focused_in_layout(struct tp_server *s,
 										   const struct tp_layout *layout) {
 	struct tp_client *c;
 	wl_list_for_each(c, &s->focus_stack, flink) {
-		if (c->mon == m && is_tiled(c) && tp_layout_contains(layout, c))
+		if (is_tiled(c, m) && tp_layout_contains(layout, c))
 			return c;
 	}
 	return NULL;
@@ -48,7 +49,7 @@ static void sync_layout(struct tp_monitor *m, struct tp_layout *layout) {
 		tp_layout_items(layout, items, n);
 		for (size_t i = 0; i < n; i++) {
 			struct tp_client *c = items[i];
-			if (c->mon != m || !is_tiled(c))
+			if (!is_tiled(c, m))
 				tp_layout_remove(layout, c);
 		}
 		if (items != stack_items)
@@ -66,7 +67,7 @@ static void sync_layout(struct tp_monitor *m, struct tp_layout *layout) {
 
 	struct tp_client *c;
 	wl_list_for_each_reverse(c, &s->clients, link) {
-		if (c->mon != m || !is_tiled(c) || tp_layout_contains(layout, c))
+		if (!is_tiled(c, m) || tp_layout_contains(layout, c))
 			continue;
 		tp_layout_insert(layout, c, near, &ctx);
 		near = c;
@@ -77,24 +78,33 @@ static void arrange_monitor(struct tp_monitor *m) {
 	struct tp_server *s = m->server;
 	struct tp_layout *layout = tp_monitor_layout(m);
 
+	tp_presentations_clear_hidden(m);
+	if (m->desktop_index == UINT_MAX) {
+		struct tp_client *c;
+		wl_list_for_each(c, &s->clients, link) {
+			if (c->mon == m)
+				wlr_scene_node_set_enabled(&c->tree->node, false);
+		}
+		return;
+	}
+
 	struct tp_client *c;
 	wl_list_for_each(c, &s->clients, link) {
-		if (c->mon != m)
-			continue;
-		bool show = tp_client_visible(c);
-		wlr_scene_node_set_enabled(&c->tree->node, show);
+		bool show = tp_client_visible_on(c, m);
+		if (c->mon == m)
+			wlr_scene_node_set_enabled(&c->tree->node, show);
 		if (!show)
 			continue;
 		if (c->fullscreen)
-			tp_client_place(c, m->area);
+			tp_presentation_place(c, m, m->area, true);
 		else if (c->floating)
-			tp_client_place(c, c->float_geom);
+			tp_presentation_place(c, m, tp_presentation_float_box(c, m), true);
 	}
 
 	sync_layout(m, layout);
 	struct tp_client *foc = focused_in_layout(s, m, layout);
 	tp_layout_layout(layout, tp_rect_inset(m->usable, s->settings.gap_outer),
-					 s->settings.gap_inner, foc, place_tile, NULL);
+					 s->settings.gap_inner, foc, place_tile, m);
 }
 
 static void on_arrange_idle(void *data) {
@@ -141,6 +151,18 @@ void tp_arrange_flush(struct tp_server *s) {
 		wl_list_for_each(m, &s->monitors, link) m->arrange_dirty = false;
 		return;
 	}
+	struct tp_client *c;
+	wl_list_for_each(c, &s->clients, link) {
+		if (tp_client_visible(c))
+			continue;
+		for (unsigned int i = 0; i < s->desktop_outputs; i++) {
+			struct tp_monitor *target = tp_desktop_output(s, i);
+			if (tp_client_visible_on(c, target)) {
+				tp_client_present_on(c, target);
+				break;
+			}
+		}
+	}
 	bool arranged = false;
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) {
@@ -152,6 +174,7 @@ void tp_arrange_flush(struct tp_server *s) {
 		arranged = true;
 	}
 	if (arranged) {
+		tp_presentations_sync(s);
 		tp_idle_update_inhibit(s);
 		tp_pointer_refocus_now(s);
 	}

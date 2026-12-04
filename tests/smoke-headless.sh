@@ -47,7 +47,7 @@ run() {
 	shift 2
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
-	env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$dir" \
+	env -u WAYLAND_DISPLAY -u DISPLAY XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 		XDG_CONFIG_HOME="$dir/config" \
 		WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
 		"$bin" "$@" >"$dir/log" 2>&1 &
@@ -119,7 +119,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 cfg="$dir/init.lua"
 printf 'tp.config{ gaps = 10 }\n' >"$cfg"
-env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
 	WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
 	"$bin" -c "$cfg" >"$dir/log" 2>&1 &
@@ -171,7 +171,7 @@ tp.on('startup', function()
 	tp.spawn{'sh', '-c', 'printf "%s|%s\n" "\$WAYLAND_DISPLAY" "\$TAM_PANE_SOCKET" >> "\$1"', 'sh', '$started'}
 end)
 EOF
-env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
 	WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
 	"$bin" -c "$cfg" >"$dir/log" 2>&1 &
@@ -204,7 +204,7 @@ fi
 name=sighup-shutdown
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
-env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" \
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
 	WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
 	"$bin" >"$dir/log" 2>&1 &

@@ -9,10 +9,12 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/xwayland.h"
+#include <limits.h>
 #include <stdlib.h>
 #include <tam.h>
 #include <wlr/types/wlr_compositor.h>
@@ -207,10 +209,17 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 	}
 	tp_client_attach(c, mon, 0);
 
+	if (c->mon && !tp_tagview_current(&c->mon->view) && !rule.has_tags) {
+		struct tp_monitor *target = tp_desktop_output(s, 0);
+		if (target)
+			tp_client_attach(c, target, 0);
+	}
 	if (rule.has_tags)
 		c->tags = rule.tags;
-	else
-		c->tags = c->mon ? tp_tagview_current(&c->mon->view) : tp_tag_mask(1);
+	else {
+		tp_tags_t shown = c->mon ? tp_tagview_current(&c->mon->view) : 0;
+		c->tags = shown ? shown : tp_tag_mask(1);
+	}
 
 	c->geom = c->float_geom = c->content_geom =
 		(struct tp_rect){0, 0, initial_geom.w, initial_geom.h};
@@ -254,8 +263,7 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 		wl_list_insert(&s->focus_stack, &c->flink);
 	else
 		wl_list_insert(s->focus_stack.prev, &c->flink);
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 	tp_visuals_notify_client_open(s, c);
 	tp_foreign_toplevel_map(c);
 	tp_events_emit_window(s, TP_EVENT_WINDOW_OPEN, c, false);
@@ -274,6 +282,7 @@ void tp_client_apply_unmap(struct tp_client *c) {
 
 	tp_visuals_notify_client_close(s, c);
 	c->mapped = false;
+	tp_presentations_client_finish(c);
 	wlr_scene_node_set_enabled(&c->tree->node, false);
 	c->fullscreen = false;
 	c->pinned = false;
@@ -283,14 +292,20 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	if (had_focus)
 		s->focused_client = NULL;
 	tp_pointer_cancel_grab(s, c);
-	tp_client_detach(c);
+	struct tp_monitor *m;
+	wl_list_for_each(m, &s->monitors, link) {
+		for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
+			if (m->focus[i] == c)
+				m->focus[i] = NULL;
+		}
+		tp_monitor_forget(m, c);
+	}
 	tp_monitors_forget_parked(s, c);
 	wl_list_remove(&c->link);
 	wl_list_remove(&c->flink);
 	wl_list_init(&c->link);
 	wl_list_init(&c->flink);
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 	tp_idle_update_inhibit(s);
 	tp_events_emit_window(s, TP_EVENT_WINDOW_CLOSE, c, false);
 	if (had_focus) {
@@ -375,6 +390,7 @@ static void on_request_maximize(struct wl_listener *l, void *data) {
 }
 
 bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
+	wl_list_init(&c->presentations);
 	c->tree = wlr_scene_tree_create(c->server->layer[TP_LAYER_TILE]);
 	if (!c->tree)
 		return false;
@@ -392,8 +408,10 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 
 void tp_client_destroy_scene(struct tp_client *c) {
 	tp_capture_client_finish(c);
-	if (c->tree)
+	if (c->tree) {
+		tp_presentations_client_finish(c);
 		wlr_scene_node_destroy(&c->tree->node);
+	}
 	c->tree = c->content = NULL;
 	for (size_t i = 0; i < 4; i++)
 		c->border[i] = NULL;
@@ -544,14 +562,35 @@ void tp_client_set_activated(struct tp_client *c, bool activated) {
 		wlr_xdg_toplevel_set_activated(c->toplevel, activated);
 }
 
-bool tp_client_visible(const struct tp_client *c) {
-	if (!c || !c->mapped || !c->mon)
+bool tp_client_visible_on(const struct tp_client *c, const struct tp_monitor *m) {
+	if (!c || !c->mapped || !m || m->desktop_index == UINT_MAX)
 		return false;
 	if (c->scratchpad)
-		return c->scratchpad_visible;
+		return c->mon == m && c->scratchpad_visible;
 	if (c->floating && c->pinned)
-		return true;
-	return tp_tags_visible(c->tags, &c->mon->view);
+		return c->mon == m;
+	return tp_tags_visible(c->tags, &m->view);
+}
+
+bool tp_client_visible(const struct tp_client *c) {
+	return c && tp_client_visible_on(c, c->mon);
+}
+
+void tp_client_present_on(struct tp_client *c, struct tp_monitor *m) {
+	if (!tp_client_visible_on(c, m) || c->mon == m)
+		return;
+	struct tp_monitor *old = c->mon;
+	if (old) {
+		struct tp_rect presentation = tp_presentation_geometry(c, m);
+		if (c->floating && !c->fullscreen && presentation.w > 0 && presentation.h > 0)
+			c->float_geom = presentation;
+		else
+			tp_client_carry_float(c, old->usable, m->usable);
+		tp_arrange(old);
+	}
+	c->mon = m;
+	tp_foreign_toplevel_set_output(c, m->output);
+	tp_arrange(m);
 }
 
 void tp_client_place(struct tp_client *c, struct tp_rect box) {
@@ -576,6 +615,7 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		 * send one only when the size really changes. */
 		wlr_xdg_toplevel_set_size(c->toplevel, content.w, content.h);
 	}
+	tp_presentations_schedule(c->server);
 }
 
 void tp_client_close(struct tp_client *c) {
@@ -618,8 +658,7 @@ void tp_client_set_tags(struct tp_client *c, tp_tags_t tags) {
 		if (!tp_client_visible(c) && c->mon->focus[0] == c)
 			c->mon->focus[0] = NULL;
 	}
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 	tp_focus_refresh(c->server);
 	tp_events_emit_window(c->server, TP_EVENT_WINDOW_CHANGE, c,
 						  tp_focused(c->server) == c);
@@ -635,7 +674,7 @@ void tp_client_set_floating(struct tp_client *c, bool floating) {
 	if (!floating && c->scratchpad) {
 		c->scratchpad = false;
 		c->scratchpad_visible = false;
-		if (c->mon)
+		if (c->mon && tp_tagview_current(&c->mon->view))
 			c->tags = tp_tagview_current(&c->mon->view);
 	}
 	if (floating && c->mon) {
@@ -649,15 +688,13 @@ void tp_client_set_floating(struct tp_client *c, bool floating) {
 		}
 	}
 	apply_floating(c);
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 }
 
 void tp_client_set_fullscreen(struct tp_client *c, bool fullscreen) {
 	tp_pointer_cancel_grab(c->server, c);
 	apply_fullscreen(c, fullscreen);
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 }
 
 void tp_client_set_pinned(struct tp_client *c, bool pinned) {
@@ -670,8 +707,7 @@ void tp_client_set_pinned(struct tp_client *c, bool pinned) {
 	c->pinned = pinned;
 	if (pinned && c->tree)
 		wlr_scene_node_raise_to_top(&c->tree->node);
-	if (c->mon)
-		tp_arrange(c->mon);
+	tp_arrange_all(c->server);
 	tp_focus_refresh(c->server);
 	tp_events_emit_window(c->server, TP_EVENT_WINDOW_CHANGE, c,
 						  tp_focused(c->server) == c);
@@ -715,6 +751,7 @@ void tp_client_raise(struct tp_client *c) {
 	if (!c || !c->mapped || !c->tree)
 		return;
 	wlr_scene_node_raise_to_top(&c->tree->node);
+	tp_presentations_schedule(c->server);
 }
 
 void tp_client_scratchpad_move(struct tp_client *c) {
@@ -726,10 +763,9 @@ void tp_client_scratchpad_move(struct tp_client *c) {
 	if (c->scratchpad) {
 		c->scratchpad = false;
 		c->scratchpad_visible = false;
-		if (c->mon) {
+		if (c->mon && tp_tagview_current(&c->mon->view))
 			c->tags = tp_tagview_current(&c->mon->view);
-			tp_arrange(c->mon);
-		}
+		tp_arrange_all(s);
 		tp_focus(s, c);
 		return;
 	}
@@ -752,7 +788,7 @@ void tp_client_scratchpad_move(struct tp_client *c) {
 	c->scratchpad_visible = false;
 	if (c->mon) {
 		tp_client_detach(c);
-		tp_arrange(c->mon);
+		tp_arrange_all(s);
 	}
 	tp_focus_refresh(s);
 }
@@ -854,7 +890,7 @@ void tp_client_set_monitor(struct tp_client *c, struct tp_monitor *m,
 	if (follow) {
 		tp_monitor_focus(s, m);
 		tp_focus(s, c);
-	} else {
+	} else if (!tp_client_visible_on(tp_focused(s), s->selmon)) {
 		tp_focus_refresh(s);
 	}
 }
@@ -863,9 +899,10 @@ void tp_client_detach(struct tp_client *c) {
 	struct tp_monitor *m = c->mon;
 	if (!m)
 		return;
-	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
+	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
 		if (m->focus[i] == c)
 			m->focus[i] = NULL;
+	}
 	tp_monitor_forget(m, c);
 }
 
@@ -878,6 +915,8 @@ void tp_client_attach(struct tp_client *c, struct tp_monitor *m,
 	if (tags & TP_TAG_ALL)
 		c->tags = tags & TP_TAG_ALL;
 	tp_foreign_toplevel_set_output(c, m ? m->output : NULL);
+	if (c->mapped && previous_tags != c->tags)
+		tp_arrange_all(c->server);
 	if (c->mapped && (old != m || previous_tags != c->tags))
 		tp_events_emit_window(c->server, TP_EVENT_WINDOW_CHANGE, c,
 							  tp_focused(c->server) == c);

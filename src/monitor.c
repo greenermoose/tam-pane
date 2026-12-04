@@ -16,7 +16,9 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/visuals_math.h"
 #include "tam-pane/workspace.h"
+#include "tam-pane/presentation.h"
 #include "viewporter-client-protocol.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -298,6 +300,8 @@ static bool park_monitor(struct tp_monitor *m, const char *name) {
 		return false;
 	}
 	p->view = m->view;
+	p->independent_view = s->desktop_mode == TP_DESKTOP_OMARCHY ?
+		m->view : m->independent_view;
 	p->idle_was_dark = s->idle_blanked && !m->output->enabled &&
 					   !m->idle_powered_off;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
@@ -322,6 +326,9 @@ static bool unpark_monitor(struct tp_monitor *m, bool *was_dark) {
 	if (!p)
 		return false;
 	m->view = p->view;
+	m->independent_view = p->independent_view;
+	if (s->desktop_mode == TP_DESKTOP_OMARCHY && s->desktop_outputs > 1)
+		m->view = m->independent_view;
 	*was_dark = p->idle_was_dark;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
 		tp_layout_clear(&m->layouts[i]);
@@ -421,6 +428,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 		tp_capture_unfreeze(s);
 	tp_visuals_notify_monitor_destroy(s, m);
 	tp_workspace_monitor_finish(m);
+	tp_presentations_monitor_finish(m);
 	tp_layers_monitor_destroy(m);
 
 	finish_nested_scale(m);
@@ -445,6 +453,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 
 	if (s->stopping)
 		return;
+	tp_desktop_update(s);
 	tam_log_info("output %s: removed%s", mon_name,
 				 parked ? "; its tags and layouts are kept for its return" : "");
 	if (heir)
@@ -563,6 +572,8 @@ static void on_new_output(struct wl_listener *l, void *data) {
 	output->data = m;
 	wl_list_init(&m->layers);
 	tp_tagview_init(&m->view, tp_tag_mask(1));
+	m->independent_view = m->view;
+	m->desktop_index = UINT_MAX;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_init(&m->layouts[i], &s->settings);
 	bool was_dark = false;
@@ -619,6 +630,7 @@ static void on_new_output(struct wl_listener *l, void *data) {
 		if (!tp_focused(s))
 			tp_focus_refresh(s);
 	}
+	tp_desktop_update(s);
 	tp_idle_output_added(m, was_dark);
 	log_modeset(output);
 	tam_log_info("output %s: %dx%d at %d,%d scale %.2f", output->name,
@@ -631,6 +643,8 @@ static void on_layout_change(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, layout_change);
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) update_area(m);
+	if (!s->output_mgmt_applying)
+		tp_desktop_update(s);
 	tp_arrange_all(s);
 	tp_session_lock_arrange(s);
 	tp_output_mgmt_update(s);
@@ -956,6 +970,7 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 	if (!s->selmon || s->selmon->disabled)
 		s->selmon = m;
 	reclaim_monitor_clients(s, m);
+	tp_desktop_update(s);
 	tp_arrange_all(s);
 	tp_session_lock_arrange(s);
 	tp_output_mgmt_update(s);

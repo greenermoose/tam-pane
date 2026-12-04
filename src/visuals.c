@@ -1220,8 +1220,9 @@ static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 	wl_list_for_each(child, &layer->children, link) {
 		if (!child->enabled)
 			continue;
-		if (child->type == WLR_SCENE_NODE_TREE && child->data) {
-			render_client_tree(fc, child->data);
+		struct tp_client *client = child->type == WLR_SCENE_NODE_TREE ? child->data : NULL;
+		if (client && child == &client->tree->node) {
+			render_client_tree(fc, client);
 		} else {
 			render_node_tree(fc, child, layer->node.x, layer->node.y, NULL,
 							 NULL, false, false);

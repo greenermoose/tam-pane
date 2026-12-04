@@ -31,6 +31,8 @@ struct tp_monitor {
 	struct tp_rect usable; /* area minus panels' exclusive zones */
 	struct wl_list layers; /* tp_layer_surface.link */
 	struct tp_tagview view;
+	struct tp_tagview independent_view;
+	unsigned int desktop_index;
 	struct tp_client *focus[TP_TAG_SLOTS]; /* slot 0: combined views */
 	struct tp_layout layouts[TP_TAG_SLOTS]; /* see tp_tags_slot() */
 	struct wl_listener frame;
@@ -62,7 +64,7 @@ struct tp_parked_monitor {
 	struct wl_list link; /* tp_server.parked_monitors */
 	char *name;
 	bool idle_was_dark; /* already dark before the idle blank */
-	struct tp_tagview view;
+	struct tp_tagview view, independent_view;
 	struct tp_layout layouts[TP_TAG_SLOTS];
 };
 

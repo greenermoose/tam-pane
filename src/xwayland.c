@@ -188,19 +188,8 @@ static void managed_on_request_activate(struct wl_listener *l, void *data) {
 	struct tp_server *s = c->server;
 	if (!c->mapped || s->locked || s->stopping)
 		return;
-	if (c->mon && !tp_client_visible(c)) {
-		unsigned int first = tp_tags_first(c->tags);
-		if (first > 0) {
-			tp_tags_t prev = tp_tagview_current(&c->mon->view);
-			if (tp_tagview_show(&c->mon->view, tp_tag_mask(first))) {
-				tp_arrange(c->mon);
-				tp_events_emit_tag(s, c->mon, prev,
-								   tp_tagview_current(&c->mon->view));
-				tp_workspace_sync_monitor(c->mon);
-			}
-		}
-	}
-	tp_focus(s, c);
+	if (tp_desktop_reveal(c))
+		tp_focus(s, c);
 }
 
 static void managed_on_set_info(struct wl_listener *l, void *data) {

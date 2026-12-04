@@ -289,6 +289,67 @@ static tam_str_t build_tags(const struct tp_server *s) {
 	return tam_str_cat(out, "END\n");
 }
 
+static bool desktop_list_window(const struct tp_client *c, const char **local) {
+	*local = NULL;
+	if (!c->mapped || (c->scratchpad && !c->scratchpad_visible))
+		return false;
+	if (c->scratchpad || (c->floating && c->pinned)) {
+		if (!c->mon || !tp_client_visible(c))
+			return false;
+		*local = c->mon->output->name;
+	}
+	return true;
+}
+
+static tam_str_t build_desktop(struct tp_server *s) {
+	enum { WINDOW_LIMIT = 128 };
+	struct tp_client *c;
+	tp_tags_t occupied = 0, omitted = 0;
+	unsigned int total = 0;
+	const char *local;
+	wl_list_for_each(c, &s->clients, link) {
+		if (!desktop_list_window(c, &local))
+			continue;
+		total++;
+		if (!local) {
+			occupied |= c->tags;
+			if (total > WINDOW_LIMIT)
+				omitted |= c->tags;
+		}
+	}
+	tam_str_t out = tam_str_new("OK\n");
+	const char *mode = s->desktop_outputs < 2 ? "-" :
+		s->desktop_mode == TP_DESKTOP_SET ? "S" :
+		s->desktop_mode == TP_DESKTOP_MIRROR ? "M" : "O";
+	out = tam_str_cat_printf(out, "desktop\t%s\t%u\t%u\t%u\t%u\n",
+		mode, tp_desktop_count(s), s->desktop_outputs, occupied, omitted);
+	for (unsigned int i = 0; out && i < s->desktop_outputs; i++) {
+		struct tp_monitor *m = tp_desktop_output(s, i);
+		out = tam_str_cat(out, "output\t");
+		out = tp_ipc_escape_append(out, m->output->name);
+		out = tam_str_cat_printf(out, "\t%u\n", tp_desktop_selection(m));
+	}
+	unsigned int windows = 0;
+	wl_list_for_each(c, &s->clients, link) {
+		if (!out || windows == WINDOW_LIMIT)
+			break;
+		if (!desktop_list_window(c, &local))
+			continue;
+		const char *title = tp_client_title(c);
+		if (!title || !*title)
+			title = tp_client_app_id(c);
+		char label[145];
+		snprintf(label, sizeof(label), "%.144s", title && *title ? title : "Untitled window");
+		out = tam_str_cat_printf(out, "window\t%u\t", local ? 0 : c->tags);
+		out = tp_ipc_escape_append(out, local ? local : "");
+		out = tam_str_cat(out, "\t");
+		out = tp_ipc_escape_append(out, label);
+		out = tam_str_cat(out, "\n");
+		windows++;
+	}
+	return tam_str_cat(out, "END\n");
+}
+
 static tam_str_t build_cursor(struct tp_server *s) {
 	int x = 0, y = 0;
 	const char *mon_name = "";
@@ -566,6 +627,35 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			args++;
 	}
 
+	if (strcmp(line, "desktop") == 0) {
+		if (!*args) {
+			tam_str_t reply = build_desktop(s);
+			if (!reply)
+				return ipc_send_err(c, "out of memory");
+			bool ok = ipc_client_queue(c, reply, tam_str_len(reply));
+			tam_str_free(reply);
+			return ok;
+		}
+		if (s->locked)
+			return ipc_send_err(c, "session is locked");
+		if (strcmp(args, "cycle") == 0) {
+			if (!tp_desktop_cycle(s))
+				return ipc_send_err(c, "could not change desktop mode");
+		} else {
+			char output[128], extra;
+			int32_t number;
+			const char *rest = args;
+			if (strncmp(rest, "select ", 7) != 0)
+				return ipc_send_err(c, "desktop expects select NUMBER OUTPUT or cycle");
+			rest += 7;
+			if (!parse_int32_token(&rest, &number) || number < 1 ||
+				sscanf(rest, " %127s %c", output, &extra) != 1 ||
+				!tp_desktop_select(tp_monitor_by_name(s, output), (unsigned int)number, false))
+				return ipc_send_err(c, "unknown desktop selection or output");
+		}
+		return ipc_client_queue(c, "OK\nEND\n", 7);
+	}
+
 	if (strcmp(line, "version") == 0 || strcmp(line, "monitors") == 0 ||
 		strcmp(line, "windows") == 0 || strcmp(line, "focused") == 0 ||
 		strcmp(line, "tags") == 0 || strcmp(line, "cursor") == 0 ||
@@ -750,27 +840,10 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			return ipc_client_queue(c, "OK\nEND\n", 7);
 		}
 
-		if ((act.kind == TP_ACT_TAG_VIEW ||
-			 act.kind == TP_ACT_TAG_TOGGLE_VIEW) &&
-			mon_name[0] != '\0') {
-			struct tp_monitor *m = tp_monitor_by_name(s, mon_name);
-			if (!m)
-				return ipc_send_err(c, "unknown monitor");
-			tp_tags_t prev = tp_tagview_current(&m->view);
-			bool changed =
-				act.kind == TP_ACT_TAG_VIEW
-					? tp_tagview_show(&m->view, tp_tag_mask(act.tag))
-					: tp_tagview_toggle(&m->view, tp_tag_mask(act.tag));
-			if (changed) {
-				tp_pointer_cancel_grab(s, NULL);
-				tp_visuals_notify_tag_change(s, m, prev,
-											 tp_tagview_current(&m->view));
-				tp_arrange(m);
-				tp_events_emit_tag(s, m, prev, tp_tagview_current(&m->view));
-				tp_workspace_sync_monitor(m);
-				if (s->selmon == m)
-					tp_focus_refresh(s);
-			}
+		if (act.kind == TP_ACT_TAG_VIEW || act.kind == TP_ACT_TAG_TOGGLE_VIEW) {
+			struct tp_monitor *m = mon_name[0] ? tp_monitor_by_name(s, mon_name) : s->selmon;
+			if (!tp_desktop_tag(m, act.tag, act.kind == TP_ACT_TAG_TOGGLE_VIEW))
+				return ipc_send_err(c, "tag unavailable on this desktop or output");
 			return ipc_client_queue(c, "OK\nEND\n", 7);
 		}
 

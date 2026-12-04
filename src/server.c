@@ -22,6 +22,7 @@
 #include "tam-pane/text_input.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/workspace.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/xdg_activation.h"
 #include "tam-pane/xwayland.h"
 #include <signal.h>
@@ -179,9 +180,11 @@ bool tp_server_init(struct tp_server *s) {
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
 	wl_list_init(&s->clients);
+	wl_list_init(&s->presentations);
 	wl_list_init(&s->focus_stack);
 	wl_list_init(&s->keyboards);
 	wl_list_init(&s->input_devices);
+	tp_desktop_init(s);
 	tp_events_init(s);
 	tp_gamma_init(s);
 	if (!tp_visuals_init(s)) {
@@ -236,6 +239,8 @@ bool tp_server_init(struct tp_server *s) {
 	}
 
 	s->compositor = wlr_compositor_create(s->display, 6, s->renderer);
+	if (s->compositor)
+		tp_presentations_init(s);
 	if (!s->compositor) {
 		tam_log_error("cannot create compositor global");
 		return false;
@@ -442,6 +447,7 @@ void tp_server_finish(struct tp_server *s) {
 	}
 	s->stopping = true;
 	tp_arrange_finish(s);
+	tp_presentations_finish(s);
 	if (s->reload_idle) {
 		wl_event_source_remove(s->reload_idle);
 		s->reload_idle = NULL;

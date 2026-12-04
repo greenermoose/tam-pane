@@ -84,7 +84,7 @@ LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
-	src/workspace.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
+	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
 	src/output_power.c \
 	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
@@ -490,6 +490,7 @@ test: $(TESTS) build/tam-pane build/tests/test_input_headless \
 	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done

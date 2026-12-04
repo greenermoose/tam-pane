@@ -69,41 +69,10 @@ static void focus_app_by_name(struct tp_server *s, const char *name) {
 		match = agent_match;
 	if (!match)
 		return;
-	if (match->mon) {
-		if (s->selmon != match->mon)
-			tp_monitor_focus(s, match->mon);
-		if (!tp_client_visible(match) && !match->scratchpad && match->tags) {
-			tp_tags_t prev = tp_tagview_current(&match->mon->view);
-			unsigned int tag = tp_tags_first(match->tags);
-			if (tag && tp_tagview_show(&match->mon->view, tp_tag_mask(tag))) {
-				tp_pointer_cancel_grab(s, NULL);
-				tp_visuals_notify_tag_change(
-					s, match->mon, prev,
-					tp_tagview_current(&match->mon->view));
-				tp_arrange(match->mon);
-				tp_events_emit_tag(s, match->mon, prev,
-								   tp_tagview_current(&match->mon->view));
-				tp_workspace_sync_monitor(match->mon);
-			}
-		}
-	}
-	tp_focus(s, match);
+	if (tp_desktop_reveal(match))
+		tp_focus(s, match);
 }
 
-static void view_changed(struct tp_server *s, tp_tags_t prev_tags) {
-	tp_pointer_cancel_grab(s, NULL);
-	if (s->selmon) {
-		tp_visuals_notify_tag_change(s, s->selmon, prev_tags,
-									 tp_tagview_current(&s->selmon->view));
-	}
-	tp_arrange(s->selmon);
-	if (s->selmon) {
-		tp_events_emit_tag(s, s->selmon, prev_tags,
-						   tp_tagview_current(&s->selmon->view));
-		tp_workspace_sync_monitor(s->selmon);
-	}
-	tp_focus_refresh(s);
-}
 
 static struct tp_client *resolve_client(struct tp_server *s,
 										uint64_t target_id) {
@@ -197,18 +166,8 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 		break;
 	}
 	case TP_ACT_TAG_VIEW:
-		if (s->selmon) {
-			tp_tags_t prev = tp_tagview_current(&s->selmon->view);
-			if (tp_tagview_show(&s->selmon->view, tp_tag_mask(act->tag)))
-				view_changed(s, prev);
-		}
-		break;
 	case TP_ACT_TAG_TOGGLE_VIEW:
-		if (s->selmon) {
-			tp_tags_t prev = tp_tagview_current(&s->selmon->view);
-			if (tp_tagview_toggle(&s->selmon->view, tp_tag_mask(act->tag)))
-				view_changed(s, prev);
-		}
+		tp_desktop_select(s->selmon, act->tag, act->kind == TP_ACT_TAG_TOGGLE_VIEW);
 		break;
 	case TP_ACT_TAG_MOVE: {
 		struct tp_client *c = tp_focused(s);
@@ -223,12 +182,7 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 		break;
 	}
 	case TP_ACT_TAG_BACK:
-		if (s->selmon) {
-			tp_tags_t prev = tp_tagview_current(&s->selmon->view);
-			tp_tagview_back(&s->selmon->view);
-			if (tp_tagview_current(&s->selmon->view) != prev)
-				view_changed(s, prev);
-		}
+		tp_desktop_back(s->selmon);
 		break;
 	case TP_ACT_MONITOR_FOCUS: {
 		struct tp_monitor *m = tp_monitor_cycle(s, act->dir);

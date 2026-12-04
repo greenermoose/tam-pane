@@ -2,6 +2,7 @@
 /* Exercise input delivery to real Wayland clients on a private compositor. */
 #define _GNU_SOURCE
 #include "check.h"
+#include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/input.h"
 #include "tam-pane/idle.h"
@@ -11,6 +12,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/presentation.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
 #include "tam-pane/session_lock.h"
@@ -43,6 +45,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include "security-context-v1-client-protocol.h"
@@ -2603,6 +2606,21 @@ static bool dock_wait_pixels(struct tp_server *s, struct test_client *client,
 	return false;
 }
 
+static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y);
+
+static bool dock_select_mode(struct tp_server *s, struct test_client *client,
+		struct wlr_pointer *pointer, int x, int y, enum tp_desktop_mode mode) {
+	for (unsigned int i = 0; i < 900 && s->desktop_mode != mode; i++) {
+		if (i % 80 == 0) {
+			dock_press(s, pointer, x, y, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+		}
+		if (!pump(client, s))
+			return false;
+	}
+	return s->desktop_mode == mode;
+}
+
 static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *other, const char *layout, bool bottom)
@@ -2627,15 +2645,59 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	const int x = m->area.x + 72; /* First widget after Go. */
 	const int y = m->area.y + (bottom ? m->area.h - 15 : 15);
 	const int outside = m->area.y + m->area.h / 2;
-	const tp_tags_t other_view = tp_tagview_current(&other->view);
-	const tp_tags_t old_view = tp_tagview_current(&m->view);
-	unsigned tag = old_view == tp_tag_mask(1) ? 2 : 1;
 	char config[160];
 	snprintf(config, sizeof(config),
 		"{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.workspaces\"]}}",
 		bottom ? "bottom" : "top");
 	if (!dock_write_file(layout, config))
 		return false;
+	while (s->desktop_mode != TP_DESKTOP_SET) {
+		if (!tp_desktop_cycle(s))
+			return false;
+	}
+	if (tp_desktop_count(s) != 4 || !tp_desktop_select(m, 1, false))
+		return false;
+	for (unsigned int i = 0; i < 550; i++) {
+		if (!pump(client, s))
+			return false;
+	}
+	for (unsigned int i = 0; i < 900 && tp_desktop_selection(m) != tp_tag_mask(2); i++) {
+		if (i % 80 == 0) {
+			if (s->layer_popup)
+				dock_key(keyboard, KEY_ESC);
+			dock_press(s, pointer, x + 32, y, BTN_LEFT);
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+		}
+		if (!pump(client, s))
+			return false;
+	}
+	if (tp_tagview_current(&m->view) != tp_tag_mask(m->desktop_index + 3) ||
+	    tp_tagview_current(&other->view) != tp_tag_mask(other->desktop_index + 3)) {
+		fprintf(stderr, "dock workspace: set selection %u, output masks %u and %u\n",
+			tp_desktop_selection(m), tp_tagview_current(&m->view),
+			tp_tagview_current(&other->view));
+		return false;
+	}
+	CHECK(wlr_cursor_warp(s->cursor, &pointer->base, x, y));
+	emit_motion(s, pointer, 0, 0, 203);
+	struct wlr_xdg_popup *tooltip = NULL;
+	for (unsigned int i = 0; i < 900 && !tooltip; i++) {
+		if (!pump(client, s))
+			return false;
+		tooltip = dock_passive_at(s, x, y);
+	}
+	if (!tooltip || tooltip->current.geometry.height < 45 || s->layer_popup) {
+		fputs("dock workspace: expected a multiline set preview\n", stderr);
+		return false;
+	}
+	if (!dock_select_mode(s, client, pointer, x + 4 * 32, y, TP_DESKTOP_MIRROR) ||
+	    !dock_select_mode(s, client, pointer, x + 9 * 32, y, TP_DESKTOP_OMARCHY)) {
+		fputs("dock workspace: expected mode button after the numbers\n", stderr);
+		return false;
+	}
+	const tp_tags_t other_view = tp_tagview_current(&other->view);
+	const tp_tags_t old_view = tp_tagview_current(&m->view);
+	unsigned tag = old_view == tp_tag_mask(1) ? 2 : 1;
 	for (int i = 0; i < 900 && tp_tagview_current(&m->view) != tp_tag_mask(tag); i++) {
 		if (i % 40 == 0) {
 			if (s->layer_popup)
@@ -2658,9 +2720,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 200; i++)
 		if (!pump(client, s)) return false;
 	uint64_t selected = dock_bar_pixels(s, m, y);
-	tp_tagview_show(&m->view, old_view);
-	tp_arrange(m);
-	tp_focus_refresh(s);
+	tp_desktop_select(m, tp_tags_first(old_view), false);
 	if (!selected || !dock_wait_pixels(s, client, m, y, selected, false)) {
 		fputs("dock workspace: restoring the original tag did not redraw the bar\n", stderr);
 		return false;
@@ -3899,6 +3959,202 @@ static void on_watched_enter(struct wl_listener *l, void *data) {
 		w->count++;
 }
 
+static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keyboard,
+		struct wlr_pointer *pointer) {
+	struct test_client tc = { .shm_fd = -1 };
+	tc.display = wl_display_connect(NULL);
+	if (!tc.display)
+		return 1;
+	tc.registry = wl_display_get_registry(tc.display);
+	wl_registry_add_listener(tc.registry, &registry_listener, &tc);
+	for (unsigned int i = 0; i < 1000 && !globals_ready(&tc); i++) {
+		if (!pump(&tc, s))
+			goto fail;
+	}
+	if (!globals_ready(&tc) || create_shm_buffer(&tc) < 0)
+		goto fail;
+
+	struct tp_monitor *left = s->selmon;
+	char sock[PATH_MAX], reply[4096], cmd[256];
+	if (!tp_ipc_socket_path(sock, sizeof(sock), getenv("XDG_RUNTIME_DIR"), s->socket))
+		goto fail;
+	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
+	CHECK(strstr(reply, "desktop\t-\t9\t1\t"));
+	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));
+	CHECK(strncmp(reply, "ERR", 3) == 0);
+
+	struct wlr_output *output = wlr_headless_add_output(left->output->backend, 800, 640);
+	if (!output || !output->data)
+		goto fail;
+	struct tp_monitor *center = output->data;
+	CHECK(s->desktop_mode == TP_DESKTOP_SET && tp_desktop_count(s) == 4);
+	for (unsigned int i = 1; i <= 4; i++) {
+		CHECK(tp_desktop_select(center, i, false));
+		CHECK(tp_tagview_current(&left->view) == tp_tag_mask(i * 2 - 1));
+		CHECK(tp_tagview_current(&center->view) == tp_tag_mask(i * 2));
+	}
+	CHECK(!tp_desktop_select(left, 5, false));
+	CHECK(!tp_desktop_tag(left, 9, false));
+
+	struct wlr_output *third = wlr_headless_add_output(left->output->backend, 960, 600);
+	if (!third || !third->data)
+		goto fail;
+	struct tp_monitor *right = third->data;
+	CHECK(tp_desktop_count(s) == 3);
+	for (unsigned int i = 1; i <= 3; i++) {
+		snprintf(cmd, sizeof(cmd), "desktop select %u %s\n", i, right->output->name);
+		CHECK(ipc_test_exchange(&tc, s, sock, cmd, reply, sizeof(reply)));
+		CHECK(!strncmp(reply, "OK", 2));
+		CHECK(tp_tagview_current(&left->view) == tp_tag_mask(i * 3 - 2));
+		CHECK(tp_tagview_current(&center->view) == tp_tag_mask(i * 3 - 1));
+		CHECK(tp_tagview_current(&right->view) == tp_tag_mask(i * 3));
+	}
+	chord(keyboard, KEY_2, false, false);
+	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(4));
+	CHECK(tp_tagview_current(&center->view) == tp_tag_mask(5));
+	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(6));
+
+	struct test_window nine;
+	configure_window(&tc, &nine, "The ninth tag");
+	struct wp_viewport *viewport = wp_viewporter_get_viewport(tc.viewporter, nine.surface);
+	wp_viewport_set_destination(viewport, 240, 180);
+	for (unsigned int i = 0; i < 1000 && wl_list_empty(&s->clients); i++) {
+		if (!pump(&tc, s))
+			goto fail;
+	}
+	struct tp_client *c = tp_focused(s);
+	if (!c)
+		goto fail;
+	CHECK(c->tags == tp_tag_mask(4));
+	tp_client_set_tags(c, tp_tag_mask(9));
+	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
+	CHECK(strstr(reply, "window\t256\t\tThe ninth tag"));
+	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));
+	CHECK(s->desktop_mode == TP_DESKTOP_MIRROR && tp_desktop_count(s) == 9);
+	CHECK(tp_desktop_select(right, 9, false));
+	CHECK(tp_monitor_set_scale(s, right->output->name, 1.25f));
+	for (unsigned int i = 0; i < 20; i++) {
+		if (!pump(&tc, s))
+			goto fail;
+	}
+	struct tp_monitor *outputs[] = { left, center, right };
+	for (unsigned int i = 0; i < 3; i++) {
+		struct tp_monitor *m = outputs[i];
+		CHECK(tp_client_visible_on(c, m));
+		struct tp_rect box = tp_presentation_geometry(c, m);
+		CHECK(box.w > 0 && box.h > 0);
+		struct wlr_surface *surface = NULL;
+		double x = box.x + 24, y = box.y + 24;
+		CHECK(tp_client_at(s, x, y, &surface, NULL, NULL) == c);
+		CHECK(surface == tp_client_surface(c));
+		uint8_t rgb[3] = {0};
+		CHECK(tp_capture_sample_pixel(s, (int)x, (int)y, rgb, NULL, 0));
+		CHECK(rgb[0] > 240 && rgb[1] > 240 && rgb[2] > 240);
+		CHECK(wlr_cursor_warp(s->cursor, &pointer->base, x, y));
+		emit_motion(s, pointer, 0, 0, 100);
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 101);
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 102);
+		for (unsigned int j = 0; j < 5; j++) {
+			if (!pump(&tc, s))
+				goto fail;
+		}
+		CHECK(tp_focused(s) == c && c->mon == m);
+		CHECK(tc.keyboard_focus == nine.surface);
+	}
+	CHECK(tp_desktop_cycle(s));
+	CHECK(s->desktop_mode == TP_DESKTOP_OMARCHY);
+	struct tp_server restored = {0};
+	tp_desktop_init(&restored);
+	CHECK(restored.desktop_mode == TP_DESKTOP_OMARCHY);
+	tp_client_set_tags(c, tp_tag_mask(3));
+	CHECK(tp_desktop_select(left, 3, false));
+	CHECK(tp_desktop_select(center, 3, false));
+	CHECK(tp_desktop_select(right, 7, false));
+	tp_arrange_flush(s);
+	CHECK(tp_presentation_geometry(c, left).w > 0);
+	CHECK(tp_presentation_geometry(c, center).w > 0);
+	CHECK(!tp_client_visible_on(c, right));
+	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(7));
+	struct test_popup popup = { .client = &tc };
+	struct xdg_positioner *pos = xdg_wm_base_create_positioner(tc.wm_base);
+	xdg_positioner_set_size(pos, 2, 2);
+	xdg_positioner_set_anchor_rect(pos, 24, 24, 2, 2);
+	xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+	xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+	popup.surface = wl_compositor_create_surface(tc.compositor);
+	popup.xdg_surface = xdg_wm_base_get_xdg_surface(tc.wm_base, popup.surface);
+	xdg_surface_add_listener(popup.xdg_surface, &popup_surface_listener, &popup);
+	popup.popup = xdg_surface_get_popup(popup.xdg_surface, nine.xdg_surface, pos);
+	xdg_popup_add_listener(popup.popup, &popup_listener, &popup);
+	xdg_positioner_destroy(pos);
+	wl_surface_commit(popup.surface);
+	for (unsigned int i = 0; i < 20; i++) {
+		if (!pump(&tc, s))
+			goto fail;
+	}
+	CHECK(!wl_list_empty(&c->toplevel->base->popups));
+	if (!wl_list_empty(&c->toplevel->base->popups)) {
+		struct wlr_xdg_popup *server_popup =
+			wl_container_of(c->toplevel->base->popups.next, server_popup, link);
+		struct tp_monitor *copy = c->mon == left ? center : left;
+		struct tp_rect canonical = c->geom;
+		struct tp_rect projected = tp_presentation_geometry(c, copy);
+		double sx = (double)projected.w / canonical.w;
+		double sy = (double)projected.h / canonical.h;
+		double x = projected.x + (c->content_geom.x - canonical.x + popup.x + 1) * sx;
+		double y = projected.y + (c->content_geom.y - canonical.y + popup.y + 1) * sy;
+		struct wlr_surface *surface = NULL;
+		CHECK(tp_client_at(s, x, y, &surface, NULL, NULL) == c);
+		CHECK(surface == server_popup->base->surface);
+	}
+	xdg_popup_destroy(popup.popup);
+	xdg_surface_destroy(popup.xdg_surface);
+	wl_surface_destroy(popup.surface);
+
+	tp_client_set_fullscreen(c, true);
+	tp_arrange_flush(s);
+	CHECK(tp_presentation_geometry(c, left).w == left->area.w);
+	CHECK(tp_presentation_geometry(c, center).w == center->area.w);
+	xdg_toplevel_set_title(nine.toplevel, "Renamed shared window");
+	CHECK(client_roundtrip(&tc, s));
+	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
+	CHECK(strstr(reply, "window\t4\t\tRenamed shared window"));
+	wp_viewport_destroy(viewport);
+	destroy_window(&nine);
+	CHECK(client_roundtrip(&tc, s));
+	CHECK(wl_list_empty(&s->clients) && wl_list_empty(&s->presentations));
+	CHECK(tp_desktop_cycle(s));
+	CHECK(s->desktop_mode == TP_DESKTOP_SET);
+	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(4));
+	CHECK(tp_output_power_set(s, third, false));
+	CHECK(tp_desktop_count(s) == 3);
+	CHECK(tp_output_power_set(s, third, true));
+	CHECK(wlr_output_layout_add(s->output_layout, third, -960, 0));
+	CHECK(tp_desktop_output(s, 0) == right);
+	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(4));
+	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(5));
+
+	wlr_output_destroy(third);
+	CHECK(tp_desktop_count(s) == 4);
+	wlr_output_destroy(output);
+	CHECK(tp_desktop_count(s) == 9);
+	CHECK(s->desktop_mode == TP_DESKTOP_SET);
+	CHECK(tp_desktop_select(left, 9, false));
+	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(9));
+	wl_display_disconnect(tc.display);
+	munmap(tc.shm_data, 16);
+	close(tc.shm_fd);
+	puts("headless: desktop selector, shared windows, and display count");
+	CHECK_DONE("test_desktop_selector");
+fail:
+	wl_display_disconnect(tc.display);
+	if (tc.shm_data && tc.shm_data != MAP_FAILED)
+		munmap(tc.shm_data, 16);
+	if (tc.shm_fd >= 0)
+		close(tc.shm_fd);
+	return 1;
+}
+
 int main(int argc, char **argv) {
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
@@ -3915,6 +4171,13 @@ int main(int argc, char **argv) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {
+		int status = test_desktop_selector(&server, &keyboard, &pointer);
+		wlr_pointer_finish(&pointer);
+		wlr_keyboard_finish(&keyboard);
+		tp_server_finish(&server);
+		return status;
+	}
 	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--dock") == 0) {
 		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3],
 			argc == 5 ? argv[4] : NULL);
@@ -4944,6 +5207,10 @@ int main(int argc, char **argv) {
 	CHECK(wl_list_length(&server.monitors) == 2);
 	struct tp_monitor *m2 = o2->data;
 	CHECK(m2 != NULL && m2 != m1);
+	/* Raw-tag, per-output scenarios below exercise Omarchy Mode. */
+	CHECK(tp_desktop_cycle(&server));
+	CHECK(tp_desktop_cycle(&server));
+	CHECK(tp_desktop_select(m2, 2, false));
 	CHECK(tp_monitor_in_dir(&server, m1, TP_DIR_RIGHT) == m2);
 	CHECK(tp_monitor_in_dir(&server, m2, TP_DIR_LEFT) == m1);
 
@@ -5368,6 +5635,7 @@ int main(int argc, char **argv) {
 	struct tp_client *keep_focus = tp_focused(&server);
 	tp_monitor_focus(&server, m4);
 	struct test_window parked_win;
+	CHECK(tp_desktop_select(m4, 9, false));
 	configure_window(&client, &parked_win, "parked-tile");
 	for (unsigned int i = 0; i < 100 && !parked_win.configured; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -5393,8 +5661,8 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	p4 = tp_monitor_parked_find(&server, "HEADLESS-4");
 	CHECK(p4 != NULL);
-	for (unsigned int i = 0; p4 && i < TP_TAG_SLOTS; i++)
-		CHECK(tp_layout_count(&p4->layouts[i]) == 0);
+	if (p4)
+		CHECK(tp_layout_count(&p4->layouts[9]) == 0);
 	tp_monitor_focus(&server, keep_selmon);
 	if (keep_focus)
 		tp_focus(&server, keep_focus);
@@ -5607,6 +5875,7 @@ int main(int argc, char **argv) {
 	/* ---- 0.1.4 Live configuration reload ---- */
 	tp_server_set_config_path(&server, lua_cfg);
 
+	CHECK(tp_desktop_select(mon_primary, 9, false));
 	/* Map a tiled window on mon_primary so we can observe live gap relayout. */
 	struct test_window rw_live;
 	configure_window_app(&client, &rw_live, "live-tile", "LiveTile");
@@ -5719,10 +5988,13 @@ int main(int argc, char **argv) {
 	CHECK(has_hook_event("reloaded-y"));
 
 	destroy_window(&rw_live);
+	CHECK(tp_desktop_select(mon_primary, 1, false));
 	for (unsigned int i = 0; i < 15; i++)
 		if (!pump(&client, &server)) goto fail;
 
 	wlr_output_destroy(o5);
+	/* Give later single-view protocol tests an unused tag on the peer. */
+	CHECK(tp_desktop_select(m3, 9, false));
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 
@@ -6007,8 +6279,14 @@ int main(int argc, char **argv) {
 
 	/* 1) Foreign toplevel (zwlr_foreign_toplevel_manager_v1 + ext_foreign_toplevel_list_v1). */
 	tp_monitor_focus(&server, mon_primary);
+	CHECK(tp_desktop_select(mon_primary, 1, false));
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
+	struct tp_monitor *ft_output;
+	wl_list_for_each(ft_output, &server.monitors, link) {
+		if (ft_output != mon_primary)
+			CHECK(tp_desktop_select(ft_output, 9, false));
+	}
 	client.ft_wlr_count = 0;
 	client.ft_ext_count = 0;
 	struct test_window ft1 = {0};
@@ -6357,6 +6635,10 @@ int main(int argc, char **argv) {
 			if (!pump(&client, &server)) goto fail;
 		CHECK(idst.resumed);
 
+		struct tp_monitor *idle_output = server.selmon;
+		struct tp_monitor *idle_peer;
+		wl_list_for_each(idle_peer, &server.monitors, link)
+			CHECK(tp_desktop_select(idle_peer, idle_peer == idle_output ? 1 : 9, false));
 		/* Visible window with idle inhibitor prevents idled. */
 		struct test_window iw = {0};
 		configure_window_app(&client, &iw, "idle-app", "IdleApp");
@@ -6939,7 +7221,7 @@ int main(int argc, char **argv) {
 		CHECK(c0 != NULL && c1 != NULL);
 		if (c0 && c1) {
 			tp_client_set_tags(c0, tp_tag_mask(1));
-			tp_client_set_tags(c1, tp_tag_mask(2));
+			tp_client_set_tags(c1, tp_tag_mask(8));
 			tp_tagview_show(&c0->mon->view, tp_tag_mask(1));
 			tp_arrange(c0->mon);
 			tp_focus(&server, c0);
@@ -6966,7 +7248,7 @@ int main(int argc, char **argv) {
 			for (unsigned int i = 0; i < 20 && tp_focused(&server) != c1; i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(tp_focused(&server) == c1);
-			CHECK(tp_tagview_current(&c1->mon->view) == tp_tag_mask(2));
+			CHECK(tp_tagview_current(&c1->mon->view) == tp_tag_mask(8));
 			xdg_activation_token_v1_destroy(tok);
 
 			/* Restore both windows to tag 1 and focus c0. */
@@ -7364,8 +7646,20 @@ int main(int argc, char **argv) {
 
 	/* ---- 0.2.4 (R1 finding 15): deferred per-monitor arrange on idle ---- */
 	{
-		struct tp_monitor *m = server.selmon;
-		struct tp_client *fc = tp_focused(&server);
+		struct tp_client *fc = NULL, *candidate;
+		wl_list_for_each(candidate, &server.focus_stack, flink) {
+			if (candidate->mon && !candidate->floating && !candidate->fullscreen &&
+				!candidate->scratchpad && candidate->tags) {
+				fc = candidate;
+				break;
+			}
+		}
+		struct tp_monitor *m = fc ? fc->mon : NULL;
+		if (m) {
+			tp_monitor_focus(&server, m);
+			CHECK(tp_desktop_select(m, tp_tags_first(fc->tags), false));
+			tp_focus(&server, fc);
+		}
 		CHECK(m != NULL && fc != NULL && !fc->floating && !fc->fullscreen);
 		if (m && fc && !fc->floating && !fc->fullscreen) {
 			/* 1) Back-to-back tp_arrange(m) calls coalesce into 1 idle pass,
@@ -8178,13 +8472,14 @@ int main(int argc, char **argv) {
 								rep, sizeof(rep)));
 		CHECK(strstr(rep, "\tpinned=1\t") != NULL);
 
-		/* Switch to tag 2: pinned ca stays visible, unpinned cb hides */
+		/* Switch this output to tag 2. Pinned ca stays visible here. */
+		struct tp_monitor *pin_output = server.selmon;
 		CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
 								"dispatch tag view 2\n", rep, sizeof(rep)));
 		CHECK(strncmp(rep, "OK\nEND\n", 7) == 0);
 		tp_arrange_flush(&server);
 		CHECK(tp_client_visible(ca));
-		CHECK(!tp_client_visible(cb));
+		CHECK(!tp_client_visible_on(cb, pin_output));
 
 		/* resize_exact, move_exact, center, raise by ID */
 		snprintf(cmd, sizeof(cmd), "dispatch resize_exact 420 310 0x%llx\n",
@@ -8223,7 +8518,7 @@ int main(int argc, char **argv) {
 								sizeof(rep)));
 		CHECK(strncmp(rep, "OK\nEND\n", 7) == 0);
 		tp_arrange_flush(&server);
-		CHECK(!ca->pinned && !tp_client_visible(ca));
+		CHECK(!ca->pinned && !tp_client_visible_on(ca, pin_output));
 
 		/* Back to tag 1 for border & close tests */
 		CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
@@ -8620,6 +8915,11 @@ int main(int argc, char **argv) {
 			pump(&client, &server);
 		struct tp_monitor *mr = out_r ? out_r->data : NULL;
 		CHECK(mr != NULL && mr->area.x >= right);
+		wl_list_for_each(it, &server.monitors, link) {
+			if (it != m0 && it != mr)
+				CHECK(tp_desktop_select(it, 9, false));
+		}
+		CHECK(tp_desktop_select(mr, 8, false));
 		tp_monitor_focus(&server, mr);
 		n_before = wl_list_length(&server.clients);
 		configure_window(&client, &wr, "win-r");

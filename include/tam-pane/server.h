@@ -13,6 +13,7 @@
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/settings.h"
+#include "tam-pane/workspace.h"
 #include <limits.h>
 #include <stdbool.h>
 #include <wayland-server-core.h>
@@ -130,6 +131,9 @@ struct tp_server {
 	struct wlr_scene_output_layout *scene_layout;
 
 	struct wl_list monitors;	/* tp_monitor.link */
+	enum tp_desktop_mode desktop_mode;
+	struct tp_tagview desktop_set, desktop_mirror;
+	unsigned int desktop_outputs;
 	struct wl_list parked_monitors; /* tp_parked_monitor.link, newest first */
 	struct tp_monitor *selmon;	/* monitor that receives new windows */
 	struct wl_listener new_output;
@@ -137,6 +141,9 @@ struct tp_server {
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_list clients;		/* tp_client.link, stacking-independent */
+	struct wl_list presentations;
+	struct wl_listener presentation_surface;
+	struct wl_event_source *presentations_idle;
 	struct wl_list focus_stack; /* tp_client.flink, most recent first */
 	uint64_t next_client_id;
 	struct tp_client *focused_client; /* explicitly focused window, or NULL */

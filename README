@@ -22,8 +22,12 @@ WHAT IT DOES
 
   Tags on windows, like MangoWM and dwm. A window carries one or more of
   nine tags; a monitor shows every window whose tags meet the set it is
-  viewing. One window can appear in several views, and one view can show
-  several tags at once.
+  viewing. In Set Mode, each numbered set assigns consecutive tags from
+  left to right. Mirror Mode shows a shared tag view on every display.
+  Omarchy Mode lets each display choose its own tags and shows shared
+  windows wherever their tags match. With one display, use tags 1–9
+  directly. The dock exposes the mode switch when multiple displays are
+  enabled. tam-pane msg desktop reports the selector state.
 
   Lua scripting built in, like Hyprland. Configuration, key bindings,
   event hooks, window rules and live reload are loaded from
@@ -92,9 +96,9 @@ DEFAULT KEYS (CUSTOMIZABLE IN INIT.LUA)
   Meta+Shift+Space      cycle layout backwards
   Meta+-                toggle the scratchpad
   Meta+Shift+-          send focused window to/from the scratchpad
-  Meta+1 .. Meta+9      view one tag
+  Meta+1 .. Meta+9      select a bar number (set or tag)
   Meta+Shift+1 .. 9     move the focused window to a tag
-  Meta+Ctrl+1 .. 9      add or remove a tag from the view
+  Meta+Ctrl+1 .. 9      add or remove a set or tag from the view
   Meta+Shift+Ctrl+1 .. 9 add or remove a tag from the focused window
   Meta+Tab              go back to the previous view
   Meta+, / Meta+.       focus the previous / next monitor
