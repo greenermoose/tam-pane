@@ -1,3 +1,4 @@
+LUAJIT ?= luajit
 # tam-pane: a Wayland compositor. Plain Make; no other build system.
 #
 #   make            build build/tam-pane
@@ -482,7 +483,11 @@ build/playpen/demo-x11: playpen/demo-x11.c
 	$(CC) $(CFLAGS) $(XCB_CFLAGS) -o $@ $< $(XCB_LIBS)
 endif
 
-test: $(TESTS) build/tam-pane build/tests/test_input_headless \
+.PHONY: check-nested-input
+check-nested-input:
+	$(LUAJIT) tests/test_nested_input.lua
+
+test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 $(DEMO_BINS)
 	@for t in $(TESTS); do $$t || exit 1; done
 	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \

@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-04, with W70
+Updated: 2026-12-04, with W71
 
 
 STATE
+
+  Run the nested-input lifecycle mock directly under LuaJIT.
+  The focused Make target passed. The launcher still uses Python.
 
   W70 coordinates Set, Mirror and Omarchy views and supports shared
   live windows. The compositor and dock headless suites passed.
@@ -250,7 +253,7 @@ STATE
   Automated checks pass for both XWAYLAND=0 (28 tag, 143 dwindle, 102
   layouts, 537 Lua, 111 IPC, 5 smoke, 743 headless input, zero libxcb
   NEEDED) and XWAYLAND=1 (764 headless input including real Xwayland +
-  demo-x11 + OR popup, nm -D symbol check, tests/test_nested_input.py).
+  demo-x11 + OR popup, nm -D symbol check, tests/test_nested_input.lua).
 
   Dependencies today: wlroots 0.20, wayland-server, xkbcommon, libtam
   (static), and Lua 5.5.1 (vendored in third_party/lua/, one patch).

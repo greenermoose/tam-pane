@@ -1,15 +1,6 @@
-"""Exercise the real Lua adapter with a mock of Hyprland's runtime API."""
-import pathlib
-import subprocess
-import unittest
-
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-
-
-class NestedInput(unittest.TestCase):
-    def test_runtime_lifecycle(self):
-        script = r'''
-local install = assert(loadfile('tools/nested-input.lua'))()
+-- Exercise the Lua adapter with a mock of Hyprland's runtime API.
+local directory = arg[0]:match("^(.*)/[^/]+$") or "."
+local install = assert(loadfile(directory .. "/../tools/nested-input.lua"))()
 local current, active, callbacks, bindings = '', nil, {}, {}
 local target, other = {pid=42}, {pid=43}
 local windows = {target}
@@ -54,9 +45,3 @@ hl.on=on
 install(42); current='someone-else'; install('undo')
 assert(current=='someone-else')
 print('lifecycle checks passed')
-'''
-        subprocess.run(['lua', '-'], input=script, text=True, cwd=ROOT, check=True)
-
-
-if __name__ == '__main__':
-    unittest.main()

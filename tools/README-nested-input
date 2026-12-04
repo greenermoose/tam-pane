@@ -27,4 +27,4 @@ close with Meta+W, hold a typing key to check repeat, and move/click between
 windows. Check Ctrl+Alt+Escape and host shortcuts after leaving passthrough.
 Record Fred's results against the printed source and binary hash.
 
-Checks: python3 -B tests/test_nested_input.py; make test.
+Checks: make check-nested-input; make test.
