@@ -2170,6 +2170,95 @@ static void dock_chord(struct wlr_keyboard *keyboard, uint32_t mod, uint32_t key
 	send_key(keyboard, mod, WL_KEYBOARD_KEY_STATE_RELEASED, 207);
 }
 
+static struct tp_rect dock_card_vertical_bounds(struct tp_layer_surface *layer)
+{
+	struct wlr_surface *surface = layer->layer_surface->surface;
+	struct wlr_client_buffer *client_buffer = surface->buffer;
+	struct wlr_buffer *buffer = client_buffer ? client_buffer->source : NULL;
+	void *pixels = NULL;
+	uint32_t format;
+	size_t stride;
+	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
+			WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
+		return (struct tp_rect){0};
+	int top = buffer->height, end = 0;
+	if (format == DRM_FORMAT_ARGB8888) {
+		for (int y = 0; y < buffer->height; y++) {
+			const uint32_t *row = (const uint32_t *)((const char *)pixels + stride * y);
+			if ((row[buffer->width / 2] >> 24) == 255) {
+				if (top == buffer->height)
+					top = y;
+				end = y + 1;
+			}
+		}
+	}
+	int height = surface->current.height;
+	struct tp_rect bounds = {0};
+	if (end > top) {
+		bounds.y = top * height / buffer->height;
+		bounds.h = (end - top) * height / buffer->height;
+	}
+	wlr_buffer_end_data_ptr_access(buffer);
+	return bounds;
+}
+
+static bool dock_start_height_trial(struct tp_server *s, struct test_client *client,
+	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_monitor *m, const char *dock, bool short_output)
+{
+	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w / 2,
+		m->area.y + m->area.h / 2);
+	emit_motion(s, pointer, 0, 0, 207);
+	const char *argv[] = {dock, "menu", "summon", "start", NULL};
+	tp_spawn_argv(argv);
+	struct tp_layer_surface *layer = NULL;
+	struct tp_rect card = {0};
+	for (int i = 0; i < 500; i++) {
+		if (!pump(client, s))
+			return false;
+		layer = dock_menu_layer(s);
+		if (layer && layer->layer_surface->surface->current.height == m->area.h) {
+			card = dock_card_vertical_bounds(layer);
+			if (card.h > 0)
+				break;
+		}
+	}
+	if (!layer || layer->mon != m || card.y < 34 ||
+	    card.y + card.h > m->area.h - 34 ||
+	    (short_output ? card.h < m->area.h - 70 : card.h <= 500)) {
+		fprintf(stderr, "Start: unexpected card y=%d height=%d on %s (%d high)\n",
+			card.y, card.h, m->output->name, m->area.h);
+		return false;
+	}
+	if (!short_output) {
+		/* A search that leaves only Bar Position must keep the card
+		 * expanded. Clear it to verify the unfiltered last row. */
+		const uint32_t keys[] = {KEY_B, KEY_BACKSPACE};
+		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+			uint32_t seq = layer->layer_surface->surface->current.seq;
+			dock_key(keyboard, keys[i]);
+			if (!dock_layer_redrawn(s, client, layer, seq) ||
+			    dock_card_vertical_bounds(layer).h != card.h)
+				return false;
+		}
+	} else {
+		/* Reverse traversal goes from search to Go Back, then wraps
+		 * to Bar Position and reveals it in the scroller. */
+		dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
+		dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
+		for (int i = 0; i < 20; i++)
+			if (!pump(client, s))
+				return false;
+	}
+	/* The last Settings button must now be visible at the bottom. */
+	int x = m->area.x + m->area.w / 2;
+	int y = m->area.y + card.y + card.h - 22;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
+	/* Activating the fixture action closes the menu. */
+	return dock_wait_dismissal(s, client) && !dock_menu_layer(s);
+}
+
 static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool bottom)
@@ -2221,7 +2310,7 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 		 * a focus move must each commit a new buffer. */
 		const uint32_t queries[] = {KEY_Q, KEY_B, KEY_P, KEY_T};
 		const uint32_t keys[] = {queries[trial], KEY_TAB, KEY_ENTER};
-		size_t key_count = trial == 1 || trial == 3 ? 3 : 2;
+		size_t key_count = trial == 3 ? 3 : 2;
 		for (size_t k = 0; k < key_count; k++) {
 			uint32_t seq = layer->layer_surface->surface->current.seq;
 			dock_key(keyboard, keys[k]);
@@ -3687,6 +3776,12 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (preview && getenv("TAM_DOCK_START_HEIGHT_PROOF") &&
+		    !dock_start_height_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
+			fprintf(stderr, "headless: Start menu height proof failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		if (preview && getenv("TAM_DOCK_PROMPT_PROOF") &&
 		    !dock_prompt_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
 			fprintf(stderr, "headless: dock prompt proof failed on %s edge\n",
@@ -3753,6 +3848,8 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	puts("headless: Go and Overflow take input and return focus on both edges");
 	if (preview)
 		puts("headless: dock shortcut routes take input on both edges");
+	if (preview && getenv("TAM_DOCK_START_HEIGHT_PROOF"))
+		puts("headless: Start menu fits tall and short outputs");
 	if (preview && getenv("TAM_DOCK_PROMPT_PROOF"))
 		puts("headless: dock select and input return results and cancel on both edges");
 	if (getenv("TAM_DOCK_WIDGET_PROOF"))

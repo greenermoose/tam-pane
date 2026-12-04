@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-03, with W68
+Updated: 2026-12-03, with W69
 
 
 STATE
+
+  W69 exercises Start menu height and last-row activation on tall
+  and short outputs with the top and bottom bars.
 
   W68 on dev: seat proof follows tam-dock hover-open panels
   (ephemeral with focus, pin, mouse-out close) on both bar edges.
