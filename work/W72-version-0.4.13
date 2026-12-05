@@ -1,0 +1,29 @@
+W72 TAM-PANE 0.4.13
+
+Date: 2026-12-04
+AI harness: codex 0.174.0
+AI model: gpt-6.2-sol
+Authorship: AI-assisted
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Bump the version, create a new version of tam-pane, and install
+  it in [redacted: local path]."
+
+DONE
+
+  - Bumped VERSION to 0.4.13 for the build with the desktop selector.
+  - make test passed, including 107 desktop selector checks.
+  - Installed the development binary and retained its predecessor.
+    SHA-256:
+    c1e8827004149b531d014f41166e58cb712aa1039cfe502b4679f02b19304869
+
+FAILED
+
+  - The sandbox blocked Wayland test sockets. The isolated tests passed
+    when run with socket access.
+
+HANDOFF
+
+  - The next graphical login loads the installed development build.

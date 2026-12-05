@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-04, with W71
+Updated: 2026-12-04, with W72
 
 
 STATE
+
+  Version 0.4.13 on dev (W72) identifies the build with the desktop
+  selector separately from earlier 0.4.12 builds. The full suite passed
+  and the development binary is installed for the next graphical login.
 
   Run the nested-input lifecycle mock directly under LuaJIT.
   The focused Make target passed. The launcher still uses Python.
@@ -279,9 +283,10 @@ WAITING FOR FRED
   - Which session owner to build toward (W54). Recommendation: keep
     UWSM until app-scope, environment and logout replacements are
     proved, then move to a systemd user target.
-  - The 0.4.6 development build at ~/.local/bin/tam-pane: try
-    terminal-aware Meta+C/V in tam-last and a client that inhibits
-    shortcuts (Keybinding Explorer). Installed 2026-11-28.
+  - After the next graphical login with 0.4.13, check that the dock shows
+    the desktop mode control and that Set Mode switches all displays.
+  - Pending from W53: try terminal-aware Meta+C/V in tam-last and a
+    client that inhibits shortcuts (Keybinding Explorer).
   - After the next login on 0.2.14: a resume where the MSI workaround
     logs "Modeset DP-2 -> 1920x1080@60 reached DRM" (W40).
   - A suspend that drops a display, on 0.2.13 (B10): the display comes
