@@ -229,6 +229,8 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 		tp_client_set_activated(s->focused_client, false);
 	s->focused_layer = NULL;
 	if (s->seat) {
+		if (s->seat->drag)
+			wlr_seat_pointer_end_grab(s->seat);
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		wlr_seat_pointer_clear_focus(s->seat);
 	}

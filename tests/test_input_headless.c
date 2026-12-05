@@ -44,6 +44,7 @@
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
@@ -121,6 +122,7 @@ struct test_client {
 	size_t output_count;
 	struct wl_keyboard *keyboard;
 	struct wl_pointer *pointer;
+	struct wl_data_device_manager *data_device_mgr;
 	struct wl_surface *pointer_focus;
 	double pointer_x, pointer_y;
 	struct wp_viewporter *viewporter;
@@ -155,6 +157,7 @@ struct test_client {
 	uint32_t screencopy_mgr_name;
 	uint32_t output_mgr_name;
 	uint32_t pointer_enter_serial;
+	uint32_t pointer_button_serial;
 	unsigned int unclassified_globals;
 	bool has_viewporter, has_fractional_scale, has_presentation;
 	bool has_wlr_foreign_toplevel, has_ext_foreign_toplevel;
@@ -306,7 +309,9 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 
 static void pointer_button(void *data, struct wl_pointer *pointer,
 		uint32_t serial, uint32_t time, uint32_t button, uint32_t state) {
-	((struct test_client *)data)->pointer_buttons++;
+	struct test_client *client = data;
+	client->pointer_buttons++;
+	client->pointer_button_serial = serial;
 }
 
 static void pointer_axis(void *data, struct wl_pointer *pointer,
@@ -1172,6 +1177,9 @@ static void registry_global(void *data, struct wl_registry *registry,
 	if (!strcmp(interface, wl_compositor_interface.name))
 		client->compositor = wl_registry_bind(registry, name,
 			&wl_compositor_interface, version < 4 ? version : 4);
+	else if (!strcmp(interface, wl_data_device_manager_interface.name))
+		client->data_device_mgr = wl_registry_bind(registry, name,
+			&wl_data_device_manager_interface, version < 3 ? version : 3);
 	else if (!strcmp(interface, wl_shm_interface.name))
 		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	else if (!strcmp(interface, wl_output_interface.name)) {
@@ -4542,6 +4550,30 @@ int main(int argc, char **argv) {
 	CHECK(client.pointer_enters > 0);
 	CHECK(client.pointer_motions > 0);
 	CHECK(client.pointer_buttons == 2);
+
+	/* Chromium uses start_drag even for dragging within one window. As a
+	 * client, request a data drag using the serial from a held left button. */
+	if (!client.data_device_mgr || !client.pointer_focus)
+		goto fail;
+	struct wl_data_device *device =
+		wl_data_device_manager_get_data_device(client.data_device_mgr, client.seat);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 33);
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	uint32_t drag_serial = client.pointer_button_serial;
+	CHECK(drag_serial != 0);
+	wl_data_device_start_drag(device, NULL, client.pointer_focus, NULL, drag_serial);
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(server.seat->drag != NULL && wlr_seat_pointer_has_grab(server.seat));
+	emit_motion(&server, &pointer, 1, 1, 34);
+	CHECK(server.seat->drag && server.seat->drag->focus != NULL);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 35);
+	CHECK(server.seat->drag == NULL && !wlr_seat_pointer_has_grab(server.seat));
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	wl_data_device_release(device);
+	if (!pump(&client, &server)) goto fail;
 
 	/* Exercise all tag bindings, including shifted digit symbol handling. */
 	struct tp_client *a = tp_focused(&server);

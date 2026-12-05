@@ -55,6 +55,10 @@ void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
 	double sx = 0, sy = 0;
 	tp_client_at(s, s->cursor->x, s->cursor->y, &surface, &sx, &sy);
 	if (!surface) {
+		if (s->seat->drag) {
+			wlr_seat_pointer_notify_clear_focus(s->seat);
+			return;
+		}
 		s->cursor_shape_name = "default";
 		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "default");
 		wlr_seat_pointer_clear_focus(s->seat);
@@ -499,7 +503,7 @@ static void on_button(struct wl_listener *l, void *data) {
 		return;
 	}
 
-	if (s->layer_popup) {
+	if (s->layer_popup || s->seat->drag) {
 		wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 			ev->state);
 		return;

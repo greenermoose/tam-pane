@@ -109,6 +109,19 @@ static void on_request_set_primary_selection(struct wl_listener *l,
 	wlr_seat_set_primary_selection(s->seat, ev->source, ev->serial);
 }
 
+static void on_request_start_drag(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, request_start_drag);
+	struct wlr_seat_request_start_drag_event *ev = data;
+
+	/* The serial must belong to the pressed pointer grab on this origin. */
+	if (!s->locked && !s->seat->drag && s->grab.mode == TP_GRAB_NONE &&
+		wlr_seat_validate_pointer_grab_serial(s->seat, ev->origin, ev->serial)) {
+		wlr_seat_start_pointer_drag(s->seat, ev->drag, ev->serial);
+	} else if (ev->drag->source) {
+		wlr_data_source_destroy(ev->drag->source);
+	}
+}
+
 bool tp_input_init(struct tp_server *s) {
 	s->seat = wlr_seat_create(s->display, "seat0");
 	if (!s->seat) {
@@ -127,13 +140,16 @@ bool tp_input_init(struct tp_server *s) {
 	s->request_set_primary_selection.notify = on_request_set_primary_selection;
 	wl_signal_add(&s->seat->events.request_set_primary_selection,
 				  &s->request_set_primary_selection);
+	s->request_start_drag.notify = on_request_start_drag;
+	wl_signal_add(&s->seat->events.request_start_drag, &s->request_start_drag);
 	return true;
 }
 
 void tp_input_finish(struct tp_server *s) {
 	struct wl_listener *ls[] = {&s->new_input, &s->request_cursor,
 								&s->request_set_selection,
-								&s->request_set_primary_selection};
+								&s->request_set_primary_selection,
+								&s->request_start_drag};
 	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
 		if (ls[i]->notify)
 			wl_list_remove(&ls[i]->link);

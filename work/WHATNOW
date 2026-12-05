@@ -8,6 +8,9 @@ Updated: 2026-12-04, with W72
 
 STATE
 
+  W73 restores the Wayland data drag grab. Verify Chromium bookmark and
+  tab order and Cursor tab order on the installed Northern Torch candidate.
+
   Version 0.4.13 on dev (W72) identifies the build with the desktop
   selector separately from earlier 0.4.12 builds. The full suite passed
   and the development binary is installed for the next graphical login.

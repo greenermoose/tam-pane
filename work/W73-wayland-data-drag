@@ -1,0 +1,21 @@
+W73 WAYLAND DATA DRAG
+
+Date: 2026-12-05
+AI harness: codex 0.174.0
+AI model: gpt-6.2-sol
+
+GUIDANCE
+
+  Fred: "One more bug: dragging does not work in chromium or cursor."
+  (excerpt)
+
+DONE
+
+  Accept valid Wayland pointer start_drag requests and hand motion and
+  button release to the seat grab. Cancel the grab before session lock.
+  The compositor suite passed, including the headless client drag case.
+
+HANDOFF
+
+  Confirm bookmark and tab reordering in the affected applications on the
+  installed candidate.
