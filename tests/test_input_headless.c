@@ -7139,6 +7139,47 @@ int main(int argc, char **argv) {
 			if (!pump(&client, &server)) goto fail;
 		CHECK(rcst.succeeded);
 		zwlr_output_configuration_v1_destroy(rcfg);
+		/* Protocol disable and re-enable must update logical monitor state. */
+		size_t old_head_count = omst.head_count;
+		omst.got_done = false;
+		struct wlr_output *extra = wlr_headless_add_output(headless, 640, 480);
+		CHECK(extra != NULL);
+		for (unsigned int i = 0; i < 30 && (!omst.got_done || omst.head_count == old_head_count); i++)
+			if (!pump(&client, &server)) goto fail;
+		CHECK(omst.head_count > old_head_count);
+		if (extra && omst.head_count > old_head_count) {
+			size_t target_index = old_head_count;
+			struct tp_monitor *target = tp_monitor_by_name(&server, omst.heads[target_index].name);
+			CHECK(target != NULL);
+			struct zwlr_output_configuration_v1 *dcfg =
+				zwlr_output_manager_v1_create_configuration(om, omst.serial);
+			struct test_om_cfg_state dcst = {0};
+			zwlr_output_configuration_v1_add_listener(dcfg, &om_cfg_listener, &dcst);
+			for (size_t i = 0; i < omst.head_count; i++) {
+				if (omst.heads[i].finished) continue;
+				if (i == target_index) zwlr_output_configuration_v1_disable_head(dcfg, omst.heads[i].head);
+				else zwlr_output_configuration_v1_enable_head(dcfg, omst.heads[i].head);
+			}
+			omst.got_done = false;
+			zwlr_output_configuration_v1_apply(dcfg);
+			for (unsigned int i = 0; i < 30 && (!dcst.succeeded || !omst.got_done); i++)
+				if (!pump(&client, &server)) goto fail;
+			CHECK(dcst.succeeded && target && target->disabled);
+			zwlr_output_configuration_v1_destroy(dcfg);
+			struct zwlr_output_configuration_v1 *ecfg =
+				zwlr_output_manager_v1_create_configuration(om, omst.serial);
+			struct test_om_cfg_state ecst = {0};
+			zwlr_output_configuration_v1_add_listener(ecfg, &om_cfg_listener, &ecst);
+			for (size_t i = 0; i < omst.head_count; i++)
+				if (!omst.heads[i].finished)
+					zwlr_output_configuration_v1_enable_head(ecfg, omst.heads[i].head);
+			zwlr_output_configuration_v1_apply(ecfg);
+			for (unsigned int i = 0; i < 30 && !ecst.succeeded && !ecst.failed; i++)
+				if (!pump(&client, &server)) goto fail;
+			CHECK(ecst.succeeded && target && !target->disabled);
+			zwlr_output_configuration_v1_destroy(ecfg);
+			wlr_output_destroy(extra);
+		}
 		zwlr_output_manager_v1_stop(om);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;

@@ -162,7 +162,13 @@ CLIENT_PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
 	build/protocols/ext-data-control-v1-protocol.c \
 	build/protocols/xdg-decoration-unstable-v1-protocol.c
 
-all: build/tam-pane
+all: build/tam-pane build/tam-pane-output
+
+build/tam-pane-output: src/tam-pane-output.c build/protocols/wlr-output-management-unstable-v1-client-protocol.h build/protocols/wlr-output-management-unstable-v1-protocol.c
+	$(CC) $(CFLAGS) -Ibuild/protocols $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -o $@ src/tam-pane-output.c build/protocols/wlr-output-management-unstable-v1-protocol.c $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+
+check-output-client: build/tam-pane build/tam-pane-output
+	sh tests/output-client-headless.sh
 
 build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM)
 	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(PKG_LIBS) -lm
@@ -501,11 +507,13 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	done
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
-install: build/tam-pane
+install: build/tam-pane build/tam-pane-output
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane
+	install -Dm755 build/tam-pane-output $(DESTDIR)$(BINDIR)/tam-pane-output
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/tam-pane
+	rm -f $(DESTDIR)$(BINDIR)/tam-pane-output
 
 clean:
 	rm -rf build

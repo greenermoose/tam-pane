@@ -151,3 +151,15 @@ LICENSE
   tam-pane is free software under the GNU General Public License, version
   3 or later. Code taken from other projects keeps its notices; see
   COPYRIGHT and UPSTREAM.md.
+
+OUTPUT MANAGEMENT CLIENT
+
+tam-pane-output applies one complete output configuration through the
+wlr-output-management protocol. Pass one argument for every connected output:
+
+    name,enabled,width,height,refresh_mHz,x,y,scale,transform
+
+Enabled is 0 or 1; the transform uses Wayland's 0–7 output transform values.
+The command rejects missing or unknown outputs and reports failure for a
+rejected or stale configuration. It requires the current Wayland session.
+Run `make check-output-client` in an isolated environment to exercise it.

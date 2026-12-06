@@ -127,4 +127,8 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale);
 bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 							char *err, size_t err_size);
 
+/* Reconcile logical monitor state after an already committed output change. */
+void tp_monitor_output_management_state(struct tp_server *s,
+										struct tp_monitor *m, bool enabled);
+
 #endif

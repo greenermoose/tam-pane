@@ -878,6 +878,33 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale) {
 	return true;
 }
 
+void tp_monitor_output_management_state(struct tp_server *s,
+										struct tp_monitor *m, bool enabled) {
+	if (!s || !m || !m->output || m->disabled == !enabled)
+		return;
+	if (!enabled) {
+		if (s->grab.client && s->grab.client->mon == m)
+			tp_pointer_cancel_grab(s, NULL);
+		if (s->frozen)
+			tp_capture_unfreeze(s);
+		struct tp_rect area = m->area, usable = m->usable;
+		m->disabled = true;
+		m->idle_powered_off = false;
+		m->area = (struct tp_rect){0};
+		m->usable = (struct tp_rect){0};
+		struct tp_monitor *heir = find_enabled_heir(s, m);
+		displace_monitor_clients(s, m, heir, m->output->name, area, usable);
+		if (s->selmon == m)
+			s->selmon = heir;
+	} else {
+		m->disabled = false;
+		update_area(m);
+		if (!s->selmon || s->selmon->disabled)
+			s->selmon = m;
+		reclaim_monitor_clients(s, m);
+	}
+}
+
 bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 							char *err, size_t err_size) {
 	if (!s) {

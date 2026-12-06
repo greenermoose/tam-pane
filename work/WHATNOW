@@ -8,6 +8,9 @@ Updated: 2026-12-04, with W72
 
 STATE
 
+  W74 adds an output-management client and reconciles compositor monitor
+  state. Headless checks pass. Monitors preview integration remains open.
+
   W73 restores the Wayland data drag grab. Verify Chromium bookmark and
   tab order and Cursor tab order on the installed Northern Torch candidate.
 

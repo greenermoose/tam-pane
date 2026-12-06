@@ -1,0 +1,24 @@
+W74 OUTPUT MANAGEMENT
+
+Date: 2026-12-05
+AI harness: codex 0.174.0
+AI model: gpt-6.1-terra
+
+GUIDANCE
+
+  Fred: "implement a Wayland output-management client"
+  Fred: "Commit your work"
+
+DONE
+
+  Added tam-pane-output to apply complete output configurations via the
+  Wayland output-management protocol. The headless client check passed,
+  including geometry and scale readback and unknown-output rejection.
+  Reconciled logical monitor enablement after protocol transactions; the
+  headless compositor test passed 1,262 checks, including enable/disable.
+
+HANDOFF
+
+  The guarded Monitors preview does not yet call the client. Exercise
+  rotation, multiple outputs, stale requests and installed helper paths
+  before considering the full preview complete.

@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/focus.h"
+#include "tam-pane/layout/arrange.h"
 #include "tam-pane/server.h"
+#include "tam-pane/session_lock.h"
 #include <stdlib.h>
 #include <tam.h>
 #include <wlr/backend.h>
@@ -68,7 +71,11 @@ static void apply_or_test(struct tp_server *s,
 	if (ok && !test_only) {
 		s->output_mgmt_applying = true;
 		struct wlr_output_configuration_head_v1 *head;
+		/* Establish new enabled outputs before displacing any windows. */
+		for (int pass = 0; pass < 2; pass++) {
 		wl_list_for_each(head, &config->heads, link) {
+			if ((pass == 0) != head->state.enabled)
+				continue;
 			struct wlr_output *out = head->state.output;
 			if (!out)
 				continue;
@@ -78,15 +85,25 @@ static void apply_or_test(struct tp_server *s,
 					wlr_output_layout_get(s->output_layout, out) != NULL;
 				struct wlr_output_layout_output *lo = wlr_output_layout_add(
 					s->output_layout, out, head->state.x, head->state.y);
+				if (m && !m->scene_output)
+					m->scene_output = wlr_scene_output_create(s->scene, out);
 				if (!was_in_layout && m && m->scene_output && lo)
 					wlr_scene_output_layout_add_output(s->scene_layout, lo,
 													   m->scene_output);
+				if (m)
+					tp_monitor_output_management_state(s, m, true);
 			} else {
+				if (m)
+					tp_monitor_output_management_state(s, m, false);
 				wlr_output_layout_remove(s->output_layout, out);
 			}
 		}
+		}
 		s->output_mgmt_applying = false;
 		tp_desktop_update(s);
+		tp_arrange_all(s);
+		tp_session_lock_arrange(s);
+		tp_focus_refresh(s);
 		tp_output_mgmt_update(s);
 	}
 
