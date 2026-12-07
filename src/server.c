@@ -35,7 +35,6 @@
 #include <time.h>
 #include <tam.h>
 #include <wlr/backend.h>
-#include <wlr/backend/libinput.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
@@ -215,12 +214,15 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	}
 
 	const char *input_choice = getenv("TAM_PANE_INPUT");
-	bool use_tam_input = true;
 	if (input_choice && *input_choice) {
 		if (strcmp(input_choice, "wlr") == 0) {
-			use_tam_input = false;
-		} else if (strcmp(input_choice, "tam") != 0) {
-			tam_log_error("unknown TAM_PANE_INPUT='%s' (expected 'wlr' or 'tam')",
+			tam_log_error("TAM_PANE_INPUT=wlr was retired in P6 0.6.2; "
+						  "tam direct libinput is the only DRM input backend");
+			return NULL;
+		}
+		if (strcmp(input_choice, "tam") != 0) {
+			tam_log_error("unknown TAM_PANE_INPUT='%s' "
+						  "(wlroots libinput backend was retired in P6 0.6.2)",
 						  input_choice);
 			return NULL;
 		}
@@ -263,9 +265,7 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 
 	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
 	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, gpus[0]);
-	struct wlr_backend *input = use_tam_input
-		? tp_input_backend_create(s->loop, s->session)
-		: wlr_libinput_backend_create(s->session);
+	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
 	if (!multi || !kms || !input ||
 		!wlr_multi_backend_add(multi, kms) ||
 		!wlr_multi_backend_add(multi, input)) {
@@ -284,8 +284,7 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		s->session = NULL;
 		return NULL;
 	}
-	tam_log_info("backend: tam KMS + %s",
-				 use_tam_input ? "tam libinput" : "wlr libinput");
+	tam_log_info("backend: tam KMS + tam libinput");
 	return multi;
 }
 

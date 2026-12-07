@@ -20,10 +20,12 @@ any dependency change.
     used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** session (`wlr_session`), libinput backend, nested/headless
-    backends, renderer, allocator, scene graph, and the protocol
-    implementations. Its DRM backend was retired in P8 K5 (`0.5.4`); DRM
-    sessions unconditionally use `libtam-kms`.
+  - **Why:** session (`wlr_session`), nested/headless backends, renderer,
+    allocator, scene graph, and the protocol implementations. Its DRM
+    backend was retired in P8 K5 (`0.5.4`); its libinput backend was
+    retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols). DRM sessions
+    unconditionally use `libtam-kms` and `tam-pane`'s direct `libinput`
+    backend (`src/backend/input_*.c`).
   - **Planned exit:** P6, 0.8.x (libtam session backend, plus Mesa).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
@@ -36,7 +38,7 @@ any dependency change.
     rounded corners, rounded borders, and drop shadows), and direct
     GBM/EGL compositing in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
-- **libinput** (direct since 0.6.0)
+- **libinput** (direct since 0.6.0; sole DRM input backend since 0.6.2)
   - **Why:** physical input hardware (`src/backend/input_*.c`), replacing
     `wlr_libinput_backend` while preserving touchpad hysteresis, palm
     rejection, disable-while-typing, tap-to-click, and device quirks.

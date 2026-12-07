@@ -266,21 +266,33 @@ else
 	report bad "rc1=$rc1 rc2=$rc2 rc3=$rc3 (expected non-zero and retirement diagnostic)"
 fi
 
-# 7. Invalid TAM_PANE_INPUT value is rejected (P6 0.6.0).
-name=invalid-tam-pane-input-env
+# 7. Retired wlroots libinput option and invalid TAM_PANE_INPUT values are rejected (P6 0.6.2).
+name=retired-wlr-libinput-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_BACKEND XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_INPUT=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc7a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_BACKEND XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
 	TAM_PANE_INPUT=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
-	"$bin" >"$dir/log" 2>&1
-rc7=$?
-log=$(cat "$dir/log")
+	"$bin" >"$dir/log2" 2>&1
+rc7b=$?
+log=$(cat "$dir/log1" "$dir/log2")
+ok7=yes
+if [ "$rc7a" -eq 0 ] || ! grep -q 'TAM_PANE_INPUT=wlr was retired' "$dir/log1"; then
+	ok7=no
+fi
+if [ "$rc7b" -eq 0 ] || ! grep -q "unknown TAM_PANE_INPUT='bogus'" "$dir/log2"; then
+	ok7=no
+fi
 rm -rf "$dir"
-if [ "$rc7" -ne 0 ] && printf '%s\n' "$log" | grep -q "unknown TAM_PANE_INPUT='bogus'"; then
+if [ "$ok7" = yes ]; then
 	report ok
 else
-	report bad "rc7=$rc7 (expected non-zero and unknown TAM_PANE_INPUT diagnostic)"
+	report bad "rc7a=$rc7a rc7b=$rc7b (expected non-zero and retirement/unknown TAM_PANE_INPUT diagnostic)"
 fi
 
 exit "$fail"

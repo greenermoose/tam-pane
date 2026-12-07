@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.6.1` — direct `libinput` is default DRM input backend after `bosgame` hardware check; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.6.2` — Slice 1 done: `wlr_libinput_backend_create` retired with zero `wlr_libinput_*` symbols; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -82,7 +82,7 @@ input or wire modules:
      `wlr_libinput_*` symbols gone).
      - `0.6.0` (Done, 2026-12-07): direct `libinput` linkage, `src/backend/input_{internal.h,backend.c,device.c,uevent.c}`, `tp_input_ops` seam, `TAM_PANE_INPUT=wlr|tam` (default `wlr`), and `tests/test_input_backend.c`.
      - `0.6.1` (Done, 2026-12-07): verified live on `bosgame` (boot `d881cd6092454ff5910ce8ff8ea84dee`, `13:08`–`13:31` EST: typing, modifiers, Meta bindings, Caps Lock chord, mouse/wheel, VT switch; USB hotplug skipped for now; one-off Caps Lock issue filed as `B15`); flipped default DRM input backend to `tam`.
-     - `0.6.2` (Pending): retire `wlr_libinput_backend_create`, remove `<wlr/backend/libinput.h>`, assert zero `wlr_libinput_*` symbols.
+     - `0.6.2` (Done, 2026-12-07): retired `wlr_libinput_backend_create` and removed `<wlr/backend/libinput.h>`, rejected `TAM_PANE_INPUT=wlr`, added `smoke-headless.sh` retirement check, and enforced zero `wlr_libinput_*` symbols via `nm -u build/tam-pane` in `Makefile` `test`.
   2. **Compiled keymaps and modifier state.** Build-time compiled
      keymaps and an XKB-compatible modifier/latch/lock/group state
      machine in `libtam` (aligned with `tam-atom/src/keys/`), replacing

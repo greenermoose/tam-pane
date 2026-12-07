@@ -519,6 +519,9 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \
 		echo "ERROR: build/tam-pane exports dynamic lua_* symbols"; exit 1; \
 	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_libinput_'; then \
+		echo "ERROR: build/tam-pane still references wlr_libinput_* symbols"; exit 1; \
+	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

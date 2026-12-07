@@ -1,9 +1,9 @@
-W77 DIRECT LIBINPUT BACKEND (0.6.0)
+W77 DIRECT LIBINPUT BACKEND (0.6.0-0.6.2)
 
 Date: 2026-12-07
 AI harness: agy 1.5.25
-AI model: gemini-4-neon-medium
-Commits: 3509a0c
+AI model: gemini-4-neon-medium (0.6.0-0.6.2), gemini-4-carbon-high (B15)
+Commits: 3509a0c, 05de2fa, aacefba, a609d12
 Continues: W76
 
 GUIDANCE
@@ -60,6 +60,14 @@ DONE
     bugs/B15-caps-lock-chord-popup-swallows-letters.md for a one-off
     occurrence where Caps Lock opened the chord popup and swallowed A-Z
     (subsequent Caps Lock -> a -> Caps Lock worked normally).
+  - Live hardware checks on bosgame passed (typing, modifiers, Meta
+    bindings, Caps Lock chord, mouse/wheel, VT switch; USB hotplug
+    skipped for now). Flipped default to tam in 0.6.1 (a609d12).
+  - Retired wlr_libinput_backend_create in 0.6.2: removed
+    <wlr/backend/libinput.h>, rejected TAM_PANE_INPUT=wlr, added
+    smoke-headless.sh retirement check, and enforced zero wlr_libinput_*
+    symbols via nm -u build/tam-pane in Makefile test. Full make test
+    passed (build/tam-pane SHA-256 323b9b378d3007c4...).
 
 FAILED
 
@@ -73,6 +81,5 @@ FAILED
 
 HANDOFF
 
-  - Fred runs a brief 0.6.1 hardware check on bosgame with
-    TAM_PANE_INPUT=tam, then flip default to tam (0.6.1) and retire
-    wlr_libinput_backend_create with nm -u assertion (0.6.2).
+  - P6 0.6.x Slice 1 (direct libinput backend) is done at 0.6.2. Next:
+    0.6.x Slice 2 (libtam compiled keymaps with XKB_V1 text export).
