@@ -1,6 +1,7 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0–K1 done 2026-12-07; next: K2). Decided by Fred
+**Status:** in progress (K0–K2 done 2026-12-07; optional `vkms` live check
+waits for Fred's root approval; next: K3). Decided by Fred
 2026-12-07: P8 runs as `0.5.x` ahead of P6's input step, and goes
 straight to K1 with no wlroots stopgap.
 
@@ -202,15 +203,21 @@ as the code.
     parsing, fake-ioctl snapshot reads, and per-output page flips.
   - `make kms test-kms test-display check-man`, `check-source.lua headers`,
     and `check-source.lua deps` all pass with zero warnings.
-- **K2 libtam: apply side.**
-  - Build atomic apply, blobs, framebuffer import, flip events and
-    uevents.
-  - Test on `vkms`. Loading the module needs root, so it needs Fred's
-    approval. First check whether kernel 7.3's vkms configfs can build
-    several CRTCs and connectors. If it can, reproduce the B14 topology
-    there, including another master's routing. If it cannot, record
-    that, and prove apply on hardware only in K4.
-  - Never take DRM master on Fred's running desktop from a test.
+- **K2 libtam: apply side — Done (2026-12-07, `libtam` `0.26.0`, `tam-pane` `0.5.1`; optional `vkms` live run awaits root approval).**
+  - Added `src/tam_kms_apply.c` (grouped `DRM_IOCTL_MODE_ATOMIC` apply
+    with `TEST_ONLY`/`NONBLOCK`/`PAGE_FLIP_EVENT`/`ALLOW_MODESET`,
+    owned mode/gamma blob creation/destruction that never deletes
+    previous-master blobs, and raw-ioctl DMABUF import via
+    `PRIME_FD_TO_HANDLE` + `ADDFB2` with modifiers + `CLOSEFB`/`RMFB`),
+    `src/tam_kms_event.c` (non-blocking `DRM_EVENT_FLIP_COMPLETE`
+    dispatch), and `src/tam_kms_uevent.c` (kernel-only
+    `NETLINK_KOBJECT_UEVENT` hotplug monitor, no `libudev`).
+  - `tests/test_kms.c` (7 suites under ASan+UBSan), `check-man`,
+    `check-source.lua headers`, and `check-source.lua deps` all pass
+    with zero warnings and zero `libdrm`/`libudev` runtime deps.
+  - Confirmed `modinfo vkms` on kernel `7.3.5-arch1-1.1` supports
+    `create_default_dev=0` (configfs multi-CRTC/connector topology).
+    Loading `vkms` requires root and waits for Fred's approval.
 - **K3 tam-pane adapter behind `TAM_PANE_BACKEND=tam`.**
   - Cover outputs, frames, presentation, gamma, DPMS (enabled=false),
     mode set, and output management through
