@@ -1,6 +1,6 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0 done 2026-12-07; next: K1). Decided by Fred
+**Status:** in progress (K0–K1 done 2026-12-07; next: K2). Decided by Fred
 2026-12-07: P8 runs as `0.5.x` ahead of P6's input step, and goes
 straight to K1 with no wlroots stopgap.
 
@@ -189,17 +189,19 @@ as the code.
     and wlroots `Swapchain for output '...' failed test` / `cannot enable`.
   - Verified recipe and evidence recorded in
     [B14](../bugs/B14-outputs-fail-to-enable-after-vt-switch.md).
-- **K1 libtam: read side, solver and request builder.**
-  - Write unit tests on synthetic topologies, including the exact B14
-    snapshot: kernel HDMI-A-1→108, DP-1→114, DP-2→120; cached
-    HDMI-A-1→114, DP-1→120, DP-2→108.
-  - The tests assert that the resume plan keeps the kernel's routing
-    (R1, R3). They assert that every modeset request names all three
-    connectors and turns off unused lit CRTCs and planes (R2). They
-    cover DP-MST connectors appearing and disappearing, and a connector
-    with no possible CRTC.
-  - Follow libtam's AGENTS.md, plans and version rules. Bump libtam
-    together with tam-pane.
+- **K1 libtam: read side, solver and request builder — Done (2026-12-07, `libtam` `0.25.0`, `tam-pane` `0.5.0`).**
+  - Added `libtam-kms.a` (`include/tam_kms.h`, `src/tam_kms_read.c`,
+    `src/tam_kms_solve.c`, `src/tam_kms_req.c`, `man/man3/tam_kms.3`)
+    with zero `libdrm` runtime dependency.
+  - Pure unit tests (`tests/test_kms.c`, ASan+UBSan) verify the exact B14
+    snapshot (kernel `HDMI-A-1`→`108`, `DP-1`→`114`, `DP-2`→`120` vs.
+    cached `114`/`120`/`108`), R1/R3 kernel-routing preservation, R2
+    whole-device modesets turning off unused lit CRTCs and planes,
+    DP-MST connectors appearing and disappearing, connectors with no
+    possible CRTC, restricted-CRTC backtracking, `IN_FORMATS` blob
+    parsing, fake-ioctl snapshot reads, and per-output page flips.
+  - `make kms test-kms test-display check-man`, `check-source.lua headers`,
+    and `check-source.lua deps` all pass with zero warnings.
 - **K2 libtam: apply side.**
   - Build atomic apply, blobs, framebuffer import, flip events and
     uevents.
