@@ -24,13 +24,14 @@ any dependency change.
     dependency). More of it will be used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** session (`wlr_session`), nested/headless backends, renderer,
-    allocator, scene graph, and the protocol implementations. Its DRM
-    backend was retired in P8 K5 (`0.5.4`); its libinput backend was
-    retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols). DRM sessions
-    unconditionally use `libtam-kms` and `tam-pane`'s direct `libinput`
-    backend (`src/backend/input_*.c`).
-  - **Planned exit:** P6, 0.8.x (libtam session backend, plus Mesa).
+  - **Why:** nested/headless backends, renderer, allocator, scene graph,
+    and the protocol implementations. Its DRM backend was retired in P8
+    K5 (`0.5.4`); its libinput backend was retired in P6 (`0.6.2`, zero
+    `wlr_libinput_*` symbols); its device session (`wlr_session`) was
+    retired in P6 (`0.7.2`, zero `wlr_session_*` device-session symbols).
+    DRM sessions unconditionally use `libtam-kms`, `tam-pane`'s direct
+    `libinput` backend (`src/backend/input_*.c`), and `libtam-session.a`.
+  - **Planned exit:** P6, 0.8.x (Mesa GBM/EGL renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
   - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).

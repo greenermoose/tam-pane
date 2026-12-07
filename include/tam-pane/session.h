@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Thin compositor device-session abstraction isolating libtam-session.a
- * (default in 0.7.1) and wlr_session (fallback via TAM_PANE_SESSION=wlr). */
+/* Thin compositor device-session abstraction backed by libtam-session.a
+ * (wlr_session retired in P6 0.7.2), plus an injectable ops seam for tests. */
 #ifndef TAM_PANE_SESSION_H
 #define TAM_PANE_SESSION_H
 
@@ -25,11 +25,11 @@ struct tp_session_ops {
 	void (*destroy)(void *ctx);
 };
 
-/* Validate TAM_PANE_SESSION env var ("tam", "wlr", or unset -> "tam").
- * Returns false and logs a diagnostic on unknown values. */
+/* Validate TAM_PANE_SESSION env var ("tam" or unset).
+ * Rejects retired "wlr" and unknown values with a diagnostic. */
 bool tp_session_env_valid(bool *out_use_tam);
 
-/* Create a DRM session using TAM_PANE_SESSION=tam|wlr (default tam in 0.7.1). */
+/* Create a DRM session backed by libtam-session.a. */
 struct tp_session *tp_session_create(struct wl_event_loop *loop);
 
 /* Create a test session backed by injectable ops (no hardware or logind). */

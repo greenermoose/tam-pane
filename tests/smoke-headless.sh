@@ -324,21 +324,33 @@ else
 	report bad "rc8a=$rc8a rc8b=$rc8b (expected non-zero and retirement/unknown TAM_PANE_KEYMAP diagnostic)"
 fi
 
-# 9. Invalid TAM_PANE_SESSION values are rejected (P6 0.7.0).
-name=invalid-session-env
+# 9. Retired wlr_session option (TAM_PANE_SESSION=wlr) and invalid values are rejected (P6 0.7.2).
+name=retired-wlr-session-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_SESSION=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	TAM_PANE_SESSION=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log1" 2>&1
-rc9=$?
-log=$(cat "$dir/log1")
+rc9a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_SESSION=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc9b=$?
+log=$(cat "$dir/log1" "$dir/log2")
+ok9=yes
+if [ "$rc9a" -eq 0 ] || ! grep -q 'TAM_PANE_SESSION=wlr was retired' "$dir/log1"; then
+	ok9=no
+fi
+if [ "$rc9b" -eq 0 ] || ! grep -q "unknown TAM_PANE_SESSION='bogus'" "$dir/log2"; then
+	ok9=no
+fi
 rm -rf "$dir"
-if [ "$rc9" -ne 0 ] && printf '%s\n' "$log" | grep -q "unknown TAM_PANE_SESSION='bogus'"; then
+if [ "$ok9" = yes ]; then
 	report ok
 else
-	report bad "rc9=$rc9 (expected non-zero and unknown TAM_PANE_SESSION diagnostic)"
+	report bad "rc9a=$rc9a rc9b=$rc9b (expected non-zero and retirement/unknown TAM_PANE_SESSION diagnostic)"
 fi
 
 exit "$fail"

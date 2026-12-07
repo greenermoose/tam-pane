@@ -543,6 +543,9 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@if nm -u build/tam-pane | grep -Eq ' xkb_keysym_| xkb_state_| xkb_keymap_new_from_names'; then \
 		echo "ERROR: build/tam-pane still references retired xkb_* symbols"; exit 1; \
 	fi
+	@if nm -u build/tam-pane | grep ' wlr_session_' | grep -qv ' wlr_session_lock_'; then \
+		echo "ERROR: build/tam-pane still references retired wlr_session_* symbols"; exit 1; \
+	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

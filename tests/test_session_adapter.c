@@ -82,13 +82,12 @@ static void test_env_validation(void) {
 	unsetenv("TAM_PANE_SESSION");
 	assert(tp_session_env_valid(&use_tam) && use_tam);
 
-	setenv("TAM_PANE_SESSION", "wlr", 1);
-	use_tam = true;
-	assert(tp_session_env_valid(&use_tam) && !use_tam);
-
 	setenv("TAM_PANE_SESSION", "tam", 1);
 	use_tam = false;
 	assert(tp_session_env_valid(&use_tam) && use_tam);
+
+	setenv("TAM_PANE_SESSION", "wlr", 1);
+	assert(!tp_session_env_valid(&use_tam));
 
 	setenv("TAM_PANE_SESSION", "bogus", 1);
 	assert(!tp_session_env_valid(&use_tam));

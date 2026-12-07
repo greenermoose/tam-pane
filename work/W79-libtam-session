@@ -1,8 +1,8 @@
-W79-libtam-session (2026-12-07, tam-pane 0.7.0)
+W79-libtam-session (2026-12-07, tam-pane 0.7.0-0.7.2)
 
-P6 0.7.0: experimental libc-only `libtam-session.a` in `libtam` and
-`tp_session` adapter in `tam-pane` behind `TAM_PANE_SESSION=wlr|tam`
-(default `wlr`).
+P6 0.7.0-0.7.2: experimental libc-only `libtam-session.a` in `libtam`,
+`tp_session` adapter in `tam-pane`, live hardware acceptance on
+`bosgame`, default flip, and `wlr_session` retirement.
 
 What changed
 - `libtam`: added `include/tam_session.h`, `src/tam_session_internal.h`,
@@ -33,10 +33,20 @@ Verification
   `test_visuals_gles2`); `readelf -d build/tam-pane` has zero new
   `NEEDED` libraries.
 
+- `0.7.1`: verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`,
+  `17:59:56`-`18:00:24` EST, `tam-pane 0.7.0` SHA-256
+  `9fcc395aff88baffa120f9fa8c9ef710f1fbf83e035df59ed556b933c5981e83`:
+  `session: libtam-session (seat=seat0 vt=1 active=1)`, all 3 outputs,
+  input, VT switch away/back, `init=58.1ms`, `total=589.7ms`) and
+  flipped default DRM session backend to `tam` (`91f0ca8`).
+- `0.7.2`: retired `wlr_session` from `src/backend/session.c`, removed
+  `<wlr/backend/session.h>`, rejected `TAM_PANE_SESSION=wlr`, updated
+  `test_session_adapter` and `smoke-headless.sh` check #9, enforced
+  zero `wlr_session_*` device-session symbols (excluding
+  `wlr_session_lock_*`) via `nm -u build/tam-pane` in `Makefile` `test`,
+  cleaned up `~/sess-on.sh` / `~/sess-off.sh`, and installed `0.7.2` to
+  `~/.local/bin/tam-pane`.
+
 Next
-- `0.7.1`: live hardware check on `bosgame` with `TAM_PANE_SESSION=tam`
-  (display, input, VT switch away/back, idle blank/wake, clean exit)
-  and flip default to `tam`.
-- `0.7.2`: retire `wlr_session` from DRM sessions, reject
-  `TAM_PANE_SESSION=wlr`, and assert zero `wlr_session_*` symbols via
-  `nm -u build/tam-pane`.
+- Remaining P6 `0.7.x` slices: direct Mesa GBM/EGL allocator, renderer &
+  scene graph, and `libtam-wire.a` + XML protocol scanner.

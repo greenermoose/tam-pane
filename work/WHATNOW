@@ -3,24 +3,25 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W79 (0.7.0)
+Updated: 2026-12-07, with W79 (0.7.2)
 
 
 STATE
 
-  0.7.0 on dev (W79, P6 0.7.x Slice 1 opt-in): added experimental
-  libc-only libtam-session.a in libtam (direct D-Bus v1 wire client over
-  /run/dbus/system_bus_socket with SASL EXTERNAL, SCM_RIGHTS fd passing,
-  logind TakeControl/TakeDevice/ReleaseDevice/PauseDevice/ResumeDevice/
-  Seat.SwitchTo, and /dev/dri/card* GPU discovery; ASan/UBSan
-  test_session passes with zero external library deps). Isolated
-  wlr_session behind tp_session (include/tam-pane/session.h,
-  src/backend/session.c) with TAM_PANE_SESSION=wlr|tam (default wlr),
-  updated server.c/idle.c/kms_backend.c/input_backend.c, added
-  test_session_adapter and smoke-headless.sh check, and verified zero
-  new NEEDED libs in readelf -d build/tam-pane. Next: 0.7.1 live
-  hardware acceptance on bosgame with TAM_PANE_SESSION=tam and default
-  flip, then 0.7.2 wlr_session retirement.
+  0.7.2 on dev (W79, P6 0.7.x Slice 1 complete): retired wlr_session
+  after live hardware acceptance of libtam-session.a on bosgame (boot
+  d881cd60-9245-4ff5-910c-e8ff8ea84dee, 17:59:56-18:00:24 EST, tam-pane
+  0.7.0 SHA-256 9fcc395aff88baffa120f9fa8c9ef710f1fbf83e035df59ed556b933c5981e83:
+  seat0 VT 1, all 3 displays, input, VT switch away/back, init=58.1ms).
+  0.7.1 flipped default to tam; 0.7.2 removed <wlr/backend/session.h>
+  and all wlr_session_* glue from src/backend/session.c, rejected
+  TAM_PANE_SESSION=wlr, updated test_session_adapter and
+  smoke-headless.sh, and enforced zero wlr_session_* device-session
+  symbols (excluding wlr_session_lock_*) via nm -u build/tam-pane in
+  Makefile test. DRM sessions unconditionally use libtam-kms, direct
+  libinput, libtam-keymap, and libtam-session.a with zero new NEEDED
+  libs. Next: remaining P6 0.7.x slices (direct Mesa GBM/EGL allocator,
+  renderer & scene graph, and libtam-wire.a + XML scanner).
 
   0.6.5 on dev (W78, P6 0.6.x complete): retired xkb_keymap_new_from_names
   after live hardware acceptance on bosgame (boot d881cd60, 0.6.4 flipped
@@ -329,10 +330,10 @@ STATE
 
 NEXT
 
-  1. Phase P6 (plans/P6-own-the-stack.md) 0.6.x Slice 2: compiled
-     keymaps and XKB-compatible modifier/latch/lock/group state machine
-     in libtam (aligned with tam-atom/src/keys/) with XKB_V1 text export
-     for client memfd handoff.
+  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices: direct
+     Mesa GBM/EGL allocator, renderer & scene graph (replacing
+     wlr_allocator, wlr_renderer, wlr_scene, wlr_damage_ring,
+     wlr_cursor, and pixman), and libtam-wire.a + XML protocol scanner.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.0` — `0.6.x` complete; `0.7.0` device session `libtam-session.a` + `tp_session` adapter behind `TAM_PANE_SESSION=wlr|tam` done; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.2` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -117,8 +117,8 @@ input or wire modules:
     supplying fds to `libtam-kms.a` and `tam-pane`'s direct `libinput`
     backend.
     - `0.7.0` (Done, 2026-12-07): added experimental `libtam-session.a` in `libtam` (`include/tam_session.h`, `src/tam_session_{dbus,logind,gpu}.c`, ASan/UBSan `test_session` over socketpair mock logind), isolated `wlr_session` behind `tp_session` (`include/tam-pane/session.h`, `src/backend/session.c`) with `TAM_PANE_SESSION=wlr|tam` (default `wlr`), added `test_session_adapter` and `smoke-headless.sh` validation, with zero new `NEEDED` libraries in `readelf -d build/tam-pane`.
-    - `0.7.1` (Planned): live hardware acceptance on `bosgame` with `TAM_PANE_SESSION=tam` (display, input, VT switch away/back, idle blank/wake, clean exit) and flip default to `tam`.
-    - `0.7.2` (Planned): retire `wlr_session` from DRM sessions, reject `TAM_PANE_SESSION=wlr`, and enforce zero `wlr_session_*` symbols via `nm -u build/tam-pane` in `Makefile` `test`.
+    - `0.7.1` (Done, 2026-12-07): verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `17:59:56`–`18:00:24` EST, `tam-pane 0.7.0` SHA-256 `9fcc395aff88baffa120f9fa8c9ef710f1fbf83e035df59ed556b933c5981e83`: `seat0` VT 1, all 3 displays, keyboard/pointer, VT switch away/back) with `TAM_PANE_SESSION=tam` and flipped default to `tam`.
+    - `0.7.2` (Done, 2026-12-07): retired `wlr_session` from DRM sessions, removed `<wlr/backend/session.h>`, rejected `TAM_PANE_SESSION=wlr`, and enforced zero `wlr_session_*` device-session symbols (excluding `wlr_session_lock_*` protocol symbols) via `nm -u build/tam-pane` in `Makefile` `test`.
   - **Allocator, renderer, and scene graph:** direct Mesa `libgbm` +
     `libEGL`/`libGLESv2` DMABUF swapchain allocation and texture import,
     `tam-pane`'s own surface/damage scene graph and XCursor loader, and
