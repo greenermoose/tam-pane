@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "kms_internal.h"
+#include <drm.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <tam.h>
 #include <unistd.h>
 
@@ -77,6 +80,19 @@ static enum tam_kms_result prod_uevent_read(void *ctx, int netlink_fd,
 	return tam_kms_uevent_read(netlink_fd, out, out_got_event, err);
 }
 
+static bool prod_is_master(void *ctx, int fd) {
+	(void)ctx;
+	if (fd < 0)
+		return false;
+	/* Standard Linux DRM master probe (same as libdrm drmIsMaster):
+	 * DRM_IOCTL_AUTH_MAGIC with magic=0 returns EINVAL when master and
+	 * EACCES when not master. */
+	struct drm_auth auth = {.magic = 0};
+	if (ioctl(fd, DRM_IOCTL_AUTH_MAGIC, &auth) == 0)
+		return true;
+	return errno == EINVAL;
+}
+
 const struct tp_kms_ops tp_kms_prod_ops = {
 	.snapshot_read = prod_snapshot_read,
 	.snapshot_free = prod_snapshot_free,
@@ -89,6 +105,7 @@ const struct tp_kms_ops tp_kms_prod_ops = {
 	.dispatch_events = prod_dispatch_events,
 	.uevent_open = prod_uevent_open,
 	.uevent_read = prod_uevent_read,
+	.is_master = prod_is_master,
 };
 
 /* ---- wlr_backend_impl ---- */
@@ -155,6 +172,12 @@ static void on_session_destroy(struct wl_listener *l, void *data) {
 	wlr_backend_destroy(&b->wlr);
 }
 
+static void on_dev_change(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_kms_backend *b = wl_container_of(l, b, dev_change);
+	tp_kms_on_hotplug(b);
+}
+
 static void on_dev_remove(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_kms_backend *b = wl_container_of(l, b, dev_remove);
@@ -198,8 +221,8 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_event_source_remove(b->drm_event);
 	if (b->uevent_source)
 		wl_event_source_remove(b->uevent_source);
-	if (b->resume_retry_timer)
-		wl_event_source_remove(b->resume_retry_timer);
+	if (b->resume_idle)
+		wl_event_source_remove(b->resume_idle);
 	if (b->uevent_fd >= 0)
 		close(b->uevent_fd);
 
@@ -207,6 +230,8 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_list_remove(&b->session_active.link);
 	if (b->session_destroy.notify)
 		wl_list_remove(&b->session_destroy.link);
+	if (b->dev_change.notify)
+		wl_list_remove(&b->dev_change.link);
 	if (b->dev_remove.notify)
 		wl_list_remove(&b->dev_remove.link);
 	if (b->loop_destroy.notify)
@@ -302,6 +327,8 @@ struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
 		return NULL;
 	struct tp_kms_backend *b = backend_from_wlr(wlr);
 	b->dev = dev;
+	b->dev_change.notify = on_dev_change;
+	wl_signal_add(&dev->events.change, &b->dev_change);
 	b->dev_remove.notify = on_dev_remove;
 	wl_signal_add(&dev->events.remove, &b->dev_remove);
 	return wlr;

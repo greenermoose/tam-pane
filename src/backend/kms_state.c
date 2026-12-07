@@ -372,6 +372,14 @@ static void schedule_modeset_frame(struct tp_kms_output *out) {
 	}
 }
 
+static bool backend_is_master(struct tp_kms_backend *b) {
+	if (!b || !b->ops.is_master)
+		return true;
+	return b->ops.is_master(b->ops_ctx, b->drm_fd);
+}
+
+static void attempt_resume_restore(struct tp_kms_backend *b);
+
 bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	const struct wlr_backend_output_state *states, size_t states_len,
 	bool commit) {
@@ -379,6 +387,10 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		/* R5: Never touch the device while paused. */
 		return false;
 	}
+	if (b->resume_pending && backend_is_master(b))
+		attempt_resume_restore(b);
+	if (!backend_is_master(b))
+		return false;
 	if (!b->snapshot_valid && !tp_kms_refresh_snapshot(b))
 		return false;
 
@@ -652,10 +664,10 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	if (!b || !b->active)
 		return;
 	b->active = false;
-	b->resume_retries = 0;
-	if (b->resume_retry_timer) {
-		wl_event_source_remove(b->resume_retry_timer);
-		b->resume_retry_timer = NULL;
+	b->resume_pending = false;
+	if (b->resume_idle) {
+		wl_event_source_remove(b->resume_idle);
+		b->resume_idle = NULL;
 	}
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
 	 * R6: Keep wlr_outputs alive across the pause. */
@@ -677,20 +689,22 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	}
 }
 
-static void attempt_resume_restore(struct tp_kms_backend *b);
-
-static int on_resume_retry_timer(void *data) {
+static void on_resume_idle(void *data) {
 	struct tp_kms_backend *b = data;
-	if (b->resume_retry_timer) {
-		wl_event_source_remove(b->resume_retry_timer);
-		b->resume_retry_timer = NULL;
-	}
-	if (!b->destroying && b->active)
+	b->resume_idle = NULL;
+	if (!b->destroying && b->active && b->resume_pending)
 		attempt_resume_restore(b);
-	return 0;
 }
 
 static void attempt_resume_restore(struct tp_kms_backend *b) {
+	if (!backend_is_master(b)) {
+		/* Deterministically defer until DRM master is actually held;
+		 * never destroy outputs while master is absent. */
+		tam_log_info("tam_kms: resume deferred: DRM master not yet held");
+		b->resume_pending = true;
+		return;
+	}
+
 	/* R1: Discard cached routing and read kernel state fresh. */
 	b->snapshot_valid = false;
 	if (!tp_kms_refresh_snapshot(b)) {
@@ -725,6 +739,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		st->h = out->front_h;
 	}
 
+	b->resume_pending = false;
 	/* If all outputs were DPMS-off (e.g. idle blanked), there is nothing to
 	 * restore on resume; leave outputs alive until idle wakes them. */
 	if (enabled_to_restore > 0) {
@@ -733,7 +748,6 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		bool restored =
 			run_modeset_with_ladder(b, staged, n, true, &routing, &last_errno);
 		if (restored) {
-			b->resume_retries = 0;
 			for (size_t i = 0; i < n; ++i) {
 				struct tp_kms_output *o = staged[i].out;
 				if (!staged[i].want_enabled)
@@ -749,20 +763,12 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 				o->flip_pending = false;
 				wlr_output_send_frame(&o->wlr);
 			}
-		} else if (last_errno == EACCES && b->resume_retries < 20 && b->loop) {
-			/* logind ResumeDevice (drmSetMaster) can lag Session.Active by a
-			 * few milliseconds; retry before destroying any outputs. */
-			b->resume_retries++;
-			tam_log_info("tam_kms: resume waiting for DRM master (EACCES); retry %d/20 in 50ms",
-				b->resume_retries);
+		} else if (last_errno == EACCES) {
+			/* Master dropped between probe and ioctl; keep outputs intact. */
+			b->resume_pending = true;
 			staged_cleanup_temps(b, staged, n);
-			b->resume_retry_timer =
-				wl_event_loop_add_timer(b->loop, on_resume_retry_timer, b);
-			if (b->resume_retry_timer)
-				wl_event_source_timer_update(b->resume_retry_timer, 50);
 			return;
 		} else {
-			b->resume_retries = 0;
 			/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
 			 * can be re-announced cleanly on rescan. */
 			struct tp_kms_output *o, *tmp;
@@ -790,12 +796,14 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 	if (!b || b->active)
 		return;
 	b->active = true;
-	b->resume_retries = 0;
-	if (b->resume_retry_timer) {
-		wl_event_source_remove(b->resume_retry_timer);
-		b->resume_retry_timer = NULL;
+	b->resume_pending = true;
+	/* Defer to event-loop idle (not a timer) so libseat finishes draining
+	 * queued D-Bus messages (e.g. ResumeDevice) in the current dispatch pass. */
+	if (b->loop && !b->resume_idle) {
+		b->resume_idle = wl_event_loop_add_idle(b->loop, on_resume_idle, b);
+	} else {
+		attempt_resume_restore(b);
 	}
-	attempt_resume_restore(b);
 }
 
 void tp_kms_on_hotplug(struct tp_kms_backend *b) {
@@ -804,6 +812,11 @@ void tp_kms_on_hotplug(struct tp_kms_backend *b) {
 	if (!b->active) {
 		/* R8: Queue hotplugs arriving while paused. */
 		b->hotplug_pending = true;
+		return;
+	}
+	if (b->resume_pending) {
+		b->hotplug_pending = true;
+		attempt_resume_restore(b);
 		return;
 	}
 	if (tp_kms_refresh_snapshot(b))

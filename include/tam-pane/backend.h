@@ -39,6 +39,8 @@ struct tp_kms_ops {
 	enum tam_kms_result (*uevent_read)(void *ctx, int netlink_fd,
 		struct tam_kms_uevent *out, bool *out_got_event,
 		struct tam_kms_error *err);
+	/* Direct DRM master probe (optional; defaults to true when NULL). */
+	bool (*is_master)(void *ctx, int fd);
 };
 
 /* Create the Tamlinux KMS output backend for a single DRM GPU opened via

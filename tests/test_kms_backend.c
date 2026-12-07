@@ -76,6 +76,7 @@ struct fake_kms {
 	int commit_calls;
 	int fail_next_tests;
 	int fail_errno;
+	bool is_master;
 	int gamma_blobs_created;
 	int fb_imports;
 	int fb_destroys;
@@ -239,6 +240,12 @@ static enum tam_kms_result f_fb_destroy(void *ctx, int fd,
 	return TAM_KMS_OK;
 }
 
+static bool f_is_master(void *ctx, int fd) {
+	(void)fd;
+	struct fake_kms *f = ctx;
+	return f->is_master;
+}
+
 static const struct tp_kms_ops fake_ops = {
 	.snapshot_read = f_snapshot_read,
 	.snapshot_free = f_snapshot_free,
@@ -248,6 +255,7 @@ static const struct tp_kms_ops fake_ops = {
 	.blob_destroy = f_blob_destroy,
 	.fb_import_dmabuf = f_fb_import,
 	.fb_destroy = f_fb_destroy,
+	.is_master = f_is_master,
 };
 
 struct test_harness {
@@ -327,6 +335,7 @@ int main(void) {
 	struct fake_kms fk = {
 		.kernel_crtc = {108, 114, 120},
 		.third_connected = true,
+		.is_master = true,
 		.next_blob = 500,
 		.next_fb = 100,
 	};
@@ -440,6 +449,7 @@ int main(void) {
 	fk.kernel_crtc[2] = 120;
 	int frames_before_resume = h.frame_count;
 	tp_kms_backend_set_active(be, true);
+	wl_event_loop_dispatch(loop, 0); /* Event-loop idle runs resume restore. */
 	assert(fk.snapshot_reads > reads_before_resume); /* R1 fresh read */
 	assert(fk.commit_calls == commits_before_pause + 1); /* R6 single R2 restore commit */
 	assert(h.frame_count == frames_before_resume + 3); /* R6 sends frame events */
@@ -449,17 +459,19 @@ int main(void) {
 	fk.fail_next_tests = 1;
 	assert(wlr_backend_test(be, batch, 3));
 
-	/* Resume EACCES (logind ResumeDevice lag): must NOT destroy outputs, retries via timer. */
+	/* Deterministic DRM master measurement (zero timers): if not master at idle,
+	 * outputs survive and resume completes deterministically once master is held. */
 	tp_kms_backend_set_active(be, false);
-	fk.fail_errno = EACCES;
-	fk.fail_next_tests = 1;
-	int commits_before_eacces = fk.commit_calls;
+	fk.is_master = false;
+	int commits_before_nomaster = fk.commit_calls;
 	tp_kms_backend_set_active(be, true);
-	assert(h.destroy_count == 0); /* Outputs survived EACCES! */
-	assert(fk.commit_calls == commits_before_eacces);
-	wl_event_loop_dispatch(loop, 100);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.destroy_count == 0); /* Outputs survived! */
+	assert(fk.commit_calls == commits_before_nomaster);
+	fk.is_master = true;
+	tp_kms_backend_handle_hotplug(be); /* Next deterministic event completes resume. */
 	assert(h.destroy_count == 0);
-	assert(fk.commit_calls == commits_before_eacces + 1);
+	assert(fk.commit_calls == commits_before_nomaster + 1);
 
 	/* DPMS off (enabled=false) on output 2. */
 	struct wlr_output_state off;
