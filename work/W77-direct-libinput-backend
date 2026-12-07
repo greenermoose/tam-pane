@@ -1,36 +1,74 @@
-W77 — P6 0.6.0 direct libinput backend adapter
+W77 DIRECT LIBINPUT BACKEND (0.6.0)
 
 Date: 2026-12-07
-Version: 0.6.0 (dev)
+AI harness: agy 1.5.25
+AI model: gemini-4-neon-medium
+Commits: 3509a0c
+Continues: W76
 
-Implemented Slice 1 Milestone 1 of plans/P6-own-the-stack.md:
+GUIDANCE
 
-- Linked libinput directly via pkg-config in Makefile (readelf -d lists
-  libinput.so.10; vendored Lua 5.5 stays -fvisibility=hidden with zero
-  exported lua_* symbols enforced by nm -D).
-- Added narrow tp_input_ops seam in include/tam-pane/backend.h wrapping
-  wlr_session_open_file / wlr_session_close_file (ready for 0.7.x
-  libtam-session.a swap) and allowing hardware-free unit tests.
-- Added modular src/backend/input_{internal.h,backend.c,device.c,uevent.c}:
-  - libinput_path_create_context driven by /dev/input/event* scan +
-    kernel-only NETLINK_KOBJECT_UEVENT (sa.nl_pid == 0, SUBSYSTEM=input,
-    DEVNAME=input/event*) monitor.
-  - libinput_suspend on VT pause and wl_event_loop_add_idle deferred
-    libinput_resume on VT return (zero timers), with queued hotplug
-    reconciliation.
-  - Direct libinput_device_config_* touchpad tap-to-click and
-    disable-while-typing configuration.
-  - Zero steady-state heap allocations; ev.update_state = true on every
-    wlr_keyboard_notify_key; scroll wheel/finger/continuous via
-    get_scroll_value / get_scroll_value_v120 with
-    WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL; combo keyboard+pointer
-    registration; wlr_keyboard_finish / wlr_pointer_finish before slot
-    teardown.
-- Wired TAM_PANE_INPUT=wlr|tam (default wlr) in src/server.c.
-- Added tests/test_input_backend.c (passed under normal build and
-  ASan+UBSan) and invalid TAM_PANE_INPUT smoke check in
-  tests/smoke-headless.sh. Full make test passed.
+  Fred: "/plan Plan P8 of tam-pane should be done. Now do the next work
+  slice of plan P6."
 
-Next: Fred's brief 0.6.1 hardware check on bosgame with TAM_PANE_INPUT=tam,
-then flip default to tam (0.6.1) and retire wlr_libinput_backend_create
-(0.6.2).
+  Fred: "/plan wlroots should be gone, right?"
+
+  Fred: "/plan Re-read tam-pane/plans/P6-own-the-stack.md,
+  tam-pane/arch/dependencies.md, tam-pane/ROADMAP.md, and
+  tam-pane/work/WHATNOW first (updated at 7acc696). Decision change: Do
+  not write libtam-input.a or rewrite evdev/touchpad decoding in
+  libtam--leave libtam untouched for this slice. I decided to keep
+  libinput permanently alongside Mesa in tam-pane's dependency goal
+  while still removing all of wlroots, libwayland-server, and
+  libxkbcommon. Revise your 0.6.x Slice 1 plan to build tam-pane's own
+  direct libinput backend (src/backend/input_*.c), retiring
+  wlr_libinput_backend_create(s->session)..."
+
+  Fred: "[Approved] implementation_plan.md"
+
+  Fred: "File a work session record and update tam-pane's WHATNOW"
+
+DONE
+
+  - Linked libinput directly via pkg-config in Makefile (readelf -d
+    lists libinput.so.10; vendored Lua 5.5 stays -fvisibility=hidden
+    with zero exported lua_* symbols, enforced by nm -D).
+  - Added the injectable tp_input_ops fd/session seam in
+    include/tam-pane/backend.h wrapping wlr_session_open_file and
+    wlr_session_close_file so 0.7.x can swap in libtam-session.a
+    cleanly and unit tests run without hardware.
+  - Added src/backend/input_{internal.h,uevent.c,device.c,backend.c}:
+    libinput_path_create_context driven by /dev/input/event* scan and
+    kernel-only NETLINK_KOBJECT_UEVENT (sa.nl_pid == 0,
+    SUBSYSTEM=input, DEVNAME=input/event*), libinput_suspend on VT
+    pause, wl_event_loop_add_idle deferred libinput_resume on VT return
+    (zero timers), queued hotplug reconciliation, direct touchpad
+    tap-to-click and disable-while-typing config, zero steady-state
+    heap allocations, ev.update_state = true on every
+    wlr_keyboard_notify_key, v120/value scroll with
+    WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL, combo keyboard+pointer
+    device slots, and wlr_keyboard_finish/wlr_pointer_finish teardown.
+  - Wired TAM_PANE_INPUT=wlr|tam (default wlr) in src/server.c and
+    bumped VERSION to 0.6.0.
+  - Added tests/test_input_backend.c (passed normal and ASan+UBSan) and
+    invalid TAM_PANE_INPUT smoke check in tests/smoke-headless.sh. Full
+    make test passed (1262 headless input, 107 desktop selector, 4/4
+    nested pointer at 1.0 and 1.25, 73 GLES2 visual checks).
+  - Updated ROADMAP.md, plans/P6-own-the-stack.md,
+    arch/dependencies.md, and private blame ledger.
+
+FAILED
+
+  - Initial test_input_backend asserted f.led_calls == 1 after an
+    explicit wlr_keyboard_led_update; KEY_CAPSLOCK right before it had
+    already triggered an automatic led_update via wlr_keyboard_group.
+    Tightened the test to verify both automatic and explicit LED calls.
+  - Sandboxed make install PREFIX=$HOME/.local could not write outside
+    the workspace; build/tam-pane (SHA-256 c4aa0b1c8ac00fb9...) is
+    ready for Fred to install and test.
+
+HANDOFF
+
+  - Fred runs a brief 0.6.1 hardware check on bosgame with
+    TAM_PANE_INPUT=tam, then flip default to tam (0.6.1) and retire
+    wlr_libinput_backend_create with nm -u assertion (0.6.2).

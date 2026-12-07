@@ -8,15 +8,16 @@ Updated: 2026-12-07, with W77 (0.6.0)
 
 STATE
 
-  0.6.0 on dev (W77, P6 Slice 1 M1): added tam-pane's own direct libinput
-  backend (`src/backend/input_{internal.h,backend.c,device.c,uevent.c}`)
-  behind `TAM_PANE_INPUT=wlr|tam` (default `wlr`), linking `libinput`
-  directly via pkg-config with zero exported `lua_*` symbols (`nm -D`),
-  narrow `tp_input_ops` session/fd seam, `/dev/input/event*` scan +
-  kernel-only `NETLINK_KOBJECT_UEVENT` hotplug, idle-deferred VT resume,
-  touchpad tap/DWT config, `ev.update_state = true`, v120 scroll, combo
-  devices, and `tests/test_input_backend.c` (ASan+UBSan clean). Ready for
-  Fred's brief `0.6.1` hardware check on `bosgame` with `TAM_PANE_INPUT=tam`.
+  0.6.0 on dev (W77, P6 Slice 1 M1): added tam-pane's direct libinput
+  backend (src/backend/input_{internal.h,backend.c,device.c,uevent.c})
+  behind TAM_PANE_INPUT=wlr|tam (default wlr). Links libinput directly
+  via pkg-config with zero exported lua_* symbols (nm -D), uses a
+  narrow tp_input_ops session/fd seam, /dev/input/event* scan plus
+  kernel-only NETLINK_KOBJECT_UEVENT hotplug, idle-deferred VT resume,
+  touchpad tap/DWT config, ev.update_state = true, v120 scroll, combo
+  devices, and tests/test_input_backend.c (ASan+UBSan clean). Full
+  make test passed. Ready for Fred's brief 0.6.1 hardware check on
+  bosgame with TAM_PANE_INPUT=tam.
 
   W76 (plans/P6-own-the-stack.md): reviewed libtam-kms.a as the P6 model,
   recorded Fred's 2026-12-07 decision to keep libinput permanently
@@ -296,26 +297,36 @@ STATE
   demo-x11 + OR popup, nm -D symbol check, tests/test_nested_input.lua).
 
   Dependencies today: wlroots 0.20, wayland-server, xkbcommon, Mesa
-  GLESv2 and EGL, libtam and libtam-kms (static), and Lua 5.5.1 (vendored
-  in third_party/lua/, one patch). Opt-in XWAYLAND=1 adds temporary xcb
-  and xcb-icccm.
+  GLESv2 and EGL, libinput (direct since 0.6.0), libtam and libtam-kms
+  (static), and Lua 5.5.1 (vendored in third_party/lua/, one patch).
+  Opt-in XWAYLAND=1 adds temporary xcb and xcb-icccm.
 
 
 NEXT
 
-  1. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
+  1. Phase P6 (plans/P6-own-the-stack.md) 0.6.1 & 0.6.2: after Fred's
+     brief hardware check of TAM_PANE_INPUT=tam on bosgame, flip the
+     default DRM input backend to tam (0.6.1), then retire
+     wlr_libinput_backend_create, remove <wlr/backend/libinput.h>, and
+     enforce zero wlr_libinput_* symbols via nm -u in Makefile test
+     (0.6.2). Next after that: 0.6.x Slice 2 compiled keymaps with
+     XKB_V1 text export.
+  2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.
-  2. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
+  3. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
-  3. Phase P6 (plans/P6-own-the-stack.md): 0.6.x Slice 1 (direct libinput
-     backend in src/backend/input_*.c replacing wlr_libinput_backend on
-     DRM sessions, with no libtam evdev rewrite), following the P8
-     adapter pattern with zero steady-state heap allocations.
 
 
 WAITING FOR FRED
+
+  - P6 0.6.0 hardware check on bosgame (W77, build/tam-pane SHA-256
+    c4aa0b1c8ac00fb9753fe6f4229164fb6032571b32cbe85010eb2e850749f3b9):
+    install with make install PREFIX=$HOME/.local, start a DRM session
+    with TAM_PANE_INPUT=tam (journal: "backend: tam KMS + tam libinput"),
+    and check typing/modifiers/chords/LEDs, tam-pane msg devices, mouse
+    motion/buttons/wheel, USB hotplug, VT switch, and one S3 resume.
 
   - B13: after the next login with 0.4.15, tam-last 0.3.12 and the
     tam-stem 0.2.7 launcher, say when windows freeze again so the
