@@ -208,6 +208,7 @@ struct tp_server {
 	bool output_mgmt_applying;
 	struct wlr_gamma_control_manager_v1 *gamma_mgr;
 	uint32_t gamma_temp;
+	uint64_t gamma_serial;
 	struct wlr_color_transform *gamma_transform;
 	bool gamma_fallback_warned;
 	struct wlr_scene_tree *freeze_tree;

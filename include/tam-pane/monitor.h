@@ -59,6 +59,7 @@ struct tp_monitor {
 	bool idle_powered_off; /* DPMS off owned by the compositor idle timer */
 	bool arrange_dirty;
 	uint64_t arrange_count;
+	uint64_t gamma_serial;
 };
 
 /* What a removed monitor was showing, kept by output name so the same

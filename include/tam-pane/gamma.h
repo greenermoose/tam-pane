@@ -14,6 +14,8 @@
 #include <stdint.h>
 
 struct tp_server;
+struct wlr_output;
+struct wlr_color_transform;
 
 enum {
 	TP_GAMMA_TEMP_MIN = 1000,
@@ -40,5 +42,7 @@ void tp_gamma_init(struct tp_server *s);
 void tp_gamma_finish(struct tp_server *s);
 bool tp_gamma_set(struct tp_server *s, uint32_t kelvin);
 void tp_gamma_reset(struct tp_server *s);
+struct wlr_color_transform *tp_gamma_transform_for_output(
+	struct tp_server *s, struct wlr_output *output);
 
 #endif

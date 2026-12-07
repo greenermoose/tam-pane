@@ -8,6 +8,8 @@
  * disabled (the default), this module is bypassed completely.
  */
 #include "tam-pane/visuals.h"
+#include "tam-pane/gamma.h"
+#include <wlr/render/color.h>
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
@@ -1499,9 +1501,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
-	struct wlr_buffer_pass_options pass_opts = {
-		.color_transform = s->gamma_transform,
-	};
+	struct wlr_buffer_pass_options pass_opts = {0};
 	struct wlr_render_pass *pass =
 		wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
 	if (pass) {
@@ -1509,10 +1509,25 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		wlr_render_pass_submit(pass);
 	}
 
+	struct wlr_color_transform *gamma_tr = NULL;
+	bool applying_gamma = (m->gamma_serial != s->gamma_serial);
+	if (applying_gamma) {
+		gamma_tr = tp_gamma_transform_for_output(s, m->output);
+		wlr_output_state_set_color_transform(&state, gamma_tr);
+	}
 	wlr_output_state_set_buffer(&state, buf);
 	if (pixman_region32_not_empty(&output_damage))
 		wlr_output_state_set_damage(&state, &output_damage);
 	bool ok = wlr_output_commit_state(m->output, &state);
+	if (!ok && applying_gamma) {
+		state.committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+		state.color_transform = NULL;
+		ok = wlr_output_commit_state(m->output, &state);
+	}
+	if (applying_gamma)
+		m->gamma_serial = s->gamma_serial;
+	if (gamma_tr)
+		wlr_color_transform_unref(gamma_tr);
 	if (!ok && have_ring)
 		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
 

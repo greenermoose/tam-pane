@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/monitor.h"
+#include "tam-pane/gamma.h"
+#include <wlr/render/color.h>
 #include "fractional-scale-v1-client-protocol.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
@@ -83,19 +85,27 @@ static void on_frame(struct wl_listener *l, void *data) {
 	if (s && tp_visuals_needs_render(s))
 		committed = tp_visuals_commit_output(s, m);
 	if (!committed) {
-		if (s && s->gamma_transform) {
-			struct wlr_scene_output_state_options opts = {
-				.color_transform = s->gamma_transform,
-			};
-			if (!wlr_scene_output_commit(m->scene_output, &opts)) {
+		if (s && m->gamma_serial != s->gamma_serial) {
+			struct wlr_output_state state;
+			wlr_output_state_init(&state);
+			bool built = wlr_scene_output_build_state(m->scene_output, &state, NULL);
+			struct wlr_color_transform *tr =
+				tp_gamma_transform_for_output(s, m->output);
+			wlr_output_state_set_color_transform(&state, tr);
+			bool ok = wlr_output_commit_state(m->output, &state);
+			if (tr)
+				wlr_color_transform_unref(tr);
+			wlr_output_state_finish(&state);
+			m->gamma_serial = s->gamma_serial;
+			if (!ok) {
 				if (!s->gamma_fallback_warned) {
 					tam_log_warn("gamma: output %s rejected color transform; "
 								 "falling back to plain scene commit",
-								 m->output && m->output->name ? m->output->name
-															  : "(unnamed)");
+								 monitor_name(m));
 					s->gamma_fallback_warned = true;
 				}
-				scene_commit(m, NULL);
+				if (built)
+					scene_commit(m, NULL);
 			}
 		} else {
 			scene_commit(m, NULL);
