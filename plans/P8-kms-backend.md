@@ -1,7 +1,8 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** not started. Proposed 2026-12-07. Its place in the version
-order waits for Fred (Open point 1).
+**Status:** in progress (K0 done 2026-12-07; next: K1). Decided by Fred
+2026-12-07: P8 runs as `0.5.x` ahead of P6's input step, and goes
+straight to K1 with no wlroots stopgap.
 
 ## Goal
 
@@ -171,19 +172,23 @@ error.
 Each milestone ships on its own, with a version bump in the same commit
 as the code.
 
-- **K0 Reproduce B14 (before any code).**
-  - Write a short script in Fred's home, with an undo script, for a
-    session with two or more outputs. It turns off two outputs, turns
-    them on in reverse order, and records the rotation:
-    `modetest -M amdgpu -e` compared against the console's routing.
-  - Fred then switches to tty2 and back.
-  - Recovery is Fault L's manual restart.
-  - Capture the kernel's error. Check how `src/main.c` sets the wlroots
-    log level and enable debug output so the atomic failure is logged.
-    Kernel `drm.debug` needs root, so it needs Fred's approval.
-  - Record the recipe under "Steps to reproduce" in B14.
-  - This recipe is the regression test for K4. Whether the stopgap
-    ships first is Open point 2.
+- **K0 Reproduce B14 (before any code) — Done (2026-12-07).**
+  - Reproduced on demand on `bosgame-tamlinux` (`tam-pane` `0.4.15`,
+    `wlroots0.20` `0.20.2-1`, boot `d881cd6092454ff5910ce8ff8ea84dee`,
+    `08:59:24`–`08:59:50` EST).
+  - Plain `monitor disable`/`enable` did not rotate CRTCs in wlroots
+    0.20; simulated hotplug via `/sys/class/drm/card1-DP-{1,2}/status`
+    (`off` → `detect` in reverse order) + `amdgpu` debugfs
+    `trigger_hotplug` swapped `DP-1`→`120` and `DP-2`→`114` (leaving
+    `HDMI-A-1`→`108`).
+  - On VT return from `tty2` to `tty1` with `drm.debug=0x14`: unrotated
+    `HDMI-A-1` enabled cleanly, while rotated `DP-1` and `DP-2` both
+    failed kernel atomic check with `[CRTC:114:crtc-1] enabled/connectors
+    mismatch (1/0)` and `[CRTC:120:crtc-2] enabled/connectors mismatch
+    (1/0)` (`drm_atomic_helper_check_modeset() failed: -EINVAL` / `-22`)
+    and wlroots `Swapchain for output '...' failed test` / `cannot enable`.
+  - Verified recipe and evidence recorded in
+    [B14](../bugs/B14-outputs-fail-to-enable-after-vt-switch.md).
 - **K1 libtam: read side, solver and request builder.**
   - Write unit tests on synthetic topologies, including the exact B14
     snapshot: kernel HDMI-A-1→108, DP-1→114, DP-2→120; cached
@@ -260,13 +265,11 @@ as the code.
 
 ## Open points (for Fred)
 
-1. **Order.** The proposal is that P8 runs as 0.5.x, before P6's input
-   step, with P6's later steps moving back by one minor version each.
-2. **Stopgap.** Should a small fix ship in today's wlroots-backed
-   tam-pane before P8? On resume it would enable all returning outputs
-   in one `wlr_backend_commit` (with `wlr_output_swapchain_manager`),
-   which makes the stale assignment consistent, plus a bounded retry.
-   It is low cost and buys time. It is not permanent.
+1. **Order (Decided 2026-12-07):** P8 runs as `0.5.x`, before P6's input
+   step, with P6's later steps moving back by one minor version each
+   (`0.6.x`–`0.8.x`).
+2. **Stopgap (Decided 2026-12-07):** No stopgap; after K0 go straight to
+   K1.
 3. **Out of scope here.** B14's "blank after unlock" phase and the MSI
    workaround's "ok but no modeset" lines are separate observations.
    File them as separate bugs if they recur.

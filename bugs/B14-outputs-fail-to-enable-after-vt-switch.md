@@ -40,14 +40,36 @@ Journal: bosgame, boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, 2026-12-07 `08:00
   - `tam-pane-session.scope` and `tam-pane-session.target` were active (`tam-pane` PID `907196` held `/dev/dri/card1` and `/dev/dri/renderD128` open).
   - `tam-pane msg monitors` returned empty output; `tam-pane msg windows` listed 2 live windows (`chromium`, `tam-last`) with `monitor=` empty.
 
+- **K0 on-demand reproduction (2026-12-07 `08:59:24`–`08:59:50`, same boot `d881cd6092454ff5910ce8ff8ea84dee`, `tam-pane` PID `936228`, `drm.debug=0x14`):**
+  - Baseline `modetest -M amdgpu -e`: `HDMI-A-1` (encoder `127`) → `108`, `DP-1` (`138`) → `114`, `DP-2` (`147`) → `120`.
+  - After simulated hot-unplug of `DP-1` and `DP-2` and reverse-order hot-replug (`DP-2` first, then `DP-1`), `modetest -M amdgpu -e` showed `HDMI-A-1` → `108`, `DP-1` → `120`, `DP-2` → `114`.
+  - Switching to `tty2` (`08:59:43`) logged `Failed to disable CRTC 108 / 120 / 114`.
+  - Returning to `tty1` (`08:59:49`):
+    - Unrotated `HDMI-A-1` (CRTC `108`, matching console) modeset cleanly and showed the graphical desktop.
+    - Rotated `DP-1` (wlroots linking `CONNECTOR:139` to `CRTC:120`) failed kernel atomic check with `[CRTC:114:crtc-1] enabled/connectors mismatch (1/0)` → `drm_atomic_helper_check_modeset() failed: -EINVAL` (`-22`), and wlroots logged `Swapchain for output 'DP-1' failed test` / `cannot enable`.
+    - Rotated `DP-2` (wlroots linking `CONNECTOR:148` to `CRTC:114`) failed kernel atomic check with `[CRTC:120:crtc-2] enabled/connectors mismatch (1/0)` → `drm_atomic_helper_check_modeset() failed: -EINVAL` (`-22`), and wlroots logged `Swapchain for output 'DP-2' failed test` / `cannot enable`.
+    - Both `DP-1` and `DP-2` stayed on the VT console while `HDMI-A-1` displayed the desktop.
+
 ## Steps to reproduce
 
-Not yet reliably reproduced on demand. Triggered after an S3 suspend/resume followed by a VT switch away from `tty1` and back with `Ctrl+Alt+F1`.
+Verified on demand on `bosgame-tamlinux` (`amdgpu`, `tam-pane` `0.4.15`, `wlroots0.20` `0.20.2-1`, 2026-12-07). Note that `tam-pane msg dispatch monitor disable/enable` alone does not rotate CRTCs in wlroots 0.20; a real hotplug (disconnect + reconnect) is required:
+
+1. Check baseline encoder→CRTC routing: `modetest -M amdgpu -e` (on bosgame: `127` `HDMI-A-1` → `108`, `138` `DP-1` → `114`, `147` `DP-2` → `120`).
+2. *(Optional, for kernel atomic logs)* As root: `printf '0x14\n' > /sys/module/drm/parameters/debug`.
+3. Simulate hot-unplug of `DP-1` and `DP-2` (as root):
+   - Write `off` to `/sys/class/drm/card1-DP-1/status` and `/sys/class/drm/card1-DP-2/status`.
+   - Write `1` to `/sys/kernel/debug/dri/1/DP-1/trigger_hotplug` and `/sys/kernel/debug/dri/1/DP-2/trigger_hotplug`, then wait ~2s.
+4. Simulate hot-replug in reverse order (`DP-2` first, then `DP-1`):
+   - Write `detect` to `card1-DP-2/status` and `1` to `DP-2/trigger_hotplug`, wait ~2s.
+   - Write `detect` to `card1-DP-1/status` and `1` to `DP-1/trigger_hotplug`, wait ~2s.
+5. Verify rotation with `modetest -M amdgpu -e` (`138` `DP-1` → `120`, `147` `DP-2` → `114`).
+6. Switch to `tty2` (`Ctrl+Alt+F2`), wait ~3s, then switch back to `tty1` (`Ctrl+Alt+F1`).
+7. Observe: `HDMI-A-1` (unrotated) returns to the desktop; `DP-1` and `DP-2` fail `Swapchain for output '...' failed test` / `cannot enable` and remain on the VT console.
+8. Reset `drm.debug` to `0` if enabled, and recover from `tty2` by stopping `tam-pane-session.target tam-pane-session.scope` and running `tam-desktop` on `tty1`.
 
 ## Cause
 
-Root cause found 2026-12-07 (from the wlroots 0.20.2 source and the live
-routing; not yet reproduced on demand). It is stale CRTC routing after a
+Root cause confirmed on demand 2026-12-07 (K0 reproduction on bosgame, boot `d881cd6092454ff5910ce8ff8ea84dee`, `08:59:24`–`08:59:50`). It is stale CRTC routing after a
 VT switch. wlroots keeps its connector-to-CRTC assignment across a
 session pause, because the disable fails while the session is inactive.
 The kernel console re-routes the connectors (bosgame: HDMI-A-1→108,

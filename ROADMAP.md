@@ -17,9 +17,9 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.5.x–0.7.x | Own the stack: replace libinput/xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | Planned |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace libinput/xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | Planned |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
-| **P8** | 0.5.x (proposed) | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Proposed |
+| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | In progress (K0 done; next: K1) |
 
 ## Decided
 
