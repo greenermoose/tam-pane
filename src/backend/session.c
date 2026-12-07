@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Device-session adapter: wraps wlr_session (default in 0.7.0) or
- * libtam-session.a (TAM_PANE_SESSION=tam), plus an injectable ops seam. */
+/* Device-session adapter: wraps libtam-session.a (default in 0.7.1) or
+ * wlr_session (TAM_PANE_SESSION=wlr), plus an injectable ops seam. */
 #include "tam-pane/session.h"
 #include <errno.h>
 #include <stdlib.h>
@@ -254,16 +254,16 @@ static int tam_find_gpu_impl(struct tp_session_impl *impl, int *out_fd) {
 
 bool tp_session_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
-		*out_use_tam = false;
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_SESSION");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	if (strcmp(choice, "tam") == 0) {
+	if (strcmp(choice, "wlr") == 0) {
 		if (out_use_tam)
-			*out_use_tam = true;
+			*out_use_tam = false;
 		return true;
 	}
-	tam_log_error("unknown TAM_PANE_SESSION='%s' (expected 'wlr' or 'tam')",
+	tam_log_error("unknown TAM_PANE_SESSION='%s' (expected 'tam' or 'wlr')",
 		choice);
 	return false;
 }

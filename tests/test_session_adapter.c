@@ -78,9 +78,9 @@ static void on_destroy(struct wl_listener *l, void *data) {
 }
 
 static void test_env_validation(void) {
-	bool use_tam = true;
+	bool use_tam = false;
 	unsetenv("TAM_PANE_SESSION");
-	assert(tp_session_env_valid(&use_tam) && !use_tam);
+	assert(tp_session_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_SESSION", "wlr", 1);
 	use_tam = true;
