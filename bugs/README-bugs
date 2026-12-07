@@ -131,3 +131,7 @@ IN THIS REPOSITORY
                                       outputs fail swapchain test and
                                       cannot enable after VT switch
                                       following resume
+    B15-caps-lock-chord-popup-swallows-letters.md
+                                      Caps Lock chord popup swallows A-Z
+                                      letters instead of entering Caps
+                                      Lock

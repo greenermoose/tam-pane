@@ -328,6 +328,9 @@ WAITING FOR FRED
     and check typing/modifiers/chords/LEDs, tam-pane msg devices, mouse
     motion/buttons/wheel, USB hotplug, VT switch, and one S3 resume.
 
+  - B15: during 0.6.0 TAM_PANE_INPUT=tam trial on bosgame, Caps Lock once
+    opened the chord popup and swallowed A-Z (then worked normally right
+    after); flag if it recurs so tam-pane msg chord can be captured live.
   - B13: after the next login with 0.4.15, tam-last 0.3.12 and the
     tam-stem 0.2.7 launcher, say when windows freeze again so the
     journal around it can be read (journalctl -t tam-pane).

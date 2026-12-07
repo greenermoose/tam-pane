@@ -56,6 +56,10 @@ DONE
     nested pointer at 1.0 and 1.25, 73 GLES2 visual checks).
   - Updated ROADMAP.md, plans/P6-own-the-stack.md,
     arch/dependencies.md, and private blame ledger.
+  - During live 0.6.0 TAM_PANE_INPUT=tam check on bosgame, filed
+    bugs/B15-caps-lock-chord-popup-swallows-letters.md for a one-off
+    occurrence where Caps Lock opened the chord popup and swallowed A-Z
+    (subsequent Caps Lock -> a -> Caps Lock worked normally).
 
 FAILED
 
