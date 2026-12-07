@@ -202,7 +202,9 @@ static void log_r7_failure(const char *phase, const struct staged_output *st,
 
 static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 	struct staged_output *staged, size_t n, bool commit,
-	struct tam_kms_routing *out_routing) {
+	struct tam_kms_routing *out_routing, int *out_errno) {
+	if (out_errno)
+		*out_errno = 0;
 	struct tam_kms_desired_output desired[TAM_KMS_MAX_CONNECTORS];
 	size_t desired_idx[TAM_KMS_MAX_CONNECTORS];
 	size_t dcount = 0;
@@ -294,11 +296,15 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 		enum tam_kms_result trc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
 			TAM_KMS_APPLY_TEST_ONLY | TAM_KMS_APPLY_ALLOW_MODESET, 0, &err);
 		if (trc != TAM_KMS_OK) {
+			if (out_errno)
+				*out_errno = err.system_errno;
 			log_r7_failure("modeset TEST_ONLY",
 				dcount > 0 ? &staged[desired_idx[0]] : NULL,
 				routing.count > 0 ? routing.routes[0].crtc_id : 0,
 				routing.count > 0 ? routing.routes[0].primary_plane_id : 0,
 				&err);
+			if (err.system_errno == EACCES)
+				break;
 			continue;
 		}
 
@@ -314,11 +320,15 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 		enum tam_kms_result crc =
 			b->ops.apply(b->ops_ctx, b->drm_fd, req, cflags, 0, &err);
 		if (crc != TAM_KMS_OK) {
+			if (out_errno)
+				*out_errno = err.system_errno;
 			log_r7_failure("modeset commit",
 				dcount > 0 ? &staged[desired_idx[0]] : NULL,
 				routing.count > 0 ? routing.routes[0].crtc_id : 0,
 				routing.count > 0 ? routing.routes[0].primary_plane_id : 0,
 				&err);
+			if (err.system_errno == EACCES)
+				break;
 			continue;
 		}
 		ok = true;
@@ -577,7 +587,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	}
 
 	struct tam_kms_routing routing = {0};
-	bool ok = run_modeset_with_ladder(b, staged, n, commit, &routing);
+	bool ok = run_modeset_with_ladder(b, staged, n, commit, &routing, NULL);
 	if (!ok || !commit) {
 		staged_cleanup_temps(b, staged, n);
 		return ok;
@@ -642,6 +652,11 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	if (!b || !b->active)
 		return;
 	b->active = false;
+	b->resume_retries = 0;
+	if (b->resume_retry_timer) {
+		wl_event_source_remove(b->resume_retry_timer);
+		b->resume_retry_timer = NULL;
+	}
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
 	 * R6: Keep wlr_outputs alive across the pause. */
 	b->snapshot_valid = false;
@@ -662,11 +677,20 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	}
 }
 
-void tp_kms_on_resume(struct tp_kms_backend *b) {
-	if (!b || b->active)
-		return;
-	b->active = true;
+static void attempt_resume_restore(struct tp_kms_backend *b);
 
+static int on_resume_retry_timer(void *data) {
+	struct tp_kms_backend *b = data;
+	if (b->resume_retry_timer) {
+		wl_event_source_remove(b->resume_retry_timer);
+		b->resume_retry_timer = NULL;
+	}
+	if (!b->destroying && b->active)
+		attempt_resume_restore(b);
+	return 0;
+}
+
+static void attempt_resume_restore(struct tp_kms_backend *b) {
 	/* R1: Discard cached routing and read kernel state fresh. */
 	b->snapshot_valid = false;
 	if (!tp_kms_refresh_snapshot(b)) {
@@ -705,8 +729,11 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 	 * restore on resume; leave outputs alive until idle wakes them. */
 	if (enabled_to_restore > 0) {
 		struct tam_kms_routing routing = {0};
-		bool restored = run_modeset_with_ladder(b, staged, n, true, &routing);
+		int last_errno = 0;
+		bool restored =
+			run_modeset_with_ladder(b, staged, n, true, &routing, &last_errno);
 		if (restored) {
+			b->resume_retries = 0;
 			for (size_t i = 0; i < n; ++i) {
 				struct tp_kms_output *o = staged[i].out;
 				if (!staged[i].want_enabled)
@@ -722,7 +749,20 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 				o->flip_pending = false;
 				wlr_output_send_frame(&o->wlr);
 			}
+		} else if (last_errno == EACCES && b->resume_retries < 20 && b->loop) {
+			/* logind ResumeDevice (drmSetMaster) can lag Session.Active by a
+			 * few milliseconds; retry before destroying any outputs. */
+			b->resume_retries++;
+			tam_log_info("tam_kms: resume waiting for DRM master (EACCES); retry %d/20 in 50ms",
+				b->resume_retries);
+			staged_cleanup_temps(b, staged, n);
+			b->resume_retry_timer =
+				wl_event_loop_add_timer(b->loop, on_resume_retry_timer, b);
+			if (b->resume_retry_timer)
+				wl_event_source_timer_update(b->resume_retry_timer, 50);
+			return;
 		} else {
+			b->resume_retries = 0;
 			/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
 			 * can be re-announced cleanly on rescan. */
 			struct tp_kms_output *o, *tmp;
@@ -744,6 +784,18 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 		tp_kms_refresh_snapshot(b);
 		tp_kms_rescan_connectors(b);
 	}
+}
+
+void tp_kms_on_resume(struct tp_kms_backend *b) {
+	if (!b || b->active)
+		return;
+	b->active = true;
+	b->resume_retries = 0;
+	if (b->resume_retry_timer) {
+		wl_event_source_remove(b->resume_retry_timer);
+		b->resume_retry_timer = NULL;
+	}
+	attempt_resume_restore(b);
 }
 
 void tp_kms_on_hotplug(struct tp_kms_backend *b) {

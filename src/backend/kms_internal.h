@@ -81,6 +81,8 @@ struct tp_kms_backend {
 
 	struct wl_event_source *drm_event;
 	struct wl_event_source *uevent_source;
+	struct wl_event_source *resume_retry_timer;
+	int resume_retries;
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;
 	struct wl_listener dev_remove;

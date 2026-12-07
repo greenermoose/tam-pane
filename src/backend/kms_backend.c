@@ -198,6 +198,8 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_event_source_remove(b->drm_event);
 	if (b->uevent_source)
 		wl_event_source_remove(b->uevent_source);
+	if (b->resume_retry_timer)
+		wl_event_source_remove(b->resume_retry_timer);
 	if (b->uevent_fd >= 0)
 		close(b->uevent_fd);
 

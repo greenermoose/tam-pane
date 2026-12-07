@@ -75,6 +75,7 @@ struct fake_kms {
 	int test_calls;
 	int commit_calls;
 	int fail_next_tests;
+	int fail_errno;
 	int gamma_blobs_created;
 	int fb_imports;
 	int fb_destroys;
@@ -174,7 +175,7 @@ static enum tam_kms_result f_apply(void *ctx, int fd,
 		if (f->fail_next_tests > 0) {
 			f->fail_next_tests--;
 			err->code = TAM_KMS_IO;
-			err->system_errno = EINVAL;
+			err->system_errno = f->fail_errno ? f->fail_errno : EINVAL;
 			snprintf(err->message, sizeof(err->message), "injected test failure");
 			return TAM_KMS_IO;
 		}
@@ -444,8 +445,21 @@ int main(void) {
 	assert(h.frame_count == frames_before_resume + 3); /* R6 sends frame events */
 
 	/* R4 fallback ladder: inject 1 TEST_ONLY failure -> retries with IGNORE_HISTORY and succeeds. */
+	fk.fail_errno = EINVAL;
 	fk.fail_next_tests = 1;
 	assert(wlr_backend_test(be, batch, 3));
+
+	/* Resume EACCES (logind ResumeDevice lag): must NOT destroy outputs, retries via timer. */
+	tp_kms_backend_set_active(be, false);
+	fk.fail_errno = EACCES;
+	fk.fail_next_tests = 1;
+	int commits_before_eacces = fk.commit_calls;
+	tp_kms_backend_set_active(be, true);
+	assert(h.destroy_count == 0); /* Outputs survived EACCES! */
+	assert(fk.commit_calls == commits_before_eacces);
+	wl_event_loop_dispatch(loop, 100);
+	assert(h.destroy_count == 0);
+	assert(fk.commit_calls == commits_before_eacces + 1);
 
 	/* DPMS off (enabled=false) on output 2. */
 	struct wlr_output_state off;
