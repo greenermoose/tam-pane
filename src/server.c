@@ -182,19 +182,49 @@ static bool server_focused_window(struct tp_lua_window_info *out,
 	return true;
 }
 
+static bool wlr_backends_requests_drm(const char *val) {
+	if (!val || !*val)
+		return false;
+	const char *p = val;
+	while (*p) {
+		const char *comma = strchr(p, ',');
+		size_t len = comma ? (size_t)(comma - p) : strlen(p);
+		if (len == 3 && strncmp(p, "drm", 3) == 0)
+			return true;
+		if (!comma)
+			break;
+		p = comma + 1;
+	}
+	return false;
+}
+
 static struct wlr_backend *create_backend(struct tp_server *s) {
 	const char *choice = getenv("TAM_PANE_BACKEND");
-	if (choice && strcmp(choice, "wlroots") == 0)
-		return wlr_backend_autocreate(s->loop, &s->session);
+	if (choice && *choice) {
+		if (strcmp(choice, "wlroots") == 0) {
+			tam_log_error("TAM_PANE_BACKEND=wlroots was retired in P8 K5; "
+						  "tam KMS is the only DRM backend");
+			return NULL;
+		}
+		if (strcmp(choice, "tam") != 0) {
+			tam_log_error("unknown TAM_PANE_BACKEND='%s' "
+						  "(wlroots DRM backend was retired in P8 K5)",
+						  choice);
+			return NULL;
+		}
+	}
 
-	if (choice && *choice && strcmp(choice, "tam") != 0) {
-		tam_log_error("unknown TAM_PANE_BACKEND='%s' (expected 'tam' or 'wlroots')",
-					  choice);
+	const char *wlr_backends = getenv("WLR_BACKENDS");
+	if (wlr_backends_requests_drm(wlr_backends)) {
+		tam_log_error("WLR_BACKENDS='%s' requests the retired wlroots DRM backend "
+					  "(P8 K5); unset WLR_BACKENDS to use tam KMS",
+					  wlr_backends);
 		return NULL;
 	}
 
-	/* Nested and headless runs stay on wlroots backends (P8). */
-	if (getenv("WLR_BACKENDS") || getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
+	/* Nested and headless runs stay on wlroots backends until P6. */
+	if ((wlr_backends && *wlr_backends) ||
+		getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
 		return wlr_backend_autocreate(s->loop, &s->session);
 
 	s->session = wlr_session_create(s->loop);

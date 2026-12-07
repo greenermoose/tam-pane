@@ -12,20 +12,24 @@ this file in the same change as any dependency change.
 - **libc, libm**
   - **Why:** standard C.
   - **Planned exit:** none; they are the goal.
-- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`)
-  - **Why:** logging (`tam_log_*`). More of it will be used as it grows.
+- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`)
+  - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, and the KMS
+    output backend (`tam_kms` via raw kernel ioctls; zero `libdrm` or
+    `libudev` runtime dependency, added in P8 `0.5.x`). More of it will be
+    used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** backend, renderer, scene graph, and the protocol
-    implementations.
-  - **Planned exit:** P6, 0.7.x (libtam KMS and session backend, plus
-    Mesa).
+  - **Why:** session (`wlr_session`), libinput backend, nested/headless
+    backends, renderer, allocator, scene graph, and the protocol
+    implementations. Its DRM backend was retired in P8 K5 (`0.5.4`); DRM
+    sessions unconditionally use `libtam-kms`.
+  - **Planned exit:** P6, 0.8.x (libtam session backend, plus Mesa).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
-  - **Planned exit:** P6, 0.6.x (libtam wire protocol).
+  - **Planned exit:** P6, 0.7.x (libtam wire protocol).
 - **xkbcommon**
   - **Why:** keymaps and key symbols.
-  - **Planned exit:** P6, 0.5.x (libtam keymaps).
+  - **Planned exit:** P6, 0.6.x (libtam keymaps).
 - **libGLESv2, libEGL (Mesa)** (direct since 0.4.0)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
     rounded corners, rounded borders, and drop shadows).
@@ -35,7 +39,7 @@ this file in the same change as any dependency change.
 
 - **make, a C17 compiler, pkg-config.** Plain Make; no other build system.
 - **wayland-scanner** (from wayland) generates protocol headers.
-  - **Planned exit:** P6, 0.6.x, when our own scanner generates them.
+  - **Planned exit:** P6, 0.7.x, when our own scanner generates them.
 - **wayland-protocols** supplies the XML files.
   - **Planned exit:** none needed. Any file we need can be carried in
     `protocols/`, as layer-shell already is.
@@ -54,7 +58,7 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
 - **Other libraries:** libsystemd, glib and gudev (through libwacom),
   pcre2 (through glib), libffi, libexpat.
 
-All of these go when wlroots goes (P6, 0.7.x). Mesa's libEGL, libGLESv2
+All of these go when wlroots goes (P6, 0.8.x). Mesa's libEGL, libGLESv2
 and libgbm stay.
 
 ## Dropped from MangoWM's list

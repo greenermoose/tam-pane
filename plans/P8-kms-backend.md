@@ -1,8 +1,8 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0–K4 done 2026-12-07; default DRM backend is
-now `tam` in `0.5.3`; next: K5 after a fair window of resumes, and
-B14/Fault L stay open until then). Decided by Fred 2026-12-07: P8 runs
+**Status:** done (K0–K5 done 2026-12-07; wlroots DRM path retired in
+`0.5.4`; B14 and Fault L stay open until the `tam` KMS backend holds
+across a fair window of resumes). Decided by Fred 2026-12-07: P8 runs
 as `0.5.x` ahead of P6's input step, and goes straight to K1 with no
 wlroots stopgap.
 
@@ -164,10 +164,12 @@ the GPU fd through the session; check `wlr_session_find_gpus` and
 allocator code stays as it is, including the GPU-reset recovery. Nested
 (`wlr_wl_backend`) and headless runs do not change.
 
-**Switch.** `TAM_PANE_BACKEND=wlroots|tam` picks the backend. The
-default stays `wlroots` through K3 and changes only on Fred's acceptance
-in K4. Only one GPU is supported: refuse a secondary GPU with a clear
-error.
+**Switch (retired in K5).** `TAM_PANE_BACKEND=wlroots|tam` selected the
+backend during K3–K4. In K5 (`0.5.4`), `TAM_PANE_BACKEND=wlroots` and
+`WLR_BACKENDS=drm` are rejected with a diagnostic error; DRM sessions
+always use the `tam` KMS backend, while nested and headless runs stay on
+wlroots backends until P6. Only one GPU is supported: refuse a secondary
+GPU with a clear error.
 
 ## Milestones
 
@@ -259,9 +261,18 @@ as the code.
   - On Fred's word (2026-12-07), `tam` is now the default DRM backend
     (`TAM_PANE_BACKEND=wlroots` remains as fallback until K5). B14 and
     Fault L remain open until it holds across resumes over a fair window.
-- **K5 Retire the wlroots DRM path.** Remove the `wlroots` option for
-  DRM sessions. wlroots stays linked for the renderer and protocols
-  until P6. Add hardware cursor planes here or later.
+- **K5 Retire the wlroots DRM path — Done (2026-12-07, `tam-pane` `0.5.4`).**
+  - Removed the `wlroots` DRM fallback in `src/server.c` (`create_backend`):
+    `TAM_PANE_BACKEND=wlroots` and `WLR_BACKENDS` containing `drm` are
+    rejected with a clear error; DRM sessions unconditionally use the
+    `tam` KMS backend, while nested (`wayland`/`x11`) and `headless` runs
+    stay on wlroots backends until P6.
+  - Added smoke checks in `tests/smoke-headless.sh` proving
+    `TAM_PANE_BACKEND=wlroots`, `WLR_BACKENDS=drm`, and
+    `WLR_BACKENDS=drm,libinput` exit non-zero with retirement diagnostics.
+  - Updated `arch/dependencies.md`, `ROADMAP.md`, and `work/WHATNOW`.
+  - Hardware cursor planes deferred to a separate follow-up; B14 and
+    Fault L remain open pending a fair window of resumes.
 
 ## Acceptance
 

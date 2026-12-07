@@ -11,7 +11,9 @@
 #   3. tam-pane msg queries (version, monitors) and live reload (valid + broken);
 #   4. a startup hook runs once, after WAYLAND_DISPLAY and TAM_PANE_SOCKET are
 #      set, and not again on reload;
-#   5. SIGHUP shuts down cleanly with exit status 0 (R1 finding 17).
+#   5. SIGHUP shuts down cleanly with exit status 0 (R1 finding 17);
+#   6. retired wlroots DRM options (TAM_PANE_BACKEND=wlroots, WLR_BACKENDS=drm)
+#      are rejected with a diagnostic and non-zero exit status (P8 K5).
 set -u
 bin=${1:-build/tam-pane}
 # make test passes the expected VERSION, so the binary and VERSION file
@@ -225,6 +227,43 @@ if [ "$still_alive" = no ] && [ "$status" -eq 0 ]; then
 	report ok
 else
 	report bad "still_alive=$still_alive exit_status=$status"
+fi
+
+# 6. Retired wlroots DRM backend options are rejected (P8 K5).
+name=retired-wlroots-drm-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_BACKEND=wlroots WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc1=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_BACKEND XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	WLR_BACKENDS=drm WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc2=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_BACKEND XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	WLR_BACKENDS=drm,libinput WLR_RENDERER=pixman \
+	"$bin" >"$dir/log3" 2>&1
+rc3=$?
+log=$(cat "$dir/log1" "$dir/log2" "$dir/log3")
+ok6=yes
+if [ "$rc1" -eq 0 ] || ! grep -q 'TAM_PANE_BACKEND=wlroots was retired' "$dir/log1"; then
+	ok6=no
+fi
+if [ "$rc2" -eq 0 ] || ! grep -q 'retired wlroots DRM backend' "$dir/log2"; then
+	ok6=no
+fi
+if [ "$rc3" -eq 0 ] || ! grep -q 'retired wlroots DRM backend' "$dir/log3"; then
+	ok6=no
+fi
+rm -rf "$dir"
+if [ "$ok6" = yes ]; then
+	report ok
+else
+	report bad "rc1=$rc1 rc2=$rc2 rc3=$rc3 (expected non-zero and retirement diagnostic)"
 fi
 
 exit "$fail"

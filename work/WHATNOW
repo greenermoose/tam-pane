@@ -3,10 +3,17 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-06, with W75
+Updated: 2026-12-07, with P8 K5 (0.5.4)
 
 
 STATE
+
+  0.5.4 on dev (P8 K5): retired the wlroots DRM backend path. DRM sessions
+  unconditionally use libtam-kms (`src/backend/`); `TAM_PANE_BACKEND=wlroots`
+  and `WLR_BACKENDS=drm` are rejected with a diagnostic error, while nested
+  and headless runs stay on wlroots backends until P6. Hardware cursor
+  planes are deferred, and B14/Fault L remain open pending a fair window of
+  resumes.
 
   0.4.15 on dev (W75, B13): stall instrumentation. Slow main-loop
   passes, slow frames, late presents and failed commits are logged.

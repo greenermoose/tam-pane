@@ -3,8 +3,8 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.5.3` (branch `dev`)
-- **Progress:** 4 of 7 phases done (P1–P3, P5 done; P4 hardware Test pending)
+- **Current version:** `0.5.4` (branch `dev`)
+- **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -19,7 +19,7 @@ written in C17 on top of `libtam`.
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
 | **P6** | 0.6.x–0.8.x | Own the stack: replace libinput/xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | Planned |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
-| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | In progress (K0–K4 done; `tam` default; next: K5) |
+| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
 ## Decided
 
@@ -102,13 +102,23 @@ Fred decided these on 2026-11-17:
 | **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
 | **0.4.12** | Configurable native idle blanking, input wake and suspend | Implemented |
 
-### Phase P6: Own the stack (0.5.x–0.7.x) — [P6-own-the-stack.md](plans/P6-own-the-stack.md)
+### Phase P8: Own the KMS output backend (0.5.x) — [P8-kms-backend.md](plans/P8-kms-backend.md)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| **0.5.x** | `libtam` input (evdev and keymaps) replaces libinput and xkbcommon | Planned |
-| **0.6.x** | `libtam` Wayland wire protocol replaces libwayland-server | Planned |
-| **0.7.x** | `libtam` KMS/session backend plus Mesa GBM/EGL replaces wlroots (goal: libc, `libtam`, Mesa) | Planned |
+| **0.5.0** | K1: `libtam-kms.a` read side, pure routing solver, and whole-device atomic request builder | Done (2026-12-07) |
+| **0.5.1** | K2: `libtam-kms.a` atomic apply, blob lifetime, raw-ioctl DMABUF import, flip events, and netlink hotplug | Done (2026-12-07) |
+| **0.5.2** | K3: `tam-pane` wlroots backend adapter (`src/backend/`) behind `TAM_PANE_BACKEND=tam` with unit tests | Done (2026-12-07) |
+| **0.5.3** | K4: Hardware acceptance on bosgame (K0 CRTC-rotation, VT switches, night light, DPMS, hotplug, S3); `tam` default DRM backend | Done (2026-12-07) |
+| **0.5.4** | K5: Retire wlroots DRM path (`TAM_PANE_BACKEND=wlroots` and `WLR_BACKENDS=drm` rejected); DRM sessions unconditionally use `tam` KMS | Done (2026-12-07) |
+
+### Phase P6: Own the stack (0.6.x–0.8.x) — [P6-own-the-stack.md](plans/P6-own-the-stack.md)
+
+| Version | Milestone | Status |
+| --- | --- | --- |
+| **0.6.x** | `libtam` input (evdev and keymaps) replaces libinput and xkbcommon | Planned |
+| **0.7.x** | `libtam` Wayland wire protocol replaces libwayland-server | Planned |
+| **0.8.x** | `libtam` session backend plus Mesa GBM/EGL replaces wlroots (goal: libc, `libtam`, Mesa) | Planned |
 
 ### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)
 
