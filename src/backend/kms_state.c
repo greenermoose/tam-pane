@@ -389,6 +389,12 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		bool mode_changing = (st->committed & WLR_OUTPUT_STATE_MODE) != 0;
 		if (!enable_changing && !mode_changing && out->desired_enabled &&
 			out->crtc_id != 0 && out->primary_plane_id != 0) {
+			/* Pure compositor-side state changes (scale, transform, damage,
+			 * render_format, subpixel) require no kernel DRM ioctl. */
+			if (!(st->committed &
+					(WLR_OUTPUT_STATE_BUFFER | WLR_OUTPUT_STATE_COLOR_TRANSFORM))) {
+				return true;
+			}
 			struct tam_kms_error err = {0};
 			struct tam_kms_fb new_fb = {0};
 			uint32_t fourcc = out->front_fourcc;
@@ -397,9 +403,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
 				if (!st->buffer || !import_wlr_buffer(b, st->buffer, &new_fb,
 						&fourcc, &err)) {
-					/* During test(), wlroots direct-scanout probes SHM client
-					 * buffers expecting false; only warn on real commits or IO errors. */
-					if (commit || err.code != TAM_KMS_UNSUPPORTED) {
+					/* During test(), wlroots direct-scanout probes client buffers
+					 * expecting false on unsupported formats; warn only on commit. */
+					if (commit) {
 						tam_log_warn("tam_kms: pageflip fb import failed on %s: %s",
 							out->name, err.message);
 					}
@@ -672,6 +678,7 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 	struct staged_output staged[TAM_KMS_MAX_CONNECTORS];
 	memset(staged, 0, sizeof(staged));
 	size_t n = 0;
+	size_t enabled_to_restore = 0;
 
 	struct tp_kms_output *out;
 	wl_list_for_each(out, &b->outputs, link) {
@@ -683,6 +690,7 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 			out->mode_blob.id != 0 && out->front_fb.fb_id != 0;
 		if (!st->want_enabled)
 			continue;
+		enabled_to_restore++;
 		st->mode = out->mode;
 		st->mode_blob_id = out->mode_blob.id;
 		st->has_gamma = out->has_gamma;
@@ -693,36 +701,40 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 		st->h = out->front_h;
 	}
 
-	struct tam_kms_routing routing = {0};
-	bool restored = run_modeset_with_ladder(b, staged, n, true, &routing);
-	if (restored) {
-		for (size_t i = 0; i < n; ++i) {
-			struct tp_kms_output *o = staged[i].out;
-			if (!staged[i].want_enabled)
-				continue;
-			for (size_t r = 0; r < routing.count; ++r) {
-				if (routing.routes[r].connector_id == o->connector_id) {
-					o->crtc_id = routing.routes[r].crtc_id;
-					o->crtc_index = routing.routes[r].crtc_index;
-					o->primary_plane_id = routing.routes[r].primary_plane_id;
-					break;
+	/* If all outputs were DPMS-off (e.g. idle blanked), there is nothing to
+	 * restore on resume; leave outputs alive until idle wakes them. */
+	if (enabled_to_restore > 0) {
+		struct tam_kms_routing routing = {0};
+		bool restored = run_modeset_with_ladder(b, staged, n, true, &routing);
+		if (restored) {
+			for (size_t i = 0; i < n; ++i) {
+				struct tp_kms_output *o = staged[i].out;
+				if (!staged[i].want_enabled)
+					continue;
+				for (size_t r = 0; r < routing.count; ++r) {
+					if (routing.routes[r].connector_id == o->connector_id) {
+						o->crtc_id = routing.routes[r].crtc_id;
+						o->crtc_index = routing.routes[r].crtc_index;
+						o->primary_plane_id = routing.routes[r].primary_plane_id;
+						break;
+					}
+				}
+				o->flip_pending = false;
+				wlr_output_send_frame(&o->wlr);
+			}
+		} else {
+			/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
+			 * can be re-announced cleanly on rescan. */
+			struct tp_kms_output *o, *tmp;
+			wl_list_for_each_safe(o, tmp, &b->outputs, link) {
+				if (o->desired_enabled) {
+					tam_log_warn("tam_kms: resume restore failed for %s; destroying output for re-announce",
+						o->name);
+					wlr_output_destroy(&o->wlr);
 				}
 			}
-			o->flip_pending = false;
-			wlr_output_send_frame(&o->wlr);
+			b->hotplug_pending = true;
 		}
-	} else {
-		/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
-		 * can be re-announced cleanly on rescan. */
-		struct tp_kms_output *o, *tmp;
-		wl_list_for_each_safe(o, tmp, &b->outputs, link) {
-			if (o->desired_enabled) {
-				tam_log_warn("tam_kms: resume restore failed for %s; destroying output for re-announce",
-					o->name);
-				wlr_output_destroy(&o->wlr);
-			}
-		}
-		b->hotplug_pending = true;
 	}
 	staged_cleanup_temps(b, staged, n);
 

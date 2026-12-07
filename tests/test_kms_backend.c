@@ -393,6 +393,15 @@ int main(void) {
 	assert(h.present_count == 3 && h.last_presented == true);
 	assert(h.frame_count == 3);
 
+	/* Backend-optional-only commit (SCALE) must NOT issue any DRM commit. */
+	int commits_before_scale = fk.commit_calls;
+	struct wlr_output_state scale_st;
+	wlr_output_state_init(&scale_st);
+	wlr_output_state_set_scale(&scale_st, 1.25f);
+	assert(wlr_output_commit_state(h.outs[0], &scale_st));
+	wlr_output_state_finish(&scale_st);
+	assert(fk.commit_calls == commits_before_scale);
+
 	/* Non-modeset per-output pageflip uses NONBLOCK|PAGE_FLIP_EVENT and delivers present+frame. */
 	struct wlr_output_state flip_st;
 	wlr_output_state_init(&flip_st);
