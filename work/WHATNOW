@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-04, with W72
+Updated: 2026-12-06, with W75
 
 
 STATE
+
+  0.4.15 on dev (W75, B13): stall instrumentation. Slow main-loop
+  passes, slow frames, late presents and failed commits are logged.
+  Not yet installed; needs the tam-stem 0.2.7 launcher for the journal.
 
   W74 adds an output-management client and reconciles compositor monitor
   state. Headless checks pass. Monitors preview integration remains open.
@@ -286,6 +290,9 @@ NEXT
 
 WAITING FOR FRED
 
+  - B13: after the next login with 0.4.15, tam-last 0.3.12 and the
+    tam-stem 0.2.7 launcher, say when windows freeze again so the
+    journal around it can be read (journalctl -t tam-pane).
   - Which session owner to build toward (W54). Recommendation: keep
     UWSM until app-scope, environment and logout replacements are
     proved, then move to a systemd user target.

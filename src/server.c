@@ -25,10 +25,13 @@
 #include "tam-pane/presentation.h"
 #include "tam-pane/xdg_activation.h"
 #include "tam-pane/xwayland.h"
+#include <errno.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <tam.h>
 #include <wlr/backend.h>
 #include <wlr/backend/session.h>
@@ -330,8 +333,34 @@ bool tp_server_start(struct tp_server *s) {
 	return true;
 }
 
+/* One pass of event handling longer than this is logged: while it runs no
+ * window gets a frame, a buffer back or input (stall evidence, 2026-12-06). */
+#define TP_SLOW_DISPATCH_MS 250.0
+
+static double loop_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+/* wl_display_run(), split so the wait is not counted: flush clients, sleep
+ * in poll() until the loop has work, then time one non-blocking dispatch.
+ * tp_server_quit() sets quit_requested and its wl_display_terminate()
+ * wakes the poll. */
 void tp_server_run(struct tp_server *s) {
-	wl_display_run(s->display);
+	struct pollfd pfd = {.fd = wl_event_loop_get_fd(s->loop), .events = POLLIN};
+	while (!s->quit_requested) {
+		wl_display_flush_clients(s->display);
+		if (poll(&pfd, 1, -1) < 0 && errno != EINTR) {
+			tam_log_error("main loop: poll failed: %s", strerror(errno));
+			break;
+		}
+		double started = loop_ms();
+		wl_event_loop_dispatch(s->loop, 0);
+		double took = loop_ms() - started;
+		if (took >= TP_SLOW_DISPATCH_MS)
+			tam_log_warn("main loop: one pass took %.0f ms", took);
+	}
 }
 
 void tp_server_quit(struct tp_server *s) {

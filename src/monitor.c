@@ -41,11 +41,45 @@ static void update_area(struct tp_monitor *m) {
 	tp_layers_arrange(m);
 }
 
+/* Stall evidence (2026-12-06: windows stopped updating for ~10 s while the
+ * pointer moved). Each check is a clock read on paths that already run, so
+ * nothing wakes up to look; a line is logged only when a threshold is
+ * crossed, and it carries the output name and the measured time. */
+#define TP_SLOW_FRAME_MS 100.0   /* draw + commit inside one frame event */
+#define TP_SLOW_PRESENT_MS 250.0 /* commit until the frame reached light */
+#define TP_COMMIT_FAIL_LOG_MS 10000.0
+
+static double now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static const char *monitor_name(const struct tp_monitor *m) {
+	return m->output && m->output->name ? m->output->name : "(unnamed)";
+}
+
+static void scene_commit(struct tp_monitor *m,
+						 const struct wlr_scene_output_state_options *opts) {
+	if (wlr_scene_output_commit(m->scene_output, opts))
+		return;
+	m->commit_fail_count++;
+	double t = now_ms();
+	if (m->commit_fail_logged_ms == 0.0 ||
+		t - m->commit_fail_logged_ms >= TP_COMMIT_FAIL_LOG_MS) {
+		tam_log_warn("output %s: frame commit failed (%u since last report)",
+					 monitor_name(m), m->commit_fail_count);
+		m->commit_fail_logged_ms = t;
+		m->commit_fail_count = 0;
+	}
+}
+
 static void on_frame(struct wl_listener *l, void *data) {
 	struct tp_monitor *m = wl_container_of(l, m, frame);
 	struct tp_server *s = m->server;
 	struct timespec now;
 	bool committed = false;
+	double started = now_ms();
 	if (s && tp_visuals_needs_render(s))
 		committed = tp_visuals_commit_output(s, m);
 	if (!committed) {
@@ -61,15 +95,35 @@ static void on_frame(struct wl_listener *l, void *data) {
 															  : "(unnamed)");
 					s->gamma_fallback_warned = true;
 				}
-				wlr_scene_output_commit(m->scene_output, NULL);
+				scene_commit(m, NULL);
 			}
 		} else {
-			wlr_scene_output_commit(m->scene_output, NULL);
+			scene_commit(m, NULL);
 		}
 		tp_visuals_note_plain_frame(s);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(m->scene_output, &now);
+	double took = now_ms() - started;
+	if (took >= TP_SLOW_FRAME_MS)
+		tam_log_warn("output %s: frame took %.0f ms to draw and commit",
+					 monitor_name(m), took);
+}
+
+/* A committed frame that takes long to reach the screen holds back every
+ * window on this output: clients wait for frame done and buffer release. */
+static void on_output_present(struct wl_listener *l, void *data) {
+	struct tp_monitor *m = wl_container_of(l, m, present);
+	struct wlr_output_event_present *ev = data;
+	if (m->frame_commit_ms == 0.0)
+		return;
+	double waited = now_ms() - m->frame_commit_ms;
+	m->frame_commit_ms = 0.0;
+	if (waited < TP_SLOW_PRESENT_MS)
+		return; /* includes frames a mode change discards right away */
+	tam_log_warn("output %s: frame %s %.0f ms after commit", monitor_name(m),
+				 ev && !ev->presented ? "discarded" : "reached the screen",
+				 waited);
 }
 
 /* One journal line per modeset, whoever asked for it (a new output, DPMS
@@ -83,9 +137,13 @@ static void log_modeset(struct wlr_output *o) {
 static void on_output_commit(struct wl_listener *l, void *data) {
 	struct tp_monitor *m = wl_container_of(l, m, commit);
 	struct wlr_output_event_commit *ev = data;
+	if (!m->output->enabled)
+		m->frame_commit_ms = 0.0; /* no present will follow */
 	if (!ev || !ev->state || !m->output->enabled)
 		return;
 	uint32_t c = ev->state->committed;
+	if ((c & WLR_OUTPUT_STATE_BUFFER) && m->frame_commit_ms == 0.0)
+		m->frame_commit_ms = now_ms();
 	if ((c & WLR_OUTPUT_STATE_MODE) ||
 		((c & WLR_OUTPUT_STATE_ENABLED) && ev->state->enabled))
 		log_modeset(m->output);
@@ -435,6 +493,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&m->frame.link);
 	wl_list_remove(&m->request_state.link);
 	wl_list_remove(&m->commit.link);
+	wl_list_remove(&m->present.link);
 	wl_list_remove(&m->destroy.link);
 	wl_list_remove(&m->link);
 	/* Out of the layout too, so nothing placed below lands on it. */
@@ -585,6 +644,8 @@ static void on_new_output(struct wl_listener *l, void *data) {
 	wl_signal_add(&output->events.request_state, &m->request_state);
 	m->commit.notify = on_output_commit;
 	wl_signal_add(&output->events.commit, &m->commit);
+	m->present.notify = on_output_present;
+	wl_signal_add(&output->events.present, &m->present);
 	m->destroy.notify = on_destroy;
 	wl_signal_add(&output->events.destroy, &m->destroy);
 	wl_list_insert(s->monitors.prev, &m->link);

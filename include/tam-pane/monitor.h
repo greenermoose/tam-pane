@@ -38,7 +38,13 @@ struct tp_monitor {
 	struct wl_listener frame;
 	struct wl_listener request_state;
 	struct wl_listener commit; /* logs each modeset */
+	struct wl_listener present; /* times commit -> light (stall evidence) */
 	struct wl_listener destroy;
+	/* Stall evidence: monotonic ms of the oldest committed frame not yet
+	 * presented (0 when none), and when a failed commit was last logged. */
+	double frame_commit_ms;
+	double commit_fail_logged_ms;
+	unsigned int commit_fail_count;
 	/* Nested Wayland output: native fractional scale on the host surface. */
 	struct wl_registry *host_reg;
 	struct wl_callback *host_sync;

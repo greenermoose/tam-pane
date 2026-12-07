@@ -1,0 +1,40 @@
+W75 STALL INSTRUMENTATION
+
+Date: 2026-12-06
+AI harness: Claude Code 2.1.337
+AI model: claude-opus-5-5
+
+GUIDANCE
+
+  Fred: "What just happened on this host? It froze up. Can you see
+  anything from the logs?"
+  Fred: "Please instrument tam-pane and whatever other programs you
+  think might be able to catch this bug. It has happened twice now."
+
+DONE
+
+  - B13 records the stall: windows froze for about ten seconds while the
+    pointer moved; a new tam-last painted blank. Nothing in the journal.
+  - 0.4.15: tp_server_run replaces wl_display_run with poll() plus a
+    non-blocking dispatch, so each pass can be timed without counting
+    the wait; a pass of 250 ms or more is logged. tp_server_quit's
+    quit_requested ends the loop (its terminate wakes the poll).
+  - monitor.c logs a frame event that takes 100 ms or more, a frame
+    that reaches the screen (or is discarded) 250 ms or more after its
+    commit (new present listener), and failed scene commits, at most
+    every 10 s per output. Nothing new wakes up; checks run on paths
+    that already run.
+  - make test passed. A headless run through systemd-cat showed the
+    lines in the journal at priorities 3 and 6 and a clean SIGTERM exit.
+  - Companion changes: tam-last 0.3.12 logs long waits for frame done
+    and buffers (its W27); tam-stem's launcher sends tam-pane's stderr
+    to the journal (its W26).
+
+FAILED
+
+  - Nothing. The cause of B13 is still unknown.
+
+HANDOFF
+
+  - After the next login with these builds, wait for a repeat and read
+    journalctl -t tam-pane around it. B13 says how to read the lines.
