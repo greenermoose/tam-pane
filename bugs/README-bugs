@@ -124,3 +124,10 @@ IN THIS REPOSITORY
                                       the compositor aborts when a
                                       display disconnects while its
                                       windows move to another one
+    B13-windows-stop-updating-for-seconds.md
+                                      windows stop updating for about
+                                      ten seconds
+    B14-outputs-fail-to-enable-after-vt-switch.md
+                                      outputs fail swapchain test and
+                                      cannot enable after VT switch
+                                      following resume
