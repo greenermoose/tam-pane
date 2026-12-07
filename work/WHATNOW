@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with P8 K5 (0.5.4)
+Updated: 2026-12-07, with W76
 
 
 STATE
+
+  W76 (plans/P6-own-the-stack.md): reviewed libtam-kms.a as the P6 model
+  and updated P6 to 0.6.x-0.8.x after P8 (0.5.4): two-slice 0.6.x input
+  (evdev backend, then compiled keymaps with XKB_V1 text export for
+  third-party clients), 0.7.x non-protocol wlroots replacement plus
+  libtam-wire.a build-up, and 0.8.x protocol/wire cutover dropping
+  wlroots, libwayland-server, and libxkbcommon together. No code change;
+  VERSION stays 0.5.4.
 
   0.5.4 on dev (P8 K5): retired the wlroots DRM backend path. DRM sessions
   unconditionally use libtam-kms (`src/backend/`); `TAM_PANE_BACKEND=wlroots`
@@ -276,9 +284,10 @@ STATE
   NEEDED) and XWAYLAND=1 (764 headless input including real Xwayland +
   demo-x11 + OR popup, nm -D symbol check, tests/test_nested_input.lua).
 
-  Dependencies today: wlroots 0.20, wayland-server, xkbcommon, libtam
-  (static), and Lua 5.5.1 (vendored in third_party/lua/, one patch).
-  Opt-in XWAYLAND=1 adds temporary xcb and xcb-icccm.
+  Dependencies today: wlroots 0.20, wayland-server, xkbcommon, Mesa
+  GLESv2 and EGL, libtam and libtam-kms (static), and Lua 5.5.1 (vendored
+  in third_party/lua/, one patch). Opt-in XWAYLAND=1 adds temporary xcb
+  and xcb-icccm.
 
 
 NEXT
@@ -289,10 +298,10 @@ NEXT
   2. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
-  3. Phase P6 (plans/P6-own-the-stack.md): 0.5.x `libtam` input (evdev and
-     keymaps) replacing libinput and xkbcommon. Blocked until libtam's
-     input layer lands in PH08 (its P03 queued requests); do not start
-     it inside tam-pane alone.
+  3. Phase P6 (plans/P6-own-the-stack.md): 0.6.x Slice 1 (libtam-input.a
+     evdev backend + src/backend/input_*.c adapter replacing
+     wlr_libinput_backend on DRM sessions), following the libtam-kms.a
+     two-layer model with zero steady-state heap allocations.
 
 
 WAITING FOR FRED

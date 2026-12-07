@@ -1,0 +1,44 @@
+W76 P6 AND LIBTAM-KMS MODEL REVIEW
+
+Date: 2026-12-07
+AI harness: agy 1.5.25
+AI model: gemini-4-carbon-high
+Commits: Same commit as this record.
+
+GUIDANCE
+
+  Fred: "Another agy session is planning how to remove wlroots from
+  Tamlinux. Review plan P6 in the tam-pane repo and its implementation
+  plan. Review the code structure, algorithms, and data structures of
+  libtam-kms.a to see if they are solid and should be used as a model.
+  Update P6 with your thoughts and let me know how I should reply to the
+  other agy session who is asking me for any changes to its
+  implementation plan."
+
+DONE
+
+  - Audited libtam-kms.a (tam_kms.h, tam_kms_read.c, tam_kms_solve.c,
+    tam_kms_req.c, tam_kms_apply.c, tam_kms_event.c, tam_kms_uevent.c,
+    test_kms.c) and tam-pane's src/backend/kms_*.c adapter. Confirmed it
+    is a sound template for P6 (separate archive, fd-based, fixed-cap
+    value structs, owned flags, pure solvers, _with ioctl seams, netlink
+    nl_pid == 0 uevents, injectable ops vtable), with two caveats not to
+    copy into input/wire hot paths: per-flip heap allocations in apply
+    and >4 KiB value structs on stack.
+  - Updated plans/P6-own-the-stack.md and plans/README-plans to 0.6.x-
+    0.8.x after P8 (0.5.4): recorded the libtam-kms.a model and caveats,
+    split 0.6.x input into evdev and compiled keymaps (noting third-party
+    clients require XKB_V1 text on wl_keyboard.keymap and wlr_keyboard
+    pins libxkbcommon until wlroots leaves), and staged 0.7.x (non-
+    protocol wlroots core + libtam-wire.a) before 0.8.x (protocols +
+    libwayland-server + libxkbcommon exit). No code change; VERSION
+    stays 0.5.4.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Ready for 0.6.x Slice 1 (libtam-input.a evdev backend + tam-pane
+    adapter) once the implementation plan incorporates the review items.
