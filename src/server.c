@@ -184,11 +184,11 @@ static bool server_focused_window(struct tp_lua_window_info *out,
 
 static struct wlr_backend *create_backend(struct tp_server *s) {
 	const char *choice = getenv("TAM_PANE_BACKEND");
-	if (!choice || !*choice || strcmp(choice, "wlroots") == 0)
+	if (choice && strcmp(choice, "wlroots") == 0)
 		return wlr_backend_autocreate(s->loop, &s->session);
 
-	if (strcmp(choice, "tam") != 0) {
-		tam_log_error("unknown TAM_PANE_BACKEND='%s' (expected 'wlroots' or 'tam')",
+	if (choice && *choice && strcmp(choice, "tam") != 0) {
+		tam_log_error("unknown TAM_PANE_BACKEND='%s' (expected 'tam' or 'wlroots')",
 					  choice);
 		return NULL;
 	}

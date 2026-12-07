@@ -1,9 +1,10 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0–K3 done 2026-12-07; next: K4 hardware
-acceptance on bosgame). Decided by Fred 2026-12-07: P8 runs as `0.5.x`
-ahead of P6's input step, and goes straight to K1 with no wlroots
-stopgap.
+**Status:** in progress (K0–K4 done 2026-12-07; default DRM backend is
+now `tam` in `0.5.3`; next: K5 after a fair window of resumes, and
+B14/Fault L stay open until then). Decided by Fred 2026-12-07: P8 runs
+as `0.5.x` ahead of P6's input step, and goes straight to K1 with no
+wlroots stopgap.
 
 ## Goal
 
@@ -240,17 +241,24 @@ as the code.
     with zero commits, R6 resume restore, R8 queued hotplug, R4 fallback
     ladder, DPMS off).
   - `make test` (including headless and GLES2 visual suites) green.
-- **K4 Hardware acceptance on bosgame (Fred runs it).**
-  - The K0 recipe ten times.
-  - S3 resume followed by a VT switch.
-  - Hotplug while on a text VT.
-  - Night light on during a VT switch.
-  - Idle DPMS off, then a VT switch.
-  - Unplug and replug a monitor.
-  - The Fault E and MSI workarounds still work.
-  - On Fred's word, the default becomes `tam`. Close B14 and Fault L
-    only after it holds across resumes over a fair window (Fault L's
-    "Done when").
+- **K4 Hardware acceptance on bosgame (Fred runs it) — Done (2026-12-07, `tam-pane` `0.5.3`).**
+  - Verified live on `bosgame-tamlinux` (`boot d881cd6092454ff5910ce8ff8ea84dee`,
+    `10:43`–`11:32` EST): K0 CRTC-rotation + VT switch, rapid VT
+    switches, night light across VT switch, DPMS off + VT switch + DPMS
+    on, hotplug while on `tty2`, and S3 suspend/resume + unlock +
+    `msi-mp161-resume-workaround` (pass 1) + VT switch.
+  - Zero `"Failed to disable CRTC"`, zero swapchain failures, and zero
+    `"cannot enable"` lines.
+  - Fixed during K4: synchronous `ALLOW_MODESET` commits (`abd2a75`),
+    idle present+frame after synchronous modeset (`0e043b3`),
+    `wlr_output_finish` in `output_destroy` (`3b57469`), live
+    `wlr_output_mode` preservation caught by ASan (`808f7c1`),
+    backend-optional commit short-circuit (`1113995`), and deterministic
+    `DRM_IOCTL_AUTH_MAGIC` master probe + `wl_event_loop_add_idle`
+    resume handoff with zero timers (`eac2501`).
+  - On Fred's word (2026-12-07), `tam` is now the default DRM backend
+    (`TAM_PANE_BACKEND=wlroots` remains as fallback until K5). B14 and
+    Fault L remain open until it holds across resumes over a fair window.
 - **K5 Retire the wlroots DRM path.** Remove the `wlroots` option for
   DRM sessions. wlroots stays linked for the renderer and protocols
   until P6. Add hardware cursor planes here or later.
