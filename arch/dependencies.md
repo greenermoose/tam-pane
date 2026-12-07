@@ -2,8 +2,9 @@
 
 Every library tam-pane uses is listed here, with why it is needed and which
 version removes it. The goal is libc, the kernel's headers, libtam, code
-in this repository, and Mesa for the GPU (`arch/principles.md`). Update
-this file in the same change as any dependency change.
+in this repository, Mesa for the GPU, and libinput for physical input
+hardware (`arch/principles.md`). Update this file in the same change as
+any dependency change.
 
 ## Direct dependencies (0.0.1)
 
@@ -26,13 +27,14 @@ this file in the same change as any dependency change.
   - **Planned exit:** P6, 0.8.x (libtam session backend, plus Mesa).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
-  - **Planned exit:** P6, 0.7.x (libtam wire protocol).
+  - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).
 - **xkbcommon**
   - **Why:** keymaps and key symbols.
-  - **Planned exit:** P6, 0.6.x (libtam keymaps).
-- **libGLESv2, libEGL (Mesa)** (direct since 0.4.0)
+  - **Planned exit:** P6, 0.8.x (`libtam` compiled keymaps with `XKB_V1` text export in 0.6.x; unlinked when `wlr_keyboard` goes in 0.8.x).
+- **libGLESv2, libEGL (Mesa)** (direct since 0.4.0; `libgbm` joins directly in 0.7.x)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
-    rounded corners, rounded borders, and drop shadows).
+    rounded corners, rounded borders, and drop shadows), and direct
+    GBM/EGL compositing in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
 
 ## Build-time only
@@ -51,15 +53,20 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
 - **Graphics:** libdrm, pixman, libEGL, libGLESv2, libgbm, libvulkan,
   liblcms2, libdisplay-info, libliftoff.
 - **Devices and seat:** libudev, libseat, libinput (with libevdev, mtdev,
-  libwacom and, through libinput's plugins, liblua 5.4).
+  libwacom and, through libinput's plugins, liblua 5.4). `libinput`
+  becomes a direct permanent dependency in P6 0.6.x when `tam-pane`
+  replaces `wlr_libinput_backend` with its own direct `libinput` backend
+  (decided by Fred 2026-12-07); `libseat` goes in 0.7.x.
 - **X11 and the client library:** libxcb and several xcb extensions, and
   wayland-client. Arch builds wlroots with XWayland and its X11 and
   Wayland backends.
 - **Other libraries:** libsystemd, glib and gudev (through libwacom),
   pcre2 (through glib), libffi, libexpat.
 
-All of these go when wlroots goes (P6, 0.8.x). Mesa's libEGL, libGLESv2
-and libgbm stay.
+`wlroots` and everything it alone pulls in (`pixman`, `libdrm`,
+`libseat`, `libvulkan`, `liblcms2`, `libdisplay-info`, `libliftoff`,
+`libxcb`, `wayland-client`) go when `wlroots` goes (P6, 0.8.x). Mesa's
+`libEGL`, `libGLESv2` and `libgbm`, plus `libinput`, stay permanently.
 
 ## Dropped from MangoWM's list
 

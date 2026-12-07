@@ -3,7 +3,7 @@ W76 P6 AND LIBTAM-KMS MODEL REVIEW
 Date: 2026-12-07
 AI harness: agy 1.5.25
 AI model: gemini-4-carbon-high
-Commits: Same commit as this record.
+Commits: 9c74cf6
 
 GUIDANCE
 
@@ -15,24 +15,34 @@ GUIDANCE
   other agy session who is asking me for any changes to its
   implementation plan."
 
+  Fred: "Would it be wiser to keep libinput rather than rewriting it
+  ourselves? Can we keep libinput and still get rid of the rest of
+  wlroots?"
+
+  Fred: "1" (keep libinput permanently alongside Mesa in the dependency
+  goal).
+
 DONE
 
-  - Audited libtam-kms.a (tam_kms.h, tam_kms_read.c, tam_kms_solve.c,
-    tam_kms_req.c, tam_kms_apply.c, tam_kms_event.c, tam_kms_uevent.c,
-    test_kms.c) and tam-pane's src/backend/kms_*.c adapter. Confirmed it
-    is a sound template for P6 (separate archive, fd-based, fixed-cap
-    value structs, owned flags, pure solvers, _with ioctl seams, netlink
-    nl_pid == 0 uevents, injectable ops vtable), with two caveats not to
-    copy into input/wire hot paths: per-flip heap allocations in apply
-    and >4 KiB value structs on stack.
-  - Updated plans/P6-own-the-stack.md and plans/README-plans to 0.6.x-
-    0.8.x after P8 (0.5.4): recorded the libtam-kms.a model and caveats,
-    split 0.6.x input into evdev and compiled keymaps (noting third-party
-    clients require XKB_V1 text on wl_keyboard.keymap and wlr_keyboard
-    pins libxkbcommon until wlroots leaves), and staged 0.7.x (non-
-    protocol wlroots core + libtam-wire.a) before 0.8.x (protocols +
-    libwayland-server + libxkbcommon exit). No code change; VERSION
-    stays 0.5.4.
+  - Audited libtam-kms.a and tam-pane's src/backend/kms_*.c adapter.
+    Confirmed it is a sound template for P6 (separate archive, fd-based,
+    fixed-cap value structs, owned flags, pure solvers, _with ioctl
+    seams, netlink nl_pid == 0 uevents, injectable ops vtable), with two
+    caveats not to copy into input/wire hot paths: per-flip heap
+    allocations in apply and >4 KiB value structs on stack.
+  - Measured libinput.so.10 dependencies and confirmed libinput has zero
+    dependency on wlroots, libwayland-server, or xkbcommon. Recorded
+    Fred's 2026-12-07 decision to keep libinput permanently alongside
+    Mesa in plans/P6-own-the-stack.md, arch/dependencies.md,
+    arch/principles.md, ROADMAP.md, and README.
+  - Restructured P6 (0.6.x-0.8.x): 0.6.x Slice 1 replaces
+    wlr_libinput_backend with tam-pane's own direct libinput backend
+    (no libtam evdev rewrite), 0.6.x Slice 2 adds compiled keymaps with
+    XKB_V1 text export for third-party Wayland clients, 0.7.x replaces
+    non-protocol wlroots core (session, GBM/EGL renderer, scene) while
+    building libtam-wire.a, and 0.8.x ports protocols and main loop onto
+    libtam-wire.a to unlink wlroots, libwayland-server, and libxkbcommon.
+    No code change; VERSION stays 0.5.4.
 
 FAILED
 
@@ -40,5 +50,5 @@ FAILED
 
 HANDOFF
 
-  - Ready for 0.6.x Slice 1 (libtam-input.a evdev backend + tam-pane
-    adapter) once the implementation plan incorporates the review items.
+  - Ready for 0.6.x Slice 1: direct libinput backend in tam-pane
+    (src/backend/input_*.c) retiring wlr_libinput_backend.

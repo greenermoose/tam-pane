@@ -7,40 +7,46 @@ and retired wlroots' DRM backend in `0.5.4`).
 ## Goal
 
 Reach the dependency goal: libc, the kernel's headers, libtam, code in
-this repository, and Mesa for the GPU. Each slice replaces one subsystem
-with libtam or tam-pane code and leaves tam-pane working on a
-daily-driver system.
+this repository, Mesa for the GPU, and `libinput` for physical input
+hardware. Each slice replaces one subsystem with libtam or tam-pane code
+and leaves tam-pane working on a daily-driver system.
+
+Decision (Fred, 2026-12-07): keep `libinput` permanently alongside Mesa
+in the dependency goal rather than rewriting evdev and laptop touchpad
+physics in `libtam`. `libinput` has no dependency on `wlroots`,
+`libwayland-server`, or `xkbcommon`, keeps a decade-stable C ABI, and
+carries 12+ years of touchpad hysteresis, palm rejection,
+disable-while-typing, clickpad zones, tap-to-click, and device quirks
+across laptops (`slowhp`, `toughbook`, and future targets).
 
 ## Model: `libtam-kms.a` (reviewed 2026-12-07)
 
 P8's `libtam-kms.a` (`include/tam_kms.h`, `src/tam_kms_*.c`,
 `tests/test_kms.c`) and its tam-pane adapter (`src/backend/kms_*.c`)
 proved out cleanly on hardware and should serve as the structural model
-for P6's remaining platform archives (`libtam-input.a`,
-`libtam-session.a`, `libtam-wire.a`):
+for P6's remaining platform archives (`libtam-keymap.a`,
+`libtam-session.a`, `libtam-wire.a`) and backend adapters:
 
 - **Two-layer boundary.** Put reusable mechanism in a separate
   experimental static archive in `libtam` (outside `libtam.a`'s 1.0
   freeze), fd-based, session-agnostic, compiled with
   `-Wframe-larger-than=4096`, and exposing a self-contained C17/C23
-  header with no kernel or DRM header leaks. Pair it with a thin,
-  disposable `tam-pane` adapter (`src/backend/`) behind an injectable
-  `ops` vtable so the state machine is unit-tested without hardware, and
-  only the thin adapter is discarded when wlroots leaves.
+  header with no kernel or DRM header leaks. Pair it with a thin
+  `tam-pane` adapter (`src/backend/`) behind an injectable `ops` vtable
+  so the state machine is unit-tested without hardware, and only the
+  `wlr_*` glue is discarded when wlroots leaves.
 - **Data structures and ownership.** Use fixed-capacity value structs
   with no internal pointer graphs, structured `error` payloads (`code`,
   `system_errno`, `object_id`, `message`) with `NULL`-safe error sinks,
   explicit `owned` flags so foreign resources are never destroyed, and
-  direct `NETLINK_KOBJECT_UEVENT` (`nl_pid == 0`) hotplug sockets with
-  no `libudev`.
+  direct `NETLINK_KOBJECT_UEVENT` (`nl_pid == 0`) hotplug sockets.
 - **Algorithms and dual-seam testing.** Isolate pure logic (solvers,
-  classifiers, decoders, request builders, wire parsers) in OS-free
-  files, expose deterministic `_with(..., ioctl_fn, ctx)` seams on every
-  ioctl module, bound kernel-array stabilization and `EINTR` loops while
-  sanitizing kernel strings to printable ASCII, and ship in five
-  milestones (`*1` pure core, `*2` OS/fd layer, `*3` opt-in adapter +
-  fake-ops unit tests, `*4` brief hardware acceptance + default flip,
-  `*5` retire old path).
+  keymap state machines, request builders, wire parsers) in OS-free
+  files, expose deterministic `_with(..., ioctl_fn, ctx)` seams on
+  syscall modules, bound stabilization and `EINTR` loops while
+  sanitizing external strings to printable ASCII, and ship in small,
+  individually testable milestones (`opt-in -> hardware proof ->
+  default -> retire old path`).
 
 Two caveats in `libtam-kms.a` must **not** be copied into high-frequency
 input or wire modules:
@@ -48,9 +54,9 @@ input or wire modules:
 1. **Zero steady-state heap allocations.** `tam_kms_apply` and
    `kms_state.c` `calloc` temporary grouping arrays and a 16 KiB request
    struct on every page flip. That is negligible at 60–144 Hz display
-   rates, but steady-state event paths for 1,000 Hz pointers
-   (`libtam-input.a`) and Wayland wire messages (`libtam-wire.a`) must
-   allocate zero heap memory per event or frame.
+   rates, but steady-state input dispatch and Wayland wire framing
+   (`libtam-wire.a`) must allocate zero heap memory per event or
+   message.
 2. **Large structs vs. 4 KiB stack frames.** `tam_kms_snapshot`
    (~1.2 MiB) and `tam_kms_request` (~16 KiB) exceed the 4 KiB stack
    budget and must be heap- or caller-allocated once at setup. Keep
@@ -58,21 +64,22 @@ input or wire modules:
 
 ## Versions
 
-- **0.6.x Input (two slices).**
-  1. **Evdev input backend (`libtam-input.a` + `src/backend/input_*.c`).**
-     Read `/dev/input/event*` directly (`EVIOCSCLOCKID(CLOCK_MONOTONIC)`,
-     `EVIOCG*` with a `_with` ioctl test seam), pure capability
-     classification (excluding power/sleep-only buttons owned by logind
-     while keeping typing keyboards and media/brightness consumer
-     controls), pure `SYN_REPORT`/`SYN_DROPPED` decoding (keyboard
-     press/release with kernel autorepeat `value == 2` suppressed, mouse
-     motion/accel/buttons, hi-res vs. discrete wheel using device
-     capability bits and vertical sign negation, bounded MT-B touchpad),
-     `tam_rec` device quirks, and `NETLINK_KOBJECT_UEVENT` hotplug.
-     Plugs into `wlr_multi_backend` over `wlr_session` (one
-     `wlr_device`/fd per evdev node, VT-resume reopen deferred to
-     event-loop idle), retiring `wlr_libinput_backend` and `libinput`'s
-     runtime `liblua 5.4` plugin hazard.
+- **0.6.x Input and keymaps (two slices).**
+  1. **Direct `libinput` backend in `tam-pane` (`src/backend/input_*.c`).**
+     Replace `wlr_libinput_backend_create(s->session)` on DRM sessions
+     with `tam-pane`'s own direct `libinput` backend (~300 lines, linking
+     `libinput` directly): `open_restricted`/`close_restricted` backed
+     by `wlr_session_open_file`/`close_file` today (and
+     `libtam-session.a` in `0.7.x`), `libinput_path_create_context`
+     driven by `/dev/input/event*` scan + `NETLINK_KOBJECT_UEVENT`
+     hotplug (or `libinput_udev_create_context`), `libinput_get_fd()` on
+     the event loop, `libinput_suspend()`/`libinput_resume()` on VT
+     switches (with resume deferred to event-loop idle), direct
+     `libinput_device_config_*` touchpad configuration (tap-to-click,
+     disable-while-typing, natural scroll), and an injectable
+     `tp_input_ops` seam for hardware-free unit tests. Retires
+     `wlr_libinput_backend` (`<wlr/backend/libinput.h>` and all
+     `wlr_libinput_*` symbols gone).
   2. **Compiled keymaps and modifier state.** Build-time compiled
      keymaps and an XKB-compatible modifier/latch/lock/group state
      machine in `libtam` (aligned with `tam-atom/src/keys/`), replacing
@@ -92,13 +99,14 @@ input or wire modules:
   `wl_event_loop`), `libwayland-server` cannot be unlinked from
   `tam-pane` before `wlroots` is removed. With KMS outputs (`0.5.x`,
   [P8-kms-backend.md](P8-kms-backend.md)), GLES2 effects (`0.4.x`,
-  `src/visuals.c`), and evdev input (`0.6.x`) already owned, `0.7.x`
+  `src/visuals.c`), and direct `libinput` (`0.6.x`) owned, `0.7.x`
   replaces `wlroots`'s remaining non-protocol core while building the
   wire layer in `libtam`:
   - **Device session (`libtam-session.a`):** logind `TakeControl`,
     `TakeDevice`/`ReleaseDevice`, and `PauseDevice`/`ResumeDevice` over
     `libtam-dbus.a`, plus VT switching, replacing `wlr_session` and
-    `libseat` while keeping `tam_kms` and `tam_input` fd-based.
+    `libseat` while supplying fds to `libtam-kms.a` and `tam-pane`'s
+    direct `libinput` backend.
   - **Allocator, renderer, and scene graph:** direct Mesa `libgbm` +
     `libEGL`/`libGLESv2` DMABUF swapchain allocation and texture import,
     `tam-pane`'s own surface/damage scene graph and XCursor loader, and
@@ -117,9 +125,10 @@ input or wire modules:
   classified protocol globals (`arch/protocols.md`, `src/security.c`)
   and main loop (`tam_loop`) from `wlr_*` protocol implementations and
   `libwayland-server` onto our checked-in scanner stubs and
-  `libtam-wire.a`. Once the last `wlr_*` protocol and `wlr_keyboard`
-  type are removed, unlink `libwlroots-0.20`, `libwayland-server`, and
-  `libxkbcommon` together.
+  `libtam-wire.a`, and switch `src/backend/{kms,input}_*.c` directly
+  onto `tam-pane`'s native output and input types. Once the last
+  `wlr_*` type is removed, unlink `libwlroots-0.20`,
+  `libwayland-server`, and `libxkbcommon` together.
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
@@ -129,20 +138,25 @@ and terminal primitives first.
 ## Acceptance
 
 - Slices that retire a `wlroots` subsystem while `libwlroots` remains
-  linked (such as `0.5.x` KMS or `0.6.x` Slice 1 evdev) remove all
-  `wlr_<subsys>_*` undefined symbols (`nm -u build/tam-pane`) and
-  runtime paths; milestones that sever a top-level shared library shrink
-  `readelf -d build/tam-pane`. Every slice passes the automated suites
-  and a working day on hardware without regressions.
+  linked (such as `0.5.x` KMS or `0.6.x` Slice 1 direct `libinput`)
+  remove all `wlr_<subsys>_*` undefined symbols (`nm -u build/tam-pane`)
+  and runtime paths; milestones that sever a top-level shared library
+  shrink `readelf -d build/tam-pane`. Every slice passes the automated
+  suites and a working day on hardware without regressions.
 - At `0.8.x` the `readelf -d build/tam-pane` `NEEDED` list is `libc`,
-  `libm`, and Mesa's `libEGL`, `libGLESv2`, and `libgbm`.
+  `libm`, Mesa's `libEGL`, `libGLESv2`, and `libgbm`, and `libinput`.
 
 ## Dependencies
 
 - Already retired on DRM sessions: `wlroots` DRM backend (`0.5.4`, P8,
   replaced by `libtam-kms.a`).
-- Retires, in order: `wlr_libinput_backend` (`libinput` runtime path)
-  and runtime XKB compilation (`0.6.x`), `wlr_session` (`libseat`) plus
+- Permanent external hardware libraries: Mesa (`libEGL`, `libGLESv2`,
+  `libgbm`) for GPUs and `libinput` for physical input devices (decided
+  2026-12-07). Because Arch's `libinput` links `liblua 5.4`, `tam-pane`
+  permanently compiles its vendored Lua 5.5 with `-fvisibility=hidden`,
+  no `-rdynamic`, and zero exported `lua_*` symbols.
+- Retires, in order: `wlr_libinput_backend` and runtime XKB compilation
+  (`0.6.x`), `wlr_session` (`libseat`) plus
   `wlr_allocator`/`wlr_renderer`/`wlr_scene` (`pixman`, `libdrm`
   transitive use) (`0.7.x`), then `wlroots` protocols,
   `libwayland-server`, and `libxkbcommon` (`0.8.x`).
@@ -154,10 +168,6 @@ and terminal primitives first.
   porting ~28 classified Wayland globals in `0.8.x` without regressing
   `src/security.c`'s global filter or client compatibility. Every slice
   ships on its own so `tam-pane` is never left half-migrated.
-- **Hardware coverage.** `libinput` carries years of device quirks.
-  Start with the devices on Fred's machines (`bosgame`, `slowhp`,
-  `toughbook`) and record every quirk in `tam_rec` data files and
-  `arch/`.
 - **Third-party client keymaps.** Dropping `libxkbcommon` without
   emitting valid `XKB_V1` text on `wl_keyboard.keymap` breaks typing in
   GTK, Qt, Chromium, Cursor, and Foot; test a real XKB client on every

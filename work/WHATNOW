@@ -8,13 +8,14 @@ Updated: 2026-12-07, with W76
 
 STATE
 
-  W76 (plans/P6-own-the-stack.md): reviewed libtam-kms.a as the P6 model
-  and updated P6 to 0.6.x-0.8.x after P8 (0.5.4): two-slice 0.6.x input
-  (evdev backend, then compiled keymaps with XKB_V1 text export for
-  third-party clients), 0.7.x non-protocol wlroots replacement plus
-  libtam-wire.a build-up, and 0.8.x protocol/wire cutover dropping
-  wlroots, libwayland-server, and libxkbcommon together. No code change;
-  VERSION stays 0.5.4.
+  W76 (plans/P6-own-the-stack.md): reviewed libtam-kms.a as the P6 model,
+  recorded Fred's 2026-12-07 decision to keep libinput permanently
+  alongside Mesa in the dependency goal, and updated P6 to 0.6.x-0.8.x
+  after P8 (0.5.4): 0.6.x direct libinput backend (retiring
+  wlr_libinput_backend) plus compiled keymaps with XKB_V1 text export,
+  0.7.x non-protocol wlroots replacement plus libtam-wire.a build-up, and
+  0.8.x protocol/wire cutover dropping wlroots, libwayland-server, and
+  libxkbcommon together. No code change; VERSION stays 0.5.4.
 
   0.5.4 on dev (P8 K5): retired the wlroots DRM backend path. DRM sessions
   unconditionally use libtam-kms (`src/backend/`); `TAM_PANE_BACKEND=wlroots`
@@ -298,10 +299,10 @@ NEXT
   2. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
-  3. Phase P6 (plans/P6-own-the-stack.md): 0.6.x Slice 1 (libtam-input.a
-     evdev backend + src/backend/input_*.c adapter replacing
-     wlr_libinput_backend on DRM sessions), following the libtam-kms.a
-     two-layer model with zero steady-state heap allocations.
+  3. Phase P6 (plans/P6-own-the-stack.md): 0.6.x Slice 1 (direct libinput
+     backend in src/backend/input_*.c replacing wlr_libinput_backend on
+     DRM sessions, with no libtam evdev rewrite), following the P8
+     adapter pattern with zero steady-state heap allocations.
 
 
 WAITING FOR FRED

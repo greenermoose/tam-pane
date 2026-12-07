@@ -56,7 +56,8 @@ their structure. These rules decide how code is written here.
 - `arch/dependencies.md` lists each library, why it is needed, and the
   version that removes it.
 - The goal is libc, the kernel's headers, libtam and code in this
-  repository, with Mesa allowed for the GPU.
+  repository, with Mesa allowed for the GPU and libinput allowed for
+  physical input hardware.
 - Small jobs never pull in a library. We format IPC without a JSON
   library and match rules with Lua patterns, not pcre2.
 - Plain Make only.

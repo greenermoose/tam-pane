@@ -56,7 +56,8 @@ HOW IT IS BUILT
     covers pattern matching), a memory cap and no blocking calls.
   - Every dependency has to earn its place and has a planned exit. The goal
     is libc, the kernel's headers, libtam and code in this repository, with
-    Mesa allowed so the GPU does the compositing.
+    Mesa allowed so the GPU does the compositing and libinput allowed for
+    physical input hardware and touchpad quirks.
   - Plain Make. There is no other build system.
 
   arch/principles.md has the full set of principles.
