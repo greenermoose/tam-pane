@@ -60,10 +60,29 @@ static void clear_modes(struct tp_kms_output *out) {
 	out->wlr.current_mode = NULL;
 }
 
+static bool mode_already_present(struct tp_kms_output *out,
+	const struct tam_kms_mode *m) {
+	struct wlr_output_mode *existing;
+	wl_list_for_each(existing, &out->wlr.modes, link) {
+		struct tp_kms_mode *km = wl_container_of(existing, km, wlr);
+		if (km->kms.clock == m->clock &&
+			km->kms.hdisplay == m->hdisplay &&
+			km->kms.vdisplay == m->vdisplay &&
+			km->kms.htotal == m->htotal &&
+			km->kms.vtotal == m->vtotal &&
+			km->kms.flags == m->flags)
+			return true;
+	}
+	return false;
+}
+
 static void populate_modes(struct tp_kms_output *out,
 	const struct tam_kms_connector *conn) {
-	clear_modes(out);
+	/* Never free existing wlr_output_mode entries while wlr_output is alive:
+	 * current_mode, wlr_output_management_v1, and states hold pointers to them. */
 	for (size_t i = 0; i < conn->mode_count; ++i) {
+		if (mode_already_present(out, &conn->modes[i]))
+			continue;
 		struct tp_kms_mode *km = calloc(1, sizeof(*km));
 		if (!km)
 			break;
