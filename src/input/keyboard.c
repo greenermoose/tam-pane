@@ -479,14 +479,14 @@ static struct xkb_keymap *compile_keymap(struct tp_server *s) {
 
 bool tp_keyboards_init(struct tp_server *s) {
 	const char *km_env = getenv("TAM_PANE_KEYMAP");
-	if (!km_env || !*km_env || strcmp(km_env, "xkb") == 0) {
-		s->use_tam_keymap = false;
-	} else if (strcmp(km_env, "tam") == 0) {
+	if (!km_env || !*km_env || strcmp(km_env, "tam") == 0) {
 		s->use_tam_keymap = true;
 		tam_log_info("keymap: using libtam-keymap compiled keymaps "
 					 "(TAM_PANE_KEYMAP=tam)");
+	} else if (strcmp(km_env, "xkb") == 0) {
+		s->use_tam_keymap = false;
 	} else {
-		tam_log_error("TAM_PANE_KEYMAP=%s is unsupported; use 'xkb' or 'tam'",
+		tam_log_error("TAM_PANE_KEYMAP=%s is unsupported; use 'tam' or 'xkb'",
 					  km_env);
 		return false;
 	}
