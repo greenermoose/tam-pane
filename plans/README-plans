@@ -50,3 +50,4 @@ IN THIS REPOSITORY
   P5-visuals.md                    0.4.x
   P6-own-the-stack.md              0.5.x to 0.7.x
   P7-retire-hyprland.md            1.0.0
+  P8-kms-backend.md                0.5.x (proposed; runs before P6's input step)

@@ -3,7 +3,7 @@
 - **Status:** Reported
 - **Severity:** critical
 - **Affected versions:** 0.4.15 (wlroots 0.20.2-1)
-- **Fixed in:** not fixed
+- **Fixed in:** not fixed; permanent fix planned in [P8](../plans/P8-kms-backend.md)
 - **Reported:** 2026-12-07, by Fred ("Ctrl + Alt + F1 is not getting me back to the graphical desktop that is running on tty1")
 - **Found by:** Fred, on bosgame
 
@@ -45,6 +45,19 @@ Journal: bosgame, boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, 2026-12-07 `08:00
 Not yet reliably reproduced on demand. Triggered after an S3 suspend/resume followed by a VT switch away from `tty1` and back with `Ctrl+Alt+F1`.
 
 ## Cause
+
+Root cause found 2026-12-07 (from the wlroots 0.20.2 source and the live
+routing; not yet reproduced on demand). It is stale CRTC routing after a
+VT switch. wlroots keeps its connector-to-CRTC assignment across a
+session pause, because the disable fails while the session is inactive.
+The kernel console re-routes the connectors (bosgame: HDMI-A-1→108,
+DP-1→114, DP-2→120). wlroots never re-reads that routing on resume.
+After the resume hotplugs had changed wlroots' assignment
+(HDMI-A-1→114, DP-1→120, DP-2→108), every per-output enable tried to
+take a CRTC the kernel still had on another connector, and the kernel
+rejected it. The full analysis and the fix are in
+[P8-kms-backend.md](../plans/P8-kms-backend.md). The earlier analysis
+follows.
 
 Unknown, with two distinct phases identified in follow-up analysis of the 2026-12-07 incident:
 

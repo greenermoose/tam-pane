@@ -29,6 +29,13 @@ libtam code and leaves tam-pane working on a daily-driver system.
   new libtam layer, then a full output backend that renders with Mesa GBM
   and EGL. This replaces wlroots, pixman, libdrm and libseat.
 
+  The KMS output backend is planned in detail in
+  [P8-kms-backend.md](P8-kms-backend.md), proposed to land first,
+  through wlroots' public backend interface. That fixes B14, a
+  stale CRTC routing after a VT switch, without waiting for this
+  step. 0.7.x then replaces only what wlroots still provides:
+  session, renderer, allocator, scene graph and protocols.
+
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
 (libtam `plans/P1-0.7-refactor.md`) covers the core, process, socket and
@@ -55,6 +62,11 @@ terminal primitives first.
   `arch/`.
 
 ## Open points
+
+- Order of 0.6.x and 0.7.x. wlroots is built on libwayland-server,
+  so libwayland-server cannot be replaced while wlroots remains.
+  Either the Wayland wire step lands together with the removal of
+  wlroots' protocol code, or it comes after it.
 
 - Whether libtam or tam-pane owns the Wayland wire code. It belongs in
   libtam if other Tamlinux programs will use it.

@@ -1,0 +1,272 @@
+# P8: Own the KMS output backend (fixes B14)
+
+**Status:** not started. Proposed 2026-12-07. Its place in the version
+order waits for Fred (Open point 1).
+
+## Goal
+
+Replace wlroots' DRM backend with a Tamlinux KMS output backend. The
+backend has two parts: a libtam `tam_kms` module and a thin tam-pane
+adapter. Its design makes B14 impossible: after every session resume it
+re-reads the kernel's routing, then commits the whole device in one
+atomic request.
+
+This is the first slice of P6's 0.7.x step, brought forward. It plugs
+into wlroots through its public backend interface
+(`wlr/backend/interface.h`, `wlr/interfaces/wlr_output.h`). So it ships
+while wlroots still provides the renderer, allocator, scene graph and
+protocols, and it does not wait for P6's input or protocol steps. The
+libtam part survives the later removal of wlroots. The adapter is the
+only code that gets thrown away.
+
+## Why: the B14 root cause
+
+[B14](../bugs/B14-outputs-fail-to-enable-after-vt-switch.md) is Tamlinux
+Fault L. The cause below comes from reading the wlroots 0.20.2 source and
+from the live routing on bosgame. It has not yet been reproduced on demand
+(see K0).
+
+1. When the session is paused (VT switch away), wlroots 0.20
+   (`backend/drm/backend.c`, `handle_session_active`) destroys every
+   output. `drm_connector_destroy_output` calls `dealloc_crtc`. Its
+   disable commit fails because the session is inactive, which is the
+   "Failed to disable CRTC" line in every switch-away log, even
+   healthy ones. `conn->crtc` is cleared only when a disable commit
+   succeeds (`drm.c`, `conn->crtc = NULL` in the apply path), so wlroots
+   keeps its old connector-to-CRTC assignment.
+2. The kernel console then re-routes the connectors its own way. On
+   bosgame that is HDMI-A-1 to CRTC 108, DP-1 to 114 and DP-2 to 120
+   (`modetest -M amdgpu -e`, encoder `crtc` column).
+3. wlroots reads the kernel's routing only in `create_drm_connector`, at
+   startup. It never reads it again on resume (`scan_drm_connectors`
+   reuses existing connectors).
+4. Before the suspend, wlroots' assignment matched the console's,
+   because it had been read from the console at startup. So switching
+   VTs worked. The hotplugs and re-enables during resume (DP-1 and
+   HDMI-A-1 dropped and returned) changed wlroots' assignment to
+   HDMI-A-1→114, DP-1→120 and DP-2→108.
+5. On the return to tty1, tam-pane enables each output with its own
+   commit (`on_new_output`, `src/monitor.c`). Each test commit moves one
+   connector onto a CRTC that the kernel still has on a different
+   connector. That leaves the other CRTC active with no connector, and
+   the encoders cannot clone (`possible clones` 0x1/0x2/0x4). The
+   kernel's atomic check rejects every attempt. wlroots reports this as
+   "Swapchain for output failed test". tam-pane gives up, the stale
+   assignment never changes, and every later VT return fails the same
+   way.
+6. Restarting tam-pane works because the new process reads the kernel's
+   routing at startup.
+
+The night-light gamma commit (`6b4c77c`), the GPU and the kernel are not
+involved. Upstream wlroots master (checked 2026-12-07) has no fix.
+
+## Design rules
+
+These rules are the acceptance target. A reviewer should be able to
+check each one in the code.
+
+- **R1 Read the kernel after every resume.** When the session becomes
+  active, discard all cached routing and read it fresh: connector
+  `CRTC_ID`, CRTC `ACTIVE` and `MODE_ID`, plane `CRTC_ID` and `FB_ID`.
+  Routing is never trusted across a pause.
+- **R2 Modeset the whole device.** Every commit with `ALLOW_MODESET`
+  names every connector and CRTC the backend drives. It also explicitly
+  turns off whatever the previous master left lit and we do not use:
+  CRTC `ACTIVE=0` and `MODE_ID=0`, plane `FB_ID=0` and `CRTC_ID=0`,
+  connector `CRTC_ID=0`. A modeset never names one connector alone.
+  Page flips without a modeset may stay per-output.
+- **R3 Solve routing over all enabled connectors.** A pure function
+  takes the kernel snapshot and the desired outputs and returns the
+  assignment. It keeps the kernel's current routing where possible (no
+  flicker at handoff), then the previous assignment, then a stable order
+  using `possible_crtcs`.
+- **R4 Test before commit, with a fallback ladder.** Run `TEST_ONLY`
+  first. If the test fails:
+  1. Solve again ignoring all previous routing.
+  2. Try each output's preferred mode.
+  3. Leave that output off and report it.
+
+  Swapchain modifier fallback stays in wlroots
+  (`wlr_output_configure_primary_swapchain`). Never fail silently.
+- **R5 Never touch the device while paused.** On pause, cancel pending
+  page flips, mark the snapshot unknown, and make no commits. "Failed to
+  disable CRTC" disappears from the logs.
+- **R6 Outputs survive a pause.** Do not destroy `wlr_output`s on a VT
+  switch away. On resume, the backend restores every output's last
+  committed state in one R2 commit: enabled, mode, gamma LUT, and its
+  last front buffer. It then sends frame events so tam-pane repaints.
+  Monitors, tags and window placement stay intact. Only if the restore
+  falls through the whole R4 ladder for an output does the backend
+  destroy that output and announce it again later.
+- **R7 Errors carry facts.** Every failed test or commit logs errno, the
+  connector, CRTC and plane IDs, the mode and the format at warning
+  level. B14 had only a generic wlroots line.
+- **R8 Queue hotplugs that arrive while paused.** Apply them after the
+  resume restore with a rescan, never before it.
+
+## Architecture
+
+**libtam `tam_kms` (new, compositor mode).** This module lives beside
+the console-handoff `tam_display` and reuses its discovery and property
+code (`src/tam_display_kms.c`, `src/tam_display_atomic.c`). It does not
+depend on wlroots. It covers:
+
+- Device state from a caller-supplied fd: resources, a property-ID
+  cache, `IN_FORMATS` parsing.
+- A snapshot read (R1).
+- A pure routing solver (R3).
+- A pure request builder that turns a desired configuration into a list
+  of (object, property, value) entries (R2).
+- `apply` with the flags `TEST_ONLY`, `NONBLOCK`, `PAGE_FLIP_EVENT` and
+  `ALLOW_MODESET`.
+- Blob lifetime for modes and gamma LUTs. It never deletes blobs owned
+  by the previous master.
+- Framebuffer import from dmabuf attributes, using
+  `drmModeAddFB2WithModifiers` or its ioctl.
+- Page-flip event dispatch: the fd becomes readable, and a callback gets
+  the sequence and timestamp.
+- Hotplug from the kernel uevent netlink socket, with no libudev.
+
+Keep the pure parts in their own files so they can be tested without
+hardware (modular files, per Fred's preference).
+
+**tam-pane adapter (`src/backend/`, new).**
+
+- It implements `wlr_backend_impl`: `start`, `destroy`, `get_drm_fd`,
+  `test` and `commit`, where `test` and `commit` must handle several
+  outputs together.
+- It implements `wlr_output_impl`: `commit`, `test`, `get_gamma_size`,
+  `get_primary_formats` and `destroy`.
+- It sets `backend->buffer_caps` to DMABUF so that
+  `wlr_allocator_autocreate` picks GBM.
+- It rejects output state bits it does not support: layers, image
+  description, explicit-sync timelines, adaptive sync and tearing. Leave
+  those features off.
+- It sends `wlr_output_send_frame` after each flip and
+  `wlr_output_send_present` with the kernel's timestamp and sequence.
+- It translates `wlr_color_transform` LUT 3x1D to `GAMMA_LUT`, which
+  night light needs (`src/gamma.c`). Keep `wlr_output_get_gamma_size`
+  correct on every output.
+- In K3, `set_cursor` returns false, so wlroots draws software cursors.
+  Cursor planes come later.
+- Keep the journal line `output <name>: modeset WxH@Hz`.
+  `msi-mp161-resume-workaround` reads it.
+
+**Assembly in `src/server.c`.** For the tam backend, replace
+`wlr_backend_autocreate` with a multi backend made of the tam KMS
+backend and `wlr_libinput_backend_create(session)`. The session comes
+from `wlr_session_create`, so libseat stays until P6's input step. Get
+the GPU fd through the session; check `wlr_session_find_gpus` and
+`wlr_session_open_file` in `wlr/backend/session.h`. The renderer and
+allocator code stays as it is, including the GPU-reset recovery. Nested
+(`wlr_wl_backend`) and headless runs do not change.
+
+**Switch.** `TAM_PANE_BACKEND=wlroots|tam` picks the backend. The
+default stays `wlroots` through K3 and changes only on Fred's acceptance
+in K4. Only one GPU is supported: refuse a secondary GPU with a clear
+error.
+
+## Milestones
+
+Each milestone ships on its own, with a version bump in the same commit
+as the code.
+
+- **K0 Reproduce B14 (before any code).**
+  - Write a short script in Fred's home, with an undo script, for a
+    session with two or more outputs. It turns off two outputs, turns
+    them on in reverse order, and records the rotation:
+    `modetest -M amdgpu -e` compared against the console's routing.
+  - Fred then switches to tty2 and back.
+  - Recovery is Fault L's manual restart.
+  - Capture the kernel's error. Check how `src/main.c` sets the wlroots
+    log level and enable debug output so the atomic failure is logged.
+    Kernel `drm.debug` needs root, so it needs Fred's approval.
+  - Record the recipe under "Steps to reproduce" in B14.
+  - This recipe is the regression test for K4. Whether the stopgap
+    ships first is Open point 2.
+- **K1 libtam: read side, solver and request builder.**
+  - Write unit tests on synthetic topologies, including the exact B14
+    snapshot: kernel HDMI-A-1→108, DP-1→114, DP-2→120; cached
+    HDMI-A-1→114, DP-1→120, DP-2→108.
+  - The tests assert that the resume plan keeps the kernel's routing
+    (R1, R3). They assert that every modeset request names all three
+    connectors and turns off unused lit CRTCs and planes (R2). They
+    cover DP-MST connectors appearing and disappearing, and a connector
+    with no possible CRTC.
+  - Follow libtam's AGENTS.md, plans and version rules. Bump libtam
+    together with tam-pane.
+- **K2 libtam: apply side.**
+  - Build atomic apply, blobs, framebuffer import, flip events and
+    uevents.
+  - Test on `vkms`. Loading the module needs root, so it needs Fred's
+    approval. First check whether kernel 7.3's vkms configfs can build
+    several CRTCs and connectors. If it can, reproduce the B14 topology
+    there, including another master's routing. If it cannot, record
+    that, and prove apply on hardware only in K4.
+  - Never take DRM master on Fred's running desktop from a test.
+- **K3 tam-pane adapter behind `TAM_PANE_BACKEND=tam`.**
+  - Cover outputs, frames, presentation, gamma, DPMS (enabled=false),
+    mode set, and output management through
+    `wlr_backend_test`/`wlr_backend_commit`.
+  - Implement pause and resume to R5, R6 and R8.
+  - Write unit tests for the adapter's state machine against a fake
+    `tam_kms`.
+  - `make test` and the headless and visual suites stay green.
+- **K4 Hardware acceptance on bosgame (Fred runs it).**
+  - The K0 recipe ten times.
+  - S3 resume followed by a VT switch.
+  - Hotplug while on a text VT.
+  - Night light on during a VT switch.
+  - Idle DPMS off, then a VT switch.
+  - Unplug and replug a monitor.
+  - The Fault E and MSI workarounds still work.
+  - On Fred's word, the default becomes `tam`. Close B14 and Fault L
+    only after it holds across resumes over a fair window (Fault L's
+    "Done when").
+- **K5 Retire the wlroots DRM path.** Remove the `wlroots` option for
+  DRM sessions. wlroots stays linked for the renderer and protocols
+  until P6. Add hardware cursor planes here or later.
+
+## Acceptance
+
+- Rules R1 to R8 hold. Each has a test, or a K4 hardware check where a
+  test cannot reach it.
+- B14 cannot be reproduced by the K0 recipe or by a resume plus VT
+  switch on bosgame.
+- No "Failed to disable CRTC" lines, and no silent "cannot enable".
+
+## Dependencies
+
+- Adds libtam `tam_kms`.
+- Removes the use of wlroots' DRM backend (K5). libdrm stays for now if
+  framebuffer import needs it; dropping it is P6's goal, so prefer raw
+  ioctls in libtam.
+- Keep `arch/dependencies.md` in step.
+
+## Risks
+
+- **Presentation timing.** The flip timestamps and sequence must be
+  right, or clients' frame pacing drifts. Compare with the wlroots path
+  under `tam-pane`'s stall logging (0.4.15).
+- **Driver variety.** Only atomic drivers are supported. Fred's machines
+  are AMD; slowhp and toughbook still need checking before their
+  default changes.
+- **Pulling P6's backend forward** could fix an interface that the later
+  libtam session layer must change. Keep `tam_kms` fd-based and
+  session-agnostic.
+- **Reference code.** wlroots is MIT. Agents may read
+  `backend/drm/{drm,atomic,backend}.c` for behaviour. Adapted code
+  carries its notice and is recorded in `UPSTREAM.md`.
+
+## Open points (for Fred)
+
+1. **Order.** The proposal is that P8 runs as 0.5.x, before P6's input
+   step, with P6's later steps moving back by one minor version each.
+2. **Stopgap.** Should a small fix ship in today's wlroots-backed
+   tam-pane before P8? On resume it would enable all returning outputs
+   in one `wlr_backend_commit` (with `wlr_output_swapchain_manager`),
+   which makes the stale assignment consistent, plus a bounded retry.
+   It is low cost and buys time. It is not permanent.
+3. **Out of scope here.** B14's "blank after unlock" phase and the MSI
+   workaround's "ok but no modeset" lines are separate observations.
+   File them as separate bugs if they recur.
