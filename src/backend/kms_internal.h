@@ -55,6 +55,7 @@ struct tp_kms_output {
 	bool flip_pending;
 
 	struct wlr_drm_format_set primary_formats;
+	struct wl_event_source *modeset_frame_idle;
 	bool announced;
 };
 

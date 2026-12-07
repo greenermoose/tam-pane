@@ -381,6 +381,11 @@ int main(void) {
 	assert(req_has(&fk.last_commit_req, 139, P_CONN_CRTC, 114));
 	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 120));
 
+	/* Synchronous modeset schedules idle present+frame so frame_pending clears. */
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.present_count == 3 && h.last_presented == true);
+	assert(h.frame_count == 3);
+
 	/* Non-modeset per-output pageflip uses NONBLOCK|PAGE_FLIP_EVENT and delivers present+frame. */
 	struct wlr_output_state flip_st;
 	wlr_output_state_init(&flip_st);
@@ -396,8 +401,8 @@ int main(void) {
 		.tv_sec = 100, .tv_usec = 500000
 	};
 	tp_kms_backend_handle_flip(be, &ev);
-	assert(h.present_count == 1 && h.last_presented == true);
-	assert(h.frame_count == 1);
+	assert(h.present_count == 4 && h.last_presented == true);
+	assert(h.frame_count == 4);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;

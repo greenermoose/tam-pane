@@ -289,6 +289,10 @@ static void output_destroy(struct wlr_output *wlr_out) {
 	if (!out)
 		return;
 	struct tp_kms_backend *b = out->backend;
+	if (out->modeset_frame_idle) {
+		wl_event_source_remove(out->modeset_frame_idle);
+		out->modeset_frame_idle = NULL;
+	}
 	tp_kms_output_release_pending(out);
 	tp_kms_output_release_front(out);
 	if (out->mode_blob.owned && b->ops.blob_destroy) {

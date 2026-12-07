@@ -331,6 +331,37 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 	return ok;
 }
 
+static void on_modeset_frame_idle(void *data) {
+	struct tp_kms_output *out = data;
+	out->modeset_frame_idle = NULL;
+	struct tp_kms_backend *b = out->backend;
+	if (!b || b->destroying || !b->active || !out->desired_enabled)
+		return;
+
+	struct timespec now = {0};
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	int refresh_ns = 0;
+	if (out->wlr.refresh > 0)
+		refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
+	struct wlr_output_event_present pev = {
+		.commit_seq = out->wlr.commit_seq,
+		.presented = true,
+		.when = now,
+		.refresh = refresh_ns,
+		.flags = WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_COMPLETION |
+			WLR_OUTPUT_PRESENT_ZERO_COPY,
+	};
+	wlr_output_send_present(&out->wlr, &pev);
+	wlr_output_send_frame(&out->wlr);
+}
+
+static void schedule_modeset_frame(struct tp_kms_output *out) {
+	if (!out->modeset_frame_idle && out->backend && out->backend->loop) {
+		out->modeset_frame_idle = wl_event_loop_add_idle(
+			out->backend->loop, on_modeset_frame_idle, out);
+	}
+}
+
 bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	const struct wlr_backend_output_state *states, size_t states_len,
 	bool commit) {
@@ -592,7 +623,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->front_h = st->h;
 		}
 		o->flip_pending = false;
-		wlr_output_schedule_frame(&o->wlr);
+		schedule_modeset_frame(o);
 	}
 	return true;
 }
@@ -606,6 +637,10 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	b->snapshot_valid = false;
 	struct tp_kms_output *out;
 	wl_list_for_each(out, &b->outputs, link) {
+		if (out->modeset_frame_idle) {
+			wl_event_source_remove(out->modeset_frame_idle);
+			out->modeset_frame_idle = NULL;
+		}
 		if (out->flip_pending) {
 			struct wlr_output_event_present ev = {
 				.commit_seq = out->pending_commit_seq,
