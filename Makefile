@@ -57,6 +57,7 @@ PKG_LIBS := $(shell $(PKG_CONFIG) --libs $(PKGS))
 XKB_CFLAGS := $(shell $(PKG_CONFIG) --cflags xkbcommon)
 XKB_LIBS := $(shell $(PKG_CONFIG) --libs xkbcommon)
 LIBTAM := $(LIBTAM_PREFIX)/lib/libtam.a
+LIBTAM_KMS := $(LIBTAM_PREFIX)/lib/libtam-kms.a
 
 # Vendored Lua 5.5 core + safe standard libraries only (no io/os/package/debug).
 LUA_SRCS = third_party/lua/lapi.c third_party/lua/lauxlib.c \
@@ -89,7 +90,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/output_power.c \
 	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
-	src/input/keyboard.c src/input/pointer.c
+	src/input/keyboard.c src/input/pointer.c \
+	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c
 ifeq ($(XWAYLAND),1)
 WM_SRCS += src/xwayland.c
 endif
@@ -99,7 +101,7 @@ LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
-	build/tests/test_ipc build/tests/test_chord
+	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
@@ -170,8 +172,8 @@ build/tam-pane-output: src/tam-pane-output.c build/protocols/wlr-output-manageme
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
 
-build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM)
-	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(PKG_LIBS) -lm
+build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS)
+	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM) $(PKG_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o: VERSION
@@ -443,23 +445,31 @@ build/tests/test_visuals: tests/test_visuals.c $(CORE_OBJS) build/settings.o tes
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) build/settings.o -lm
 
+build/tests/test_kms_backend: tests/test_kms_backend.c \
+	build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
+	$(LIBTAM_KMS) $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
+		$(LIBTAM_KMS) $(LIBTAM) $(PKG_LIBS) -lm
+
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
 	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
 		$(CLIENT_PROTO_SRCS) $(CORE_OBJS) $(LUA_HOST_OBJS) \
 		$(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) $(LUA_OBJS) \
-		$(LIBTAM) $(PKG_LIBS) \
+		$(LIBTAM_KMS) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) \
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) \
 	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/xdg-shell-protocol.c \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
@@ -470,7 +480,7 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 		$(CORE_OBJS) $(LUA_HOST_OBJS) \
 		$(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) $(LUA_OBJS) \
-		$(LIBTAM) $(PKG_LIBS) \
+		$(LIBTAM_KMS) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/playpen/demo-locker: playpen/demo-locker.c \

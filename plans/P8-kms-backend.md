@@ -1,8 +1,9 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0–K2 done 2026-12-07; next: K3). Decided by Fred
-2026-12-07: P8 runs as `0.5.x` ahead of P6's input step, and goes
-straight to K1 with no wlroots stopgap.
+**Status:** in progress (K0–K3 done 2026-12-07; next: K4 hardware
+acceptance on bosgame). Decided by Fred 2026-12-07: P8 runs as `0.5.x`
+ahead of P6's input step, and goes straight to K1 with no wlroots
+stopgap.
 
 ## Goal
 
@@ -224,14 +225,21 @@ as the code.
     on `seat0` (wlroots automatically attaches to new DRM cards on
     `seat0`); live atomic apply will be proven on hardware in K4
     without racing the running desktop.
-- **K3 tam-pane adapter behind `TAM_PANE_BACKEND=tam`.**
-  - Cover outputs, frames, presentation, gamma, DPMS (enabled=false),
-    mode set, and output management through
-    `wlr_backend_test`/`wlr_backend_commit`.
-  - Implement pause and resume to R5, R6 and R8.
-  - Write unit tests for the adapter's state machine against a fake
-    `tam_kms`.
-  - `make test` and the headless and visual suites stay green.
+- **K3 tam-pane adapter behind `TAM_PANE_BACKEND=tam` — Done (2026-12-07, `tam-pane` `0.5.2`).**
+  - Added `include/tam-pane/backend.h` and modular `src/backend/`
+    (`kms_internal.h`, `kms_backend.c`, `kms_output.c`, `kms_state.c`)
+    implementing `wlr_backend_impl` and `wlr_output_impl` over
+    `libtam-kms.a` (`WLR_BUFFER_CAP_DMABUF`, software cursors, gamma LUT
+    translation via `wlr_color_transform_eval`, DPMS, modeset logging
+    `output <name>: modeset WxH@Hz`, R1–R8 state machine).
+  - Wired `TAM_PANE_BACKEND=wlroots|tam` in `src/server.c` (default
+    remains `wlroots`; single-GPU enforcement; nested/headless unchanged).
+  - Added `tests/test_kms_backend.c` testing the adapter state machine
+    against a fake `tam_kms` (startup, unsupported state rejection,
+    multi-output R2 commit + gamma LUT, flip present/frame, R5 pause
+    with zero commits, R6 resume restore, R8 queued hotplug, R4 fallback
+    ladder, DPMS off).
+  - `make test` (including headless and GLES2 visual suites) green.
 - **K4 Hardware acceptance on bosgame (Fred runs it).**
   - The K0 recipe ten times.
   - S3 resume followed by a VT switch.

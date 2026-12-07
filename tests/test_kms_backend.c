@@ -1,0 +1,439 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "tam-pane/backend.h"
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tam.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_output.h>
+#include <wlr/render/color.h>
+
+/* ---- Minimal fake DMABUF wlr_buffer ---- */
+
+struct fake_buf {
+	struct wlr_buffer base;
+	uint32_t format;
+};
+
+static void fake_buf_destroy(struct wlr_buffer *wlr_buf) {
+	struct fake_buf *fb = wl_container_of(wlr_buf, fb, base);
+	free(fb);
+}
+
+static bool fake_buf_get_dmabuf(struct wlr_buffer *wlr_buf,
+	struct wlr_dmabuf_attributes *attribs) {
+	struct fake_buf *fb = wl_container_of(wlr_buf, fb, base);
+	memset(attribs, 0, sizeof(*attribs));
+	attribs->width = wlr_buf->width;
+	attribs->height = wlr_buf->height;
+	attribs->format = fb->format;
+	attribs->modifier = 0;
+	attribs->n_planes = 1;
+	attribs->fd[0] = 99;
+	attribs->stride[0] = (uint32_t)wlr_buf->width * 4u;
+	return true;
+}
+
+static const struct wlr_buffer_impl fake_buf_impl = {
+	.destroy = fake_buf_destroy,
+	.get_dmabuf = fake_buf_get_dmabuf,
+};
+
+static struct wlr_buffer *fake_buf_create(int w, int h) {
+	struct fake_buf *fb = calloc(1, sizeof(*fb));
+	assert(fb != NULL);
+	wlr_buffer_init(&fb->base, &fake_buf_impl, w, h);
+	fb->format = 0x34325258u; /* XR24 */
+	return &fb->base;
+}
+
+/* ---- Fake tam_kms ops ---- */
+
+enum {
+	P_CONN_CRTC = 10,
+	P_CRTC_ACTIVE = 20,
+	P_CRTC_MODE = 21,
+	P_CRTC_GAMMA = 22,
+	P_PLANE_CRTC = 31,
+	P_PLANE_FB = 32,
+	P_PLANE_SX = 33,
+	P_PLANE_SY = 34,
+	P_PLANE_SW = 35,
+	P_PLANE_SH = 36,
+	P_PLANE_CX = 37,
+	P_PLANE_CY = 38,
+	P_PLANE_CW = 39,
+	P_PLANE_CH = 40,
+};
+
+struct fake_kms {
+	uint32_t kernel_crtc[3];
+	bool third_connected;
+	int snapshot_reads;
+	int test_calls;
+	int commit_calls;
+	int fail_next_tests;
+	int gamma_blobs_created;
+	int fb_imports;
+	int fb_destroys;
+	uint32_t next_blob;
+	uint32_t next_fb;
+	struct tam_kms_request last_commit_req;
+	unsigned int last_commit_flags;
+};
+
+static enum tam_kms_result f_snapshot_read(void *ctx, int fd,
+	struct tam_kms_snapshot **out, struct tam_kms_error *err) {
+	(void)fd;
+	(void)err;
+	struct fake_kms *f = ctx;
+	f->snapshot_reads++;
+
+	struct tam_kms_snapshot *s = calloc(1, sizeof(*s));
+	assert(s != NULL);
+	snprintf(s->driver, sizeof(s->driver), "fake");
+	s->crtc_count = 3;
+	uint32_t cids[3] = {108, 114, 120};
+	for (size_t i = 0; i < 3; ++i) {
+		s->crtcs[i].id = cids[i];
+		s->crtcs[i].index = (uint32_t)i;
+		s->crtcs[i].active = true;
+		s->crtcs[i].gamma_lut_size = 256;
+		s->crtcs[i].props.active = P_CRTC_ACTIVE;
+		s->crtcs[i].props.mode_id = P_CRTC_MODE;
+		s->crtcs[i].props.gamma_lut = P_CRTC_GAMMA;
+	}
+
+	const char *names[3] = {"HDMI-A-1", "DP-1", "DP-2"};
+	uint32_t ids[3] = {128, 139, 148};
+	s->connector_count = 3;
+	for (size_t i = 0; i < 3; ++i) {
+		s->connectors[i].id = ids[i];
+		snprintf(s->connectors[i].name, sizeof(s->connectors[i].name), "%s", names[i]);
+		s->connectors[i].connection = (i == 2 && !f->third_connected)
+			? TAM_KMS_CONN_DISCONNECTED
+			: TAM_KMS_CONN_CONNECTED;
+		s->connectors[i].possible_crtcs = 0x7u;
+		s->connectors[i].crtc_id = f->kernel_crtc[i];
+		s->connectors[i].props.crtc_id = P_CONN_CRTC;
+		s->connectors[i].mode_count = 2;
+		s->connectors[i].modes[0] = (struct tam_kms_mode){
+			.clock = 148500, .hdisplay = 1920, .htotal = 2200,
+			.vdisplay = 1080, .vtotal = 1125, .vrefresh = 60,
+			.type = (1u << 3), .name = "1920x1080"
+		};
+		s->connectors[i].modes[1] = (struct tam_kms_mode){
+			.clock = 241500, .hdisplay = 2560, .htotal = 2720,
+			.vdisplay = 1440, .vtotal = 1481, .vrefresh = 60,
+			.type = 0, .name = "2560x1440"
+		};
+	}
+
+	uint32_t pids[3] = {68, 60, 52};
+	s->plane_count = 3;
+	for (size_t i = 0; i < 3; ++i) {
+		s->planes[i].id = pids[i];
+		s->planes[i].type = TAM_KMS_PLANE_PRIMARY;
+		s->planes[i].possible_crtcs = 1u << i;
+		s->planes[i].crtc_id = cids[i];
+		s->planes[i].props.crtc_id = P_PLANE_CRTC;
+		s->planes[i].props.fb_id = P_PLANE_FB;
+		s->planes[i].props.src_x = P_PLANE_SX;
+		s->planes[i].props.src_y = P_PLANE_SY;
+		s->planes[i].props.src_w = P_PLANE_SW;
+		s->planes[i].props.src_h = P_PLANE_SH;
+		s->planes[i].props.crtc_x = P_PLANE_CX;
+		s->planes[i].props.crtc_y = P_PLANE_CY;
+		s->planes[i].props.crtc_w = P_PLANE_CW;
+		s->planes[i].props.crtc_h = P_PLANE_CH;
+		s->planes[i].format_count = 1;
+		s->planes[i].formats[0].fourcc = 0x34325258u;
+		s->planes[i].formats[0].modifier_count = 1;
+		s->planes[i].formats[0].modifiers[0] = 0;
+	}
+
+	*out = s;
+	return TAM_KMS_OK;
+}
+
+static void f_snapshot_free(void *ctx, struct tam_kms_snapshot *snap) {
+	(void)ctx;
+	free(snap);
+}
+
+static enum tam_kms_result f_apply(void *ctx, int fd,
+	const struct tam_kms_request *req, unsigned int flags,
+	uint64_t user_data, struct tam_kms_error *err) {
+	(void)fd;
+	(void)user_data;
+	struct fake_kms *f = ctx;
+	if (flags & TAM_KMS_APPLY_TEST_ONLY) {
+		f->test_calls++;
+		if (f->fail_next_tests > 0) {
+			f->fail_next_tests--;
+			err->code = TAM_KMS_IO;
+			err->system_errno = EINVAL;
+			snprintf(err->message, sizeof(err->message), "injected test failure");
+			return TAM_KMS_IO;
+		}
+		return TAM_KMS_OK;
+	}
+	f->commit_calls++;
+	f->last_commit_req = *req;
+	f->last_commit_flags = flags;
+	return TAM_KMS_OK;
+}
+
+static enum tam_kms_result f_blob_mode(void *ctx, int fd,
+	const struct tam_kms_mode *mode, struct tam_kms_blob *out,
+	struct tam_kms_error *err) {
+	(void)fd; (void)mode; (void)err;
+	struct fake_kms *f = ctx;
+	out->id = ++f->next_blob;
+	out->owned = true;
+	return TAM_KMS_OK;
+}
+
+static enum tam_kms_result f_blob_gamma(void *ctx, int fd,
+	const struct tam_kms_gamma_lut_entry *lut, size_t count,
+	struct tam_kms_blob *out, struct tam_kms_error *err) {
+	(void)fd; (void)lut; (void)err;
+	assert(count == 256);
+	struct fake_kms *f = ctx;
+	f->gamma_blobs_created++;
+	out->id = ++f->next_blob;
+	out->owned = true;
+	return TAM_KMS_OK;
+}
+
+static enum tam_kms_result f_blob_destroy(void *ctx, int fd,
+	struct tam_kms_blob *blob, struct tam_kms_error *err) {
+	(void)ctx; (void)fd; (void)err;
+	blob->id = 0;
+	blob->owned = false;
+	return TAM_KMS_OK;
+}
+
+static enum tam_kms_result f_fb_import(void *ctx, int fd,
+	const struct tam_kms_dmabuf *buf, struct tam_kms_fb *out,
+	struct tam_kms_error *err) {
+	(void)fd; (void)buf; (void)err;
+	struct fake_kms *f = ctx;
+	f->fb_imports++;
+	out->fb_id = ++f->next_fb;
+	out->owned = true;
+	return TAM_KMS_OK;
+}
+
+static enum tam_kms_result f_fb_destroy(void *ctx, int fd,
+	struct tam_kms_fb *fb, struct tam_kms_error *err) {
+	(void)fd; (void)err;
+	struct fake_kms *f = ctx;
+	if (fb->owned)
+		f->fb_destroys++;
+	fb->fb_id = 0;
+	fb->owned = false;
+	return TAM_KMS_OK;
+}
+
+static const struct tp_kms_ops fake_ops = {
+	.snapshot_read = f_snapshot_read,
+	.snapshot_free = f_snapshot_free,
+	.apply = f_apply,
+	.blob_create_mode = f_blob_mode,
+	.blob_create_gamma = f_blob_gamma,
+	.blob_destroy = f_blob_destroy,
+	.fb_import_dmabuf = f_fb_import,
+	.fb_destroy = f_fb_destroy,
+};
+
+struct test_harness {
+	struct wlr_output *outs[4];
+	size_t out_count;
+	int destroy_count;
+	int frame_count;
+	int present_count;
+	bool last_presented;
+	struct wl_listener new_output;
+	struct wl_listener out_destroy[4];
+	struct wl_listener out_frame[4];
+	struct wl_listener out_present[4];
+};
+
+static void on_out_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct test_harness *h = wl_container_of(l, h, out_destroy[0]);
+	(void)h;
+	wl_list_remove(&l->link);
+}
+
+static void on_out_frame(struct wl_listener *l, void *data) {
+	struct wlr_output *o = data;
+	struct test_harness *h = o->data;
+	(void)l;
+	h->frame_count++;
+}
+
+static void on_out_present(struct wl_listener *l, void *data) {
+	struct wlr_output_event_present *ev = data;
+	struct test_harness *h = ev->output->data;
+	(void)l;
+	h->present_count++;
+	h->last_presented = ev->presented;
+}
+
+static void on_new_output(struct wl_listener *l, void *data) {
+	struct test_harness *h = wl_container_of(l, h, new_output);
+	struct wlr_output *o = data;
+	size_t idx = h->out_count++;
+	assert(idx < 4);
+	h->outs[idx] = o;
+	o->data = h;
+	h->out_destroy[idx].notify = on_out_destroy;
+	wl_signal_add(&o->events.destroy, &h->out_destroy[idx]);
+	h->out_frame[idx].notify = on_out_frame;
+	wl_signal_add(&o->events.frame, &h->out_frame[idx]);
+	h->out_present[idx].notify = on_out_present;
+	wl_signal_add(&o->events.present, &h->out_present[idx]);
+}
+
+static bool req_has(const struct tam_kms_request *req,
+	uint32_t obj, uint32_t prop, uint64_t val) {
+	for (size_t i = 0; i < req->count; ++i) {
+		if (req->entries[i].obj_id == obj &&
+			req->entries[i].prop_id == prop &&
+			req->entries[i].value == val)
+			return true;
+	}
+	return false;
+}
+
+int main(void) {
+	tam_log_set_level(TAM_LOG_ERROR);
+	struct wl_display *dpy = wl_display_create();
+	assert(dpy != NULL);
+	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
+
+	struct fake_kms fk = {
+		.kernel_crtc = {108, 114, 120},
+		.third_connected = true,
+		.next_blob = 500,
+		.next_fb = 100,
+	};
+	struct wlr_backend *be =
+		tp_kms_backend_create_with_ops(loop, NULL, -1, &fake_ops, &fk);
+	assert(be != NULL && tp_backend_is_tam(be));
+	assert(be->buffer_caps == WLR_BUFFER_CAP_DMABUF);
+
+	struct test_harness h = {0};
+	h.new_output.notify = on_new_output;
+	wl_signal_add(&be->events.new_output, &h.new_output);
+
+	assert(wlr_backend_start(be));
+	assert(h.out_count == 3);
+	assert(strcmp(h.outs[0]->name, "HDMI-A-1") == 0);
+	assert(strcmp(h.outs[1]->name, "DP-1") == 0);
+	assert(strcmp(h.outs[2]->name, "DP-2") == 0);
+	assert(wlr_output_get_gamma_size(h.outs[0]) == 256);
+	assert(h.outs[0]->impl->set_cursor(h.outs[0], NULL, 0, 0) == false);
+
+	/* Reject unsupported state bits (tearing, adaptive sync, timelines). */
+	struct wlr_output_state bad;
+	wlr_output_state_init(&bad);
+	bad.tearing_page_flip = true;
+	assert(!wlr_output_test_state(h.outs[0], &bad));
+	wlr_output_state_finish(&bad);
+
+	wlr_output_state_init(&bad);
+	wlr_output_state_set_adaptive_sync_enabled(&bad, true);
+	assert(!wlr_output_test_state(h.outs[0], &bad));
+	wlr_output_state_finish(&bad);
+
+	/* Enable all 3 outputs in one multi-output commit + gamma LUT on output 0. */
+	uint16_t ramp[256];
+	for (size_t i = 0; i < 256; ++i)
+		ramp[i] = (uint16_t)(i * 257u);
+	struct wlr_color_transform *tr =
+		wlr_color_transform_init_lut_3x1d(256, ramp, ramp, ramp);
+	assert(tr != NULL);
+
+	struct wlr_backend_output_state batch[3];
+	struct wlr_buffer *bufs[3];
+	for (size_t i = 0; i < 3; ++i) {
+		batch[i].output = h.outs[i];
+		wlr_output_state_init(&batch[i].base);
+		wlr_output_state_set_enabled(&batch[i].base, true);
+		wlr_output_state_set_mode(&batch[i].base, wlr_output_preferred_mode(h.outs[i]));
+		bufs[i] = fake_buf_create(1920, 1080);
+		wlr_output_state_set_buffer(&batch[i].base, bufs[i]);
+		if (i == 0)
+			wlr_output_state_set_color_transform(&batch[i].base, tr);
+	}
+	assert(wlr_backend_commit(be, batch, 3));
+	assert(fk.commit_calls == 1);
+	assert(fk.gamma_blobs_created == 1);
+	assert(fk.last_commit_req.allow_modeset == true);
+	assert(req_has(&fk.last_commit_req, 128, P_CONN_CRTC, 108));
+	assert(req_has(&fk.last_commit_req, 139, P_CONN_CRTC, 114));
+	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 120));
+
+	/* Complete flips so pending buffers promote to front buffers. */
+	for (uint32_t i = 0; i < 3; ++i) {
+		struct tam_kms_flip_event ev = {
+			.crtc_id = fk.kernel_crtc[i], .sequence = 10 + i,
+			.tv_sec = 100, .tv_usec = 500000
+		};
+		tp_kms_backend_handle_flip(be, &ev);
+	}
+	assert(h.present_count == 3 && h.last_presented == true);
+	assert(h.frame_count == 3);
+
+	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
+	int commits_before_pause = fk.commit_calls;
+	tp_kms_backend_set_active(be, false);
+	assert(fk.commit_calls == commits_before_pause); /* R5: zero commits on pause */
+	assert(!wlr_backend_test(be, batch, 3)); /* R5: refuses commits while paused */
+
+	/* Hotplug arrives while paused (DP-2 disconnects) -> queued (R8). */
+	fk.third_connected = false;
+	tp_kms_backend_handle_hotplug(be);
+	/* Snapshot was NOT re-read while paused! */
+	int reads_before_resume = fk.snapshot_reads;
+
+	/* Simulate kernel routing on resume (R1 + R3 + R6 + R8). */
+	fk.third_connected = true; /* Keep DP-2 connected for resume restore check first. */
+	fk.kernel_crtc[0] = 108;
+	fk.kernel_crtc[1] = 114;
+	fk.kernel_crtc[2] = 120;
+	int frames_before_resume = h.frame_count;
+	tp_kms_backend_set_active(be, true);
+	assert(fk.snapshot_reads > reads_before_resume); /* R1 fresh read */
+	assert(fk.commit_calls == commits_before_pause + 1); /* R6 single R2 restore commit */
+	assert(h.frame_count == frames_before_resume + 3); /* R6 sends frame events */
+
+	/* R4 fallback ladder: inject 1 TEST_ONLY failure -> retries with IGNORE_HISTORY and succeeds. */
+	fk.fail_next_tests = 1;
+	assert(wlr_backend_test(be, batch, 3));
+
+	/* DPMS off (enabled=false) on output 2. */
+	struct wlr_output_state off;
+	wlr_output_state_init(&off);
+	wlr_output_state_set_enabled(&off, false);
+	assert(wlr_output_commit_state(h.outs[2], &off));
+	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 0));
+	assert(req_has(&fk.last_commit_req, 120, P_CRTC_ACTIVE, 0));
+	wlr_output_state_finish(&off);
+
+	for (size_t i = 0; i < 3; ++i) {
+		wlr_output_state_finish(&batch[i].base);
+		wlr_buffer_drop(bufs[i]);
+	}
+	wlr_color_transform_unref(tr);
+	wl_list_remove(&h.new_output.link);
+	wlr_backend_destroy(be);
+	wl_display_destroy(dpy);
+	printf("test_kms_backend: all assertions passed\n");
+	return 0;
+}

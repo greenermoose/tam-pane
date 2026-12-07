@@ -1,0 +1,742 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "kms_internal.h"
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tam.h>
+
+static uint16_t float_to_u16(float v) {
+	if (v <= 0.0f)
+		return 0;
+	if (v >= 1.0f)
+		return 65535u;
+	return (uint16_t)lroundf(v * 65535.0f);
+}
+
+static bool modes_equal(const struct tam_kms_mode *a,
+	const struct tam_kms_mode *b) {
+	return a->clock == b->clock && a->hdisplay == b->hdisplay &&
+		a->vdisplay == b->vdisplay && a->htotal == b->htotal &&
+		a->vtotal == b->vtotal && a->flags == b->flags;
+}
+
+static double mode_hz(const struct tam_kms_mode *m) {
+	if (m->htotal == 0 || m->vtotal == 0)
+		return (double)m->vrefresh;
+	double den = (double)m->htotal * (double)m->vtotal;
+	if (m->vscan > 1)
+		den *= (double)m->vscan;
+	return ((double)m->clock * 1000.0) / den;
+}
+
+static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
+	struct tam_kms_fb *out_fb, uint32_t *out_fourcc,
+	struct tam_kms_error *err) {
+	struct wlr_dmabuf_attributes attribs;
+	if (!wlr_buffer_get_dmabuf(buf, &attribs)) {
+		snprintf(err->message, sizeof(err->message),
+			"buffer does not expose DMABUF attributes");
+		err->code = TAM_KMS_UNSUPPORTED;
+		return false;
+	}
+	struct tam_kms_dmabuf db = {0};
+	db.width = (uint32_t)attribs.width;
+	db.height = (uint32_t)attribs.height;
+	db.fourcc = attribs.format;
+	db.has_modifier = (attribs.modifier != UINT64_C(0x00ffffffffffffff));
+	db.modifier = attribs.modifier;
+	db.num_planes = (size_t)attribs.n_planes;
+	for (size_t i = 0; i < 4; ++i)
+		db.fds[i] = -1;
+	for (size_t i = 0; i < db.num_planes && i < 4; ++i) {
+		db.fds[i] = attribs.fd[i];
+		db.strides[i] = attribs.stride[i];
+		db.offsets[i] = attribs.offset[i];
+	}
+	if (out_fourcc)
+		*out_fourcc = attribs.format;
+	return b->ops.fb_import_dmabuf(b->ops_ctx, b->drm_fd, &db, out_fb, err) ==
+		TAM_KMS_OK;
+}
+
+static bool create_gamma_blob_from_transform(struct tp_kms_backend *b,
+	struct wlr_color_transform *tr, size_t gamma_size,
+	struct tam_kms_blob *out_blob, struct tam_kms_error *err) {
+	*out_blob = (struct tam_kms_blob){0};
+	if (!tr)
+		return true; /* NULL transform clears GAMMA_LUT (blob_id = 0). */
+	if (gamma_size == 0) {
+		snprintf(err->message, sizeof(err->message), "CRTC has gamma_lut_size=0");
+		err->code = TAM_KMS_UNSUPPORTED;
+		return false;
+	}
+	struct tam_kms_gamma_lut_entry *lut = calloc(gamma_size, sizeof(*lut));
+	if (!lut) {
+		err->code = TAM_KMS_NOMEM;
+		err->system_errno = ENOMEM;
+		return false;
+	}
+	float denom = (gamma_size > 1) ? (float)(gamma_size - 1) : 1.0f;
+	for (size_t i = 0; i < gamma_size; ++i) {
+		float t = (float)i / denom;
+		float in[3] = {t, t, t};
+		float out[3] = {t, t, t};
+		wlr_color_transform_eval(tr, out, in);
+		lut[i].red = float_to_u16(out[0]);
+		lut[i].green = float_to_u16(out[1]);
+		lut[i].blue = float_to_u16(out[2]);
+	}
+	enum tam_kms_result rc =
+		b->ops.blob_create_gamma(b->ops_ctx, b->drm_fd, lut, gamma_size,
+			out_blob, err);
+	free(lut);
+	return rc == TAM_KMS_OK;
+}
+
+bool tp_kms_refresh_snapshot(struct tp_kms_backend *b) {
+	struct tam_kms_snapshot *fresh = NULL;
+	struct tam_kms_error err;
+	enum tam_kms_result rc =
+		b->ops.snapshot_read(b->ops_ctx, b->drm_fd, &fresh, &err);
+	if (rc != TAM_KMS_OK || !fresh) {
+		tam_log_warn("tam_kms: snapshot read failed: %s (errno=%d)",
+			err.message, err.system_errno);
+		return false;
+	}
+	if (b->snap)
+		b->ops.snapshot_free(b->ops_ctx, b->snap);
+	b->snap = fresh;
+	b->snapshot_valid = true;
+	return true;
+}
+
+void tp_kms_rescan_connectors(struct tp_kms_backend *b) {
+	if (!b->snapshot_valid && !tp_kms_refresh_snapshot(b))
+		return;
+
+	/* Destroy outputs whose connector disappeared or became disconnected. */
+	struct tp_kms_output *out, *tmp;
+	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
+		const struct tam_kms_connector *found = NULL;
+		for (size_t i = 0; i < b->snap->connector_count; ++i) {
+			if (b->snap->connectors[i].id == out->connector_id) {
+				found = &b->snap->connectors[i];
+				break;
+			}
+		}
+		if (!found || found->connection != TAM_KMS_CONN_CONNECTED) {
+			tam_log_info("tam_kms: connector %s (id=%u) disconnected",
+				out->name, out->connector_id);
+			wlr_output_destroy(&out->wlr);
+		} else {
+			tp_kms_output_update_from_snapshot(out, found);
+		}
+	}
+
+	/* Create and announce newly connected outputs. */
+	for (size_t i = 0; i < b->snap->connector_count; ++i) {
+		const struct tam_kms_connector *conn = &b->snap->connectors[i];
+		if (conn->connection != TAM_KMS_CONN_CONNECTED)
+			continue;
+		if (tp_kms_find_output(b, conn->id))
+			continue;
+		struct tp_kms_output *created = tp_kms_output_create(b, conn);
+		if (!created)
+			continue;
+		created->announced = true;
+		wl_signal_emit_mutable(&b->wlr.events.new_output, &created->wlr);
+	}
+}
+
+/* Per-output staged commit data for whole-device R2 commits. */
+struct staged_output {
+	struct tp_kms_output *out;
+	const struct wlr_output_state *req_state; /* NULL if unchanged in this call */
+	bool want_enabled;
+	bool mode_changed;
+	struct tam_kms_mode mode;
+	struct tam_kms_blob temp_mode_blob;
+	uint32_t mode_blob_id;
+
+	bool gamma_changed;
+	bool has_gamma;
+	struct tam_kms_blob temp_gamma_blob;
+	uint32_t gamma_blob_id;
+
+	bool has_new_buf;
+	struct tam_kms_fb temp_fb;
+	uint32_t fb_id;
+	uint32_t fourcc;
+	uint32_t w;
+	uint32_t h;
+};
+
+static void staged_cleanup_temps(struct tp_kms_backend *b,
+	struct staged_output *staged, size_t n) {
+	struct tam_kms_error err;
+	for (size_t i = 0; i < n; ++i) {
+		if (staged[i].temp_mode_blob.owned)
+			b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
+				&staged[i].temp_mode_blob, &err);
+		if (staged[i].temp_gamma_blob.owned)
+			b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
+				&staged[i].temp_gamma_blob, &err);
+		if (staged[i].temp_fb.owned)
+			b->ops.fb_destroy(b->ops_ctx, b->drm_fd,
+				&staged[i].temp_fb, &err);
+	}
+}
+
+static void log_r7_failure(const char *phase, const struct staged_output *st,
+	uint32_t crtc_id, uint32_t plane_id, const struct tam_kms_error *err) {
+	tam_log_warn("tam_kms: %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u mode=%ux%u@%.2fHz fmt=0x%08x",
+		phase, err->system_errno, err->message,
+		st ? st->out->name : "-", st ? st->out->connector_id : 0,
+		crtc_id, plane_id,
+		st ? st->mode.hdisplay : 0, st ? st->mode.vdisplay : 0,
+		st ? mode_hz(&st->mode) : 0.0,
+		st ? st->fourcc : 0);
+}
+
+static bool run_modeset_with_ladder(struct tp_kms_backend *b,
+	struct staged_output *staged, size_t n, bool commit,
+	struct tam_kms_routing *out_routing) {
+	struct tam_kms_desired_output desired[TAM_KMS_MAX_CONNECTORS];
+	size_t desired_idx[TAM_KMS_MAX_CONNECTORS];
+	size_t dcount = 0;
+
+	for (size_t i = 0; i < n; ++i) {
+		if (!staged[i].want_enabled)
+			continue;
+		desired[dcount].connector_id = staged[i].out->connector_id;
+		desired[dcount].prev_crtc_id = staged[i].out->crtc_id;
+		desired_idx[dcount] = i;
+		dcount++;
+	}
+
+	struct tam_kms_request *req = calloc(1, sizeof(*req));
+	if (!req)
+		return false;
+
+	bool ok = false;
+	struct tam_kms_error err = {0};
+	struct tam_kms_routing routing = {0};
+
+	/* R4 ladder: attempt 0 = normal R3 solve; attempt 1 = IGNORE_HISTORY;
+	 * attempt 2 = preferred modes + IGNORE_HISTORY. */
+	for (int attempt = 0; attempt < 3; ++attempt) {
+		unsigned int sflags = (attempt == 0) ? 0u : TAM_KMS_SOLVE_IGNORE_HISTORY;
+		if (attempt == 2) {
+			bool any_switched = false;
+			for (size_t k = 0; k < dcount; ++k) {
+				struct staged_output *st = &staged[desired_idx[k]];
+				struct wlr_output_mode *pref =
+					wlr_output_preferred_mode(&st->out->wlr);
+				if (!pref)
+					continue;
+				struct tp_kms_mode *km = wl_container_of(pref, km, wlr);
+				if (!modes_equal(&st->mode, &km->kms)) {
+					if (st->temp_mode_blob.owned)
+						b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
+							&st->temp_mode_blob, &err);
+					st->mode = km->kms;
+					st->mode_changed = true;
+					if (b->ops.blob_create_mode(b->ops_ctx, b->drm_fd,
+							&st->mode, &st->temp_mode_blob, &err) == TAM_KMS_OK) {
+						st->mode_blob_id = st->temp_mode_blob.id;
+						any_switched = true;
+					}
+				}
+			}
+			if (!any_switched)
+				break;
+		}
+
+		enum tam_kms_result src = tam_kms_solve_routing(
+			b->snap, desired, dcount, sflags, &routing, &err);
+		if (src != TAM_KMS_OK) {
+			log_r7_failure("solve_routing",
+				dcount > 0 ? &staged[desired_idx[0]] : NULL, 0, 0, &err);
+			continue;
+		}
+
+		struct tam_kms_output_config cfgs[TAM_KMS_MAX_CONNECTORS];
+		memset(cfgs, 0, sizeof(cfgs));
+		for (size_t k = 0; k < routing.count; ++k) {
+			struct staged_output *st = &staged[desired_idx[k]];
+			cfgs[k].connector_id = routing.routes[k].connector_id;
+			cfgs[k].crtc_id = routing.routes[k].crtc_id;
+			cfgs[k].primary_plane_id = routing.routes[k].primary_plane_id;
+			cfgs[k].mode_blob_id = st->mode_blob_id;
+			cfgs[k].fb_id = st->fb_id;
+			cfgs[k].src_w = st->w ? st->w : st->mode.hdisplay;
+			cfgs[k].src_h = st->h ? st->h : st->mode.vdisplay;
+			cfgs[k].crtc_w = st->mode.hdisplay;
+			cfgs[k].crtc_h = st->mode.vdisplay;
+			cfgs[k].has_gamma_lut = st->has_gamma || st->gamma_changed;
+			cfgs[k].gamma_lut_blob_id = st->has_gamma ? st->gamma_blob_id : 0;
+		}
+
+		enum tam_kms_result brc = tam_kms_build_modeset(
+			b->snap, cfgs, routing.count, req, &err);
+		if (brc != TAM_KMS_OK) {
+			log_r7_failure("build_modeset",
+				dcount > 0 ? &staged[desired_idx[0]] : NULL,
+				routing.count > 0 ? routing.routes[0].crtc_id : 0,
+				routing.count > 0 ? routing.routes[0].primary_plane_id : 0,
+				&err);
+			continue;
+		}
+
+		/* R4: Always run TEST_ONLY first. */
+		enum tam_kms_result trc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
+			TAM_KMS_APPLY_TEST_ONLY | TAM_KMS_APPLY_ALLOW_MODESET, 0, &err);
+		if (trc != TAM_KMS_OK) {
+			log_r7_failure("modeset TEST_ONLY",
+				dcount > 0 ? &staged[desired_idx[0]] : NULL,
+				routing.count > 0 ? routing.routes[0].crtc_id : 0,
+				routing.count > 0 ? routing.routes[0].primary_plane_id : 0,
+				&err);
+			continue;
+		}
+
+		if (!commit) {
+			ok = true;
+			break;
+		}
+
+		unsigned int cflags = TAM_KMS_APPLY_ALLOW_MODESET;
+		if (routing.count > 0)
+			cflags |= TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT;
+		enum tam_kms_result crc =
+			b->ops.apply(b->ops_ctx, b->drm_fd, req, cflags, 0, &err);
+		if (crc != TAM_KMS_OK) {
+			log_r7_failure("modeset commit",
+				dcount > 0 ? &staged[desired_idx[0]] : NULL,
+				routing.count > 0 ? routing.routes[0].crtc_id : 0,
+				routing.count > 0 ? routing.routes[0].primary_plane_id : 0,
+				&err);
+			continue;
+		}
+		ok = true;
+		break;
+	}
+
+	free(req);
+	if (ok && out_routing)
+		*out_routing = routing;
+	return ok;
+}
+
+bool tp_kms_test_or_commit(struct tp_kms_backend *b,
+	const struct wlr_backend_output_state *states, size_t states_len,
+	bool commit) {
+	if (!b || !b->active) {
+		/* R5: Never touch the device while paused. */
+		return false;
+	}
+	if (!b->snapshot_valid && !tp_kms_refresh_snapshot(b))
+		return false;
+
+	for (size_t i = 0; i < states_len; ++i) {
+		struct tp_kms_output *out = tp_kms_output_from_wlr(states[i].output);
+		if (!out || out->backend != b)
+			return false;
+		if (!tp_kms_output_validate_state(out, &states[i].base))
+			return false;
+	}
+
+	/* Check if this is a single-output non-modeset pageflip (R2 allows per-output). */
+	if (states_len == 1) {
+		struct tp_kms_output *out = tp_kms_output_from_wlr(states[0].output);
+		const struct wlr_output_state *st = &states[0].base;
+		bool enable_changing = (st->committed & WLR_OUTPUT_STATE_ENABLED) &&
+			(st->enabled != out->desired_enabled);
+		bool mode_changing = (st->committed & WLR_OUTPUT_STATE_MODE) != 0;
+		if (!enable_changing && !mode_changing && out->desired_enabled &&
+			out->crtc_id != 0 && out->primary_plane_id != 0) {
+			struct tam_kms_error err = {0};
+			struct tam_kms_fb new_fb = {0};
+			uint32_t fourcc = out->front_fourcc;
+			uint32_t w = out->front_w, h = out->front_h;
+			uint32_t fb_id = out->front_fb.fb_id;
+			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
+				if (!st->buffer || !import_wlr_buffer(b, st->buffer, &new_fb,
+						&fourcc, &err)) {
+					tam_log_warn("tam_kms: pageflip fb import failed on %s: %s",
+						out->name, err.message);
+					return false;
+				}
+				fb_id = new_fb.fb_id;
+				w = (uint32_t)st->buffer->width;
+				h = (uint32_t)st->buffer->height;
+			}
+			if (fb_id == 0) {
+				if (new_fb.owned)
+					b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &new_fb, &err);
+				return !commit; /* Allow buffer-less test before swapchain exists. */
+			}
+
+			struct tam_kms_blob new_gamma = {0};
+			bool gamma_changed = (st->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0;
+			if (gamma_changed) {
+				if (!create_gamma_blob_from_transform(b, st->color_transform,
+						out->gamma_size, &new_gamma, &err)) {
+					if (new_fb.owned)
+						b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &new_fb, &err);
+					return false;
+				}
+			}
+
+			struct tam_kms_output_config cfg = {
+				.connector_id = out->connector_id,
+				.crtc_id = out->crtc_id,
+				.primary_plane_id = out->primary_plane_id,
+				.fb_id = fb_id,
+				.src_w = w ? w : out->mode.hdisplay,
+				.src_h = h ? h : out->mode.vdisplay,
+				.crtc_w = out->mode.hdisplay,
+				.crtc_h = out->mode.vdisplay,
+				.has_gamma_lut = gamma_changed,
+				.gamma_lut_blob_id = gamma_changed ? new_gamma.id : 0,
+			};
+			struct tam_kms_request *req = calloc(1, sizeof(*req));
+			bool ok = req &&
+				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
+				b->ops.apply(b->ops_ctx, b->drm_fd, req,
+					TAM_KMS_APPLY_TEST_ONLY, 0, &err) == TAM_KMS_OK;
+			if (ok && commit) {
+				ok = b->ops.apply(b->ops_ctx, b->drm_fd, req,
+					TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT,
+					out->connector_id, &err) == TAM_KMS_OK;
+			}
+			free(req);
+			if (!ok) {
+				tam_log_warn("tam_kms: pageflip %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u fmt=0x%08x",
+					commit ? "commit" : "test", err.system_errno, err.message,
+					out->name, out->connector_id, out->crtc_id,
+					out->primary_plane_id, fourcc);
+				if (new_fb.owned)
+					b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &new_fb, &err);
+				if (new_gamma.owned)
+					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &new_gamma, &err);
+				return false;
+			}
+			if (!commit) {
+				if (new_fb.owned)
+					b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &new_fb, &err);
+				if (new_gamma.owned)
+					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &new_gamma, &err);
+				return true;
+			}
+			if (new_fb.owned) {
+				tp_kms_output_release_pending(out);
+				out->pending_fb = new_fb;
+				out->pending_buf = wlr_buffer_lock(st->buffer);
+				out->front_fourcc = fourcc;
+				out->front_w = w;
+				out->front_h = h;
+			}
+			if (gamma_changed) {
+				if (out->gamma_blob.owned)
+					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &out->gamma_blob, &err);
+				out->gamma_blob = new_gamma;
+				out->has_gamma = new_gamma.id != 0;
+			}
+			out->flip_pending = true;
+			out->pending_commit_seq = out->wlr.commit_seq + 1;
+			return true;
+		}
+	}
+
+	/* Whole-device R2 modeset across ALL outputs in backend. */
+	struct staged_output staged[TAM_KMS_MAX_CONNECTORS];
+	memset(staged, 0, sizeof(staged));
+	size_t n = 0;
+
+	struct tp_kms_output *out;
+	wl_list_for_each(out, &b->outputs, link) {
+		if (n >= TAM_KMS_MAX_CONNECTORS)
+			break;
+		struct staged_output *st = &staged[n++];
+		st->out = out;
+		for (size_t i = 0; i < states_len; ++i) {
+			if (states[i].output == &out->wlr) {
+				st->req_state = &states[i].base;
+				break;
+			}
+		}
+
+		st->want_enabled = out->desired_enabled;
+		if (st->req_state && (st->req_state->committed & WLR_OUTPUT_STATE_ENABLED))
+			st->want_enabled = st->req_state->enabled;
+
+		if (!st->want_enabled)
+			continue;
+
+		if (!tp_kms_output_resolve_mode(out, st->req_state, &st->mode)) {
+			staged_cleanup_temps(b, staged, n);
+			return false;
+		}
+		st->mode_changed = !out->has_mode || !modes_equal(&out->mode, &st->mode) ||
+			out->mode_blob.id == 0;
+		struct tam_kms_error err = {0};
+		if (st->mode_changed) {
+			if (b->ops.blob_create_mode(b->ops_ctx, b->drm_fd, &st->mode,
+					&st->temp_mode_blob, &err) != TAM_KMS_OK) {
+				staged_cleanup_temps(b, staged, n);
+				return false;
+			}
+			st->mode_blob_id = st->temp_mode_blob.id;
+		} else {
+			st->mode_blob_id = out->mode_blob.id;
+		}
+
+		st->has_gamma = out->has_gamma;
+		st->gamma_blob_id = out->gamma_blob.id;
+		if (st->req_state &&
+			(st->req_state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM)) {
+			st->gamma_changed = true;
+			if (!create_gamma_blob_from_transform(b, st->req_state->color_transform,
+					out->gamma_size, &st->temp_gamma_blob, &err)) {
+				staged_cleanup_temps(b, staged, n);
+				return false;
+			}
+			st->has_gamma = st->temp_gamma_blob.id != 0;
+			st->gamma_blob_id = st->temp_gamma_blob.id;
+		}
+
+		if (st->req_state && (st->req_state->committed & WLR_OUTPUT_STATE_BUFFER) &&
+			st->req_state->buffer) {
+			if (!import_wlr_buffer(b, st->req_state->buffer, &st->temp_fb,
+					&st->fourcc, &err)) {
+				staged_cleanup_temps(b, staged, n);
+				return false;
+			}
+			st->has_new_buf = true;
+			st->fb_id = st->temp_fb.fb_id;
+			st->w = (uint32_t)st->req_state->buffer->width;
+			st->h = (uint32_t)st->req_state->buffer->height;
+		} else if (out->front_fb.fb_id != 0) {
+			st->fb_id = out->front_fb.fb_id;
+			st->fourcc = out->front_fourcc;
+			st->w = out->front_w;
+			st->h = out->front_h;
+		} else if (!commit) {
+			/* wlroots tests mode/enable before allocating swapchain buffer. */
+			staged_cleanup_temps(b, staged, n);
+			return true;
+		} else {
+			staged_cleanup_temps(b, staged, n);
+			return false;
+		}
+	}
+
+	struct tam_kms_routing routing = {0};
+	bool ok = run_modeset_with_ladder(b, staged, n, commit, &routing);
+	if (!ok || !commit) {
+		staged_cleanup_temps(b, staged, n);
+		return ok;
+	}
+
+	/* Commit succeeded: promote staged resources to live output state. */
+	struct tam_kms_error err = {0};
+	for (size_t i = 0; i < n; ++i) {
+		struct staged_output *st = &staged[i];
+		struct tp_kms_output *o = st->out;
+		o->desired_enabled = st->want_enabled;
+		if (!st->want_enabled) {
+			o->crtc_id = 0;
+			o->primary_plane_id = 0;
+			tp_kms_output_release_pending(o);
+			continue;
+		}
+		for (size_t r = 0; r < routing.count; ++r) {
+			if (routing.routes[r].connector_id == o->connector_id) {
+				o->crtc_id = routing.routes[r].crtc_id;
+				o->crtc_index = routing.routes[r].crtc_index;
+				o->primary_plane_id = routing.routes[r].primary_plane_id;
+				break;
+			}
+		}
+		if (st->temp_mode_blob.owned) {
+			if (o->mode_blob.owned)
+				b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &o->mode_blob, &err);
+			o->mode_blob = st->temp_mode_blob;
+			st->temp_mode_blob.owned = false;
+			o->mode = st->mode;
+			o->has_mode = true;
+			/* Required by msi-mp161-resume-workaround (P8). */
+			tam_log_info("output %s: modeset %ux%u@%.2fHz",
+				o->name, o->mode.hdisplay, o->mode.vdisplay, mode_hz(&o->mode));
+		}
+		if (st->gamma_changed) {
+			if (o->gamma_blob.owned)
+				b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &o->gamma_blob, &err);
+			o->gamma_blob = st->temp_gamma_blob;
+			st->temp_gamma_blob.owned = false;
+			o->has_gamma = o->gamma_blob.id != 0;
+		}
+		if (st->has_new_buf) {
+			tp_kms_output_release_pending(o);
+			o->pending_fb = st->temp_fb;
+			st->temp_fb.owned = false;
+			o->pending_buf = wlr_buffer_lock(st->req_state->buffer);
+			o->front_fourcc = st->fourcc;
+			o->front_w = st->w;
+			o->front_h = st->h;
+		}
+		o->flip_pending = true;
+		o->pending_commit_seq = o->wlr.commit_seq + 1;
+	}
+	return true;
+}
+
+void tp_kms_on_pause(struct tp_kms_backend *b) {
+	if (!b || !b->active)
+		return;
+	b->active = false;
+	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
+	 * R6: Keep wlr_outputs alive across the pause. */
+	b->snapshot_valid = false;
+	struct tp_kms_output *out;
+	wl_list_for_each(out, &b->outputs, link) {
+		if (out->flip_pending) {
+			struct wlr_output_event_present ev = {
+				.commit_seq = out->pending_commit_seq,
+				.presented = false,
+			};
+			tp_kms_output_release_pending(out);
+			wlr_output_send_present(&out->wlr, &ev);
+		}
+	}
+}
+
+void tp_kms_on_resume(struct tp_kms_backend *b) {
+	if (!b || b->active)
+		return;
+	b->active = true;
+
+	/* R1: Discard cached routing and read kernel state fresh. */
+	b->snapshot_valid = false;
+	if (!tp_kms_refresh_snapshot(b)) {
+		tam_log_warn("tam_kms: resume failed to read fresh kernel snapshot");
+		return;
+	}
+
+	/* R6: Restore all previously enabled outputs in ONE whole-device R2 commit. */
+	struct staged_output staged[TAM_KMS_MAX_CONNECTORS];
+	memset(staged, 0, sizeof(staged));
+	size_t n = 0;
+
+	struct tp_kms_output *out;
+	wl_list_for_each(out, &b->outputs, link) {
+		if (n >= TAM_KMS_MAX_CONNECTORS)
+			break;
+		struct staged_output *st = &staged[n++];
+		st->out = out;
+		st->want_enabled = out->desired_enabled && out->has_mode &&
+			out->mode_blob.id != 0 && out->front_fb.fb_id != 0;
+		if (!st->want_enabled)
+			continue;
+		st->mode = out->mode;
+		st->mode_blob_id = out->mode_blob.id;
+		st->has_gamma = out->has_gamma;
+		st->gamma_blob_id = out->gamma_blob.id;
+		st->fb_id = out->front_fb.fb_id;
+		st->fourcc = out->front_fourcc;
+		st->w = out->front_w;
+		st->h = out->front_h;
+	}
+
+	struct tam_kms_routing routing = {0};
+	bool restored = run_modeset_with_ladder(b, staged, n, true, &routing);
+	if (restored) {
+		for (size_t i = 0; i < n; ++i) {
+			struct tp_kms_output *o = staged[i].out;
+			if (!staged[i].want_enabled)
+				continue;
+			for (size_t r = 0; r < routing.count; ++r) {
+				if (routing.routes[r].connector_id == o->connector_id) {
+					o->crtc_id = routing.routes[r].crtc_id;
+					o->crtc_index = routing.routes[r].crtc_index;
+					o->primary_plane_id = routing.routes[r].primary_plane_id;
+					break;
+				}
+			}
+			o->flip_pending = true;
+			o->pending_commit_seq = o->wlr.commit_seq;
+			wlr_output_send_frame(&o->wlr);
+		}
+	} else {
+		/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
+		 * can be re-announced cleanly on rescan. */
+		struct tp_kms_output *o, *tmp;
+		wl_list_for_each_safe(o, tmp, &b->outputs, link) {
+			if (o->desired_enabled) {
+				tam_log_warn("tam_kms: resume restore failed for %s; destroying output for re-announce",
+					o->name);
+				wlr_output_destroy(&o->wlr);
+			}
+		}
+		b->hotplug_pending = true;
+	}
+	staged_cleanup_temps(b, staged, n);
+
+	/* R8: Apply any hotplugs queued while paused AFTER resume restore. */
+	if (b->hotplug_pending) {
+		b->hotplug_pending = false;
+		tp_kms_refresh_snapshot(b);
+		tp_kms_rescan_connectors(b);
+	}
+}
+
+void tp_kms_on_hotplug(struct tp_kms_backend *b) {
+	if (!b)
+		return;
+	if (!b->active) {
+		/* R8: Queue hotplugs arriving while paused. */
+		b->hotplug_pending = true;
+		return;
+	}
+	if (tp_kms_refresh_snapshot(b))
+		tp_kms_rescan_connectors(b);
+}
+
+void tp_kms_on_flip(struct tp_kms_backend *b,
+	const struct tam_kms_flip_event *ev) {
+	if (!b || !ev)
+		return;
+	struct tp_kms_output *out = tp_kms_find_output_by_crtc(b, ev->crtc_id);
+	if (!out)
+		return;
+
+	/* Promote pending buffer/FB to front buffer/FB. */
+	if (out->pending_fb.owned || out->pending_buf) {
+		tp_kms_output_release_front(out);
+		out->front_fb = out->pending_fb;
+		out->front_buf = out->pending_buf;
+		out->pending_fb = (struct tam_kms_fb){0};
+		out->pending_buf = NULL;
+	}
+	out->flip_pending = false;
+
+	int refresh_ns = 0;
+	if (out->wlr.refresh > 0)
+		refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
+
+	struct wlr_output_event_present pev = {
+		.commit_seq = out->pending_commit_seq,
+		.presented = true,
+		.when = {.tv_sec = (time_t)ev->tv_sec, .tv_nsec = (long)ev->tv_usec * 1000L},
+		.seq = ev->sequence,
+		.refresh = refresh_ns,
+		.flags = WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_CLOCK |
+			WLR_OUTPUT_PRESENT_HW_COMPLETION | WLR_OUTPUT_PRESENT_ZERO_COPY,
+	};
+	wlr_output_send_present(&out->wlr, &pev);
+	if (b->active && out->desired_enabled)
+		wlr_output_send_frame(&out->wlr);
+}

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/server.h"
+#include "tam-pane/backend.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/chord_overlay.h"
 #include "tam-pane/client.h"
@@ -34,6 +35,8 @@
 #include <time.h>
 #include <tam.h>
 #include <wlr/backend.h>
+#include <wlr/backend/libinput.h>
+#include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
@@ -179,6 +182,68 @@ static bool server_focused_window(struct tp_lua_window_info *out,
 	return true;
 }
 
+static struct wlr_backend *create_backend(struct tp_server *s) {
+	const char *choice = getenv("TAM_PANE_BACKEND");
+	if (!choice || !*choice || strcmp(choice, "wlroots") == 0)
+		return wlr_backend_autocreate(s->loop, &s->session);
+
+	if (strcmp(choice, "tam") != 0) {
+		tam_log_error("unknown TAM_PANE_BACKEND='%s' (expected 'wlroots' or 'tam')",
+					  choice);
+		return NULL;
+	}
+
+	/* Nested and headless runs stay on wlroots backends (P8). */
+	if (getenv("WLR_BACKENDS") || getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
+		return wlr_backend_autocreate(s->loop, &s->session);
+
+	s->session = wlr_session_create(s->loop);
+	if (!s->session) {
+		tam_log_error("tam backend: cannot create session");
+		return NULL;
+	}
+	struct wlr_device *gpus[2] = {0};
+	ssize_t ngpus = wlr_session_find_gpus(s->session, 2, gpus);
+	if (ngpus <= 0) {
+		tam_log_error("tam backend: no DRM GPU found");
+		wlr_session_destroy(s->session);
+		s->session = NULL;
+		return NULL;
+	}
+	if (ngpus > 1) {
+		tam_log_error("tam backend: only one GPU is supported; refusing secondary GPU");
+		for (ssize_t i = 0; i < ngpus; ++i)
+			wlr_session_close_file(s->session, gpus[i]);
+		wlr_session_destroy(s->session);
+		s->session = NULL;
+		return NULL;
+	}
+
+	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
+	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, gpus[0]);
+	struct wlr_backend *libinput = wlr_libinput_backend_create(s->session);
+	if (!multi || !kms || !libinput ||
+		!wlr_multi_backend_add(multi, kms) ||
+		!wlr_multi_backend_add(multi, libinput)) {
+		tam_log_error("tam backend: cannot assemble KMS + libinput multi backend");
+		if (multi) {
+			wlr_backend_destroy(multi);
+		} else {
+			if (kms)
+				wlr_backend_destroy(kms);
+			else
+				wlr_session_close_file(s->session, gpus[0]);
+			if (libinput)
+				wlr_backend_destroy(libinput);
+		}
+		wlr_session_destroy(s->session);
+		s->session = NULL;
+		return NULL;
+	}
+	tam_log_info("backend: tam KMS + libinput");
+	return multi;
+}
+
 bool tp_server_init(struct tp_server *s) {
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
@@ -220,7 +285,7 @@ bool tp_server_init(struct tp_server *s) {
 	s->sigint = wl_event_loop_add_signal(s->loop, SIGINT, on_signal, s);
 	s->sighup = wl_event_loop_add_signal(s->loop, SIGHUP, on_signal, s);
 
-	s->backend = wlr_backend_autocreate(s->loop, &s->session);
+	s->backend = create_backend(s);
 	if (!s->backend) {
 		tam_log_error("cannot create a backend");
 		return false;

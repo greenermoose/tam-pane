@@ -1,0 +1,122 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef TAM_PANE_KMS_INTERNAL_H
+#define TAM_PANE_KMS_INTERNAL_H
+
+#include "tam-pane/backend.h"
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <tam_kms.h>
+#include <wayland-server-core.h>
+#include <wlr/backend/interface.h>
+#include <wlr/interfaces/wlr_output.h>
+#include <wlr/render/color.h>
+#include <wlr/render/drm_format_set.h>
+
+struct tp_kms_backend;
+
+struct tp_kms_mode {
+	struct wlr_output_mode wlr;
+	struct tam_kms_mode kms;
+};
+
+struct tp_kms_output {
+	struct wlr_output wlr;
+	struct tp_kms_backend *backend;
+	struct wl_list link; /* tp_kms_backend.outputs */
+
+	uint32_t connector_id;
+	char name[40];
+
+	/* Current routing assignment (0 if unassigned/disabled). */
+	uint32_t crtc_id;
+	uint32_t crtc_index;
+	uint32_t primary_plane_id;
+	size_t gamma_size;
+
+	/* Last committed state (retained across pause for R6 restore). */
+	bool desired_enabled;
+	bool has_mode;
+	struct tam_kms_mode mode;
+	struct tam_kms_blob mode_blob;
+
+	bool has_gamma;
+	struct tam_kms_blob gamma_blob;
+
+	struct wlr_buffer *front_buf;
+	struct tam_kms_fb front_fb;
+	uint32_t front_fourcc;
+	uint32_t front_w;
+	uint32_t front_h;
+
+	struct wlr_buffer *pending_buf;
+	struct tam_kms_fb pending_fb;
+	uint32_t pending_commit_seq;
+	bool flip_pending;
+
+	struct wlr_drm_format_set primary_formats;
+	bool announced;
+};
+
+struct tp_kms_backend {
+	struct wlr_backend wlr;
+	struct wl_event_loop *loop;
+	struct wlr_session *session;
+	struct wlr_device *dev; /* NULL in fake-ops tests */
+	int drm_fd;
+	int uevent_fd;
+
+	struct tp_kms_ops ops;
+	void *ops_ctx;
+
+	struct tam_kms_snapshot *snap;
+	bool started;
+	bool active;
+	bool snapshot_valid;
+	bool hotplug_pending; /* R8: queued while paused */
+	bool destroying;
+
+	struct wl_list outputs; /* tp_kms_output.link */
+
+	struct wl_event_source *drm_event;
+	struct wl_event_source *uevent_source;
+	struct wl_listener session_active;
+	struct wl_listener session_destroy;
+	struct wl_listener dev_remove;
+	struct wl_listener loop_destroy;
+};
+
+/* Production ops wrapping libtam-kms. */
+extern const struct tp_kms_ops tp_kms_prod_ops;
+
+/* Output helpers (kms_output.c). */
+extern const struct wlr_output_impl tp_kms_output_impl;
+struct tp_kms_output *tp_kms_output_from_wlr(struct wlr_output *wlr);
+struct tp_kms_output *tp_kms_find_output(struct tp_kms_backend *b,
+	uint32_t connector_id);
+struct tp_kms_output *tp_kms_find_output_by_crtc(struct tp_kms_backend *b,
+	uint32_t crtc_id);
+struct tp_kms_output *tp_kms_output_create(struct tp_kms_backend *b,
+	const struct tam_kms_connector *conn);
+void tp_kms_output_update_from_snapshot(struct tp_kms_output *out,
+	const struct tam_kms_connector *conn);
+bool tp_kms_output_validate_state(const struct tp_kms_output *out,
+	const struct wlr_output_state *state);
+bool tp_kms_output_resolve_mode(const struct tp_kms_output *out,
+	const struct wlr_output_state *state, struct tam_kms_mode *dst);
+void tp_kms_output_release_pending(struct tp_kms_output *out);
+void tp_kms_output_release_front(struct tp_kms_output *out);
+
+/* State machine helpers (kms_state.c). */
+bool tp_kms_refresh_snapshot(struct tp_kms_backend *b);
+void tp_kms_rescan_connectors(struct tp_kms_backend *b);
+bool tp_kms_test_or_commit(struct tp_kms_backend *b,
+	const struct wlr_backend_output_state *states, size_t states_len,
+	bool commit);
+void tp_kms_on_pause(struct tp_kms_backend *b);
+void tp_kms_on_resume(struct tp_kms_backend *b);
+void tp_kms_on_hotplug(struct tp_kms_backend *b);
+void tp_kms_on_flip(struct tp_kms_backend *b,
+	const struct tam_kms_flip_event *ev);
+
+#endif
