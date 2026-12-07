@@ -215,11 +215,11 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	}
 
 	const char *input_choice = getenv("TAM_PANE_INPUT");
-	bool use_tam_input = false;
+	bool use_tam_input = true;
 	if (input_choice && *input_choice) {
-		if (strcmp(input_choice, "tam") == 0) {
-			use_tam_input = true;
-		} else if (strcmp(input_choice, "wlr") != 0) {
+		if (strcmp(input_choice, "wlr") == 0) {
+			use_tam_input = false;
+		} else if (strcmp(input_choice, "tam") != 0) {
 			tam_log_error("unknown TAM_PANE_INPUT='%s' (expected 'wlr' or 'tam')",
 						  input_choice);
 			return NULL;
