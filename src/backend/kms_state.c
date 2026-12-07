@@ -307,9 +307,10 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 			break;
 		}
 
+		/* Modesets commit synchronously without NONBLOCK|PAGE_FLIP_EVENT:
+		 * Linux DRM rejects PAGE_FLIP_EVENT when an atomic commit also
+		 * disables unused CRTCs (ACTIVE=0 -> -EINVAL). */
 		unsigned int cflags = TAM_KMS_APPLY_ALLOW_MODESET;
-		if (routing.count > 0)
-			cflags |= TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT;
 		enum tam_kms_result crc =
 			b->ops.apply(b->ops_ctx, b->drm_fd, req, cflags, 0, &err);
 		if (crc != TAM_KMS_OK) {
@@ -580,16 +581,18 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->has_gamma = o->gamma_blob.id != 0;
 		}
 		if (st->has_new_buf) {
+			/* Synchronous modeset completed: promote straight to front buffer. */
 			tp_kms_output_release_pending(o);
-			o->pending_fb = st->temp_fb;
+			tp_kms_output_release_front(o);
+			o->front_fb = st->temp_fb;
 			st->temp_fb.owned = false;
-			o->pending_buf = wlr_buffer_lock(st->req_state->buffer);
+			o->front_buf = wlr_buffer_lock(st->req_state->buffer);
 			o->front_fourcc = st->fourcc;
 			o->front_w = st->w;
 			o->front_h = st->h;
 		}
-		o->flip_pending = true;
-		o->pending_commit_seq = o->wlr.commit_seq + 1;
+		o->flip_pending = false;
+		wlr_output_schedule_frame(&o->wlr);
 	}
 	return true;
 }
@@ -666,8 +669,7 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 					break;
 				}
 			}
-			o->flip_pending = true;
-			o->pending_commit_seq = o->wlr.commit_seq;
+			o->flip_pending = false;
 			wlr_output_send_frame(&o->wlr);
 		}
 	} else {

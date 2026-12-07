@@ -375,20 +375,29 @@ int main(void) {
 	assert(fk.commit_calls == 1);
 	assert(fk.gamma_blobs_created == 1);
 	assert(fk.last_commit_req.allow_modeset == true);
+	/* Modeset must be synchronous (no NONBLOCK|PAGE_FLIP_EVENT with disabled CRTCs). */
+	assert(fk.last_commit_flags == TAM_KMS_APPLY_ALLOW_MODESET);
 	assert(req_has(&fk.last_commit_req, 128, P_CONN_CRTC, 108));
 	assert(req_has(&fk.last_commit_req, 139, P_CONN_CRTC, 114));
 	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 120));
 
-	/* Complete flips so pending buffers promote to front buffers. */
-	for (uint32_t i = 0; i < 3; ++i) {
-		struct tam_kms_flip_event ev = {
-			.crtc_id = fk.kernel_crtc[i], .sequence = 10 + i,
-			.tv_sec = 100, .tv_usec = 500000
-		};
-		tp_kms_backend_handle_flip(be, &ev);
-	}
-	assert(h.present_count == 3 && h.last_presented == true);
-	assert(h.frame_count == 3);
+	/* Non-modeset per-output pageflip uses NONBLOCK|PAGE_FLIP_EVENT and delivers present+frame. */
+	struct wlr_output_state flip_st;
+	wlr_output_state_init(&flip_st);
+	wlr_output_state_set_buffer(&flip_st, bufs[0]);
+	assert(wlr_output_commit_state(h.outs[0], &flip_st));
+	wlr_output_state_finish(&flip_st);
+	assert(fk.last_commit_req.allow_modeset == false);
+	assert(fk.last_commit_flags ==
+		(TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT));
+
+	struct tam_kms_flip_event ev = {
+		.crtc_id = 108, .sequence = 10,
+		.tv_sec = 100, .tv_usec = 500000
+	};
+	tp_kms_backend_handle_flip(be, &ev);
+	assert(h.present_count == 1 && h.last_presented == true);
+	assert(h.frame_count == 1);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;
