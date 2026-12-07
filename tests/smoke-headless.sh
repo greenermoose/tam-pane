@@ -295,26 +295,14 @@ else
 	report bad "rc7a=$rc7a rc7b=$rc7b (expected non-zero and retirement/unknown TAM_PANE_INPUT diagnostic)"
 fi
 
-# 8. Opt-in compiled keymaps (TAM_PANE_KEYMAP=tam) and invalid TAM_PANE_KEYMAP rejection (P6 0.6.3).
-name=tam-keymap-optin
+# 8. Retired xkb rule compilation (TAM_PANE_KEYMAP=xkb) and invalid values are rejected (P6 0.6.5).
+name=retired-xkb-keymap-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
-mkdir -p "$dir/config/tam-pane"
-cat >"$dir/config/tam-pane/init.lua" <<'EOF'
-tp.config{ kb_layout = "us,de", kb_options = "compose:ralt" }
-EOF
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_KEYMAP=tam WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
-	"$bin" >"$dir/log1" 2>&1 &
-pid=$!
-wait_for 40 has_socket
-wsock=$(basename "$(ls "$dir"/wayland-* 2>/dev/null | head -n 1)")
-ipcsock="$dir/tam-pane/$wsock.sock"
-wait_for 40 test -S "$ipcsock"
-binds_out=$("$bin" msg -S "$ipcsock" binds 2>&1)
-kill -TERM "$pid" 2>/dev/null
-wait "$pid"
+	TAM_PANE_KEYMAP=xkb WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
 rc8a=$?
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
@@ -323,18 +311,17 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_
 rc8b=$?
 log=$(cat "$dir/log1" "$dir/log2")
 ok8=yes
-if [ "$rc8a" -ne 0 ] || ! grep -q 'TAM_PANE_KEYMAP=tam' "$dir/log1" ||
-	! printf '%s\n' "$binds_out" | grep -q 'key=Return'; then
+if [ "$rc8a" -eq 0 ] || ! grep -q 'TAM_PANE_KEYMAP=xkb was retired' "$dir/log1"; then
 	ok8=no
 fi
-if [ "$rc8b" -eq 0 ] || ! grep -q 'TAM_PANE_KEYMAP=bogus is unsupported' "$dir/log2"; then
+if [ "$rc8b" -eq 0 ] || ! grep -q "unknown TAM_PANE_KEYMAP='bogus'" "$dir/log2"; then
 	ok8=no
 fi
 rm -rf "$dir"
 if [ "$ok8" = yes ]; then
 	report ok
 else
-	report bad "rc8a=$rc8a rc8b=$rc8b (expected TAM_PANE_KEYMAP=tam startup+binds and bogus rejection)"
+	report bad "rc8a=$rc8a rc8b=$rc8b (expected non-zero and retirement/unknown TAM_PANE_KEYMAP diagnostic)"
 fi
 
 exit "$fail"

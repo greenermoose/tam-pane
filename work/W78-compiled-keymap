@@ -1,4 +1,4 @@
-W78 COMPILED KEYMAPS AND MODIFIER STATE (P6 SLICE 2, 0.6.3)
+W78 COMPILED KEYMAPS AND MODIFIER STATE (P6 SLICE 2, 0.6.3-0.6.5)
 
 Date: 2026-12-07
 AI harness: agy
@@ -40,6 +40,16 @@ DONE
     TAM_PANE_KEYMAP=tam.
   - Bumped VERSION to 0.6.3 and updated plans/P6-own-the-stack.md,
     ROADMAP.md, arch/dependencies.md, and work/WHATNOW.
+  - Verified live on bosgame (boot d881cd60-9245-4ff5-910c-e8ff8ea84dee,
+    16:20-16:23 EST, TAM_PANE_KEYMAP=tam). Flipped default to tam in
+    0.6.4 (005f5a3).
+  - Retired xkb_keymap_new_from_names in 0.6.5: rejected
+    TAM_PANE_KEYMAP=xkb, removed all compositor-side xkb_state_* /
+    xkb_keymap_* queries from keyboard.c and ipc.c, updated
+    smoke-headless.sh, and enforced zero xkb_keysym_* / xkb_state_* /
+    xkb_keymap_new_from_names symbols via nm -u build/tam-pane in
+    Makefile test. Cleaned up km-on.sh / km-off.sh and installed 0.6.5
+    plain binary to ~/.local/bin.
 
 FAILED
 
@@ -47,8 +57,6 @@ FAILED
 
 HANDOFF
 
-  - Ready for 0.6.4 hardware acceptance on bosgame with
-    TAM_PANE_KEYMAP=tam (typing, modifiers, Meta bindings, Caps Lock
-    chord, Right Alt Compose in Foot/Chromium/Cursor, VT switch), then
-    default flip to tam and 0.6.5 retirement of
-    xkb_keymap_new_from_names.
+  - P6 0.6.x (both slices: direct libinput + compiled keymaps) is
+    complete at 0.6.5. Next: P6 0.7.x (libtam-session.a, direct Mesa
+    GBM/EGL renderer & scene graph, and libtam-wire.a + XML scanner).

@@ -34,19 +34,10 @@ sanitized_mods(struct tp_server *s, struct wlr_keyboard *wlr) {
 }
 
 static const char *keyboard_layout_name(const struct tp_server *s,
-										struct wlr_keyboard *wlr,
 										uint32_t group) {
-	if (s && s->use_tam_keymap)
-		return tam_keymap_group_name(&s->tam_keymap, group);
-	if (!wlr || !wlr->keymap)
+	if (!s)
 		return "";
-	xkb_layout_index_t num = xkb_keymap_num_layouts(wlr->keymap);
-	if (num == 0)
-		return "";
-	if (group >= num)
-		group = 0;
-	const char *name = xkb_keymap_layout_get_name(wlr->keymap, group);
-	return name ? name : "";
+	return tam_keymap_group_name(&s->tam_keymap, group);
 }
 
 static const char *primary_keyboard_name(const struct tp_server *s) {
@@ -62,19 +53,16 @@ static void on_modifiers(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_server *s = wl_container_of(l, s, kb_group_modifiers);
 	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	if (s->use_tam_keymap) {
-		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
-								  wlr->modifiers.depressed,
-								  wlr->modifiers.latched, wlr->modifiers.locked,
-								  wlr->modifiers.group);
-	}
+	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
+							  wlr->modifiers.depressed, wlr->modifiers.latched,
+							  wlr->modifiers.locked, wlr->modifiers.group);
 	/* Key events already report activity. Modifier state can also be
 	 * updated by a keymap reload or a device change. */
 	if (wlr->modifiers.group != s->kb_last_layout_group) {
 		s->kb_last_layout_group = wlr->modifiers.group;
 		tp_events_emit_keyboard_layout(
 			s, primary_keyboard_name(s),
-			keyboard_layout_name(s, wlr, s->kb_last_layout_group),
+			keyboard_layout_name(s, s->kb_last_layout_group),
 			s->kb_last_layout_group);
 	}
 	if (tp_text_input_forward_modifiers(s, wlr))
@@ -173,23 +161,20 @@ static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
  * ordinary modifier, so "Meta+Shift+1" is written with "1" on any layout
  * rather than with whatever symbol Shift+1 makes.
  */
-static int level0_syms(const struct tp_server *s, struct wlr_keyboard *wlr,
-					   uint32_t keycode, const xkb_keysym_t **syms,
-					   tam_keysym_t *tam_out) {
-	if (s && s->use_tam_keymap) {
-		*tam_out = tam_keymap_key_sym_by_level(&s->tam_keymap, keycode,
-											   s->tam_kb_state.group, 0u);
-		if (*tam_out == TAM_KEYSYM_NO_SYMBOL) {
-			*syms = NULL;
-			return 0;
-		}
-		*syms = tam_out;
-		return 1;
+static int level0_syms(const struct tp_server *s, uint32_t keycode,
+					   const xkb_keysym_t **syms, tam_keysym_t *tam_out) {
+	if (!s) {
+		*syms = NULL;
+		return 0;
 	}
-	xkb_keycode_t code = keycode + 8; /* evdev to xkb */
-	xkb_layout_index_t layout =
-		xkb_state_key_get_layout(wlr->xkb_state, code);
-	return xkb_keymap_key_get_syms_by_level(wlr->keymap, code, layout, 0, syms);
+	*tam_out = tam_keymap_key_sym_by_level(&s->tam_keymap, keycode,
+										   s->tam_kb_state.group, 0u);
+	if (*tam_out == TAM_KEYSYM_NO_SYMBOL) {
+		*syms = NULL;
+		return 0;
+	}
+	*syms = tam_out;
+	return 1;
 }
 
 /*
@@ -201,27 +186,14 @@ static int level0_syms(const struct tp_server *s, struct wlr_keyboard *wlr,
  */
 static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 							   uint32_t keycode) {
-	const xkb_keysym_t *syms = NULL;
-	tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
-	int n = 0;
-	if (s->use_tam_keymap) {
-		tam_sym = tam_keymap_state_key_sym(&s->tam_kb_state, &s->tam_keymap,
-										   keycode);
-		if (tam_sym != TAM_KEYSYM_NO_SYMBOL) {
-			syms = &tam_sym;
-			n = 1;
-		}
-	} else {
-		n = xkb_state_key_get_syms(wlr->xkb_state, keycode + 8, &syms);
-	}
-	for (int i = 0; i < n; i++) {
-		if (syms[i] >= XKB_KEY_XF86Switch_VT_1 &&
-			syms[i] <= XKB_KEY_XF86Switch_VT_12) {
-			if (!s->change_vt)
-				return false; /* nested or headless: an ordinary key */
-			s->change_vt(s, syms[i] - XKB_KEY_XF86Switch_VT_1 + 1);
-			return true;
-		}
+	tam_keysym_t tam_sym =
+		tam_keymap_state_key_sym(&s->tam_kb_state, &s->tam_keymap, keycode);
+	if (tam_sym >= XKB_KEY_XF86Switch_VT_1 &&
+		tam_sym <= XKB_KEY_XF86Switch_VT_12) {
+		if (!s->change_vt)
+			return false; /* nested or headless: an ordinary key */
+		s->change_vt(s, tam_sym - XKB_KEY_XF86Switch_VT_1 + 1);
+		return true;
 	}
 
 	if (s->locked)
@@ -230,7 +202,8 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 	uint32_t mods = wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
 	if (mods != (TP_MOD_CTRL | TP_MOD_ALT | TP_MOD_SHIFT))
 		return false;
-	n = level0_syms(s, wlr, keycode, &syms, &tam_sym);
+	const xkb_keysym_t *syms = NULL;
+	int n = level0_syms(s, keycode, &syms, &tam_sym);
 	for (int i = 0; i < n; i++) {
 		if (syms[i] == XKB_KEY_BackSpace) {
 			tam_log_warn("emergency quit (Ctrl+Alt+Shift+Backspace)");
@@ -249,7 +222,7 @@ static size_t find_binding(struct tp_server *s, struct wlr_keyboard *wlr,
 	uint32_t xkb_code = keycode + 8;
 	const xkb_keysym_t *syms = NULL;
 	tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
-	int n = level0_syms(s, wlr, keycode, &syms, &tam_sym);
+	int n = level0_syms(s, keycode, &syms, &tam_sym);
 	if (n <= 0)
 		return tp_lua_find_key_binding(s->lua, mods, XKB_KEY_NoSymbol, xkb_code,
 									   released, s->locked);
@@ -302,7 +275,7 @@ static void on_key(struct wl_listener *l, void *data) {
 	if (!s->locked && s->chord.enabled) {
 		const xkb_keysym_t *syms = NULL;
 		tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
-		int n = level0_syms(s, wlr, ev->keycode, &syms, &tam_sym);
+		int n = level0_syms(s, ev->keycode, &syms, &tam_sym);
 		xkb_keysym_t raw_sym = (n > 0) ? syms[0] : XKB_KEY_NoSymbol;
 		xkb_keysym_t sym = (raw_sym != XKB_KEY_NoSymbol)
 							   ? tam_keysym_to_lower(raw_sym)
@@ -406,7 +379,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 		tp_input_update_caps(s);
 }
 
-static struct xkb_keymap *compile_keymap_tam(struct tp_server *s) {
+static struct xkb_keymap *compile_keymap(struct tp_server *s) {
 	const struct tp_settings *st = &s->settings;
 	struct tam_keymap_spec spec = {
 		.layouts = st->kb_layout[0] ? st->kb_layout : "us",
@@ -436,6 +409,9 @@ static struct xkb_keymap *compile_keymap_tam(struct tp_server *s) {
 		free(xkb_text);
 		return NULL;
 	}
+	/* Thin wlr_keyboard ABI bridge (retired when wlr_keyboard exits in 0.8.x):
+	 * no runtime /usr/share/X11/xkb rule parsing (xkb_keymap_new_from_names
+	 * retired in 0.6.5). */
 	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	if (!ctx) {
 		free(xkb_text);
@@ -450,44 +426,16 @@ static struct xkb_keymap *compile_keymap_tam(struct tp_server *s) {
 	return keymap;
 }
 
-static struct xkb_keymap *compile_keymap(struct tp_server *s) {
-	if (s->use_tam_keymap)
-		return compile_keymap_tam(s);
-	const struct tp_settings *st = &s->settings;
-	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	if (!ctx)
-		return NULL;
-	struct xkb_rule_names rules = {
-		.rules = st->kb_rules[0] ? st->kb_rules : NULL,
-		.model = st->kb_model[0] ? st->kb_model : NULL,
-		.layout = st->kb_layout[0] ? st->kb_layout : NULL,
-		.variant = st->kb_variant[0] ? st->kb_variant : NULL,
-		.options = st->kb_options[0] ? st->kb_options : NULL,
-	};
-	bool has_custom = rules.rules || rules.model || rules.layout ||
-					  rules.variant || rules.options;
-	struct xkb_keymap *keymap = xkb_keymap_new_from_names(
-		ctx, has_custom ? &rules : NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	if (!keymap && has_custom) {
-		tam_log_warn("xkb: invalid custom keymap rules; falling back to default");
-		keymap =
-			xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	}
-	xkb_context_unref(ctx);
-	return keymap;
-}
-
 bool tp_keyboards_init(struct tp_server *s) {
 	const char *km_env = getenv("TAM_PANE_KEYMAP");
-	if (!km_env || !*km_env || strcmp(km_env, "tam") == 0) {
-		s->use_tam_keymap = true;
-		tam_log_info("keymap: using libtam-keymap compiled keymaps "
-					 "(TAM_PANE_KEYMAP=tam)");
-	} else if (strcmp(km_env, "xkb") == 0) {
-		s->use_tam_keymap = false;
-	} else {
-		tam_log_error("TAM_PANE_KEYMAP=%s is unsupported; use 'tam' or 'xkb'",
-					  km_env);
+	if (km_env && *km_env && strcmp(km_env, "tam") != 0) {
+		if (strcmp(km_env, "xkb") == 0) {
+			tam_log_error("TAM_PANE_KEYMAP=xkb was retired in 0.6.5; "
+						  "tam-pane unconditionally uses libtam-keymap");
+		} else {
+			tam_log_error("unknown TAM_PANE_KEYMAP='%s' (only 'tam' is supported)",
+						  km_env);
+		}
 		return false;
 	}
 	tam_keymap_state_init(&s->tam_kb_state);
@@ -514,12 +462,9 @@ bool tp_keyboards_init(struct tp_server *s) {
 			wlr, wlr->modifiers.depressed, wlr->modifiers.latched,
 			wlr->modifiers.locked | WLR_MODIFIER_MOD2, wlr->modifiers.group);
 	}
-	if (s->use_tam_keymap) {
-		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
-								  wlr->modifiers.depressed,
-								  wlr->modifiers.latched, wlr->modifiers.locked,
-								  wlr->modifiers.group);
-	}
+	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
+							  wlr->modifiers.depressed, wlr->modifiers.latched,
+							  wlr->modifiers.locked, wlr->modifiers.group);
 	s->kb_group_modifiers.notify = on_modifiers;
 	wl_signal_add(&wlr->events.modifiers, &s->kb_group_modifiers);
 	s->kb_group_key.notify = on_key;
@@ -585,13 +530,11 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 			wlr_keyboard_set_keymap(group_kb, keymap);
 		wlr_keyboard_set_repeat_info(group_kb, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
-		if (s->use_tam_keymap) {
-			tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
-									  group_kb->modifiers.depressed,
-									  group_kb->modifiers.latched,
-									  group_kb->modifiers.locked,
-									  group_kb->modifiers.group);
-		}
+		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
+								  group_kb->modifiers.depressed,
+								  group_kb->modifiers.latched,
+								  group_kb->modifiers.locked,
+								  group_kb->modifiers.group);
 	}
 	struct tp_keyboard *k;
 	wl_list_for_each(k, &s->keyboards, link) {
@@ -608,33 +551,8 @@ bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
 	if (!s || !s->seat || !s->kb_group || sym == XKB_KEY_NoSymbol)
 		return false;
 	struct wlr_keyboard *target = &s->kb_group->keyboard;
-	uint32_t evdev_code = 0;
-	if (s->use_tam_keymap) {
-		evdev_code = tam_keymap_find_keycode(&s->tam_keymap,
-											 s->tam_kb_state.group, sym);
-	} else {
-		if (!target->keymap)
-			return false;
-		xkb_keysym_t want = tam_keysym_to_lower((tam_keysym_t)sym);
-		xkb_keycode_t min_kc = xkb_keymap_min_keycode(target->keymap);
-		xkb_keycode_t max_kc = xkb_keymap_max_keycode(target->keymap);
-		xkb_layout_index_t layout = target->modifiers.group;
-		if (layout >= xkb_keymap_num_layouts(target->keymap))
-			layout = 0;
-		for (xkb_keycode_t kc = min_kc; kc <= max_kc; kc++) {
-			const xkb_keysym_t *syms = NULL;
-			int n = xkb_keymap_key_get_syms_by_level(target->keymap, kc, layout,
-													 0, &syms);
-			for (int i = 0; i < n; i++) {
-				if (tam_keysym_to_lower(syms[i]) == want) {
-					evdev_code = (uint32_t)(kc - 8);
-					break;
-				}
-			}
-			if (evdev_code)
-				break;
-		}
-	}
+	uint32_t evdev_code =
+		tam_keymap_find_keycode(&s->tam_keymap, s->tam_kb_state.group, sym);
 	if (!evdev_code)
 		return false;
 	/* Explicit dispatch supplies the whole chord, even while its caller's
@@ -673,26 +591,17 @@ bool tp_keyboard_next_layout(struct tp_server *s, const char *name) {
 		return false;
 	}
 	struct wlr_keyboard *target = &s->kb_group->keyboard;
-	uint32_t num = 0;
-	if (s->use_tam_keymap) {
-		num = tam_keymap_num_groups(&s->tam_keymap);
-	} else {
-		if (!target->keymap)
-			return false;
-		num = xkb_keymap_num_layouts(target->keymap);
-	}
+	uint32_t num = tam_keymap_num_groups(&s->tam_keymap);
 	if (num == 0)
 		return false;
 	uint32_t next = (target->modifiers.group + 1) % num;
 	wlr_keyboard_notify_modifiers(target, target->modifiers.depressed,
 								  target->modifiers.latched,
 								  target->modifiers.locked, next);
-	if (s->use_tam_keymap) {
-		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
-								  target->modifiers.depressed,
-								  target->modifiers.latched,
-								  target->modifiers.locked, next);
-	}
+	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
+							  target->modifiers.depressed,
+							  target->modifiers.latched,
+							  target->modifiers.locked, next);
 	return true;
 }
 

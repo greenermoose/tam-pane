@@ -33,11 +33,11 @@ any dependency change.
   - **Why:** the Wayland wire protocol and the event loop.
   - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).
 - **xkbcommon**
-  - **Why:** `wlr_keyboard` ABI (`struct xkb_keymap *`) and fallback rule
-    compilation under `TAM_PANE_KEYMAP=xkb`. Pure modules (`lua_bindings`,
-    `chord`, `ipc`) and `TAM_PANE_KEYMAP=tam` use `libtam-keymap.a` with
-    zero `xkb_keysym_*` symbols (`0.6.3`).
-  - **Planned exit:** P6, 0.8.x (runtime `xkb_keymap_new_from_names` retires in 0.6.5; library unlinked when `wlr_keyboard` goes in 0.8.x).
+  - **Why:** thin `wlr_keyboard` ABI bridge (`xkb_keymap_new_from_string`
+    only; zero `xkb_keymap_new_from_names`, `xkb_state_*`, or
+    `xkb_keysym_*` symbols since `0.6.5`). All keymaps, keysym tables,
+    modifier state, and `XKB_V1` export run on `libtam-keymap.a`.
+  - **Planned exit:** P6, 0.8.x (unlinked completely when `wlr_keyboard` goes in 0.8.x).
 - **libGLESv2, libEGL (Mesa)** (direct since 0.4.0; `libgbm` joins directly in 0.7.x)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
     rounded corners, rounded borders, and drop shadows), and direct

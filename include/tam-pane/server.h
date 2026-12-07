@@ -236,7 +236,6 @@ struct tp_server {
 
 	struct wlr_seat *seat;
 	struct wlr_keyboard_group *kb_group;
-	bool use_tam_keymap;
 	struct tam_keymap tam_keymap;
 	struct tam_keymap_state tam_kb_state;
 	struct wl_listener kb_group_key;

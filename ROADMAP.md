@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.6.3` (branch `dev`)
+- **Current version:** `0.6.5` (branch `dev`)
 - **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.6.3`, Slice 2 opt-in) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.6.5`, `0.6.x` done) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
@@ -120,7 +120,8 @@ Fred decided these on 2026-11-17:
 | **0.6.1** | Hardware acceptance of `TAM_PANE_INPUT=tam` on bosgame (typing, modifiers, chords, mouse/wheel, VT switch; hotplug skipped) and default flip to `tam` | Done (2026-12-07) |
 | **0.6.2** | Retire `wlr_libinput_backend_create`, remove `<wlr/backend/libinput.h>`, and assert zero `wlr_libinput_*` symbols (`nm -u`) | Done (2026-12-07) |
 | **0.6.3** | `libtam-keymap.a` compiled keymaps, modifier state machine, and `XKB_V1` text export; pure modules decoupled from `xkbcommon` (zero `xkb_keysym_*` symbols); `TAM_PANE_KEYMAP=xkb\|tam` (default `xkb`) + `test_keymap_bridge` | Done (2026-12-07) |
-| **0.6.4–0.6.5** | Hardware acceptance of `TAM_PANE_KEYMAP=tam` on `bosgame`, default flip, and retirement of `xkb_keymap_new_from_names` | Planned |
+| **0.6.4** | Hardware acceptance of `TAM_PANE_KEYMAP=tam` on `bosgame` and default flip to `tam` | Done (2026-12-07) |
+| **0.6.5** | Retire `xkb_keymap_new_from_names` runtime rule parsing, reject `TAM_PANE_KEYMAP=xkb`, and assert zero `xkb_keysym_*`/`xkb_state_*`/`xkb_keymap_new_from_names` symbols (`nm -u`) | Done (2026-12-07) |
 | **0.7.x** | `libtam` device session (`libseat` exit), direct Mesa GBM/EGL renderer & scene graph, and `libtam-wire.a` + XML scanner | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 

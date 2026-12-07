@@ -43,7 +43,6 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
-#include <xkbcommon/xkbcommon.h>
 
 struct tp_ipc_client {
 	struct wl_list link;
@@ -450,7 +449,7 @@ static tam_str_t build_keyboards(const struct tp_server *s) {
 		uint32_t group = state_kb->modifiers.group;
 		const char *active_keymap = "";
 		tam_str_t layouts = tam_str_new("");
-		if (s->use_tam_keymap && tam_keymap_num_groups(&s->tam_keymap) > 0) {
+		if (tam_keymap_num_groups(&s->tam_keymap) > 0) {
 			uint32_t num = tam_keymap_num_groups(&s->tam_keymap);
 			if (group >= num)
 				group = 0;
@@ -460,23 +459,6 @@ static tam_str_t build_keyboards(const struct tp_server *s) {
 					layouts = tam_str_cat_len(layouts, ",", 1);
 				layouts = tam_str_cat(
 					layouts, tam_keymap_group_name(&s->tam_keymap, i));
-			}
-		} else if (state_kb->keymap) {
-			xkb_layout_index_t num = xkb_keymap_num_layouts(state_kb->keymap);
-			if (num > 0) {
-				if (group >= num)
-					group = 0;
-				const char *ln =
-					xkb_keymap_layout_get_name(state_kb->keymap, group);
-				if (ln)
-					active_keymap = ln;
-				for (xkb_layout_index_t i = 0; i < num; i++) {
-					if (i > 0)
-						layouts = tam_str_cat_len(layouts, ",", 1);
-					const char *item =
-						xkb_keymap_layout_get_name(state_kb->keymap, i);
-					layouts = tam_str_cat(layouts, item ? item : "");
-				}
 			}
 		}
 		bool is_main = (k->wlr == seat_kb) ||
