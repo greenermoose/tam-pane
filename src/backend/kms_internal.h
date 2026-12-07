@@ -62,8 +62,7 @@ struct tp_kms_output {
 struct tp_kms_backend {
 	struct wlr_backend wlr;
 	struct wl_event_loop *loop;
-	struct wlr_session *session;
-	struct wlr_device *dev; /* NULL in fake-ops tests */
+	struct tp_session *session;
 	int drm_fd;
 	int uevent_fd;
 
@@ -85,8 +84,6 @@ struct tp_kms_backend {
 	bool resume_pending;
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;
-	struct wl_listener dev_change;
-	struct wl_listener dev_remove;
 	struct wl_listener loop_destroy;
 };
 

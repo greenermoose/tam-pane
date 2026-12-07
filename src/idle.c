@@ -9,7 +9,7 @@
 #include "tam-pane/xwayland.h"
 #include <stdlib.h>
 #include <tam.h>
-#include <wlr/backend/session.h>
+#include "tam-pane/session.h"
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>

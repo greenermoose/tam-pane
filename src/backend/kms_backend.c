@@ -172,19 +172,6 @@ static void on_session_destroy(struct wl_listener *l, void *data) {
 	wlr_backend_destroy(&b->wlr);
 }
 
-static void on_dev_change(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_kms_backend *b = wl_container_of(l, b, dev_change);
-	tp_kms_on_hotplug(b);
-}
-
-static void on_dev_remove(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_kms_backend *b = wl_container_of(l, b, dev_remove);
-	tam_log_warn("tam_kms: primary GPU removed; shutting down backend");
-	wlr_backend_destroy(&b->wlr);
-}
-
 static void on_loop_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_kms_backend *b = wl_container_of(l, b, loop_destroy);
@@ -230,17 +217,15 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_list_remove(&b->session_active.link);
 	if (b->session_destroy.notify)
 		wl_list_remove(&b->session_destroy.link);
-	if (b->dev_change.notify)
-		wl_list_remove(&b->dev_change.link);
-	if (b->dev_remove.notify)
-		wl_list_remove(&b->dev_remove.link);
 	if (b->loop_destroy.notify)
 		wl_list_remove(&b->loop_destroy.link);
 
 	if (b->snap && b->ops.snapshot_free)
 		b->ops.snapshot_free(b->ops_ctx, b->snap);
-	if (b->session && b->dev)
-		wlr_session_close_file(b->session, b->dev);
+	if (b->session && b->drm_fd >= 0) {
+		tp_session_close_file(b->session, b->drm_fd);
+		b->drm_fd = -1;
+	}
 
 	free(b);
 }
@@ -271,7 +256,7 @@ static const struct wlr_backend_impl tp_kms_backend_impl = {
 };
 
 struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
-	struct wlr_session *session, int drm_fd,
+	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx) {
 	if (!loop || !ops || !ops->snapshot_read || !ops->apply)
 		return NULL;
@@ -318,20 +303,11 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 }
 
 struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
-	struct wlr_session *session, struct wlr_device *dev) {
-	if (!loop || !session || !dev || dev->fd < 0)
+	struct tp_session *session, int drm_fd) {
+	if (!loop || !session || drm_fd < 0)
 		return NULL;
-	struct wlr_backend *wlr = tp_kms_backend_create_with_ops(
-		loop, session, dev->fd, &tp_kms_prod_ops, NULL);
-	if (!wlr)
-		return NULL;
-	struct tp_kms_backend *b = backend_from_wlr(wlr);
-	b->dev = dev;
-	b->dev_change.notify = on_dev_change;
-	wl_signal_add(&dev->events.change, &b->dev_change);
-	b->dev_remove.notify = on_dev_remove;
-	wl_signal_add(&dev->events.remove, &b->dev_remove);
-	return wlr;
+	return tp_kms_backend_create_with_ops(
+		loop, session, drm_fd, &tp_kms_prod_ops, NULL);
 }
 
 void tp_kms_backend_set_active(struct wlr_backend *backend, bool active) {

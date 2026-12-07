@@ -324,4 +324,21 @@ else
 	report bad "rc8a=$rc8a rc8b=$rc8b (expected non-zero and retirement/unknown TAM_PANE_KEYMAP diagnostic)"
 fi
 
+# 9. Invalid TAM_PANE_SESSION values are rejected (P6 0.7.0).
+name=invalid-session-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_SESSION=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc9=$?
+log=$(cat "$dir/log1")
+rm -rf "$dir"
+if [ "$rc9" -ne 0 ] && printf '%s\n' "$log" | grep -q "unknown TAM_PANE_SESSION='bogus'"; then
+	report ok
+else
+	report bad "rc9=$rc9 (expected non-zero and unknown TAM_PANE_SESSION diagnostic)"
+fi
+
 exit "$fail"

@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.6.5` — `0.6.x` complete: Slice 1 direct `libinput` done with zero `wlr_libinput_*` symbols, Slice 2 compiled keymaps done with `xkb_keymap_new_from_names` retired and zero `xkb_keysym_*`/`xkb_state_*`/`xkb_keymap_new_from_names` symbols; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.0` — `0.6.x` complete; `0.7.0` device session `libtam-session.a` + `tp_session` adapter behind `TAM_PANE_SESSION=wlr|tam` done; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -110,9 +110,15 @@ input or wire modules:
   wire layer in `libtam`:
   - **Device session (`libtam-session.a`):** logind `TakeControl`,
     `TakeDevice`/`ReleaseDevice`, and `PauseDevice`/`ResumeDevice` over
-    `libtam-dbus.a`, plus VT switching, replacing `wlr_session` and
-    `libseat` while supplying fds to `libtam-kms.a` and `tam-pane`'s
-    direct `libinput` backend.
+    a self-contained libc-only D-Bus v1 wire client (Unix socket +
+    SASL `EXTERNAL` + `SCM_RIGHTS` fd passing; zero `libdbus-1`,
+    `libsystemd`, `libseat`, or `libudev` dependency), plus VT switching
+    (`Seat.SwitchTo`), replacing `wlr_session` and `libseat` while
+    supplying fds to `libtam-kms.a` and `tam-pane`'s direct `libinput`
+    backend.
+    - `0.7.0` (Done, 2026-12-07): added experimental `libtam-session.a` in `libtam` (`include/tam_session.h`, `src/tam_session_{dbus,logind,gpu}.c`, ASan/UBSan `test_session` over socketpair mock logind), isolated `wlr_session` behind `tp_session` (`include/tam-pane/session.h`, `src/backend/session.c`) with `TAM_PANE_SESSION=wlr|tam` (default `wlr`), added `test_session_adapter` and `smoke-headless.sh` validation, with zero new `NEEDED` libraries in `readelf -d build/tam-pane`.
+    - `0.7.1` (Planned): live hardware acceptance on `bosgame` with `TAM_PANE_SESSION=tam` (display, input, VT switch away/back, idle blank/wake, clean exit) and flip default to `tam`.
+    - `0.7.2` (Planned): retire `wlr_session` from DRM sessions, reject `TAM_PANE_SESSION=wlr`, and enforce zero `wlr_session_*` symbols via `nm -u build/tam-pane` in `Makefile` `test`.
   - **Allocator, renderer, and scene graph:** direct Mesa `libgbm` +
     `libEGL`/`libGLESv2` DMABUF swapchain allocation and texture import,
     `tam-pane`'s own surface/damage scene graph and XCursor loader, and

@@ -3,10 +3,24 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W78 (0.6.5)
+Updated: 2026-12-07, with W79 (0.7.0)
 
 
 STATE
+
+  0.7.0 on dev (W79, P6 0.7.x Slice 1 opt-in): added experimental
+  libc-only libtam-session.a in libtam (direct D-Bus v1 wire client over
+  /run/dbus/system_bus_socket with SASL EXTERNAL, SCM_RIGHTS fd passing,
+  logind TakeControl/TakeDevice/ReleaseDevice/PauseDevice/ResumeDevice/
+  Seat.SwitchTo, and /dev/dri/card* GPU discovery; ASan/UBSan
+  test_session passes with zero external library deps). Isolated
+  wlr_session behind tp_session (include/tam-pane/session.h,
+  src/backend/session.c) with TAM_PANE_SESSION=wlr|tam (default wlr),
+  updated server.c/idle.c/kms_backend.c/input_backend.c, added
+  test_session_adapter and smoke-headless.sh check, and verified zero
+  new NEEDED libs in readelf -d build/tam-pane. Next: 0.7.1 live
+  hardware acceptance on bosgame with TAM_PANE_SESSION=tam and default
+  flip, then 0.7.2 wlr_session retirement.
 
   0.6.5 on dev (W78, P6 0.6.x complete): retired xkb_keymap_new_from_names
   after live hardware acceptance on bosgame (boot d881cd60, 0.6.4 flipped

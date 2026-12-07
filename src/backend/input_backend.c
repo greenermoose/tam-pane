@@ -9,27 +9,26 @@
 #include <tam.h>
 #include <unistd.h>
 
-/* ---- Production ops over wlr_session + libinput ---- */
+/* ---- Production ops over tp_session + libinput ---- */
 
 static int prod_open_restricted(void *ctx, const char *path, int flags) {
 	(void)flags;
 	struct tp_input_backend *b = ctx;
 	if (!b || !b->session || !path)
 		return -EINVAL;
-	struct wlr_device *dev = wlr_session_open_file(b->session, path);
-	if (!dev)
+	int fd = tp_session_open_file(b->session, path);
+	if (fd < 0)
 		return errno ? -errno : -EACCES;
 	for (size_t i = 0; i < TP_INPUT_MAX_OPEN_FDS; ++i) {
 		if (!b->open_fds[i].used) {
 			b->open_fds[i].used = true;
-			b->open_fds[i].fd = dev->fd;
-			b->open_fds[i].wlr_dev = dev;
-			return dev->fd;
+			b->open_fds[i].fd = fd;
+			return fd;
 		}
 	}
 	tam_log_warn("tam input: open_fds table full (%d); closing '%s'",
 		TP_INPUT_MAX_OPEN_FDS, path);
-	wlr_session_close_file(b->session, dev);
+	tp_session_close_file(b->session, fd);
 	return -EMFILE;
 }
 
@@ -39,11 +38,9 @@ static void prod_close_restricted(void *ctx, int fd) {
 		return;
 	for (size_t i = 0; i < TP_INPUT_MAX_OPEN_FDS; ++i) {
 		if (b->open_fds[i].used && b->open_fds[i].fd == fd) {
-			struct wlr_device *dev = b->open_fds[i].wlr_dev;
 			b->open_fds[i].used = false;
 			b->open_fds[i].fd = -1;
-			b->open_fds[i].wlr_dev = NULL;
-			wlr_session_close_file(b->session, dev);
+			tp_session_close_file(b->session, fd);
 			return;
 		}
 	}
@@ -462,10 +459,9 @@ static void backend_destroy(struct wlr_backend *wlr) {
 
 	/* Defensive cleanup for any open_fds not closed by libinput_unref. */
 	for (size_t i = 0; i < TP_INPUT_MAX_OPEN_FDS; ++i) {
-		if (b->open_fds[i].used && b->session && b->open_fds[i].wlr_dev) {
-			wlr_session_close_file(b->session, b->open_fds[i].wlr_dev);
+		if (b->open_fds[i].used && b->session && b->open_fds[i].fd >= 0) {
+			tp_session_close_file(b->session, b->open_fds[i].fd);
 			b->open_fds[i].used = false;
-			b->open_fds[i].wlr_dev = NULL;
 			b->open_fds[i].fd = -1;
 		}
 	}
@@ -481,7 +477,7 @@ static const struct wlr_backend_impl tp_input_backend_impl = {
 /* ---- Constructors ---- */
 
 static struct wlr_backend *create_common(struct wl_event_loop *loop,
-	struct wlr_session *session, const struct tp_input_ops *ops,
+	struct tp_session *session, const struct tp_input_ops *ops,
 	void *ops_ctx, bool use_real_li) {
 	struct tp_input_backend *b = calloc(1, sizeof(*b));
 	if (!b)
@@ -517,14 +513,14 @@ static struct wlr_backend *create_common(struct wl_event_loop *loop,
 }
 
 struct wlr_backend *tp_input_backend_create(struct wl_event_loop *loop,
-	struct wlr_session *session) {
+	struct tp_session *session) {
 	if (!loop || !session)
 		return NULL;
 	return create_common(loop, session, NULL, NULL, true);
 }
 
 struct wlr_backend *tp_input_backend_create_with_ops(struct wl_event_loop *loop,
-	struct wlr_session *session, const struct tp_input_ops *ops, void *ops_ctx) {
+	struct tp_session *session, const struct tp_input_ops *ops, void *ops_ctx) {
 	if (!ops)
 		return NULL;
 	return create_common(loop, session, ops, ops_ctx, false);

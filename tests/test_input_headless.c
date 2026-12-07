@@ -22,7 +22,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <wlr/backend/headless.h>
-#include <wlr/backend/session.h>
+#include "tam-pane/session.h"
 #include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
 #include "tam-pane/shortcuts_inhibit.h"
@@ -6788,7 +6788,7 @@ int main(int argc, char **argv) {
 		CHECK(added && !added->enabled);
 		CHECK(tp_output_power_set(&server, m1->output, false));
 
-		struct wlr_session fake = {.active = true};
+		struct tp_session fake = {.active = true};
 		server.session = &fake;
 		CHECK(wl_event_source_timer_update(server.idle_suspend_timer, 1) == 0);
 		usleep(10000);

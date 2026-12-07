@@ -1,0 +1,42 @@
+W79-libtam-session (2026-12-07, tam-pane 0.7.0)
+
+P6 0.7.0: experimental libc-only `libtam-session.a` in `libtam` and
+`tp_session` adapter in `tam-pane` behind `TAM_PANE_SESSION=wlr|tam`
+(default `wlr`).
+
+What changed
+- `libtam`: added `include/tam_session.h`, `src/tam_session_internal.h`,
+  `src/tam_session_dbus.c` (pure OS-free D-Bus v1 binary wire codec),
+  `src/tam_session_logind.c` (SASL EXTERNAL + NEGOTIATE_UNIX_FD +
+  SCM_RIGHTS fd passing + logind session/VT state machine),
+  `src/tam_session_gpu.c` (`/dev/dri/card*` enumerator with `boot_vga`
+  sorting), `tests/test_session.c`, and `tam-session` /
+  `test-tam-session` / `install-tam-session` targets in `Makefile`.
+  Compiled with `-Wframe-larger-than=4096`, zero external library
+  dependencies (libc only).
+- `tam-pane`: added `include/tam-pane/session.h` and
+  `src/backend/session.c` isolating `wlr_session` behind `tp_session`
+  with `TAM_PANE_SESSION=wlr|tam` (default `wlr`), switched `server.c`,
+  `idle.c`, `kms_backend.c`, and `input_backend.c` onto `struct tp_session`,
+  added `tests/test_session_adapter.c` and invalid-env check in
+  `tests/smoke-headless.sh`, bumped `VERSION` to `0.7.0`, and updated
+  `plans/P6-own-the-stack.md`, `ROADMAP.md`, `arch/dependencies.md`,
+  and `work/WHATNOW`.
+
+Verification
+- `libtam`: `make tam-session test-tam-session` (ASan/UBSan passed),
+  zero external dbus/systemd/libseat/udev symbols in `nm -u`,
+  installed to `~/.local`.
+- `tam-pane`: full `make test` passed (all unit tests including
+  `test_session_adapter`, `test_kms_backend`, `test_input_backend`,
+  `smoke-headless.sh` with `--version` = `0.7.0`, `test_input_headless`,
+  `test_visuals_gles2`); `readelf -d build/tam-pane` has zero new
+  `NEEDED` libraries.
+
+Next
+- `0.7.1`: live hardware check on `bosgame` with `TAM_PANE_SESSION=tam`
+  (display, input, VT switch away/back, idle blank/wake, clean exit)
+  and flip default to `tam`.
+- `0.7.2`: retire `wlr_session` from DRM sessions, reject
+  `TAM_PANE_SESSION=wlr`, and assert zero `wlr_session_*` symbols via
+  `nm -u build/tam-pane`.

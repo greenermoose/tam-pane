@@ -2,13 +2,13 @@
 #ifndef TAM_PANE_BACKEND_H
 #define TAM_PANE_BACKEND_H
 
+#include "tam-pane/session.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <tam_kms.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
-#include <wlr/backend/session.h>
 #include <wlr/types/wlr_pointer.h>
 
 /* Injectable KMS operations for testing the adapter state machine against
@@ -45,13 +45,13 @@ struct tp_kms_ops {
 };
 
 /* Create the Tamlinux KMS output backend for a single DRM GPU opened via
- * wlr_session. Plugs into wlr_multi_backend alongside wlr_libinput_backend. */
+ * tp_session. Plugs into wlr_multi_backend alongside tp_input_backend. */
 struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
-	struct wlr_session *session, struct wlr_device *dev);
+	struct tp_session *session, int drm_fd);
 
 /* Test constructor: uses custom ops and optional fd (may be -1 for pure tests). */
 struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
-	struct wlr_session *session, int drm_fd,
+	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx);
 
 bool tp_backend_is_tam(const struct wlr_backend *backend);
@@ -88,13 +88,13 @@ struct tp_input_ops {
 	int (*dispatch)(void *ctx);
 };
 
-/* Create tam-pane's direct libinput backend backed by wlr_session. */
+/* Create tam-pane's direct libinput backend backed by tp_session. */
 struct wlr_backend *tp_input_backend_create(struct wl_event_loop *loop,
-	struct wlr_session *session);
+	struct tp_session *session);
 
 /* Test constructor using injectable ops (no hardware or session required). */
 struct wlr_backend *tp_input_backend_create_with_ops(struct wl_event_loop *loop,
-	struct wlr_session *session, const struct tp_input_ops *ops, void *ops_ctx);
+	struct tp_session *session, const struct tp_input_ops *ops, void *ops_ctx);
 
 bool tp_backend_is_tam_input(const struct wlr_backend *backend);
 

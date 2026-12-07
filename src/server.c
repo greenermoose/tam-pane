@@ -36,7 +36,7 @@
 #include <tam.h>
 #include <wlr/backend.h>
 #include <wlr/backend/multi.h>
-#include <wlr/backend/session.h>
+#include "tam-pane/session.h"
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -143,7 +143,7 @@ static void on_reload_idle(void *data) {
 }
 
 static bool session_change_vt(struct tp_server *s, unsigned int vt) {
-	return wlr_session_change_vt(s->session, vt);
+	return tp_session_change_vt(s->session, vt);
 }
 
 static void server_run_action(const struct tp_action *act, void *userdata) {
@@ -228,6 +228,9 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		}
 	}
 
+	if (!tp_session_env_valid(NULL))
+		return NULL;
+
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
 		tam_log_error("WLR_BACKENDS='%s' requests the retired wlroots DRM backend "
@@ -239,32 +242,23 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	/* Nested and headless runs stay on wlroots backends until P6. */
 	if ((wlr_backends && *wlr_backends) ||
 		getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
-		return wlr_backend_autocreate(s->loop, &s->session);
+		return wlr_backend_autocreate(s->loop, NULL);
 
-	s->session = wlr_session_create(s->loop);
+	s->session = tp_session_create(s->loop);
 	if (!s->session) {
 		tam_log_error("tam backend: cannot create session");
 		return NULL;
 	}
-	struct wlr_device *gpus[2] = {0};
-	ssize_t ngpus = wlr_session_find_gpus(s->session, 2, gpus);
-	if (ngpus <= 0) {
-		tam_log_error("tam backend: no DRM GPU found");
-		wlr_session_destroy(s->session);
-		s->session = NULL;
-		return NULL;
-	}
-	if (ngpus > 1) {
-		tam_log_error("tam backend: only one GPU is supported; refusing secondary GPU");
-		for (ssize_t i = 0; i < ngpus; ++i)
-			wlr_session_close_file(s->session, gpus[i]);
-		wlr_session_destroy(s->session);
+	int drm_fd = -1;
+	int ngpus = tp_session_find_gpu(s->session, &drm_fd);
+	if (ngpus <= 0 || drm_fd < 0) {
+		tp_session_destroy(s->session);
 		s->session = NULL;
 		return NULL;
 	}
 
 	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
-	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, gpus[0]);
+	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, drm_fd);
 	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
 	if (!multi || !kms || !input ||
 		!wlr_multi_backend_add(multi, kms) ||
@@ -276,15 +270,16 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 			if (kms)
 				wlr_backend_destroy(kms);
 			else
-				wlr_session_close_file(s->session, gpus[0]);
+				tp_session_close_file(s->session, drm_fd);
 			if (input)
 				wlr_backend_destroy(input);
 		}
-		wlr_session_destroy(s->session);
+		tp_session_destroy(s->session);
 		s->session = NULL;
 		return NULL;
 	}
-	tam_log_info("backend: tam KMS + tam libinput");
+	tam_log_info("backend: tam KMS + tam libinput (%s session)",
+		tp_session_is_tam(s->session) ? "tam" : "wlr");
 	return multi;
 }
 
@@ -647,6 +642,10 @@ void tp_server_finish(struct tp_server *s) {
 		wlr_allocator_destroy(s->allocator);
 	if (s->renderer)
 		wlr_renderer_destroy(s->renderer);
+	if (s->session) {
+		tp_session_destroy(s->session);
+		s->session = NULL;
+	}
 	tp_lua_destroy(s->lua);
 	s->lua = NULL;
 }

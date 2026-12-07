@@ -19,7 +19,6 @@ struct tp_input_backend;
 struct tp_input_open_fd {
 	bool used;
 	int fd;
-	struct wlr_device *wlr_dev;
 };
 
 struct tp_input_tracked_path {
@@ -42,7 +41,7 @@ struct tp_input_dev_slot {
 struct tp_input_backend {
 	struct wlr_backend wlr;
 	struct wl_event_loop *loop;
-	struct wlr_session *session;
+	struct tp_session *session;
 	struct tp_input_ops ops;
 	void *ops_ctx;
 	bool use_real_li;

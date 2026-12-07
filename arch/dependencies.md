@@ -13,13 +13,15 @@ any dependency change.
 - **libc, libm**
   - **Why:** standard C.
   - **Planned exit:** none; they are the goal.
-- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`)
+- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`, `$(LIBTAM_PREFIX)/lib/libtam-session.a`)
   - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, the KMS
     output backend (`tam_kms` via raw kernel ioctls; zero `libdrm` or
-    `libudev` runtime dependency, added in P8 `0.5.x`), and build-time
+    `libudev` runtime dependency, added in P8 `0.5.x`), build-time
     compiled keymaps, keysym tables, modifier state, and `XKB_V1` text
-    export (`libtam-keymap.a`, added in P6 `0.6.3`). More of it will be
-    used as it grows.
+    export (`libtam-keymap.a`, added in P6 `0.6.3`), and the libc-only
+    `systemd-logind` device-access session (`libtam-session.a`, added in
+    P6 `0.7.0`; zero `libdbus-1`/`libsystemd`/`libseat`/`libudev`
+    dependency). More of it will be used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
   - **Why:** session (`wlr_session`), nested/headless backends, renderer,

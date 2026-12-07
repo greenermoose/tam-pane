@@ -32,7 +32,7 @@ struct wlr_scene_output_layout;
 struct wlr_scene_tree;
 struct wlr_seat;
 struct wlr_security_context_manager_v1;
-struct wlr_session;
+struct tp_session;
 struct wlr_session_lock_manager_v1;
 struct wlr_session_lock_v1;
 struct wlr_foreign_toplevel_manager_v1;
@@ -118,7 +118,7 @@ struct tp_server {
 	struct wl_display *display;
 	struct wl_event_loop *loop;
 	struct wlr_backend *backend;
-	struct wlr_session *session;
+	struct tp_session *session;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_compositor *compositor;
