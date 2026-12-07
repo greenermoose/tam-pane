@@ -1,7 +1,6 @@
 # P8: Own the KMS output backend (fixes B14)
 
-**Status:** in progress (K0–K2 done 2026-12-07; optional `vkms` live check
-waits for Fred's root approval; next: K3). Decided by Fred
+**Status:** in progress (K0–K2 done 2026-12-07; next: K3). Decided by Fred
 2026-12-07: P8 runs as `0.5.x` ahead of P6's input step, and goes
 straight to K1 with no wlroots stopgap.
 
@@ -203,7 +202,7 @@ as the code.
     parsing, fake-ioctl snapshot reads, and per-output page flips.
   - `make kms test-kms test-display check-man`, `check-source.lua headers`,
     and `check-source.lua deps` all pass with zero warnings.
-- **K2 libtam: apply side — Done (2026-12-07, `libtam` `0.26.0`, `tam-pane` `0.5.1`; optional `vkms` live run awaits root approval).**
+- **K2 libtam: apply side — Done (2026-12-07, `libtam` `0.26.0`, `tam-pane` `0.5.1`).**
   - Added `src/tam_kms_apply.c` (grouped `DRM_IOCTL_MODE_ATOMIC` apply
     with `TEST_ONLY`/`NONBLOCK`/`PAGE_FLIP_EVENT`/`ALLOW_MODESET`,
     owned mode/gamma blob creation/destruction that never deletes
@@ -215,9 +214,16 @@ as the code.
   - `tests/test_kms.c` (7 suites under ASan+UBSan), `check-man`,
     `check-source.lua headers`, and `check-source.lua deps` all pass
     with zero warnings and zero `libdrm`/`libudev` runtime deps.
-  - Confirmed `modinfo vkms` on kernel `7.3.5-arch1-1.1` supports
-    `create_default_dev=0` (configfs multi-CRTC/connector topology).
-    Loading `vkms` requires root and waits for Fred's approval.
+  - Live `vkms` check on kernel `7.3.5-arch1-1.1`: configfs
+    (`create_default_dev=0`) built a 3-CRTC / 3-connector / 3-plane
+    topology on the `faux` bus (`possible_crtcs=0x7`). Against live
+    `vkms`, `tam_kms_snapshot_read`, `tam_kms_solve_routing`,
+    `tam_kms_blob_create_mode`, `tam_kms_fb_import_dmabuf`, and
+    `tam_kms_build_modeset` all succeeded. Taking DRM master on the
+    `vkms` card returned `EBUSY` while `tam-pane` (`wlroots`) was active
+    on `seat0` (wlroots automatically attaches to new DRM cards on
+    `seat0`); live atomic apply will be proven on hardware in K4
+    without racing the running desktop.
 - **K3 tam-pane adapter behind `TAM_PANE_BACKEND=tam`.**
   - Cover outputs, frames, presentation, gamma, DPMS (enabled=false),
     mode set, and output management through
