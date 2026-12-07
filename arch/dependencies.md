@@ -36,6 +36,12 @@ any dependency change.
     rounded corners, rounded borders, and drop shadows), and direct
     GBM/EGL compositing in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
+- **libinput** (direct since 0.6.0)
+  - **Why:** physical input hardware (`src/backend/input_*.c`), replacing
+    `wlr_libinput_backend` while preserving touchpad hysteresis, palm
+    rejection, disable-while-typing, tap-to-click, and device quirks.
+  - **Planned exit:** none; permanent dependency alongside Mesa (decided
+    by Fred 2026-12-07).
 
 ## Build-time only
 

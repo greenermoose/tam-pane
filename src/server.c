@@ -214,6 +214,18 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		}
 	}
 
+	const char *input_choice = getenv("TAM_PANE_INPUT");
+	bool use_tam_input = false;
+	if (input_choice && *input_choice) {
+		if (strcmp(input_choice, "tam") == 0) {
+			use_tam_input = true;
+		} else if (strcmp(input_choice, "wlr") != 0) {
+			tam_log_error("unknown TAM_PANE_INPUT='%s' (expected 'wlr' or 'tam')",
+						  input_choice);
+			return NULL;
+		}
+	}
+
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
 		tam_log_error("WLR_BACKENDS='%s' requests the retired wlroots DRM backend "
@@ -251,11 +263,13 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 
 	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
 	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, gpus[0]);
-	struct wlr_backend *libinput = wlr_libinput_backend_create(s->session);
-	if (!multi || !kms || !libinput ||
+	struct wlr_backend *input = use_tam_input
+		? tp_input_backend_create(s->loop, s->session)
+		: wlr_libinput_backend_create(s->session);
+	if (!multi || !kms || !input ||
 		!wlr_multi_backend_add(multi, kms) ||
-		!wlr_multi_backend_add(multi, libinput)) {
-		tam_log_error("tam backend: cannot assemble KMS + libinput multi backend");
+		!wlr_multi_backend_add(multi, input)) {
+		tam_log_error("tam backend: cannot assemble KMS + input multi backend");
 		if (multi) {
 			wlr_backend_destroy(multi);
 		} else {
@@ -263,14 +277,15 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 				wlr_backend_destroy(kms);
 			else
 				wlr_session_close_file(s->session, gpus[0]);
-			if (libinput)
-				wlr_backend_destroy(libinput);
+			if (input)
+				wlr_backend_destroy(input);
 		}
 		wlr_session_destroy(s->session);
 		s->session = NULL;
 		return NULL;
 	}
-	tam_log_info("backend: tam KMS + libinput");
+	tam_log_info("backend: tam KMS + %s",
+				 use_tam_input ? "tam libinput" : "wlr libinput");
 	return multi;
 }
 

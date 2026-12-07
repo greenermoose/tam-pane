@@ -20,7 +20,7 @@ LIBTAM_PREFIX ?= $(HOME)/.local
 XWAYLAND ?= 0
 
 PKG_CONFIG ?= pkg-config
-PKGS = wlroots-0.20 wayland-server wayland-client xkbcommon glesv2 egl pixman-1
+PKGS = wlroots-0.20 wayland-server wayland-client xkbcommon glesv2 egl pixman-1 libinput
 # Used only by the test client, never linked into the compositor.
 CLIENT_PKGS = wayland-client
 
@@ -91,7 +91,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
-	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c
+	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
+	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c
 ifeq ($(XWAYLAND),1)
 WM_SRCS += src/xwayland.c
 endif
@@ -101,7 +102,8 @@ LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
-	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend
+	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
+	build/tests/test_input_backend
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
@@ -452,6 +454,14 @@ build/tests/test_kms_backend: tests/test_kms_backend.c \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
 		$(LIBTAM_KMS) $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_input_backend: tests/test_input_backend.c \
+	build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
+	$(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)

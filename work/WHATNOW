@@ -3,10 +3,20 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W76
+Updated: 2026-12-07, with W77 (0.6.0)
 
 
 STATE
+
+  0.6.0 on dev (W77, P6 Slice 1 M1): added tam-pane's own direct libinput
+  backend (`src/backend/input_{internal.h,backend.c,device.c,uevent.c}`)
+  behind `TAM_PANE_INPUT=wlr|tam` (default `wlr`), linking `libinput`
+  directly via pkg-config with zero exported `lua_*` symbols (`nm -D`),
+  narrow `tp_input_ops` session/fd seam, `/dev/input/event*` scan +
+  kernel-only `NETLINK_KOBJECT_UEVENT` hotplug, idle-deferred VT resume,
+  touchpad tap/DWT config, `ev.update_state = true`, v120 scroll, combo
+  devices, and `tests/test_input_backend.c` (ASan+UBSan clean). Ready for
+  Fred's brief `0.6.1` hardware check on `bosgame` with `TAM_PANE_INPUT=tam`.
 
   W76 (plans/P6-own-the-stack.md): reviewed libtam-kms.a as the P6 model,
   recorded Fred's 2026-12-07 decision to keep libinput permanently
