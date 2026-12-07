@@ -397,8 +397,12 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
 				if (!st->buffer || !import_wlr_buffer(b, st->buffer, &new_fb,
 						&fourcc, &err)) {
-					tam_log_warn("tam_kms: pageflip fb import failed on %s: %s",
-						out->name, err.message);
+					/* During test(), wlroots direct-scanout probes SHM client
+					 * buffers expecting false; only warn on real commits or IO errors. */
+					if (commit || err.code != TAM_KMS_UNSUPPORTED) {
+						tam_log_warn("tam_kms: pageflip fb import failed on %s: %s",
+							out->name, err.message);
+					}
 					return false;
 				}
 				fb_id = new_fb.fb_id;

@@ -263,9 +263,16 @@ struct test_harness {
 };
 
 static void on_out_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct test_harness *h = wl_container_of(l, h, out_destroy[0]);
-	(void)h;
+	struct wlr_output *o = data;
+	struct test_harness *h = o->data;
+	for (size_t i = 0; i < h->out_count; ++i) {
+		if (h->outs[i] == o) {
+			wl_list_remove(&h->out_frame[i].link);
+			wl_list_remove(&h->out_present[i].link);
+			break;
+		}
+	}
+	h->destroy_count++;
 	wl_list_remove(&l->link);
 }
 
@@ -440,6 +447,11 @@ int main(void) {
 	assert(req_has(&fk.last_commit_req, 120, P_CRTC_ACTIVE, 0));
 	wlr_output_state_finish(&off);
 
+	/* Hotplug disconnect must emit wlr_output.events.destroy (no UAF). */
+	fk.third_connected = false;
+	tp_kms_backend_handle_hotplug(be);
+	assert(h.destroy_count == 1);
+
 	for (size_t i = 0; i < 3; ++i) {
 		wlr_output_state_finish(&batch[i].base);
 		wlr_buffer_drop(bufs[i]);
@@ -447,6 +459,7 @@ int main(void) {
 	wlr_color_transform_unref(tr);
 	wl_list_remove(&h.new_output.link);
 	wlr_backend_destroy(be);
+	assert(h.destroy_count == 3);
 	wl_display_destroy(dpy);
 	printf("test_kms_backend: all assertions passed\n");
 	return 0;

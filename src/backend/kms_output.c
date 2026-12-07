@@ -293,6 +293,11 @@ static void output_destroy(struct wlr_output *wlr_out) {
 		wl_event_source_remove(out->modeset_frame_idle);
 		out->modeset_frame_idle = NULL;
 	}
+	wl_list_remove(&out->link);
+	/* Emit events.destroy and clean up wlroots output state while name/modes
+	 * are still intact, before freeing the backend output struct. */
+	wlr_output_finish(&out->wlr);
+
 	tp_kms_output_release_pending(out);
 	tp_kms_output_release_front(out);
 	if (out->mode_blob.owned && b->ops.blob_destroy) {
@@ -305,7 +310,6 @@ static void output_destroy(struct wlr_output *wlr_out) {
 	}
 	wlr_drm_format_set_finish(&out->primary_formats);
 	clear_modes(out);
-	wl_list_remove(&out->link);
 	free(out);
 }
 
