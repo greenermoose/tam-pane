@@ -1,0 +1,54 @@
+W78 COMPILED KEYMAPS AND MODIFIER STATE (P6 SLICE 2, 0.6.3)
+
+Date: 2026-12-07
+AI harness: agy
+AI model: Gemini 4 Neon (Medium)
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane's plan P6."
+  Fred approved implementation_plan.md (libtam-keymap.a experimental
+  archive in libtam, 0.6.3 opt-in TAM_PANE_KEYMAP=xkb|tam, 7 tam-atom
+  layouts + common kb_options including compose:ralt).
+
+DONE
+
+  - Added experimental libtam-keymap.a in libtam:
+    include/tam_keymap.h, layouts/*.layout (us, uk, de, fr, us-intl,
+    dvorak, colemak), tools/gen-keymap.c, src/tam_keymap_internal.h,
+    src/tam_keymap_{syms,map,state,xkb}.c, tests/test_keymap.c, and
+    Makefile targets (keymap, test-keymap, install-keymap,
+    uninstall-keymap). Compiled with -Wframe-larger-than=4096 and zero
+    steady-state heap allocations; ASan/UBSan test_keymap passed.
+  - Decoupled tam-pane pure modules (src/lua_bindings.c, src/chord.c,
+    src/ipc.c) from libxkbcommon (test_lua, test_ipc, test_chord link
+    zero -lxkbcommon; Makefile test enforces zero xkb_keysym_* symbols
+    via nm -u build/tam-pane).
+  - Integrated libtam-keymap.a into src/input/keyboard.c and
+    include/tam-pane/server.h behind TAM_PANE_KEYMAP=xkb|tam (default
+    xkb in 0.6.3). Under TAM_PANE_KEYMAP=tam, tam-pane never calls
+    xkb_keymap_new_from_names(); it emits XKB_V1 text via
+    tam_keymap_to_xkb_v1() and passes it to xkb_keymap_new_from_string()
+    solely for wlr_keyboard_set_keymap().
+  - Added tests/test_keymap_bridge.c (132 checks, 0 failed) verifying
+    exact keysym agreement between libtam-keymap.a and real libxkbcommon
+    across all 7 layouts, compose:ralt, caps:escape, caps:swapescape,
+    ctrl:nocaps, us,de, and us,fr under Shift, CapsLock, AltGr, NumLock,
+    and Ctrl+Alt+F1..F12.
+  - Added smoke-headless.sh check #8 (tam-keymap-optin). Full make test
+    passed, and test_input_headless passed (1262 checks, 0 failed) under
+    TAM_PANE_KEYMAP=tam.
+  - Bumped VERSION to 0.6.3 and updated plans/P6-own-the-stack.md,
+    ROADMAP.md, arch/dependencies.md, and work/WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Ready for 0.6.4 hardware acceptance on bosgame with
+    TAM_PANE_KEYMAP=tam (typing, modifiers, Meta bindings, Caps Lock
+    chord, Right Alt Compose in Foot/Chromium/Cursor, VT switch), then
+    default flip to tam and 0.6.5 retirement of
+    xkb_keymap_new_from_names.

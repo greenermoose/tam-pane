@@ -16,6 +16,7 @@
 #include "tam-pane/workspace.h"
 #include <limits.h>
 #include <stdbool.h>
+#include <tam_keymap.h>
 #include <wayland-server-core.h>
 
 struct wlr_allocator;
@@ -235,6 +236,9 @@ struct tp_server {
 
 	struct wlr_seat *seat;
 	struct wlr_keyboard_group *kb_group;
+	bool use_tam_keymap;
+	struct tam_keymap tam_keymap;
+	struct tam_keymap_state tam_kb_state;
 	struct wl_listener kb_group_key;
 	struct wl_listener kb_group_modifiers;
 	/* Linux KEY_MAX fits in twelve 64-bit words. */

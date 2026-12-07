@@ -2,9 +2,10 @@
 /*
  * Lua key bindings, chord parser, and tp.dsp.* dispatcher values.
  *
- * Pure module (no wlroots): links only xkbcommon for keysym lookup and
- * canonicalization. Default bindings are loaded from an embedded Lua chunk
- * using the exact same tp.bind / tp.dsp.* API exposed to init.lua.
+ * Pure module (no wlroots, no libxkbcommon linkage): uses libtam-keymap.a
+ * for keysym lookup and canonicalization. Default bindings are loaded from
+ * an embedded Lua chunk using the exact same tp.bind / tp.dsp.* API exposed
+ * to init.lua.
  */
 #include "lua_internal.h"
 #include "tam-pane/gamma.h"
@@ -15,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <tam_keymap.h>
 
 #define TP_DSP_MT "tp.dispatcher"
 
@@ -128,12 +130,12 @@ static xkb_keysym_t parse_keysym(const char *tok, size_t len) {
 	memcpy(buf, tok, len);
 	buf[len] = '\0';
 
-	xkb_keysym_t sym = xkb_keysym_from_name(buf, XKB_KEYSYM_NO_FLAGS);
-	if (sym == XKB_KEY_NoSymbol)
-		sym = xkb_keysym_from_name(buf, XKB_KEYSYM_CASE_INSENSITIVE);
-	if (sym == XKB_KEY_NoSymbol)
-		return XKB_KEY_NoSymbol;
-	return xkb_keysym_to_lower(sym);
+	tam_keysym_t sym = tam_keysym_from_name(buf, false);
+	if (sym == TAM_KEYSYM_NO_SYMBOL)
+		sym = tam_keysym_from_name(buf, true);
+	if (sym == TAM_KEYSYM_NO_SYMBOL)
+		return TAM_KEYSYM_NO_SYMBOL;
+	return tam_keysym_to_lower(sym);
 }
 
 bool tp_binding_parse_chord(const char *str, struct tp_key_spec *out, char *err,
@@ -1177,7 +1179,7 @@ size_t tp_lua_find_key_binding(const struct tp_lua *lua, uint32_t mods,
 	if (!lua || !lua->L)
 		return SIZE_MAX;
 
-	xkb_keysym_t key = xkb_keysym_to_lower(sym);
+	tam_keysym_t key = tam_keysym_to_lower(sym);
 	for (size_t i = 0; i < lua->active_binds.len; i++) {
 		const struct tp_lua_binding *b = &lua->active_binds.items[i];
 		if (b->on_release != released || b->mods != mods)

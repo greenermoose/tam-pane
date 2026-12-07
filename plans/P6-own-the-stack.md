@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.6.2` — Slice 1 done: `wlr_libinput_backend_create` retired with zero `wlr_libinput_*` symbols; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.6.3` — Slice 1 done, Slice 2 opt-in landed: `libtam-keymap.a` compiled keymaps, modifier state machine, and `XKB_V1` text exporter integrated behind `TAM_PANE_KEYMAP=xkb|tam`, pure modules decoupled from `xkbcommon`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -95,6 +95,9 @@ input or wire modules:
      `struct xkb_keymap *` in its ABI. The compiled keymap generator
      must therefore also emit `XKB_V1` text for client `memfd` handoff,
      and `libxkbcommon` stays linked until `wlr_keyboard` is retired.
+     - `0.6.3` (Done, 2026-12-07): added experimental `libtam-keymap.a` in `libtam` (`include/tam_keymap.h`, 7 `.layout` tables, `tools/gen-keymap.c`, `src/tam_keymap_{syms,map,state,xkb}.c`, ASan/UBSan `test_keymap`), decoupled `tam-pane` pure modules (`lua_bindings.c`, `chord.c`, `ipc.c`) from `xkbcommon` with zero `xkb_keysym_*` symbols (`nm -u`), wired `TAM_PANE_KEYMAP=xkb|tam` (default `xkb`) in `src/input/keyboard.c`, and added `test_keymap_bridge` cross-checking all 7 layouts + options (`compose:ralt`, `caps:*`, `ctrl:nocaps`, multi-group) against real `libxkbcommon`.
+     - `0.6.4` (Next): hardware acceptance of `TAM_PANE_KEYMAP=tam` on `bosgame` (typing, modifiers, Meta bindings, Caps Lock chord, Right Alt Compose in Foot/Chromium/Cursor, VT switch) and default flip to `tam`.
+     - `0.6.5` (Planned): retire `xkb_keymap_new_from_names` runtime rule parsing (`TAM_PANE_KEYMAP=xkb` rejected, zero `xkb_keymap_new_from_names`/`xkb_state_*` symbols).
 
 - **0.7.x Session, GBM/EGL renderer, scene graph, and `libtam-wire.a`
   foundation.** Because every `wlr_*` object in `tam-pane` takes

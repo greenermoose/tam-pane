@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <tam.h>
+#include <tam_keymap.h>
 #include <unistd.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -406,7 +407,7 @@ static void on_each_bind(const struct tp_lua_bind_info *info, void *userdata) {
 	char key_name[64];
 	if (info->keycode > 0) {
 		snprintf(key_name, sizeof(key_name), "code:%u", info->keycode);
-	} else if (xkb_keysym_get_name(info->sym, key_name, sizeof(key_name)) < 0) {
+	} else if (tam_keysym_to_name(info->sym, key_name, sizeof(key_name)) < 0) {
 		snprintf(key_name, sizeof(key_name), "0x%x", (unsigned)info->sym);
 	}
 
@@ -449,7 +450,18 @@ static tam_str_t build_keyboards(const struct tp_server *s) {
 		uint32_t group = state_kb->modifiers.group;
 		const char *active_keymap = "";
 		tam_str_t layouts = tam_str_new("");
-		if (state_kb->keymap) {
+		if (s->use_tam_keymap && tam_keymap_num_groups(&s->tam_keymap) > 0) {
+			uint32_t num = tam_keymap_num_groups(&s->tam_keymap);
+			if (group >= num)
+				group = 0;
+			active_keymap = tam_keymap_group_name(&s->tam_keymap, group);
+			for (uint32_t i = 0; i < num; i++) {
+				if (i > 0)
+					layouts = tam_str_cat_len(layouts, ",", 1);
+				layouts = tam_str_cat(
+					layouts, tam_keymap_group_name(&s->tam_keymap, i));
+			}
+		} else if (state_kb->keymap) {
 			xkb_layout_index_t num = xkb_keymap_num_layouts(state_kb->keymap);
 			if (num > 0) {
 				if (group >= num)

@@ -3,10 +3,26 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W77 (0.6.2)
+Updated: 2026-12-07, with W78 (0.6.3)
 
 
 STATE
+
+  0.6.3 on dev (W78, P6 Slice 2 opt-in): added experimental
+  libtam-keymap.a in libtam (include/tam_keymap.h, 7 compiled .layout
+  tables from tam-atom, tools/gen-keymap.c, keysym table, XKB-compatible
+  modifier/latch/lock/group/LED state machine, XKB_V1 text exporter, and
+  ASan/UBSan test_keymap). Decoupled tam-pane pure modules
+  (lua_bindings.c, chord.c, ipc.c) from libxkbcommon with zero
+  xkb_keysym_* symbols enforced via nm -u in Makefile test. Wired
+  TAM_PANE_KEYMAP=xkb|tam (default xkb) in src/input/keyboard.c and
+  added tests/test_keymap_bridge.c (132 checks, 0 failed) cross-checking
+  all 7 layouts, compose:ralt, caps:*, ctrl:nocaps, and multi-group
+  XKB_V1 output against real libxkbcommon. Full make test passed, and
+  test_input_headless passed (1262 checks, 0 failed) under
+  TAM_PANE_KEYMAP=tam. Next: hardware proof on bosgame with
+  TAM_PANE_KEYMAP=tam (0.6.4 default flip, 0.6.5 retire
+  xkb_keymap_new_from_names).
 
   0.6.2 on dev (W77, P6 Slice 1 complete): retired
   wlr_libinput_backend_create and removed <wlr/backend/libinput.h>. DRM

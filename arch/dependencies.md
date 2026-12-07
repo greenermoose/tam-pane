@@ -13,10 +13,12 @@ any dependency change.
 - **libc, libm**
   - **Why:** standard C.
   - **Planned exit:** none; they are the goal.
-- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`)
-  - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, and the KMS
+- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`)
+  - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, the KMS
     output backend (`tam_kms` via raw kernel ioctls; zero `libdrm` or
-    `libudev` runtime dependency, added in P8 `0.5.x`). More of it will be
+    `libudev` runtime dependency, added in P8 `0.5.x`), and build-time
+    compiled keymaps, keysym tables, modifier state, and `XKB_V1` text
+    export (`libtam-keymap.a`, added in P6 `0.6.3`). More of it will be
     used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
@@ -31,8 +33,11 @@ any dependency change.
   - **Why:** the Wayland wire protocol and the event loop.
   - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).
 - **xkbcommon**
-  - **Why:** keymaps and key symbols.
-  - **Planned exit:** P6, 0.8.x (`libtam` compiled keymaps with `XKB_V1` text export in 0.6.x; unlinked when `wlr_keyboard` goes in 0.8.x).
+  - **Why:** `wlr_keyboard` ABI (`struct xkb_keymap *`) and fallback rule
+    compilation under `TAM_PANE_KEYMAP=xkb`. Pure modules (`lua_bindings`,
+    `chord`, `ipc`) and `TAM_PANE_KEYMAP=tam` use `libtam-keymap.a` with
+    zero `xkb_keysym_*` symbols (`0.6.3`).
+  - **Planned exit:** P6, 0.8.x (runtime `xkb_keymap_new_from_names` retires in 0.6.5; library unlinked when `wlr_keyboard` goes in 0.8.x).
 - **libGLESv2, libEGL (Mesa)** (direct since 0.4.0; `libgbm` joins directly in 0.7.x)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
     rounded corners, rounded borders, and drop shadows), and direct

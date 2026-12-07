@@ -6,16 +6,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <tam_keymap.h>
 
 static xkb_keysym_t resolve_key_name(const char *name, xkb_keysym_t fallback) {
 	if (!name || !*name)
 		return fallback;
 	if (strcmp(name, "none") == 0 || strcmp(name, "off") == 0)
 		return XKB_KEY_NoSymbol;
-	xkb_keysym_t sym = xkb_keysym_from_name(name, XKB_KEYSYM_NO_FLAGS);
-	if (sym == XKB_KEY_NoSymbol)
-		sym = xkb_keysym_from_name(name, XKB_KEYSYM_CASE_INSENSITIVE);
-	return sym != XKB_KEY_NoSymbol ? sym : fallback;
+	tam_keysym_t sym = tam_keysym_from_name(name, false);
+	if (sym == TAM_KEYSYM_NO_SYMBOL)
+		sym = tam_keysym_from_name(name, true);
+	return sym != TAM_KEYSYM_NO_SYMBOL ? sym : fallback;
 }
 
 static uint32_t keysym_to_mod(xkb_keysym_t sym) {
@@ -153,7 +154,7 @@ void tp_chord_format(uint32_t mods, xkb_keysym_t sym, char *buf,
 
 	if (sym != XKB_KEY_NoSymbol) {
 		char kname[64];
-		if (xkb_keysym_get_name(sym, kname, sizeof(kname)) < 0)
+		if (tam_keysym_to_name(sym, kname, sizeof(kname)) < 0)
 			snprintf(kname, sizeof(kname), "0x%x", (unsigned)sym);
 		snprintf(buf + pos, buf_size - pos, "%s", kname);
 	}
