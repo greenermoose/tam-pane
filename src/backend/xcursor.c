@@ -3,9 +3,9 @@
  * path since the wlr_xcursor_manager retirement).
  *
  * Parses Xcursor image files with libc only and uploads the pixels
- * through the compositor allocator into the still-shared wlr_cursor,
- * replacing the wlr_xcursor_manager lookup while wlr_cursor remains.
+ * through the compositor allocator into tp_cursor (P6 0.7.16).
  */
+#include "tam-pane/cursor.h"
 #include "tam-pane/xcursor.h"
 #include <drm/drm_fourcc.h>
 #include <limits.h>
@@ -18,7 +18,6 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_cursor.h>
 
 /* Xcursor file format (Xcursor(3)): little-endian CARD32 fields. */
 #define TP_XCUR_MAGIC 0x72756358u /* "Xcur" */
@@ -541,10 +540,10 @@ int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale) {
 	return (int32_t)v;
 }
 
-/* ---- Upload onto wlr_cursor via the compositor allocator ---- */
+/* ---- Upload onto tp_cursor via the compositor allocator ---- */
 
 static int upload_image(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const struct tp_xcursor_image *img,
+	struct tp_cursor *cursor, const struct tp_xcursor_image *img,
 	float scale) {
 	if (!alloc || !cursor || !img || !img->pixels || img->width == 0 ||
 		img->height == 0)
@@ -581,11 +580,11 @@ static int upload_image(struct wlr_allocator *alloc,
 	for (uint32_t y = 0; y < img->height; y++)
 		memcpy(dst + (size_t)y * stride, src + (size_t)y * row, row);
 	wlr_buffer_end_data_ptr_access(buf);
-	/* One buffer for all outputs at the maximum output scale; wlroots
-	 * downscales it on lower-scale outputs. The hotspot is logical,
-	 * so it is divided back down by the same scale. */
+	/* One buffer for all outputs at the maximum output scale; the
+	 * cursor downscales it on lower-scale outputs. The hotspot is
+	 * logical, so it is divided back down by the same scale. */
 	float s = tp_xcursor_clamp_scale(scale);
-	wlr_cursor_set_buffer(cursor, buf,
+	tp_cursor_set_buffer(cursor, buf,
 		tp_xcursor_hotspot_logical(img->xhot, s),
 		tp_xcursor_hotspot_logical(img->yhot, s), s);
 	wlr_buffer_drop(buf); /* the cursor holds its own lock */
@@ -593,7 +592,7 @@ static int upload_image(struct wlr_allocator *alloc,
 }
 
 int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale, const struct tp_xcursor_ops *ops,
 	void *ops_ctx) {
 	if (!alloc || !cursor)
@@ -618,21 +617,21 @@ int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
 }
 
 int tp_xcursor_set_named_with_scale(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale) {
 	return tp_xcursor_set_named_with_scale_ops(alloc, cursor, theme,
 		size, name, scale, NULL, NULL);
 }
 
 int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx) {
 	return tp_xcursor_set_named_with_scale_ops(alloc, cursor, theme,
 		size, name, 1.0f, ops, ops_ctx);
 }
 
 int tp_xcursor_set_named(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name) {
 	return tp_xcursor_set_named_with_scale(alloc, cursor, theme, size,
 		name, 1.0f);

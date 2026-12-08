@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The seat, input-device discovery and the seat's client requests. */
+#include "tam-pane/cursor.h"
 #include "tam-pane/input.h"
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
 #include <wlr/backend.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_primary_selection.h>
@@ -91,8 +91,8 @@ static void on_request_cursor(struct wl_listener *l, void *data) {
 	struct wlr_seat_pointer_request_set_cursor_event *ev = data;
 	/* Only the client under the pointer may set its image. */
 	if (ev->seat_client == s->seat->pointer_state.focused_client)
-		wlr_cursor_set_surface(s->cursor, ev->surface, ev->hotspot_x,
-							   ev->hotspot_y);
+		tp_cursor_set_surface(s->cursor, ev->surface, ev->hotspot_x,
+							  ev->hotspot_y);
 }
 
 static void on_request_set_selection(struct wl_listener *l, void *data) {

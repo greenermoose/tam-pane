@@ -1,0 +1,36 @@
+W91 P6 0.7.16 EXPERIMENTAL TP_CURSOR
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "P6 next slice: own wlr_cursor (0.7.16) — Implement the plan."
+
+DONE
+
+  - Added `include/tam-pane/cursor.h` + `src/backend/cursor.c` behind
+    `TAM_PANE_CURSOR=wlr|tam` (default `wlr`) with injectable
+    `tp_cursor_ops`. The `wlr` path thin-wraps `wlr_cursor`; the `tam`
+    path owns layout-constrained position, device signal aggregation,
+    and buffer/surface image attach, presenting through per-output
+    `wlr_output_cursor` so `wlr_output_add_software_cursors_to_render_pass`
+    keeps working.
+  - Retargeted production call sites (`pointer.c`, `input.c`,
+    `monitor.c`, `xcursor.c` upload) and `server.h` to
+    `struct tp_cursor *`; headless tests call `tp_cursor_warp`.
+  - `tests/test_cursor.c` (env matrix, tam move/warp without layout,
+    wlr create/destroy, ops rejection); `smoke-headless.sh` check #13.
+  - VERSION 0.7.16; updated P6 plan, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing in this slice. Hardware acceptance is `0.7.17`.
+
+HANDOFF
+
+  - Next: live verify `TAM_PANE_CURSOR=tam` on bosgame, flip default,
+    then retire `wlr_cursor` (`nm -u` zero `wlr_cursor_*` excluding
+    `wlr_cursor_shape_*`). After that, surface/damage scene graph.

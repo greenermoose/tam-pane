@@ -11,6 +11,7 @@
 #include "tam-pane/ipc.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
+#include "tam-pane/cursor.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/visuals.h"

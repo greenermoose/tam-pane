@@ -37,11 +37,15 @@ any dependency change.
     `tam-pane`'s direct `libinput` backend (`src/backend/input_*.c`),
     `libtam-session.a`, `tam-pane`'s direct Mesa `libgbm` allocator
     (`src/backend/gbm_allocator.c`), and explicit Mesa GLES2 renderer
-    selection (`src/backend/gles2_renderer.c`). `tam-pane`'s own
+    selection (`src/backend/gles2_renderer.c`).     `tam-pane`'s own
     libc-only Xcursor theme loader (`src/backend/xcursor.c`, P6
     `0.7.9`, sole cursor image path since `0.7.12`, per-output scale
     since `0.7.13`) replaces the retired `wlr_xcursor_manager` lookup
-    with zero new linked libraries.
+    with zero new linked libraries. Pointer cursor position and image
+    attach are behind `TAM_PANE_CURSOR=wlr|tam` (`src/backend/cursor.c`,
+    P6 `0.7.16`, default `wlr`); the `tam` path presents through
+    per-output `wlr_output_cursor` while `wlr_cursor` remains on the
+    default path until hardware acceptance and retirement.
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.

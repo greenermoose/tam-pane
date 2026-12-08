@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/client.h"
+#include "tam-pane/cursor.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
 #include "tam-pane/layout/layout.h"
@@ -9,7 +10,6 @@
 #include "tam-pane/server.h"
 #include <limits.h>
 #include <stdlib.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
 
 static bool is_tiled(const struct tp_client *c, const struct tp_monitor *m) {

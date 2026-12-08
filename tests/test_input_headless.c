@@ -43,7 +43,7 @@
 #include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_cursor.h>
+#include "tam-pane/cursor.h"
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -1765,11 +1765,11 @@ static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
 	const unsigned int buttons = client->pointer_buttons;
 	/* Wayland enter carries a position, but the nested backend updates
 	 * its cursor on motion. Enter the parent surface before the click. */
-	if (!wlr_cursor_warp(host->cursor, &pointer->base,
+	if (!tp_cursor_warp(host->cursor, &pointer->base,
 			window->x + x, window->y + window->h / 2.0))
 		return false;
 	emit_motion(host, pointer, 0, 0, 199);
-	if (!wlr_cursor_warp(host->cursor, &pointer->base,
+	if (!tp_cursor_warp(host->cursor, &pointer->base,
 			window->x + x, window->y + y))
 		return false;
 	emit_motion(host, pointer, 0, 0, 200);
@@ -1918,7 +1918,7 @@ static struct wlr_xdg_popup *dock_popup_at(struct tp_server *s, int x, int y)
 static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
 	int x, int y, unsigned button)
 {
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, 200);
 	emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_PRESSED, 201);
 }
@@ -1930,7 +1930,7 @@ static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
 static bool dock_park_edge(struct tp_server *s, struct test_client *client,
 	struct wlr_pointer *pointer, struct tp_monitor *m, int bar_y)
 {
-	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + 1, bar_y);
+	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + 1, bar_y);
 	emit_motion(s, pointer, 0, 0, 197);
 	for (int i = 0; i < 200; i++)
 		if (!pump(client, s))
@@ -1952,7 +1952,7 @@ static struct wlr_xdg_popup *dock_hover_panel(struct tp_server *s,
 	struct test_client *client, struct wlr_pointer *pointer,
 	int x, int y, int inside, uint32_t time)
 {
-	wlr_cursor_warp(s->cursor, &pointer->base, x, y);
+	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, time);
 	struct wlr_xdg_popup *popup = NULL;
 	for (int i = 0; i < 500; i++) {
@@ -2217,7 +2217,7 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool short_output)
 {
-	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w / 2,
+	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w / 2,
 		m->area.y + m->area.h / 2);
 	emit_motion(s, pointer, 0, 0, 207);
 	const char *argv[] = {dock, "menu", "summon", "start", NULL};
@@ -2686,7 +2686,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 			tp_tagview_current(&other->view));
 		return false;
 	}
-	CHECK(wlr_cursor_warp(s->cursor, &pointer->base, x, y));
+	CHECK(tp_cursor_warp(s->cursor, &pointer->base, x, y));
 	emit_motion(s, pointer, 0, 0, 203);
 	struct wlr_xdg_popup *tooltip = NULL;
 	for (unsigned int i = 0; i < 900 && !tooltip; i++) {
@@ -2723,7 +2723,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 			tp_tagview_current(&other->view), s->layer_popup != NULL);
 		return false;
 	}
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 203);
 	for (int i = 0; i < 200; i++)
 		if (!pump(client, s)) return false;
@@ -2759,7 +2759,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		fputs("dock workspace: invalid snapshot left a workspace enabled\n", stderr);
 		return false;
 	}
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 203);
 	snprintf(config, sizeof(config),
 		"{\"position\":\"%s\",\"layout\":{\"left\":[\"tamlinux.indicators\"]}}",
@@ -2770,7 +2770,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 700; i++)
 		if (!pump(client, s)) return false;
 	uint64_t hidden = dock_bar_pixels(s, m, y);
-	wlr_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w - 20, y);
+	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w - 20, y);
 	emit_motion(s, pointer, 0, 0, 204);
 	if (!hidden || !dock_wait_pixels(s, client, m, y, hidden, false)) {
 		fputs("dock indicators: entering the bar did not reveal DND\n", stderr);
@@ -2794,7 +2794,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		fputs("dock indicators: second press did not clear DND\n", stderr);
 		return false;
 	}
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 207);
 	if (!dock_wait_pixels(s, client, m, y, hidden, true)) {
 		fputs("dock indicators: leaving the bar did not hide inactive DND\n", stderr);
@@ -2915,7 +2915,7 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	int x = m->area.x + 72; /* First widget after Go. */
 	int y = m->area.y + (bottom ? m->area.h - 15 : 15);
 	int outside = m->area.y + m->area.h / 2;
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 219);
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
@@ -3191,7 +3191,7 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	int outside = m->area.y + m->area.h / 2;
 	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
 	int inside = y + (bottom ? -28 : 28);
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 240);
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
@@ -3322,7 +3322,7 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	int outside = m->area.y + m->area.h / 2;
 	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
 	int inside = y + (bottom ? -28 : 28);
-	wlr_cursor_warp(s->cursor, &pointer->base, x, outside);
+	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 250);
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
@@ -3469,7 +3469,7 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 			dock_hover_panel(s, client, pointer, x, bar, inside, 210);
 		if (!popup)
 			return go_test_failed(__LINE__);
-		wlr_cursor_warp(s->cursor, &pointer->base, x, inside);
+		tp_cursor_warp(s->cursor, &pointer->base, x, inside);
 		emit_motion(s, pointer, 0, 0, 211);
 		for (int i = 0; i < 90; i++)
 			if (!pump(client, s))
@@ -3524,7 +3524,7 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 		dock_press(s, pointer, x, y, BTN_LEFT);
 		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
 		/* Moving immediately must not retarget Go to the primary output. */
-		wlr_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
+		tp_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
 		emit_motion(s, pointer, 0, 0, 203);
 		for (int i = 0; i < 400 && !dock_desktop_open(s); i++)
 			if (!pump(client, s))
@@ -3557,7 +3557,7 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 		} else {
 			/* Exclusive layer focus selects its output when it maps.
 			 * Move back to the app output before testing focus return. */
-			wlr_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
+			tp_cursor_warp(s->cursor, &pointer->base, app_x, app_y);
 			emit_motion(s, pointer, 0, 0, 207);
 			dock_key(keyboard, KEY_ESC);
 		}
@@ -4058,7 +4058,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 		uint8_t rgb[3] = {0};
 		CHECK(tp_capture_sample_pixel(s, (int)x, (int)y, rgb, NULL, 0));
 		CHECK(rgb[0] > 240 && rgb[1] > 240 && rgb[2] > 240);
-		CHECK(wlr_cursor_warp(s->cursor, &pointer->base, x, y));
+		CHECK(tp_cursor_warp(s->cursor, &pointer->base, x, y));
 		emit_motion(s, pointer, 0, 0, 100);
 		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 101);
 		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 102);
@@ -4231,7 +4231,7 @@ int main(int argc, char **argv) {
 	tp_arrange_flush(&server);
 	struct tp_rect target_box = split_target->geom;
 	CHECK(target_box.w > target_box.h);
-	CHECK(wlr_cursor_warp(server.cursor, &pointer.base,
+	CHECK(tp_cursor_warp(server.cursor, &pointer.base,
 		target_box.x + target_box.w / 2.0 - 8.0,
 		target_box.y + target_box.h / 2.0));
 
@@ -4263,7 +4263,7 @@ int main(int argc, char **argv) {
 	CHECK(right_tile->geom.x > split_target->geom.x);
 	target_box = right_tile->geom;
 	CHECK(target_box.h > target_box.w);
-	CHECK(wlr_cursor_warp(server.cursor, &pointer.base,
+	CHECK(tp_cursor_warp(server.cursor, &pointer.base,
 		target_box.x + target_box.w / 2.0,
 		target_box.y + target_box.h / 2.0 - 8.0));
 	configure_window(&client, &client.windows[2], "split-below-center");
@@ -4519,7 +4519,7 @@ int main(int argc, char **argv) {
 	 * be delivered to the surface underneath it. */
 	struct tp_client *first = wl_container_of(server.clients.next, first, link);
 	double target_x = first->geom.x + 0.25, target_y = first->geom.y + 0.25;
-	wlr_cursor_warp(server.cursor, &pointer.base, target_x, target_y);
+	tp_cursor_warp(server.cursor, &pointer.base, target_x, target_y);
 	struct wlr_pointer_motion_event motion = {
 		.pointer = &pointer,
 		.time_msec = 30,
@@ -4658,7 +4658,7 @@ int main(int argc, char **argv) {
 	 * grab cleanup on unmap. Put 3 windows on tag 1 as [c0 | [c1 / c2]]. */
 	chord(&keyboard, KEY_1, true, false);
 	chord(&keyboard, KEY_1, false, false);
-	wlr_cursor_warp(server.cursor, &pointer.base, 1270.0, 710.0);
+	tp_cursor_warp(server.cursor, &pointer.base, 1270.0, 710.0);
 	struct test_window *slot1 = client.windows[0].surface
 		? &client.windows[1] : &client.windows[0];
 	configure_window(&client, slot1, "tile-two");
@@ -4714,7 +4714,7 @@ int main(int argc, char **argv) {
 
 	/* Tiled pointer resize: Meta+Right-drag on c0 widens c0. */
 	w0_before = c0->geom.w;
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		c0->geom.x + 1.0, c0->geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 100);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 101);
@@ -4733,7 +4733,7 @@ int main(int argc, char **argv) {
 	 * changes nothing, then over the right part of c2, which splits c2's
 	 * tile and leaves c1 alone across the top. */
 	struct tp_rect d0 = c0->geom, d1 = c1->geom, d2 = c2->geom;
-	wlr_cursor_warp(server.cursor, &pointer.base, d0.x + 1.0, d0.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, d0.x + 1.0, d0.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 106);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 107);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 108);
@@ -4746,11 +4746,11 @@ int main(int argc, char **argv) {
 	CHECK(c0->geom.x == d0.x && c0->geom.w == d0.w && c1->geom.x == d1.x &&
 		c2->geom.y == d2.y && c2->geom.w == d2.w);
 
-	wlr_cursor_warp(server.cursor, &pointer.base, d0.x + 1.0, d0.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, d0.x + 1.0, d0.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 111);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 111);
 	CHECK(server.grab.mode == TP_GRAB_MOVE && server.grab.client == c0);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		d2.x + d2.w * 0.75, d2.y + d2.h / 2.0);
 	emit_motion(&server, &pointer, 0, 0, 112);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 113);
@@ -4768,12 +4768,12 @@ int main(int argc, char **argv) {
 
 	/* Drop c0 back on c1's left part: [[c0|c1]/c2] again, evenly split. */
 	struct tp_rect e1 = c1->geom;
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		c0->geom.x + 1.0, c0->geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 115);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 116);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 117);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		e1.x + e1.w * 0.25, e1.y + e1.h / 2.0);
 	emit_motion(&server, &pointer, 0, 0, 118);
 	CHECK(server.grab.drop_preview != NULL);
@@ -4790,11 +4790,11 @@ int main(int argc, char **argv) {
 	 * siblings on the top half. Drag c0 onto c1's top third -> stacked
 	 * [c0 / c1], middle third -> swapped [c1 / c0], left third -> [c0 | c1]. */
 	struct tp_rect s0 = c0->geom, s1 = c1->geom;
-	wlr_cursor_warp(server.cursor, &pointer.base, s0.x + 1.0, s0.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, s0.x + 1.0, s0.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 121);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 122);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 123);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		s1.x + s1.w / 2.0, s1.y + s1.h * 0.15);
 	emit_motion(&server, &pointer, 0, 0, 124);
 	CHECK(server.grab.drop_preview != NULL);
@@ -4812,11 +4812,11 @@ int main(int argc, char **argv) {
 
 	/* Stacked: drag c0 onto c1's middle third -> swap [c1 / c0]. */
 	struct tp_rect st0 = c0->geom, st1 = c1->geom;
-	wlr_cursor_warp(server.cursor, &pointer.base, st0.x + 1.0, st0.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, st0.x + 1.0, st0.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 127);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 128);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 129);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		st1.x + st1.w * 0.5, st1.y + st1.h * 0.5);
 	emit_motion(&server, &pointer, 0, 0, 130);
 	CHECK(server.grab.drop_preview != NULL);
@@ -4830,12 +4830,12 @@ int main(int argc, char **argv) {
 	CHECK(c1->geom.y == st0.y && c0->geom.y == st1.y);
 
 	/* Stacked: drag c0 onto c1's left third -> back to [c0 | c1]. */
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		c0->geom.x + 1.0, c0->geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 133);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 134);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 135);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		c1->geom.x + c1->geom.w * 0.15, c1->geom.y + c1->geom.h * 0.5);
 	emit_motion(&server, &pointer, 0, 0, 136);
 	CHECK(server.grab.drop_preview != NULL);
@@ -4869,7 +4869,7 @@ int main(int argc, char **argv) {
 	/* Pointer move on floating window (Meta + BTN_LEFT). */
 	unsigned int buttons_before = client.pointer_buttons;
 	int32_t fx = c2->float_geom.x, fy = c2->float_geom.y;
-	wlr_cursor_warp(server.cursor, &pointer.base, fx + 1.0, fy + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, fx + 1.0, fy + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 110);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 111);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 112);
@@ -4887,7 +4887,7 @@ int main(int argc, char **argv) {
 	 * quadrant clamps at TP_FLOAT_MIN_W/H while anchoring bottom-right). */
 	int32_t right_edge = c2->float_geom.x + c2->float_geom.w;
 	int32_t bottom_edge = c2->float_geom.y + c2->float_geom.h;
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		c2->float_geom.x + 1.0, c2->float_geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 120);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 121);
@@ -4926,7 +4926,7 @@ int main(int argc, char **argv) {
 	CHECK(sib->item == c0 || sib->item == c1);
 	struct tp_client *cs = sib->item;
 	tp_focus(&server, cs);
-	wlr_cursor_warp(server.cursor, &pointer.base,
+	tp_cursor_warp(server.cursor, &pointer.base,
 		cs->geom.x + 1.0, cs->geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 140);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 141);
@@ -5125,7 +5125,7 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	buttons_before = client.pointer_buttons;
-	wlr_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 130);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 131);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 132);
@@ -5217,7 +5217,7 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(server.focused_layer == NULL);
 	CHECK(tp_focused(&server) == c0);
-	wlr_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
+	tp_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 140);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 141);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 142);
@@ -5264,7 +5264,7 @@ int main(int argc, char **argv) {
 
 	/* A stationary pointer does not undo keyboard focus, but motion does. */
 	server.settings.focus_follows_mouse = true;
-	wlr_cursor_warp(server.cursor, &pointer.base, c0->geom.x + 1.0,
+	tp_cursor_warp(server.cursor, &pointer.base, c0->geom.x + 1.0,
 					c0->geom.y + 1.0);
 	tp_pointer_refocus_now(&server);
 	CHECK(tp_focused(&server) == c1);
@@ -5281,7 +5281,7 @@ int main(int argc, char **argv) {
 	CHECK(c0->mon == m1);
 	tp_pointer_cancel_grab(&server, c0);
 	CHECK(server.grab.mode == TP_GRAB_NONE && c0->mon == m1);
-	wlr_cursor_warp(server.cursor, &pointer.base, c0->geom.x + 1.0,
+	tp_cursor_warp(server.cursor, &pointer.base, c0->geom.x + 1.0,
 					c0->geom.y + 1.0);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 159);
 	emit_motion(&server, &pointer, m2->area.x + 40.0 - server.cursor->x, 0, 160);
@@ -5300,7 +5300,7 @@ int main(int argc, char **argv) {
 	wl_event_loop_dispatch(server.loop, 0);
 	CHECK(c0->floating && c0->mon == m1);
 	/* The test clients draw a 2x2 buffer: point inside it. */
-	wlr_cursor_warp(server.cursor, &pointer.base, c0->float_geom.x + 1.0,
+	tp_cursor_warp(server.cursor, &pointer.base, c0->float_geom.x + 1.0,
 		c0->float_geom.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 160);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 161);
@@ -7025,7 +7025,7 @@ int main(int argc, char **argv) {
 				struct tp_client *fc = tp_focused(&server);
 				CHECK(fc != NULL);
 				if (fc) {
-					wlr_cursor_warp(server.cursor, NULL,
+					tp_cursor_warp(server.cursor, NULL,
 									fc->geom.x + 1.0, fc->geom.y + 1.0);
 					tp_pointer_refocus_now(&server);
 				}
@@ -7784,7 +7784,7 @@ int main(int argc, char **argv) {
 				wl_event_loop_dispatch(server.loop, 0);
 				int32_t w_before = fc->geom.w;
 				uint64_t cnt_drag = m->arrange_count;
-				wlr_cursor_warp(server.cursor, &pointer.base,
+				tp_cursor_warp(server.cursor, &pointer.base,
 					fc->geom.x + 1.0, fc->geom.y + 1.0);
 				emit_motion(&server, &pointer, 0, 0, 900);
 				send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 901);
@@ -8873,7 +8873,7 @@ int main(int argc, char **argv) {
 			if (!pump(&client, &server)) goto fail;
 
 		/* Click the overlay surface to focus it, then inhibit shortcuts. */
-		wlr_cursor_warp(server.cursor, &pointer.base,
+		tp_cursor_warp(server.cursor, &pointer.base,
 						server.selmon->area.x + 1.0,
 						server.selmon->area.y + 1.0);
 		emit_motion(&server, &pointer, 0, 0, 725);

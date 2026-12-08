@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.15` (branch `dev`)
+- **Current version:** `0.7.16` (branch `dev`)
 - **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.15`, `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.16`, experimental `tp_cursor`; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
@@ -138,7 +138,8 @@ Fred decided these on 2026-11-17:
 | **0.7.13** | Per-output cursor scale for the own Xcursor loader (sized for the maximum enabled-output scale, logical hotspot, reload on output add/remove/scale change; `test_xcursor` 65 -> 88 checks) | Done (2026-12-08) |
 | **libtam 0.27.0** | Experimental libc-only `libtam-wire.a` core in `libtam` (Wayland socket, framing, client/server object maps, signature-validated demarshal, `SCM_RIGHTS` fds, real libwayland 1.26 interop tests); no `tam-pane` code change | Done (2026-12-08) |
 | **libtam 0.28.0** | XML protocol scanner in `libtam` generating checked-in `tam_wire_interface` stubs from `wayland.xml` (23 core interfaces); no `tam-pane` code change | Done (2026-12-08) |
-| **0.7.x** | Remaining scene graph (surface/damage over explicit GLES2, headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
+| **0.7.16** | Experimental own pointer cursor (`src/backend/cursor.c`) behind `TAM_PANE_CURSOR=wlr\|tam` (default `wlr`) with `test_cursor` and `smoke-headless.sh` check #13 | Done (2026-12-08) |
+| **0.7.x** | Remaining scene graph (surface/damage over explicit GLES2, headless/nested test backends; `pixman` stays until `0.8.x`); `0.7.17`/`0.7.18` cursor hardware acceptance, default flip, and `wlr_cursor` retirement | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 
 ### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)

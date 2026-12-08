@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "tam-pane/cursor.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/gamma.h"
 #include <wlr/render/color.h>
@@ -30,7 +31,6 @@
 #include <wayland-client-core.h>
 #include <wlr/backend.h>
 #include <wlr/backend/wayland.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
@@ -815,7 +815,7 @@ void tp_monitor_focus(struct tp_server *s, struct tp_monitor *m) {
 	if (s->cursor && tp_monitor_at(s, s->cursor->x, s->cursor->y) != m) {
 		double x = m->usable.x + m->usable.w / 2.0;
 		double y = m->usable.y + m->usable.h / 2.0;
-		wlr_cursor_warp(s->cursor, NULL, x, y);
+		tp_cursor_warp(s->cursor, NULL, x, y);
 	}
 	tp_focus_refresh(s);
 	if (changed && m->output && m->output->name)

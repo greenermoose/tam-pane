@@ -450,4 +450,44 @@ else
 	report bad "rc12a=$rc12a rc12b=$rc12b dump_rc=$dump_rc (expected non-zero and retirement/unknown TAM_PANE_XCURSOR diagnostics)"
 fi
 
+# 13. Invalid TAM_PANE_CURSOR values are rejected, and TAM_PANE_CURSOR=tam
+# boots headless (P6 0.7.16 experimental own pointer cursor).
+name=cursor-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_CURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc13a=$?
+log1=$(cat "$dir/log1")
+rm -rf "$dir"
+if [ "$rc13a" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_CURSOR='bogus'"; then
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+	chmod 700 "$dir"
+	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+		XDG_CONFIG_HOME="$dir/config" \
+		TAM_PANE_CURSOR=tam WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
+		"$bin" >"$dir/log" 2>&1 &
+	pid=$!
+	wait_for 40 has_socket
+	socket=no
+	has_socket && socket=yes
+	kill -TERM "$pid" 2>/dev/null
+	wait "$pid"
+	status=$?
+	log=$(cat "$dir/log")
+	rm -rf "$dir"
+	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&
+		printf '%s\n' "$log" | grep -q "cursor: tam"; then
+		report ok
+	else
+		report bad "socket=$socket status=$status (expected TAM_PANE_CURSOR=tam headless boot)"
+	fi
+else
+	log=$log1
+	report bad "rc13a=$rc13a (expected non-zero and unknown TAM_PANE_CURSOR diagnostic)"
+fi
+
 exit "$fail"

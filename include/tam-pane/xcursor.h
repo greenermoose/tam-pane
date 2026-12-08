@@ -7,14 +7,13 @@
 #include <stdint.h>
 
 struct wlr_allocator;
-struct wlr_cursor;
+struct tp_cursor;
 
 /* P6 0.7.12: tam-pane's own Xcursor theme loader. Parses Xcursor image
  * files with libc only (no libXcursor link), replacing the retired
  * wlr_xcursor_manager lookup; pixels are uploaded through the
- * compositor allocator into the still-shared wlr_cursor until wlr_cursor
- * itself is replaced. Cursor loads happen on theme/config change and on
- * output scale changes, never per frame.
+ * compositor allocator into tp_cursor (P6 0.7.16). Cursor loads happen
+ * on theme/config change and on output scale changes, never per frame.
  */
 
 /* One decoded Xcursor image: width*height ARGB pixels, caller-owned. */
@@ -68,27 +67,27 @@ float tp_xcursor_clamp_scale(float scale);
 uint32_t tp_xcursor_scaled_size(uint32_t size, float scale);
 int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale);
 
-/* Upload a named cursor theme image onto a wlr_cursor at the given
+/* Upload a named cursor theme image onto a tp_cursor at the given
  * output scale, allocating the pixel buffer from the compositor
  * allocator. The image loaded is the theme's best match for
  * size*scale, and the buffer scale plus logical hotspot follow the
- * wlr_cursor_set_buffer contract (one buffer, scaled on all outputs).
+ * tp_cursor_set_buffer contract (one buffer, scaled on all outputs).
  * The ops variants are for tests; the plain variants use production
  * file and environment access. Returns 0 on success, -1 on failure. */
 int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale, const struct tp_xcursor_ops *ops,
 	void *ops_ctx);
 int tp_xcursor_set_named_with_scale(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale);
 
 /* Scale-1 shorthands for the with_scale variants above. */
 int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx);
 int tp_xcursor_set_named(struct wlr_allocator *alloc,
-	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name);
 
 #endif

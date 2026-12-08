@@ -23,7 +23,7 @@ struct wlr_allocator;
 struct wlr_backend;
 struct wlr_color_transform;
 struct wlr_compositor;
-struct wlr_cursor;
+struct tp_cursor;
 struct wlr_keyboard_group;
 struct wlr_output_layout;
 struct wlr_renderer;
@@ -252,7 +252,7 @@ struct tp_server {
 	struct wl_listener request_set_primary_selection;
 	struct wl_listener request_start_drag;
 
-	struct wlr_cursor *cursor;
+	struct tp_cursor *cursor;
 	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
 	struct wl_listener request_cursor_shape;
 	const char *cursor_shape_name;

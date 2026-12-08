@@ -2,6 +2,7 @@
 /* Cursor motion, buttons, scrolling, and keyboard focus on pointer input. */
 #include "tam-pane/bindings.h"
 #include "tam-pane/client.h"
+#include "tam-pane/cursor.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
@@ -22,7 +23,6 @@
 #include <tam.h>
 #include <time.h>
 #include <wlr/backend/wayland.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -247,7 +247,7 @@ static void on_motion(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, cursor_motion);
 	struct wlr_pointer_motion_event *ev = data;
 	tp_idle_notify_activity(s);
-	wlr_cursor_move(s->cursor, &ev->pointer->base, ev->delta_x, ev->delta_y);
+	tp_cursor_move(s->cursor, &ev->pointer->base, ev->delta_x, ev->delta_y);
 	after_motion(s, ev->time_msec);
 }
 
@@ -262,7 +262,7 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 		if (!m || !wlr_output_layout_get(s->output_layout, m->output))
 			return;
 
-		wlr_cursor_map_input_to_output(s->cursor, device, m->output);
+		tp_cursor_map_input_to_output(s->cursor, device, m->output);
 		/* wlroots divides host-surface coordinates by the buffer size.
 		 * With a host viewport, normalize by its logical destination. */
 		if (m->host_viewport && m->host_scale > 0 &&
@@ -271,7 +271,7 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 			y = y * m->output->height / m->host_h;
 		}
 	}
-	wlr_cursor_warp_absolute(s->cursor, device, x, y);
+	tp_cursor_warp_absolute(s->cursor, device, x, y);
 	after_motion(s, ev->time_msec);
 }
 
@@ -663,7 +663,9 @@ static void on_request_cursor_shape(struct wl_listener *l, void *data) {
 bool tp_pointer_init(struct tp_server *s) {
 	if (!tp_xcursor_env_valid(NULL))
 		return false;
-	s->cursor = wlr_cursor_create();
+	if (!tp_cursor_env_valid(NULL))
+		return false;
+	s->cursor = tp_cursor_create();
 	if (!s->cursor) {
 		tam_log_error("cannot create the cursor");
 		return false;
@@ -671,7 +673,7 @@ bool tp_pointer_init(struct tp_server *s) {
 	/* A missing theme only warns; the default image appears once the
 	 * theme is installed. */
 	(void)set_cursor_named(s, "default");
-	wlr_cursor_attach_output_layout(s->cursor, s->output_layout);
+	tp_cursor_attach_output_layout(s->cursor, s->output_layout);
 
 	s->cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(s->display, 1);
 	if (!s->cursor_shape_mgr) {
@@ -697,7 +699,7 @@ bool tp_pointer_init(struct tp_server *s) {
 }
 
 void tp_pointer_add(struct tp_server *s, struct wlr_input_device *dev) {
-	wlr_cursor_attach_input_device(s->cursor, dev);
+	tp_cursor_attach_input_device(s->cursor, dev);
 }
 
 void tp_pointer_apply_settings(struct tp_server *s) {
@@ -721,6 +723,6 @@ void tp_pointer_finish(struct tp_server *s) {
 		ls[i]->notify = NULL;
 	}
 	if (s->cursor)
-		wlr_cursor_destroy(s->cursor);
+		tp_cursor_destroy(s->cursor);
 	s->cursor = NULL;
 }
