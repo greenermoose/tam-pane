@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Pointer cursor ownership (P6 0.7.16): TAM_PANE_CURSOR=wlr|tam. */
+/* Pointer cursor ownership (P6 0.7.17): TAM_PANE_CURSOR=wlr|tam; default tam. */
 #include "tam-pane/cursor.h"
 #include <math.h>
 #include <stdlib.h>
@@ -129,16 +129,16 @@ static const struct tp_cursor_ops tp_cursor_prod_ops = {
 
 bool tp_cursor_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
-		*out_use_tam = false;
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_CURSOR");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0) {
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
-	}
-	if (strcmp(choice, "tam") == 0) {
+	if (!choice || !*choice || strcmp(choice, "tam") == 0) {
 		if (out_use_tam)
 			*out_use_tam = true;
+		return true;
+	}
+	if (strcmp(choice, "wlr") == 0) {
+		if (out_use_tam)
+			*out_use_tam = false;
 		return true;
 	}
 	tam_log_error("unknown TAM_PANE_CURSOR='%s' (expected 'wlr' or 'tam')",

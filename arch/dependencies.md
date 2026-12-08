@@ -43,9 +43,9 @@ any dependency change.
     since `0.7.13`) replaces the retired `wlr_xcursor_manager` lookup
     with zero new linked libraries. Pointer cursor position and image
     attach are behind `TAM_PANE_CURSOR=wlr|tam` (`src/backend/cursor.c`,
-    P6 `0.7.16`, default `wlr`); the `tam` path presents through
-    per-output `wlr_output_cursor` while `wlr_cursor` remains on the
-    default path until hardware acceptance and retirement.
+    P6 `0.7.17`, default `tam`); the `tam` path presents through
+    per-output `wlr_output_cursor` while `wlr_cursor` remains available
+    via `TAM_PANE_CURSOR=wlr` until retirement (`0.7.18`).
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.

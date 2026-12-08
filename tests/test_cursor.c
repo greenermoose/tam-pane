@@ -109,11 +109,11 @@ static void test_env_validation(void) {
 	bool use_tam = true;
 
 	unsetenv("TAM_PANE_CURSOR");
-	CHECK(tp_cursor_env_valid(&use_tam) && !use_tam);
+	CHECK(tp_cursor_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_CURSOR", "", 1);
-	use_tam = true;
-	CHECK(tp_cursor_env_valid(&use_tam) && !use_tam);
+	use_tam = false;
+	CHECK(tp_cursor_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_CURSOR", "wlr", 1);
 	use_tam = true;
@@ -183,7 +183,8 @@ static void test_null_ops_rejected(void) {
 
 static void test_wlr_path_create_destroy(void) {
 	/* wlr_cursor_move/warp assert an attached layout; production always
-	 * attaches one in tp_pointer_init. Unit-test only create/destroy. */
+	 * attaches one in tp_pointer_init. Unit-test only create/destroy.
+	 * Default (unset) is tam since 0.7.17; explicit wlr stays accepted. */
 	unsetenv("TAM_PANE_CURSOR");
 	struct tp_cursor *cur = tp_cursor_create();
 	CHECK(cur != NULL);

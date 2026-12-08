@@ -3,10 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W91 (P6 0.7.16 experimental tp_cursor)
+Updated: 2026-12-08, with W92 (P6 0.7.17 tp_cursor default flip)
 
 
 STATE
+
+  0.7.17 on dev (W92, P6 0.7.x cursor default flip): hardware
+  acceptance of `TAM_PANE_CURSOR=tam` on `bosgame` (boot `d881cd60`,
+  `09:57:36` EST, `tam-pane 0.7.16` SHA-256
+  `67d7e6744809b8cdb850139d3d1f00e33f89957ae1af5f5fb3a8c6f52f6ce4ad`:
+  `cursor: tam (layout-constrained, output cursors)`, startup
+  `total=607.8ms`) and unset/`""` now mean `tam`. `TAM_PANE_CURSOR=wlr`
+  stays accepted until `0.7.18`. Next: retire `wlr_cursor` (`0.7.18`),
+  then remaining scene graph (surface/damage; pixman waits for `0.8.x`).
 
   0.7.16 on dev (W91, P6 0.7.x scene-graph-adjacent cursor):
   experimental own pointer cursor behind `TAM_PANE_CURSOR=wlr|tam`
@@ -14,9 +23,7 @@ STATE
   with `tp_cursor_ops` seam; `wlr` path wraps `wlr_cursor`; `tam` path
   owns position/device signals/image and presents via
   `wlr_output_cursor`; call sites and xcursor upload retargeted;
-  `tests/test_cursor.c`, `smoke-headless.sh` check #13. Next: hardware
-  acceptance + default flip (`0.7.17`), retire `wlr_cursor` (`0.7.18`),
-  then remaining scene graph (surface/damage; pixman waits for `0.8.x`).
+  `tests/test_cursor.c`, `smoke-headless.sh` check #13.
 
   W90 (docs only; VERSION stayed 0.7.15): P6 XML protocol scanner landed
   in `libtam 0.28.0` (`tools/gen-wire-protocol`, checked-in
@@ -468,8 +475,7 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     `0.7.17` hardware acceptance of `TAM_PANE_CURSOR=tam` and default
-     flip; `0.7.18` retire `wlr_cursor`; then remaining scene graph
+     `0.7.18` retire `wlr_cursor`; then remaining scene graph
      (surface/damage over explicit GLES2; headless/nested test
      backends; pixman removal waits for 0.8.x). Extension protocol XML
      stubs for libtam-wire.a follow as needed for the 0.8.x cutover
