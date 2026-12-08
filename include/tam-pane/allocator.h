@@ -33,12 +33,13 @@ struct tp_gbm_ops {
 	int (*bo_get_fd)(void *ctx, struct gbm_bo *bo);
 };
 
-/* Validate TAM_PANE_ALLOCATOR (unset/""/"tam" -> true, "wlr" -> false).
- * Returns false and logs an error on unknown values. */
+/* Validate TAM_PANE_ALLOCATOR (unset/""/"tam" -> true; "wlr" retired in 0.7.5).
+ * Returns false and logs an error on retired or unknown values. */
 bool tp_allocator_env_valid(bool *out_use_tam);
 
-/* Create an allocator for backend + renderer according to TAM_PANE_ALLOCATOR.
- * Returns NULL on invalid env or allocation failure. */
+/* Create an allocator for backend + renderer: unconditionally uses direct Mesa
+ * libgbm on DMABUF/DRM sessions; falls back to wlr_allocator_autocreate only
+ * for non-DMABUF (pixman headless) sessions. Returns NULL on error. */
 struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 	struct wlr_renderer *renderer);
 

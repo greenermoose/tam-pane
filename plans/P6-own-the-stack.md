@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.3` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3` direct Mesa `libgbm` DMABUF allocator behind `TAM_PANE_ALLOCATOR=wlr|tam`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.5` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -126,6 +126,8 @@ input or wire modules:
     `wlr_allocator`, `wlr_renderer`, `wlr_scene`, `wlr_damage_ring`,
     `wlr_cursor`, and `pixman`.
     - `0.7.3` (Done, 2026-12-07): linked `libgbm` directly, added `include/tam-pane/allocator.h` and `src/backend/gbm_allocator.c` implementing `wlr_allocator_interface` + `wlr_buffer_impl` with refcounted `tp_gbm_dev` lifetime (GPU-reset safe), strict explicit/linear/invalid modifier rules, and injectable `tp_gbm_ops` seam behind `TAM_PANE_ALLOCATOR=wlr|tam` (default `wlr`), wired `tp_allocator_create()` into `server.c` (init and GPU reset), added `tests/test_gbm_allocator.c` (80 checks, ASan/UBSan clean), `smoke-headless.sh` check #10, and `TAM_PANE_ALLOCATOR=tam` `test_visuals_gles2` verification.
+    - `0.7.4` (Done, 2026-12-07): verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:08:27`–`20:09:12` EST, `tam-pane 0.7.3` SHA-256 `3ded69aaa22ffdc9dfb8cadf49a325be79d84efcc177ddb954bd868fc299d39b`: `allocator: tam gbm (scanout+rendering, backend fd)`, all 3 displays, visuals, VT switch, `init=50.7ms`, `total=588.6ms`) and flipped default to `tam`.
+    - `0.7.5` (Done, 2026-12-07): retired `TAM_PANE_ALLOCATOR=wlr` (rejected with diagnostic in `tp_allocator_env_valid()` and `smoke-headless.sh` check #10); DRM and DMABUF sessions unconditionally use `tp_gbm_allocator_create()` (`wlr_allocator_autocreate` retained strictly for non-DMABUF pixman headless tests until `wlr_renderer` is replaced).
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus

@@ -3,23 +3,25 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W80 (0.7.3)
+Updated: 2026-12-07, with W80 (0.7.5)
 
 
 STATE
 
-  0.7.3 on dev (W80, P6 0.7.x Slice 2 step 1): direct Mesa libgbm DMABUF
-  allocator (include/tam-pane/allocator.h, src/backend/gbm_allocator.c)
-  behind TAM_PANE_ALLOCATOR=wlr|tam (default wlr). Links libgbm directly
-  (permanent Mesa dependency), uses refcounted tp_gbm_dev lifetime so
-  buffers safely outlive allocator teardown on GPU reset, enforces strict
-  explicit/linear/invalid modifier rules, and exposes injectable
-  tp_gbm_ops for hardware-free unit tests (tests/test_gbm_allocator.c, 80
-  checks, ASan/UBSan clean). Wired into server.c (init and GPU reset),
-  checked in smoke-headless.sh (#10), and verified end-to-end on Mesa
-  GLES2 via TAM_PANE_ALLOCATOR=tam test_visuals_gles2 (73 checks). Next:
-  0.7.4 live hardware acceptance on bosgame with TAM_PANE_ALLOCATOR=tam
-  and default flip, then 0.7.5 retirement of wlr_allocator_autocreate.
+  0.7.5 on dev (W80, P6 0.7.x Slice 2 complete): retired
+  TAM_PANE_ALLOCATOR=wlr after live hardware acceptance of the direct
+  Mesa libgbm DMABUF allocator on bosgame (boot
+  d881cd60-9245-4ff5-910c-e8ff8ea84dee, 20:08:27-20:09:12 EST, tam-pane
+  0.7.3 SHA-256 3ded69aaa22ffdc9dfb8cadf49a325be79d84efcc177ddb954bd868fc299d39b:
+  allocator: tam gbm (scanout+rendering, backend fd), all 3 displays,
+  visuals, VT switch, init=50.7ms, total=588.6ms). 0.7.4 flipped default
+  to tam (00927d1); 0.7.5 rejects TAM_PANE_ALLOCATOR=wlr in
+  tp_allocator_env_valid() and smoke-headless.sh check #10, and
+  unconditionally uses tp_gbm_allocator_create() on all DMABUF/DRM
+  sessions (keeping wlr_allocator_autocreate strictly for non-DMABUF
+  pixman headless tests until wlr_renderer is replaced). Next: remaining
+  P6 0.7.x slices (direct Mesa EGL/GLES2 renderer & scene graph, and
+  libtam-wire.a + XML scanner).
 
   0.7.2 on dev (W79, P6 0.7.x Slice 1 complete): retired wlr_session
   after live hardware acceptance of libtam-session.a on bosgame (boot

@@ -248,7 +248,7 @@ static void test_env_validation(void) {
 
 	setenv("TAM_PANE_ALLOCATOR", "wlr", 1);
 	use_tam = true;
-	CHECK(tp_allocator_env_valid(&use_tam) == true);
+	CHECK(tp_allocator_env_valid(&use_tam) == false);
 	CHECK(use_tam == false);
 
 	setenv("TAM_PANE_ALLOCATOR", "tam", 1);

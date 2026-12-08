@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Direct Mesa libgbm DMABUF allocator implementing struct wlr_allocator
- * behind TAM_PANE_ALLOCATOR=wlr|tam (P6 0.7.3). */
+ * (P6 0.7.3–0.7.5; sole DMABUF/DRM allocator since 0.7.5). */
 #include "tam-pane/allocator.h"
 #include <drm_fourcc.h>
 #include <errno.h>
@@ -414,27 +414,22 @@ bool tp_allocator_env_valid(bool *out_use_tam) {
 			*out_use_tam = true;
 		return true;
 	}
-	if (strcmp(choice, "wlr") == 0)
-		return true;
-	tam_log_error("unknown TAM_PANE_ALLOCATOR='%s' (expected 'tam' or 'wlr')",
+	if (strcmp(choice, "wlr") == 0) {
+		tam_log_error("TAM_PANE_ALLOCATOR=wlr was retired in P6 0.7.5; "
+			"tam-pane uses direct Mesa libgbm on DMABUF/DRM sessions");
+		return false;
+	}
+	tam_log_error("unknown TAM_PANE_ALLOCATOR='%s' (expected 'tam')",
 		choice);
 	return false;
 }
 
 struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 	struct wlr_renderer *renderer) {
-	bool use_tam = false;
-	if (!tp_allocator_env_valid(&use_tam))
+	if (!tp_allocator_env_valid(NULL))
 		return NULL;
 	if (!backend || !renderer)
 		return NULL;
-
-	if (!use_tam) {
-		struct wlr_allocator *alloc = wlr_allocator_autocreate(backend, renderer);
-		if (alloc)
-			tam_log_info("allocator: wlr");
-		return alloc;
-	}
 
 	uint32_t caps = backend->buffer_caps & renderer->render_buffer_caps;
 	if (caps & WLR_BUFFER_CAP_DMABUF) {
@@ -464,6 +459,6 @@ struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 		}
 	}
 
-	tam_log_info("allocator: wlr fallback (no DMABUF/DRM fd for tam gbm)");
+	tam_log_info("allocator: wlr shm fallback (non-DMABUF backend/renderer)");
 	return wlr_allocator_autocreate(backend, renderer);
 }

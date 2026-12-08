@@ -24,14 +24,18 @@ any dependency change.
     dependency). More of it will be used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** nested/headless backends, renderer, allocator, scene graph,
-    and the protocol implementations. Its DRM backend was retired in P8
-    K5 (`0.5.4`); its libinput backend was retired in P6 (`0.6.2`, zero
-    `wlr_libinput_*` symbols); its device session (`wlr_session`) was
-    retired in P6 (`0.7.2`, zero `wlr_session_*` device-session symbols).
-    DRM sessions unconditionally use `libtam-kms`, `tam-pane`'s direct
-    `libinput` backend (`src/backend/input_*.c`), and `libtam-session.a`.
-  - **Planned exit:** P6, 0.8.x (Mesa GBM/EGL renderer/scene + `libtam-wire.a`).
+  - **Why:** nested/headless backends, renderer, non-DMABUF pixman SHM
+    allocator fallback, scene graph, and the protocol implementations.
+    Its DRM backend was retired in P8 K5 (`0.5.4`); its libinput backend
+    was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
+    device session (`wlr_session`) was retired in P6 (`0.7.2`, zero
+    `wlr_session_*` device-session symbols); its DMABUF/DRM allocator
+    path (`TAM_PANE_ALLOCATOR=wlr`) was retired in P6 (`0.7.5`). DRM
+    sessions unconditionally use `libtam-kms`, `tam-pane`'s direct
+    `libinput` backend (`src/backend/input_*.c`), `libtam-session.a`,
+    and `tam-pane`'s direct Mesa `libgbm` allocator
+    (`src/backend/gbm_allocator.c`).
+  - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
   - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).
@@ -41,11 +45,12 @@ any dependency change.
     `xkb_keysym_*` symbols since `0.6.5`). All keymaps, keysym tables,
     modifier state, and `XKB_V1` export run on `libtam-keymap.a`.
   - **Planned exit:** P6, 0.8.x (unlinked completely when `wlr_keyboard` goes in 0.8.x).
-- **libGLESv2, libEGL, libgbm (Mesa)** (`libGLESv2`/`libEGL` direct since 0.4.0; `libgbm` direct since 0.7.3)
+- **libGLESv2, libEGL, libgbm (Mesa)** (`libGLESv2`/`libEGL` direct since 0.4.0; `libgbm` direct since 0.7.3, sole DMABUF/DRM allocator since 0.7.5)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
     rounded corners, rounded borders, and drop shadows), and direct Mesa
-    GBM DMABUF buffer allocation (`src/backend/gbm_allocator.c`, `0.7.3`)
-    plus direct EGL/GLES2 compositing in 0.7.x.
+    GBM DMABUF buffer allocation (`src/backend/gbm_allocator.c`, sole
+    DMABUF/DRM allocator since `0.7.5`) plus direct EGL/GLES2
+    compositing in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
 - **libinput** (direct since 0.6.0; sole DRM input backend since 0.6.2)
   - **Why:** physical input hardware (`src/backend/input_*.c`), replacing
