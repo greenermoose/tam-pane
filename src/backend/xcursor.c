@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* tam-pane's own Xcursor theme loader (P6 0.7.9, experimental).
+/* tam-pane's own Xcursor theme loader (P6 0.7.12; sole cursor image
+ * path since the wlr_xcursor_manager retirement).
  *
  * Parses Xcursor image files with libc only and uploads the pixels
  * through the compositor allocator into the still-shared wlr_cursor,
  * replacing the wlr_xcursor_manager lookup while wlr_cursor remains.
- * Selectable with TAM_PANE_XCURSOR=wlr|tam (default wlr).
  */
 #include "tam-pane/xcursor.h"
 #include <drm/drm_fourcc.h>
@@ -49,12 +49,11 @@ bool tp_xcursor_env_valid(bool *out_use_tam) {
 	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
 	if (strcmp(choice, "wlr") == 0) {
-		/* Still accepted until the 0.7.12 retirement. */
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
+		tam_log_error("TAM_PANE_XCURSOR=wlr was retired in P6 0.7.12; "
+			"tam-pane loads Xcursor themes directly");
+		return false;
 	}
-	tam_log_error("unknown TAM_PANE_XCURSOR='%s' (expected 'wlr|tam')",
+	tam_log_error("unknown TAM_PANE_XCURSOR='%s' (expected 'tam')",
 		choice);
 	return false;
 }

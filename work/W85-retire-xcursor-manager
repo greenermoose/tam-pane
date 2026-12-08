@@ -1,0 +1,40 @@
+W85-retire-xcursor-manager (2026-12-08, tam-pane 0.7.12)
+
+P6 0.7.12: retired `wlr_xcursor_manager`. All DRM cursor images come
+from tam-pane's own loader; the `WLR` fallback, the manager
+create/destroy, and the `server.cursor_mgr` field are gone.
+
+What changed
+- `src/input/pointer.c`: removed `<wlr/types/wlr_xcursor_manager.h>`,
+  the `wlr` dispatch branch, and all manager create/destroy calls;
+  `set_cursor_named()` unconditionally uses `tp_xcursor_set_named()`.
+- `include/tam-pane/server.h`: removed the `cursor_mgr` field and the
+  `wlr_xcursor_manager` forward declaration.
+- `src/backend/xcursor.c`: `TAM_PANE_XCURSOR=wlr` is rejected with a
+  retirement diagnostic; only bogus values still hit the unknown-value
+  path.
+- `tests/test_xcursor.c`: env matrix asserts the `wlr` rejection.
+- `tests/smoke-headless.sh` check #12: retirement shape (wlr and
+  bogus rejected with diagnostics) plus the default-boot fixture load
+  proof through the tam loader.
+- `Makefile` `test`: asserts zero `wlr_xcursor_*` undefined symbols
+  (`nm -u build/tam-pane`), alongside the existing
+  `wlr_libinput_*`, `xkb_*`, and `wlr_session_*` gates.
+- VERSION `0.7.12`. Updated `plans/P6-own-the-stack.md`,
+  `ROADMAP.md`, `arch/dependencies.md`, and `work/WHATNOW`.
+- Removed `/tmp/xcur-off.sh` (the `wlr` escape hatch no longer exists).
+
+Verification
+- Full `make clean && make test` passed outside the sandbox:
+  `test_xcursor` 65 checks, symbol checks (zero `wlr_xcursor_*`),
+  `smoke-headless.sh` 13/13 including the reworked `xcursor-tam`,
+  `test_input_headless`, `test_visuals_gles2`.
+- Zero new `NEEDED` libraries (`readelf -d`).
+
+Next
+- Remaining P6 `0.7.x` slices: scene-graph remainder (surface/damage
+  over explicit GLES2, per-output cursor scale, headless/nested test
+  backends), and `libtam-wire.a` + XML scanner.
+- The cursor slice (0.7.9–0.7.12) is done: experimental loader,
+  Inherits chains, GBM CPU mapping, hardware acceptance on `bosgame`
+  with default flip, manager retirement.

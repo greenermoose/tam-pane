@@ -403,17 +403,23 @@ else
 	report bad "rc11a=$rc11a rc11b=$rc11b (expected non-zero and retirement/unknown TAM_PANE_RENDERER diagnostic)"
 fi
 
-# 12. Invalid TAM_PANE_XCURSOR values are rejected, and TAM_PANE_XCURSOR=tam
-# boots headless and loads a fixture theme (P6 0.7.9).
+# 12. Retired TAM_PANE_XCURSOR=wlr and invalid values are rejected, and a
+# default boot loads a fixture theme through the tam loader (P6 0.7.12).
 name=xcursor-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_XCURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	TAM_PANE_XCURSOR=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log1" 2>&1
 rc12a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_XCURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc12b=$?
 log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
 mkdir -p "$dir/icons/default/cursors"
 dump_rc=1
 if [ -x build/tests/test_xcursor ]; then
@@ -421,24 +427,27 @@ if [ -x build/tests/test_xcursor ]; then
 	dump_rc=$?
 fi
 rm -rf "$dir"
-if [ "$rc12a" -ne 0 ] && printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_XCURSOR='bogus'" && [ "$dump_rc" -eq 0 ]; then
+if [ "$rc12a" -ne 0 ] && [ "$rc12b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_XCURSOR=wlr was retired" \
+	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_XCURSOR='bogus'" \
+	&& [ "$dump_rc" -eq 0 ]; then
 	fixdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-xcursor.XXXXXX") || exit 1
 	chmod 700 "$fixdir"
 	mkdir -p "$fixdir/icons/default/cursors"
 	build/tests/test_xcursor --dump "$fixdir/icons/default/cursors/default" >/dev/null 2>&1
-	export XCURSOR_PATH="$fixdir/icons" TAM_PANE_XCURSOR=tam
+	export XCURSOR_PATH="$fixdir/icons"
 	run xcursor-tam socket
-	unset XCURSOR_PATH TAM_PANE_XCURSOR
+	unset XCURSOR_PATH
 	rm -rf "$fixdir"
 	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&
 		printf '%s\n' "$log" | grep -q "tam xcursor: loaded 'default'"; then
 		report ok
 	else
-		report bad "socket=$socket status=$status dump_rc=$dump_rc (expected tam xcursor load on headless boot)"
+		report bad "socket=$socket status=$status dump_rc=$dump_rc (expected tam xcursor load on default headless boot)"
 	fi
 else
-	log="$log1"
-	report bad "rc12a=$rc12a dump_rc=$dump_rc (expected non-zero and unknown TAM_PANE_XCURSOR diagnostic)"
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc12a=$rc12a rc12b=$rc12b dump_rc=$dump_rc (expected non-zero and retirement/unknown TAM_PANE_XCURSOR diagnostics)"
 fi
 
 exit "$fail"

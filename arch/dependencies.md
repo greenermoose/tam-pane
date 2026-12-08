@@ -25,7 +25,8 @@ any dependency change.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
   - **Why:** nested/headless backends, renderer, non-DMABUF pixman SHM
-    allocator fallback, scene graph, and the protocol implementations.
+    allocator fallback, scene graph (minus the Xcursor lookup, owned by
+    `tam-pane` since P6 `0.7.12`), and the protocol implementations.
     Its DRM backend was retired in P8 K5 (`0.5.4`); its libinput backend
     was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
     device session (`wlr_session`) was retired in P6 (`0.7.2`, zero

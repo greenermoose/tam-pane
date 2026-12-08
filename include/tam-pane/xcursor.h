@@ -9,9 +9,9 @@
 struct wlr_allocator;
 struct wlr_cursor;
 
-/* P6 0.7.9: tam-pane's own Xcursor theme loader. Parses Xcursor image
- * files with libc only (no libXcursor link) so the wlr_xcursor_manager
- * glue can retire in a later slice; pixels are uploaded through the
+/* P6 0.7.12: tam-pane's own Xcursor theme loader. Parses Xcursor image
+ * files with libc only (no libXcursor link), replacing the retired
+ * wlr_xcursor_manager lookup; pixels are uploaded through the
  * compositor allocator into the still-shared wlr_cursor until wlr_cursor
  * itself is replaced. Cursor loads happen on theme/config change, never
  * per frame.
@@ -42,8 +42,8 @@ struct tp_xcursor_ops {
 	const char *(*getenv)(void *ctx, const char *name);
 };
 
-/* Validate TAM_PANE_XCURSOR ("wlr" default, "tam" opt-in; bogus rejected
- * with a diagnostic). */
+/* Validate TAM_PANE_XCURSOR (unset/""/"tam" -> true; "wlr" retired in
+ * 0.7.12). Returns false and logs an error on retired or unknown values. */
 bool tp_xcursor_env_valid(bool *out_use_tam);
 
 /* Parse one Xcursor file in memory, selecting the image whose nominal

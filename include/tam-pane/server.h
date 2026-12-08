@@ -58,7 +58,6 @@ struct wlr_primary_selection_v1_device_manager;
 struct wlr_data_control_manager_v1;
 struct wlr_ext_data_control_manager_v1;
 struct wlr_xdg_decoration_manager_v1;
-struct wlr_xcursor_manager;
 struct wlr_xdg_shell;
 struct wlr_xdg_popup;
 struct wlr_layer_shell_v1;
@@ -254,7 +253,6 @@ struct tp_server {
 	struct wl_listener request_start_drag;
 
 	struct wlr_cursor *cursor;
-	struct wlr_xcursor_manager *cursor_mgr;
 	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
 	struct wl_listener request_cursor_shape;
 	const char *cursor_shape_name;

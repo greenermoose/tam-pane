@@ -209,9 +209,10 @@ static void test_env_validation(void) {
 	use_tam = false;
 	CHECK(tp_xcursor_env_valid(&use_tam) && use_tam);
 
+	/* The wlr manager path retired in 0.7.12. */
 	setenv("TAM_PANE_XCURSOR", "wlr", 1);
 	use_tam = true;
-	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+	CHECK(!tp_xcursor_env_valid(&use_tam));
 
 	setenv("TAM_PANE_XCURSOR", "bogus", 1);
 	use_tam = true;

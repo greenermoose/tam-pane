@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W84 (0.7.11)
+Updated: 2026-12-08, with W85 (0.7.12)
 
 
 STATE
@@ -40,7 +40,14 @@ STATE
   mouse/wheel, and VT switch confirmed. Unset/`""` now means
   `tam`; `TAM_PANE_XCURSOR=wlr` stays accepted (silently) until
   the `0.7.12` retirement. Next login runs the tam loader by
-  default. Next: `0.7.12` retire `wlr_xcursor_manager`.
+  default.
+
+  0.7.12 on dev (W85, manager retirement): `TAM_PANE_XCURSOR=wlr`
+  is rejected with a diagnostic; the manager create/destroy, the
+  `wlr` dispatch branch, and the `server.cursor_mgr` field are
+  gone. `Makefile` `test` enforces zero `wlr_xcursor_*` symbols.
+  `/tmp/xcur-off.sh` removed (no `wlr` path left to escape to).
+  Next: scene-graph remainder and `libtam-wire.a` + XML scanner.
 
   0.7.8 on dev (W81, P6 0.7.x Slice 3 complete): retired
   TAM_PANE_RENDERER=wlr after the 0.7.7 live hardware acceptance of
