@@ -59,19 +59,19 @@ static void test_env_validation(void) {
 	bool use_tam = true;
 
 	unsetenv("TAM_PANE_RENDERER");
-	CHECK(tp_renderer_env_valid(&use_tam) && !use_tam);
+	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_RENDERER", "", 1);
-	use_tam = true;
-	CHECK(tp_renderer_env_valid(&use_tam) && !use_tam);
-
-	setenv("TAM_PANE_RENDERER", "wlr", 1);
-	use_tam = true;
-	CHECK(tp_renderer_env_valid(&use_tam) && !use_tam);
+	use_tam = false;
+	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_RENDERER", "tam", 1);
 	use_tam = false;
 	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
+
+	setenv("TAM_PANE_RENDERER", "wlr", 1);
+	use_tam = true;
+	CHECK(tp_renderer_env_valid(&use_tam) && !use_tam);
 
 	setenv("TAM_PANE_RENDERER", "bogus", 1);
 	use_tam = true;
@@ -98,9 +98,10 @@ static void test_wlr_path_uses_autocreate(void) {
 	memset(&f, 0, sizeof(f));
 	f.drm_fd = 7;
 	r = tp_renderer_create_with_ops(backend, &fake_ops, &f);
-	CHECK(r == (struct wlr_renderer *)0x1002);
-	CHECK(f.autocreate_calls == 1 && f.last_backend == backend);
-	CHECK(f.get_calls == 0 && f.gles2_calls == 0);
+	CHECK(r == (struct wlr_renderer *)0x1001);
+	CHECK(f.get_calls == 1 && f.last_backend == backend);
+	CHECK(f.gles2_calls == 1 && f.last_gles2_fd == 7);
+	CHECK(f.autocreate_calls == 0);
 
 	unsetenv("TAM_PANE_RENDERER");
 }

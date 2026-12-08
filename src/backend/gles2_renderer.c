@@ -39,13 +39,13 @@ static const struct tp_egl_ops tp_egl_prod_ops = {
 
 bool tp_renderer_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
-		*out_use_tam = false;
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_RENDERER");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	if (strcmp(choice, "tam") == 0) {
+	if (strcmp(choice, "wlr") == 0) {
 		if (out_use_tam)
-			*out_use_tam = true;
+			*out_use_tam = false;
 		return true;
 	}
 	tam_log_error("unknown TAM_PANE_RENDERER='%s' (expected 'wlr' or 'tam')",

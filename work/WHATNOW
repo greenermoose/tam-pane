@@ -3,10 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W81 (0.7.6)
+Updated: 2026-12-08, with W81 (0.7.7)
 
 
 STATE
+
+  0.7.7 on dev (W81, P6 0.7.x Slice 3 default-flipped): direct Mesa
+  GLES2 renderer selection defaults to tam after live hardware
+  acceptance on bosgame (boot d881cd60-9245-4ff5-910c-e8ff8ea84dee,
+  20:52:27 EST, tam-pane 0.7.6 SHA-256
+  61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45:
+  renderer: tam gles2 (explicit, drm fd), all 3 displays, typing,
+  Meta bindings, mouse/wheel, VT switch away/back, init=50.4ms,
+  total=584.9ms). Next: retire the wlr path (0.7.8).
 
   0.7.6 on dev (W81, P6 0.7.x Slice 3 experimental): explicit Mesa
   GLES2 renderer selection behind TAM_PANE_RENDERER=wlr|tam (default
@@ -15,8 +24,7 @@ STATE
   GPU-reset recovery; tests/test_egl_renderer.c (27 checks,
   ASan/UBSan clean), smoke-headless.sh check #11, Makefile test runs
   test_visuals_gles2 under both wlr and tam, and full make test
-  passed with zero new NEEDED libs. Next: live hardware verify on
-  bosgame, flip default to tam (0.7.7), retire the wlr path (0.7.8).
+  passed with zero new NEEDED libs.
 
   0.7.5 on dev (W80, P6 0.7.x Slice 2 complete): retired
   TAM_PANE_ALLOCATOR=wlr after live hardware acceptance of the direct

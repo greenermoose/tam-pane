@@ -34,7 +34,14 @@ Verification
 - `readelf -d build/tam-pane` shows zero new `NEEDED` libraries.
 
 Next
-- P6 0.7.7: live hardware verify on `bosgame` with
-  `TAM_PANE_RENDERER=tam`, then flip default to `tam`; 0.7.8 retires
-  `TAM_PANE_RENDERER=wlr`. Then: scene graph, and `libtam-wire.a` +
-  XML protocol scanner.
+- P6 0.7.8 retires `TAM_PANE_RENDERER=wlr`. Then: scene graph, and
+  `libtam-wire.a` + XML protocol scanner.
+
+- `0.7.7`: verified live on `bosgame` (boot
+  `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:52:27` EST, `tam-pane
+  0.7.6` SHA-256 `61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45`:
+  `renderer: tam gles2 (explicit, drm fd)`, all 3 displays
+  `HDMI-A-1`/`DP-1`/`DP-2`, typing, Meta bindings, mouse/wheel, VT
+  switch away/back, `init=50.4ms`, `total=584.9ms`) and flipped
+  default to `tam` (`tp_renderer_env_valid` now defaults
+  unset/`""` to `tam`; `wlr` still accepted until 0.7.8).
