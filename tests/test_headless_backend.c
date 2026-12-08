@@ -39,15 +39,15 @@ static void on_new_output(struct wl_listener *l, void *data) {
 }
 
 static void test_env_matrix(void) {
-	bool use_tam = true;
+	bool use_tam = false;
 
 	unsetenv("TAM_PANE_HEADLESS");
-	CHECK(tp_headless_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_headless_env_use_tam());
+	CHECK(tp_headless_env_valid(&use_tam) && use_tam);
+	CHECK(tp_headless_env_use_tam());
 
 	setenv("TAM_PANE_HEADLESS", "", 1);
-	use_tam = true;
-	CHECK(tp_headless_env_valid(&use_tam) && !use_tam);
+	use_tam = false;
+	CHECK(tp_headless_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_HEADLESS", "wlr", 1);
 	use_tam = true;

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Own headless test backend (P6 0.7.24): TAM_PANE_HEADLESS=wlr|tam. */
+/* Own headless test backend (P6 0.7.25): TAM_PANE_HEADLESS=wlr|tam (default tam). */
 #include "tam-pane/headless.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,13 +47,13 @@ static size_t tp_headless_last_output_num;
 
 bool tp_headless_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
-		*out_use_tam = false;
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_HEADLESS");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	if (strcmp(choice, "tam") == 0) {
+	if (strcmp(choice, "wlr") == 0) {
 		if (out_use_tam)
-			*out_use_tam = true;
+			*out_use_tam = false;
 		return true;
 	}
 	tam_log_error("unknown TAM_PANE_HEADLESS='%s' (expected 'wlr' or 'tam')",

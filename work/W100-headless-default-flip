@@ -1,0 +1,30 @@
+W100 P6 0.7.25 HEADLESS DEFAULT FLIP
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.25: Headless Default Flip — Implement the plan as
+  specified."
+
+DONE
+
+  - tp_headless_env_valid() defaults unset/"" to tam;
+    TAM_PANE_HEADLESS=wlr stays accepted until later retirement.
+  - test_headless_backend env matrix and smoke-headless check #15 prove
+    the flipped default (unset env boots headless: tam).
+  - VERSION 0.7.25; updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: retire TAM_PANE_HEADLESS=wlr (reject with diagnostic, remove
+    wlr_headless_* forwarding, nm -u gate), then nested test backend.
+    pixman waits for 0.8.x.

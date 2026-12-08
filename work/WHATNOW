@@ -3,10 +3,17 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W99 (P6 0.7.24 experimental headless)
+Updated: 2026-12-08, with W100 (P6 0.7.25 headless default flip)
 
 
 STATE
+
+  0.7.25 on dev (W100, P6 headless default flip): unset/`""` now select
+  the own headless test backend (`TAM_PANE_HEADLESS` default `tam`).
+  Explicit `TAM_PANE_HEADLESS=wlr` stays accepted until retirement.
+  `test_headless_backend` and smoke check #15 prove the flipped
+  default. Nested stays on wlroots; `pixman` waits for 0.8.x.
+  Next: headless retirement (`wlr` reject + `nm -u` gate), then nested.
 
   0.7.24 on dev (W99, P6 experimental headless): own headless test
   backend behind `TAM_PANE_HEADLESS=wlr|tam` (default `wlr`) in
@@ -14,8 +21,6 @@ STATE
   `WLR_BACKENDS=headless` + `tam` uses `tp_headless_backend_create`;
   nested stays on `wlr_backend_autocreate`. `tp_headless_add_output`
   covers both paths. `test_headless_backend` and smoke check #15.
-  Next: headless default flip / retirement, then nested; `pixman`
-  waits for 0.8.x.
 
   0.7.23 on dev (W98, P6 scene wlr retirement): `TAM_PANE_SCENE=wlr`
   is rejected. Present and freeze always use the tam path
@@ -526,8 +531,9 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x scene slices:
-     headless default flip and retirement, then nested test backend.
-     pixman waits for 0.8.x. Extension protocol XML stubs for
+     headless retirement (reject `TAM_PANE_HEADLESS=wlr`, remove
+     `wlr_headless_*` forwarding, `nm -u` gate), then nested test
+     backend. pixman waits for 0.8.x. Extension protocol XML stubs for
      libtam-wire.a follow as needed for the 0.8.x cutover.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record

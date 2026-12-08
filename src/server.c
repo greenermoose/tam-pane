@@ -247,7 +247,7 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		return NULL;
 	}
 
-	/* P6 0.7.24: experimental own headless backend behind TAM_PANE_HEADLESS. */
+	/* P6 0.7.25: own headless backend behind TAM_PANE_HEADLESS (default tam). */
 	if (wlr_backends && strcmp(wlr_backends, "headless") == 0) {
 		if (tp_headless_env_use_tam())
 			return tp_headless_backend_create(s->loop);
