@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Pointer cursor ownership (P6 0.7.17): TAM_PANE_CURSOR=wlr|tam; default tam. */
+/* Pointer cursor ownership (P6 0.7.18): TAM_PANE_CURSOR=tam; wlr retired. */
 #include "tam-pane/cursor.h"
 #include <math.h>
 #include <stdlib.h>
@@ -7,7 +7,6 @@
 #include <tam.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -40,19 +39,12 @@ struct tp_cursor_output {
 
 struct tp_cursor_state {
 	struct tp_cursor *cursor;
-	bool use_tam;
 	const struct tp_cursor_ops *ops;
 	void *ops_ctx;
-	struct wlr_cursor *wlr;
 	struct wlr_output_layout *layout;
 	struct wl_listener layout_add;
 	struct wl_listener layout_change;
 	struct wl_listener layout_destroy;
-	struct wl_listener wlr_motion;
-	struct wl_listener wlr_motion_absolute;
-	struct wl_listener wlr_button;
-	struct wl_listener wlr_axis;
-	struct wl_listener wlr_frame;
 	struct tp_cursor_device devices[TP_CURSOR_MAX_DEVICES];
 	struct tp_cursor_output outputs[TP_CURSOR_MAX_OUTPUTS];
 	struct wlr_buffer *buffer;
@@ -131,17 +123,14 @@ bool tp_cursor_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
 		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_CURSOR");
-	if (!choice || !*choice || strcmp(choice, "tam") == 0) {
-		if (out_use_tam)
-			*out_use_tam = true;
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	}
 	if (strcmp(choice, "wlr") == 0) {
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
+		tam_log_error("TAM_PANE_CURSOR=wlr was retired in P6 0.7.18; "
+			"tam-pane owns the pointer cursor");
+		return false;
 	}
-	tam_log_error("unknown TAM_PANE_CURSOR='%s' (expected 'wlr' or 'tam')",
+	tam_log_error("unknown TAM_PANE_CURSOR='%s' (expected 'tam')",
 		choice);
 	return false;
 }
@@ -152,13 +141,6 @@ static void signal_init_all(struct tp_cursor *cur) {
 	wl_signal_init(&cur->events.button);
 	wl_signal_init(&cur->events.axis);
 	wl_signal_init(&cur->events.frame);
-}
-
-static void sync_xy_from_wlr(struct tp_cursor *cur) {
-	if (cur->state->wlr) {
-		cur->x = cur->state->wlr->x;
-		cur->y = cur->state->wlr->y;
-	}
 }
 
 static void clear_surface_listeners(struct tp_cursor_state *st) {
@@ -192,7 +174,7 @@ static void hide_output_cursors(struct tp_cursor *cur) {
 
 static void present_on_outputs(struct tp_cursor *cur) {
 	struct tp_cursor_state *st = cur->state;
-	if (!st->use_tam || !st->layout)
+	if (!st->layout)
 		return;
 	struct wlr_buffer *buf = st->buffer;
 	if (st->surface && st->surface->buffer)
@@ -285,7 +267,7 @@ static struct tp_cursor_output *alloc_output_slot(struct tp_cursor *cur,
 
 static void tam_resync_outputs(struct tp_cursor *cur) {
 	struct tp_cursor_state *st = cur->state;
-	if (!st->use_tam || !st->layout)
+	if (!st->layout)
 		return;
 	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
 		struct tp_cursor_output *o = &st->outputs[i];
@@ -396,38 +378,7 @@ static struct tp_cursor_device *find_device_slot(struct tp_cursor_state *st,
 	return NULL;
 }
 
-/* ---- wlr path signal bridge ---- */
-
-static void on_wlr_motion(struct wl_listener *l, void *data) {
-	struct tp_cursor_state *st = wl_container_of(l, st, wlr_motion);
-	sync_xy_from_wlr(st->cursor);
-	wl_signal_emit_mutable(&st->cursor->events.motion, data);
-}
-
-static void on_wlr_motion_absolute(struct wl_listener *l, void *data) {
-	struct tp_cursor_state *st =
-		wl_container_of(l, st, wlr_motion_absolute);
-	sync_xy_from_wlr(st->cursor);
-	wl_signal_emit_mutable(&st->cursor->events.motion_absolute, data);
-}
-
-static void on_wlr_button(struct wl_listener *l, void *data) {
-	struct tp_cursor_state *st = wl_container_of(l, st, wlr_button);
-	wl_signal_emit_mutable(&st->cursor->events.button, data);
-}
-
-static void on_wlr_axis(struct wl_listener *l, void *data) {
-	struct tp_cursor_state *st = wl_container_of(l, st, wlr_axis);
-	wl_signal_emit_mutable(&st->cursor->events.axis, data);
-}
-
-static void on_wlr_frame(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_cursor_state *st = wl_container_of(l, st, wlr_frame);
-	wl_signal_emit_mutable(&st->cursor->events.frame, NULL);
-}
-
-/* ---- Surface image (tam path) ---- */
+/* ---- Surface image ---- */
 
 static void on_surface_commit(struct wl_listener *l, void *data) {
 	(void)data;
@@ -454,8 +405,7 @@ static void on_surface_destroy(struct wl_listener *l, void *data) {
 
 struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 	void *ops_ctx) {
-	bool use_tam = false;
-	if (!tp_cursor_env_valid(&use_tam))
+	if (!tp_cursor_env_valid(NULL))
 		return NULL;
 	if (!ops)
 		ops = &tp_cursor_prod_ops;
@@ -475,35 +425,11 @@ struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 	}
 	cur->state = st;
 	st->cursor = cur;
-	st->use_tam = use_tam;
 	st->ops = ops;
 	st->ops_ctx = ops_ctx;
 	st->buffer_scale = 1.0f;
 	signal_init_all(cur);
-
-	if (!use_tam) {
-		st->wlr = wlr_cursor_create();
-		if (!st->wlr) {
-			free(st);
-			free(cur);
-			return NULL;
-		}
-		st->wlr_motion.notify = on_wlr_motion;
-		wl_signal_add(&st->wlr->events.motion, &st->wlr_motion);
-		st->wlr_motion_absolute.notify = on_wlr_motion_absolute;
-		wl_signal_add(&st->wlr->events.motion_absolute,
-			&st->wlr_motion_absolute);
-		st->wlr_button.notify = on_wlr_button;
-		wl_signal_add(&st->wlr->events.button, &st->wlr_button);
-		st->wlr_axis.notify = on_wlr_axis;
-		wl_signal_add(&st->wlr->events.axis, &st->wlr_axis);
-		st->wlr_frame.notify = on_wlr_frame;
-		wl_signal_add(&st->wlr->events.frame, &st->wlr_frame);
-		sync_xy_from_wlr(cur);
-		tam_log_info("cursor: wlr (wrapped wlr_cursor)");
-	} else {
-		tam_log_info("cursor: tam (layout-constrained, output cursors)");
-	}
+	tam_log_info("cursor: tam (layout-constrained, output cursors)");
 	return cur;
 }
 
@@ -535,20 +461,6 @@ void tp_cursor_destroy(struct tp_cursor *cur) {
 			st->layout_destroy.notify = NULL;
 		}
 		st->layout = NULL;
-		if (st->wlr) {
-			struct wl_listener *ls[] = {
-				&st->wlr_motion, &st->wlr_motion_absolute,
-				&st->wlr_button, &st->wlr_axis, &st->wlr_frame,
-			};
-			for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
-				if (ls[i]->notify) {
-					wl_list_remove(&ls[i]->link);
-					ls[i]->notify = NULL;
-				}
-			}
-			wlr_cursor_destroy(st->wlr);
-			st->wlr = NULL;
-		}
 		free(st);
 		cur->state = NULL;
 	}
@@ -560,11 +472,6 @@ void tp_cursor_attach_output_layout(struct tp_cursor *cur,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_attach_output_layout(st->wlr, layout);
-		sync_xy_from_wlr(cur);
-		return;
-	}
 	if (st->layout_add.notify) {
 		wl_list_remove(&st->layout_add.link);
 		st->layout_add.notify = NULL;
@@ -594,10 +501,6 @@ void tp_cursor_attach_input_device(struct tp_cursor *cur,
 	if (!cur || !cur->state || !dev)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_attach_input_device(st->wlr, dev);
-		return;
-	}
 	if (dev->type != WLR_INPUT_DEVICE_POINTER)
 		return;
 	if (find_device_slot(st, dev))
@@ -639,10 +542,6 @@ void tp_cursor_map_input_to_output(struct tp_cursor *cur,
 	if (!cur || !cur->state || !dev)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_map_input_to_output(st->wlr, dev, output);
-		return;
-	}
 	struct tp_cursor_device *slot = find_device_slot(st, dev);
 	if (slot)
 		slot->mapped_output = output;
@@ -675,12 +574,6 @@ void tp_cursor_move(struct tp_cursor *cur, struct wlr_input_device *dev,
 	double delta_x, double delta_y) {
 	if (!cur || !cur->state)
 		return;
-	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_move(st->wlr, dev, delta_x, delta_y);
-		sync_xy_from_wlr(cur);
-		return;
-	}
 	double nx = cur->x, ny = cur->y;
 	if (!isnan(delta_x))
 		nx += delta_x;
@@ -695,11 +588,6 @@ bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
 	if (!cur || !cur->state)
 		return false;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		bool ok = wlr_cursor_warp(st->wlr, dev, lx, ly);
-		sync_xy_from_wlr(cur);
-		return ok;
-	}
 	if (!st->layout) {
 		cur->x = lx;
 		cur->y = ly;
@@ -729,11 +617,6 @@ void tp_cursor_warp_absolute(struct tp_cursor *cur,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_warp_absolute(st->wlr, dev, x, y);
-		sync_xy_from_wlr(cur);
-		return;
-	}
 	struct wlr_box box = {0};
 	struct wlr_output *ref = device_mapped_output(cur, dev);
 	if (st->layout)
@@ -752,10 +635,6 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_set_buffer(st->wlr, buffer, hotspot_x, hotspot_y, scale);
-		return;
-	}
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	st->hotspot_x = hotspot_x;
@@ -776,10 +655,6 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	if (st->wlr) {
-		wlr_cursor_set_surface(st->wlr, surface, hotspot_x, hotspot_y);
-		return;
-	}
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	st->hotspot_x = hotspot_x;

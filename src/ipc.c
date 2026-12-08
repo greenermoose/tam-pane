@@ -38,7 +38,6 @@
 #include <tam.h>
 #include <tam_keymap.h>
 #include <unistd.h>
-#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_output.h>

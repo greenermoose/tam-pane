@@ -450,21 +450,29 @@ else
 	report bad "rc12a=$rc12a rc12b=$rc12b dump_rc=$dump_rc (expected non-zero and retirement/unknown TAM_PANE_XCURSOR diagnostics)"
 fi
 
-# 13. Invalid TAM_PANE_CURSOR values are rejected, and an unset default
-# boots headless on the tam cursor path (P6 0.7.17).
+# 13. Retired TAM_PANE_CURSOR=wlr and invalid values are rejected, and an
+# unset default boots headless on the tam cursor path (P6 0.7.18).
 name=cursor-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_CURSOR \
 	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_CURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	TAM_PANE_CURSOR=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log1" 2>&1
 rc13a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_CURSOR \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_CURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc13b=$?
 log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
 rm -rf "$dir"
-if [ "$rc13a" -ne 0 ] \
-	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_CURSOR='bogus'"; then
+if [ "$rc13a" -ne 0 ] && [ "$rc13b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_CURSOR=wlr was retired" \
+	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_CURSOR='bogus'"; then
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
 	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_CURSOR \
@@ -488,8 +496,8 @@ if [ "$rc13a" -ne 0 ] \
 		report bad "socket=$socket status=$status (expected default cursor: tam headless boot)"
 	fi
 else
-	log=$log1
-	report bad "rc13a=$rc13a (expected non-zero and unknown TAM_PANE_CURSOR diagnostic)"
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc13a=$rc13a rc13b=$rc13b (expected non-zero and retirement/unknown TAM_PANE_CURSOR diagnostics)"
 fi
 
 exit "$fail"

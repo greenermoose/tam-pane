@@ -14,12 +14,11 @@ struct wlr_output_cursor;
 struct wlr_output_layout;
 struct wlr_surface;
 
-/* P6 0.7.17: tam-pane pointer cursor behind TAM_PANE_CURSOR=wlr|tam
- * (default tam). Call sites speak struct tp_cursor; the wlr path
- * thin-wraps wlr_cursor and stays accepted until retirement, and the
- * tam path owns layout-constrained position, device signal aggregation,
- * and image attach while presenting through per-output wlr_output_cursor
- * so the existing software-cursor render pass keeps working. */
+/* P6 0.7.18: tam-pane owns the pointer cursor. Call sites speak
+ * struct tp_cursor. TAM_PANE_CURSOR=wlr is rejected. The cursor owns
+ * layout-constrained position, device signal aggregation, and image
+ * attach, and presents through per-output wlr_output_cursor so the
+ * existing software-cursor render pass keeps working. */
 
 struct tp_cursor_state;
 
@@ -57,8 +56,9 @@ struct tp_cursor_ops {
 	void (*output_cursor_destroy)(void *ctx, struct wlr_output_cursor *cursor);
 };
 
-/* Validate TAM_PANE_CURSOR (unset/""/"tam" -> tam; "wlr" -> wlr).
- * Returns false and logs an error on unknown values. */
+/* Validate TAM_PANE_CURSOR (unset/""/"tam" -> tam). "wlr" is retired
+ * and unknown values are rejected. Returns false and logs an error.
+ * On success, *out_use_tam is set true when the pointer is non-NULL. */
 bool tp_cursor_env_valid(bool *out_use_tam);
 
 struct tp_cursor *tp_cursor_create(void);

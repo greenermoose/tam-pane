@@ -1,0 +1,36 @@
+W93 P6 0.7.18 RETIRE WLR_CURSOR
+
+Date: 2026-12-08
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.18: retire wlr_cursor"
+  Fred: "Implement the plan as specified"
+
+DONE
+
+  - TAM_PANE_CURSOR=wlr is rejected. The wlr_cursor branch,
+    listeners, and header include are gone. Position, devices,
+    and image attach always use the tam path, still presented
+    through per-output wlr_output_cursor. wlr_cursor_shape_v1
+    stays.
+  - test_cursor rejects wlr and WLR. smoke-headless check #13
+    rejects wlr and bogus, then proves the default tam boot.
+    Makefile test gates zero wlr_cursor_* symbols excluding
+    wlr_cursor_shape_*.
+  - VERSION 0.7.18. Updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: surface/damage scene graph over explicit GLES2.
+    Headless and nested test backends stay until that slice.
+    pixman waits for 0.8.x.
+  - ~/cur-on.sh and ~/cur-off.sh are removed with this slice.
