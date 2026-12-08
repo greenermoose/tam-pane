@@ -353,4 +353,21 @@ else
 	report bad "rc9a=$rc9a rc9b=$rc9b (expected non-zero and retirement/unknown TAM_PANE_SESSION diagnostic)"
 fi
 
+# 10. Invalid TAM_PANE_ALLOCATOR values are rejected (P6 0.7.3).
+name=invalid-allocator-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_ALLOCATOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc10=$?
+log=$(cat "$dir/log1")
+rm -rf "$dir"
+if [ "$rc10" -ne 0 ] && printf '%s\n' "$log" | grep -q "unknown TAM_PANE_ALLOCATOR='bogus'"; then
+	report ok
+else
+	report bad "rc10=$rc10 (expected non-zero and unknown TAM_PANE_ALLOCATOR diagnostic)"
+fi
+
 exit "$fail"

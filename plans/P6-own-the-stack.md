@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.2` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.3` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3` direct Mesa `libgbm` DMABUF allocator behind `TAM_PANE_ALLOCATOR=wlr|tam`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -125,6 +125,7 @@ input or wire modules:
     lightweight headless/nested test backends, replacing
     `wlr_allocator`, `wlr_renderer`, `wlr_scene`, `wlr_damage_ring`,
     `wlr_cursor`, and `pixman`.
+    - `0.7.3` (Done, 2026-12-07): linked `libgbm` directly, added `include/tam-pane/allocator.h` and `src/backend/gbm_allocator.c` implementing `wlr_allocator_interface` + `wlr_buffer_impl` with refcounted `tp_gbm_dev` lifetime (GPU-reset safe), strict explicit/linear/invalid modifier rules, and injectable `tp_gbm_ops` seam behind `TAM_PANE_ALLOCATOR=wlr|tam` (default `wlr`), wired `tp_allocator_create()` into `server.c` (init and GPU reset), added `tests/test_gbm_allocator.c` (80 checks, ASan/UBSan clean), `smoke-headless.sh` check #10, and `TAM_PANE_ALLOCATOR=tam` `test_visuals_gles2` verification.
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus

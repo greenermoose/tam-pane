@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/server.h"
+#include "tam-pane/allocator.h"
 #include "tam-pane/backend.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/chord_overlay.h"
@@ -70,7 +71,7 @@ static void on_renderer_lost_idle(void *data) {
 		return;
 	}
 	struct wlr_allocator *allocator =
-		wlr_allocator_autocreate(s->backend, renderer);
+		tp_allocator_create(s->backend, renderer);
 	if (!allocator) {
 		tam_log_error("renderer recovery failed: cannot create a new allocator");
 		wlr_renderer_destroy(renderer);
@@ -230,6 +231,8 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 
 	if (!tp_session_env_valid(NULL))
 		return NULL;
+	if (!tp_allocator_env_valid(NULL))
+		return NULL;
 
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
@@ -339,7 +342,7 @@ bool tp_server_init(struct tp_server *s) {
 	s->renderer_lost.notify = on_renderer_lost;
 	wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
 	wlr_renderer_init_wl_display(s->renderer, s->display);
-	s->allocator = wlr_allocator_autocreate(s->backend, s->renderer);
+	s->allocator = tp_allocator_create(s->backend, s->renderer);
 	if (!s->allocator) {
 		tam_log_error("cannot create an allocator");
 		return false;

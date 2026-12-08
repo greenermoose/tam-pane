@@ -1,0 +1,49 @@
+W80-gbm-allocator (2026-12-07, tam-pane 0.7.3)
+
+P6 0.7.3: direct Mesa `libgbm` DMABUF allocator (`src/backend/gbm_allocator.c`)
+behind `TAM_PANE_ALLOCATOR=wlr|tam` (default `wlr`).
+
+What changed
+- Linked `gbm` (`libgbm.so.1`, permanent Mesa dependency) directly in
+  `Makefile` and updated `arch/dependencies.md`.
+- Added `include/tam-pane/allocator.h` and `src/backend/gbm_allocator.c`
+  implementing `struct wlr_allocator_interface` and `struct wlr_buffer_impl`
+  over Mesa `libgbm`, with:
+  - Refcounted `struct tp_gbm_dev` device holder (owning `gbm_device *` and
+    a `F_DUPFD_CLOEXEC` copy of `drm_fd`) so buffers safely outlive
+    allocator teardown during GPU reset recovery (`on_renderer_lost_idle`).
+  - Strict modifier handling matching `wlr/render/allocator.h` (explicit
+    modifiers via `gbm_bo_create_with_modifiers2`, `DRM_FORMAT_MOD_INVALID`
+    stripped from explicit list, implicit fallback only when `INVALID` or
+    empty list is allowed, `GBM_BO_USE_LINEAR` fallback when `LINEAR` is
+    allowed).
+  - Usage flag selection (`GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING` on
+    DRM backend fd; `GBM_BO_USE_RENDERING` on renderer fd; fallback to
+    `wlr_allocator_autocreate` when no DMABUF/DRM fd exists such as
+    pixman headless).
+  - Multi-plane DMABUF export with single-plane legacy `gbm_bo_get_fd`
+    fallback and leak-free error cleanup.
+  - Injectable `struct tp_gbm_ops` vtable for hardware-free unit tests.
+- Wired `tp_allocator_env_valid()` and `tp_allocator_create()` into
+  `src/server.c` (startup and GPU-reset recovery).
+- Added `tests/test_gbm_allocator.c` (80 checks), `tests/smoke-headless.sh`
+  check #10 (`TAM_PANE_ALLOCATOR=bogus`), and `TAM_PANE_ALLOCATOR=tam`
+  run of `tests/run-visuals-gles2.sh` in `Makefile` `test`.
+- Bumped `VERSION` to `0.7.3` and updated `plans/P6-own-the-stack.md`,
+  `ROADMAP.md`, and `work/WHATNOW`.
+
+Verification
+- Full `make clean && make test` passed (all unit tests including
+  `test_gbm_allocator` 80 checks, symbol checks, `smoke-headless.sh` with
+  `--version` = `0.7.3`, `test_input_headless`, and `test_visuals_gles2`
+  under both default `wlr` and `TAM_PANE_ALLOCATOR=tam` — 73 checks each).
+- `test_gbm_allocator` passed under ASan/UBSan (80 checks, 0 failed, 0 leaks).
+- Headless GLES2 run with `TAM_PANE_ALLOCATOR=tam` logged
+  `allocator: tam gbm (rendering, renderer fd)`.
+- `readelf -d build/tam-pane` shows only `libgbm.so.1` added to `NEEDED`.
+
+Next
+- `0.7.4`: live hardware acceptance on `bosgame` with
+  `TAM_PANE_ALLOCATOR=tam` and default flip to `tam`.
+- `0.7.5`: retire `wlr_allocator_autocreate` on DRM sessions and reject
+  `TAM_PANE_ALLOCATOR=wlr`.

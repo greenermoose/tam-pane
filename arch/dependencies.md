@@ -41,10 +41,11 @@ any dependency change.
     `xkb_keysym_*` symbols since `0.6.5`). All keymaps, keysym tables,
     modifier state, and `XKB_V1` export run on `libtam-keymap.a`.
   - **Planned exit:** P6, 0.8.x (unlinked completely when `wlr_keyboard` goes in 0.8.x).
-- **libGLESv2, libEGL (Mesa)** (direct since 0.4.0; `libgbm` joins directly in 0.7.x)
+- **libGLESv2, libEGL, libgbm (Mesa)** (`libGLESv2`/`libEGL` direct since 0.4.0; `libgbm` direct since 0.7.3)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
-    rounded corners, rounded borders, and drop shadows), and direct
-    GBM/EGL compositing in 0.7.x.
+    rounded corners, rounded borders, and drop shadows), and direct Mesa
+    GBM DMABUF buffer allocation (`src/backend/gbm_allocator.c`, `0.7.3`)
+    plus direct EGL/GLES2 compositing in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
 - **libinput** (direct since 0.6.0; sole DRM input backend since 0.6.2)
   - **Why:** physical input hardware (`src/backend/input_*.c`), replacing
