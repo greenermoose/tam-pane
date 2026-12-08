@@ -25,6 +25,7 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/workspace.h"
 #include "tam-pane/presentation.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/xdg_activation.h"
 #include "tam-pane/xwayland.h"
 #include <errno.h>
@@ -65,7 +66,7 @@ static void on_renderer_lost_idle(void *data) {
 
 	tam_log_warn("renderer lost (GPU reset); recreating renderer and allocator");
 
-	struct wlr_renderer *renderer = wlr_renderer_autocreate(s->backend);
+	struct wlr_renderer *renderer = tp_renderer_create(s->backend);
 	if (!renderer) {
 		tam_log_error("renderer recovery failed: cannot create a new renderer");
 		return;
@@ -334,7 +335,7 @@ bool tp_server_init(struct tp_server *s) {
 	}
 	if (s->session)
 		s->change_vt = session_change_vt;
-	s->renderer = wlr_renderer_autocreate(s->backend);
+	s->renderer = tp_renderer_create(s->backend);
 	if (!s->renderer) {
 		tam_log_error("cannot create a renderer");
 		return false;

@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.5` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.6` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6` experimental direct Mesa GLES2 renderer selection behind `TAM_PANE_RENDERER=wlr|tam` (default `wlr`); shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -128,6 +128,7 @@ input or wire modules:
     - `0.7.3` (Done, 2026-12-07): linked `libgbm` directly, added `include/tam-pane/allocator.h` and `src/backend/gbm_allocator.c` implementing `wlr_allocator_interface` + `wlr_buffer_impl` with refcounted `tp_gbm_dev` lifetime (GPU-reset safe), strict explicit/linear/invalid modifier rules, and injectable `tp_gbm_ops` seam behind `TAM_PANE_ALLOCATOR=wlr|tam` (default `wlr`), wired `tp_allocator_create()` into `server.c` (init and GPU reset), added `tests/test_gbm_allocator.c` (80 checks, ASan/UBSan clean), `smoke-headless.sh` check #10, and `TAM_PANE_ALLOCATOR=tam` `test_visuals_gles2` verification.
     - `0.7.4` (Done, 2026-12-07): verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:08:27`–`20:09:12` EST, `tam-pane 0.7.3` SHA-256 `3ded69aaa22ffdc9dfb8cadf49a325be79d84efcc177ddb954bd868fc299d39b`: `allocator: tam gbm (scanout+rendering, backend fd)`, all 3 displays, visuals, VT switch, `init=50.7ms`, `total=588.6ms`) and flipped default to `tam`.
     - `0.7.5` (Done, 2026-12-07): retired `TAM_PANE_ALLOCATOR=wlr` (rejected with diagnostic in `tp_allocator_env_valid()` and `smoke-headless.sh` check #10); DRM and DMABUF sessions unconditionally use `tp_gbm_allocator_create()` (`wlr_allocator_autocreate` retained strictly for non-DMABUF pixman headless tests until `wlr_renderer` is replaced).
+    - `0.7.6` (Done, 2026-12-08): added experimental direct Mesa GLES2 renderer selection behind `TAM_PANE_RENDERER=wlr|tam` (default `wlr`): `include/tam-pane/renderer.h` + `src/backend/gles2_renderer.c` with injectable `tp_egl_ops` seam, `tp_renderer_create()` wired into `src/server.c` startup and GPU-reset recovery, `tests/test_egl_renderer.c` (27 checks, ASan/UBSan clean), `smoke-headless.sh` check #11, and `TAM_PANE_RENDERER=tam` `test_visuals_gles2` verification. On DRM sessions `tam` builds `wlr_gles2_renderer_create_with_drm_fd` explicitly; non-DRM (headless/nested test) sessions keep `wlr_renderer_autocreate` until those backends are replaced.
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus

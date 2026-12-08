@@ -1,0 +1,40 @@
+W81-gles2-renderer (2026-12-08, tam-pane 0.7.6)
+
+P6 0.7.6: experimental direct Mesa GLES2 renderer selection behind
+`TAM_PANE_RENDERER=wlr|tam` (default `wlr`).
+
+What changed
+- Added `include/tam-pane/renderer.h` and `src/backend/gles2_renderer.c`
+  with `tp_renderer_env_valid()` (`wlr` default, `tam` opt-in; bogus
+  rejected with diagnostic) and `tp_renderer_create()` plus an
+  injectable `struct tp_egl_ops` seam for hardware-free unit tests.
+- `tam` path selects Mesa GLES2 explicitly: backend DRM fd present ->
+  `wlr_gles2_renderer_create_with_drm_fd`; non-DRM (headless/nested
+  test) backends keep `wlr_renderer_autocreate` until those backends
+  are replaced (mirrors the 0.7.5 allocator fallback precedent).
+- Wired `tp_renderer_create()` into `src/server.c` startup and
+  `on_renderer_lost_idle` GPU-reset recovery (both former
+  `wlr_renderer_autocreate` call sites).
+- Added `tests/test_egl_renderer.c` (27 checks: env matrix, wlr/tam
+  selection, fallback, failure paths), `tests/smoke-headless.sh`
+  check #11 (bogus `TAM_PANE_RENDERER` rejected), and a
+  `TAM_PANE_RENDERER=tam` run of `test_visuals_gles2` in `Makefile`
+  `test`. Bumped `VERSION` to `0.7.6` and updated
+  `plans/P6-own-the-stack.md`, `ROADMAP.md`, `arch/dependencies.md`,
+  and `work/WHATNOW`.
+
+Verification
+- Full `make clean && make test` passed (all unit tests including
+  `test_egl_renderer` 27 checks, symbol checks, `smoke-headless.sh`
+  with `--version` = `0.7.6`, `test_input_headless`, and
+  `test_visuals_gles2` under both default `wlr` and
+  `TAM_PANE_RENDERER=tam` — 73 checks each).
+- `test_egl_renderer` passed under ASan+UBSan (27 checks, 0 failed;
+  LSan disabled: it cannot run in this sandbox).
+- `readelf -d build/tam-pane` shows zero new `NEEDED` libraries.
+
+Next
+- P6 0.7.7: live hardware verify on `bosgame` with
+  `TAM_PANE_RENDERER=tam`, then flip default to `tam`; 0.7.8 retires
+  `TAM_PANE_RENDERER=wlr`. Then: scene graph, and `libtam-wire.a` +
+  XML protocol scanner.

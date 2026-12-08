@@ -3,10 +3,20 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W80 (0.7.5)
+Updated: 2026-12-08, with W81 (0.7.6)
 
 
 STATE
+
+  0.7.6 on dev (W81, P6 0.7.x Slice 3 experimental): explicit Mesa
+  GLES2 renderer selection behind TAM_PANE_RENDERER=wlr|tam (default
+  wlr): include/tam-pane/renderer.h + src/backend/gles2_renderer.c
+  with injectable tp_egl_ops seam, wired into server.c startup and
+  GPU-reset recovery; tests/test_egl_renderer.c (27 checks,
+  ASan/UBSan clean), smoke-headless.sh check #11, Makefile test runs
+  test_visuals_gles2 under both wlr and tam, and full make test
+  passed with zero new NEEDED libs. Next: live hardware verify on
+  bosgame, flip default to tam (0.7.7), retire the wlr path (0.7.8).
 
   0.7.5 on dev (W80, P6 0.7.x Slice 2 complete): retired
   TAM_PANE_ALLOCATOR=wlr after live hardware acceptance of the direct
@@ -345,10 +355,12 @@ STATE
 
 NEXT
 
-  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices: direct
-     Mesa GBM/EGL allocator, renderer & scene graph (replacing
-     wlr_allocator, wlr_renderer, wlr_scene, wlr_damage_ring,
-     wlr_cursor, and pixman), and libtam-wire.a + XML protocol scanner.
+  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
+     hardware-verify the experimental Mesa GLES2 renderer
+     (TAM_PANE_RENDERER=tam live on bosgame, flip default, retire wlr),
+     then scene graph (replacing wlr_renderer internals, wlr_scene,
+     wlr_damage_ring, wlr_cursor, and pixman), and libtam-wire.a +
+     XML protocol scanner.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

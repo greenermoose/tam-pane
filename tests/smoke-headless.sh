@@ -378,4 +378,22 @@ else
 	report bad "rc10a=$rc10a rc10b=$rc10b (expected non-zero and retirement/unknown TAM_PANE_ALLOCATOR diagnostic)"
 fi
 
+# 11. Invalid TAM_PANE_RENDERER values are rejected (P6 0.7.6).
+name=invalid-renderer-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_RENDERER=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log" 2>&1
+rc11=$?
+log=$(cat "$dir/log")
+rm -rf "$dir"
+if [ "$rc11" -ne 0 ] \
+	&& printf '%s\n' "$log" | grep -q "unknown TAM_PANE_RENDERER='bogus'"; then
+	report ok
+else
+	report bad "rc11=$rc11 (expected non-zero and unknown TAM_PANE_RENDERER diagnostic)"
+fi
+
 exit "$fail"
