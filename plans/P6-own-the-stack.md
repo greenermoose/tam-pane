@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.13` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9` experimental own Xcursor theme loader; `0.7.10` CPU mapping on GBM buffers so the cursor upload works on DRM; `0.7.11` default flip to the tam loader; `0.7.12` `wlr_xcursor_manager` retirement; `0.7.13` per-output cursor scale; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.15` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `libtam-wire.a` core landed in `libtam 0.27.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -147,6 +147,21 @@ input or wire modules:
     our own XML protocol scanner generating checked-in C stubs, proven
     with standalone unit and client/server wire tests before `tam-pane`
     cuts over.
+    - `libtam 0.27.0` (Done, 2026-12-08): added experimental libc-only
+      `libtam-wire.a` core in `libtam` (`include/tam_wire.h`,
+      `src/tam_wire_{msg,map,conn,sock}.c`, `man/man3/tam_wire.3`)
+      matching libwayland's `wl_map` (`0x00f00000` cap, doubling flat
+      arrays, next-or-freed peer `new_id`, zombies/`delete_id`),
+      signature-validated marshal/demarshal, `SCM_RIGHTS` fd passing,
+      injectable `tam_wire_io_ops` seam, and `tam_loop`-visible fd;
+      verified under ASan/UBSan (`test_wire` 656 checks including zero
+      steady-state heap allocations, `test_wire_cap` 658 checks,
+      `test_wire_interop` 25 checks against real libwayland 1.26). No
+      `tam-pane` code change yet (`VERSION` stays `0.7.15`). Next: XML
+      protocol scanner generating `tam_wire_interface` tables.
+    - Note on `pixman`: `pixman` cannot be unlinked until `0.8.x`
+      because `wlroots`'s public headers and types embed
+      `pixman_region32_t`.
 
 - **0.8.x Protocol state machines and final `wlroots` /
   `libwayland-server` / `libxkbcommon` exit.** Port `tam-pane`'s
@@ -208,8 +223,8 @@ and terminal primitives first.
   `0.7.x`, then cutting protocols and the main loop over to
   `libtam-wire.a` in `0.8.x` so `libwlroots`, `libwayland-server`, and
   `libxkbcommon` drop cleanly).
-- Confirming that `libtam` owns `libtam-wire.a` and the compiled keymap
-  archive once shared between `tam-pane` and `tam-atom`.
+- Closed (Fred, 2026-12-08): `libtam` owns `libtam-wire.a` as an
+  experimental archive; `tam-atom` migrates later.
 - Session environment/scope ownership (`arch/session-ownership.md`, W54)
   stays separate from `0.7.x`'s device-access session (`libseat`
   replacement).

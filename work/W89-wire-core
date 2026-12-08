@@ -1,0 +1,34 @@
+W89 P6 LIBTAM-WIRE CORE DOCS UPDATE
+
+Date: 2026-12-08
+AI harness: agy 1.5.26
+AI model: gemini-4-neon-medium (planned on claude-opus-5.5-medium)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane's plan P6."
+  Fred chose libtam-wire.a core in libtam (no scanner yet; tam-atom
+  migrates later) and approved the revised plan matching libwayland's
+  wl_map design (0x00f00000 cap).
+
+DONE
+
+  - Implemented libtam-wire.a core in libtam 0.27.0 (W47 in libtam):
+    Wayland socket, framing, client/server object maps, signature-
+    validated marshal/demarshal, SCM_RIGHTS fd passing, injectable I/O
+    seam, and real libwayland 1.26 interop tests.
+  - Updated plans/P6-own-the-stack.md, ROADMAP.md, and work/WHATNOW to
+    record the libtam 0.27.0 wire core milestone, close the wire
+    ownership open point, and note that pixman cannot be unlinked until
+    0.8.x because wlroots public types embed pixman_region32_t.
+  - No tam-pane code changed; VERSION stays 0.7.15.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next P6 slice: XML protocol scanner in libtam generating checked-in
+    tam_wire_interface tables, then scene-graph remainder.

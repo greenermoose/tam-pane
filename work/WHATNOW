@@ -3,10 +3,20 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W88 (0.7.15)
+Updated: 2026-12-08, with W89 (libtam-wire.a core in libtam 0.27.0)
 
 
 STATE
+
+  W89 (docs only; VERSION stays 0.7.15): landed the P6 Wayland wire core
+  as experimental libc-only `libtam-wire.a` in `libtam 0.27.0`
+  (`include/tam_wire.h`, `src/tam_wire_{msg,map,conn,sock}.c`, ASan/UBSan
+  `test_wire` 656 checks + zero steady-state alloc + `test_wire_cap` 658
+  checks + `test_wire_interop` 25 checks against real libwayland 1.26).
+  Closed the P6 open point: `libtam` owns `libtam-wire.a` (`tam-atom`
+  migrates later). Noted that `pixman` stays linked until `0.8.x`
+  because wlroots public headers embed `pixman_region32_t`. Next P6
+  slice: XML protocol scanner in `libtam`.
 
   0.7.14 on dev (W87, B16 fix): an output froze for good after a
   commit that needed no kernel call (same mode, scale only): the tam
@@ -443,9 +453,10 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     scene graph (cursor loader done through per-output scale in
-     0.7.13; still to go: surface/damage scene graph and pixman
-     removal), and libtam-wire.a + XML protocol scanner.
+     XML protocol scanner in libtam (generating tam_wire_interface stubs
+     for libtam-wire.a, whose core landed in libtam 0.27.0), and the
+     remaining scene graph (surface/damage over explicit GLES2; pixman
+     removal waits for 0.8.x).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.
