@@ -54,7 +54,9 @@ any dependency change.
     (`tp_scene_render_to_swapchain`), and non-normal output transforms
     (since `0.7.22`). `TAM_PANE_NODES=tam` (0.7.31) builds freeze, lock
     background, overlay chrome, and live client trees on our node list
-    (see `arch/scene.md`); unset/`wlr` keep `wlr_scene`. Own headless
+    (see `arch/scene.md`); from `0.7.32` those leaves also get
+    `wl_surface` enter/leave, preferred scale, and frame-done.
+    Unset/`wlr` keep `wlr_scene`. Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with
     `TAM_PANE_HEADLESS=wlr` rejected and zero `wlr_headless_*`

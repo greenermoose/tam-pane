@@ -1,0 +1,37 @@
+W107 P6 0.7.32 TAM-NODE SURFACE PROTOCOL DELIVERY
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "P6 0.7.32: tam-node surface protocol delivery — Implement
+  the plan as specified."
+
+DONE
+
+  - Under TAM_PANE_NODES=tam, on-screen present collects bound leaves
+    and syncs wl_surface enter/leave plus preferred scale
+    (tp_scene_surface_outputs_sync), matching wlroots scene-surface
+    suspend/reappear policy.
+  - monitor on_frame sends frame-done for tam-tracked surfaces whose
+    pacing output is this output (tp_scene_nodes_send_frame_done).
+  - Headless asserts enter on the selected output and a wl_surface.frame
+    callback after schedule_frame; Makefile TAM_PANE_NODES=tam run green
+    (1262 checks). Full make test green outside the sandbox.
+  - ~/nodes-on.sh and ~/nodes-off.sh wrap 0.7.32 with TAM_PANE_NODES=tam.
+  - VERSION 0.7.32; P6, ROADMAP, arch/scene.md, arch/dependencies.md,
+    WHATNOW updated. Default stays wlr.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: hardware acceptance of TAM_PANE_NODES=tam (sh nodes-on.sh),
+    then default flip, then retire the wlr node path. Surface-leaf
+    copy op for multi-output presentation and toplevel capture.
+    pixman waits for 0.8.x.

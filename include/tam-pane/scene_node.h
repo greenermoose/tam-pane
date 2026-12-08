@@ -2,20 +2,24 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.31. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.32. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
  * compositor trees: unset, "", and "wlr" keep wlroots; "tam" uses this list
  * for freeze, lock background, overlay chrome, and live client surfaces.
+ * Under tam, this module also delivers wl_surface enter/leave, preferred
+ * scale, and frame-done (wlroots scene-surface duties).
  */
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <time.h>
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
 
 struct tp_scene_node;
 struct tp_server;
 struct wlr_buffer;
+struct wlr_output;
 struct wlr_scene_tree;
 struct wlr_surface;
 struct wlr_xdg_surface;
@@ -159,5 +163,16 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
  * that surface's input region. */
 bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 	struct tp_scene_hit *hit);
+
+/* Sync output membership for tam-painted surfaces on one output. visible
+ * are the surfaces collected for this output this frame (may be empty).
+ * Matches wlroots scene-surface enter/leave and preferred-scale policy. */
+void tp_scene_surface_outputs_sync(struct wlr_output *output,
+	struct wlr_surface *const *visible, size_t n_visible);
+
+/* Send wl_surface.frame done for tam-tracked surfaces whose pacing output
+ * is this output (highest-refresh active member). */
+void tp_scene_nodes_send_frame_done(struct wlr_output *output,
+	const struct timespec *when);
 
 #endif

@@ -47,6 +47,7 @@
 #include "tam-pane/cursor.h"
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -76,6 +77,20 @@
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include "viewporter-client-protocol.h"
+
+static int surface_frame_done_count;
+
+static void on_surface_frame_done(void *data, struct wl_callback *cb,
+		uint32_t time) {
+	(void)data;
+	(void)time;
+	surface_frame_done_count++;
+	wl_callback_destroy(cb);
+}
+
+static const struct wl_callback_listener surface_frame_done_listener = {
+	.done = on_surface_frame_done,
+};
 
 static const struct wlr_keyboard_impl keyboard_impl = { .name = "test" };
 static const struct wlr_pointer_impl pointer_impl = { .name = "test" };
@@ -4235,6 +4250,46 @@ int main(int argc, char **argv) {
 	CHECK(client.windows[0].width > 0 && client.windows[0].height > 0);
 	struct tp_client *split_target = tp_focused(&server);
 	if (!split_target) goto fail;
+
+	/* Surface protocol delivery: enter, preferred scale, and frame-done.
+	 * Under TAM_PANE_NODES=tam scene_node owns these; under wlr,
+	 * wlr_scene_surface does. */
+	{
+		CHECK(split_target->toplevel && split_target->toplevel->base);
+		struct wlr_surface *ws = split_target->toplevel->base->surface;
+		struct tp_monitor *mon = server.selmon;
+		CHECK(mon && mon->output);
+		for (unsigned int i = 0; i < 60; i++) {
+			if (!wl_list_empty(&ws->current_outputs))
+				break;
+			wlr_output_schedule_frame(mon->output);
+			if (!pump(&client, &server))
+				goto fail;
+		}
+		CHECK(!wl_list_empty(&ws->current_outputs));
+		bool on_sel = false;
+		struct wlr_surface_output *so;
+		wl_list_for_each(so, &ws->current_outputs, link) {
+			if (so->output == mon->output)
+				on_sel = true;
+		}
+		CHECK(on_sel);
+		/* preferred_buffer_scale needs wl_compositor v6; this client binds
+		 * at most v4, so scale is delivered only via fractional-scale. */
+
+		surface_frame_done_count = 0;
+		struct wl_callback *fcb =
+			wl_surface_frame(client.windows[0].surface);
+		CHECK(fcb != NULL);
+		wl_callback_add_listener(fcb, &surface_frame_done_listener, NULL);
+		wl_surface_commit(client.windows[0].surface);
+		for (unsigned int i = 0; i < 60 && surface_frame_done_count == 0; i++) {
+			wlr_output_schedule_frame(mon->output);
+			if (!pump(&client, &server))
+				goto fail;
+		}
+		CHECK(surface_frame_done_count >= 1);
+	}
 	tp_arrange_flush(&server);
 	struct tp_rect target_box = split_target->geom;
 	CHECK(target_box.w > target_box.h);
@@ -9053,7 +9108,8 @@ int main(int argc, char **argv) {
 			if (cwb)
 				wl_list_remove(&watch.enter.link);
 			/* Before 0.4.11 this was 1: cw entered the output being removed.
-			 * Under TAM_PANE_NODES=tam there is no wlr scene buffer to watch. */
+			 * Under TAM_PANE_NODES=tam there is no wlr scene buffer to watch;
+			 * !cw_on_r above covers the membership check for both paths. */
 			if (cw->tree)
 				CHECK(watch.count == 0);
 			for (unsigned int i = 0; i < 10; i++)

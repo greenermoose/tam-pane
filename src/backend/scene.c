@@ -414,6 +414,43 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	st->entry_len = 0;
 	collect_nodes(st, m->server, &m->server->scene->tree.node, 0, 0, &out_box);
 
+	/* On-screen frames update tam surface enter/leave and preferred scale.
+	 * Freeze snapshots skip this so they do not change membership. */
+	if (rotate_damage && tp_scene_nodes_use_tam()) {
+		struct wlr_surface **visible = NULL;
+		size_t n_visible = 0;
+		size_t cap = 0;
+		for (size_t i = 0; i < st->entry_len; i++) {
+			struct tp_scene_node *leaf = st->entries[i].tp;
+			if (!leaf)
+				continue;
+			struct wlr_surface *surf = tp_scene_node_surface(leaf);
+			if (!surf)
+				continue;
+			bool dup = false;
+			for (size_t j = 0; j < n_visible; j++) {
+				if (visible[j] == surf) {
+					dup = true;
+					break;
+				}
+			}
+			if (dup)
+				continue;
+			if (n_visible == cap) {
+				size_t ncap = cap ? cap * 2 : 8;
+				struct wlr_surface **nvis =
+					realloc(visible, ncap * sizeof(*nvis));
+				if (!nvis)
+					break;
+				visible = nvis;
+				cap = ncap;
+			}
+			visible[n_visible++] = surf;
+		}
+		tp_scene_surface_outputs_sync(output, visible, n_visible);
+		free(visible);
+	}
+
 	pixman_region32_t buffer_damage;
 	pixman_region32_init(&buffer_damage);
 	if (rotate_damage) {

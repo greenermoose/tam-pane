@@ -3,6 +3,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/scene_node.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
@@ -92,6 +93,8 @@ static void on_frame(struct wl_listener *l, void *data) {
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(m->scene_output, &now);
+	/* Tam live surfaces sit outside wlr_scene; deliver frame-done here. */
+	tp_scene_nodes_send_frame_done(m->output, &now);
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)
 		tam_log_warn("output %s: frame took %.0f ms to draw and commit",
