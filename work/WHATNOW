@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-07, with W87 (0.7.14)
+Updated: 2026-12-07, with W88 (0.7.15)
 
 
 STATE
@@ -14,8 +14,16 @@ STATE
   layer draws nothing until one arrives. Seen on DP-2 after resume,
   when the MSI workaround asked for the mode DP-2 already had. The
   backend now queues an idle frame for such commits (no present).
-  test_kms_backend covers it; full `make test` green. B17 (EBUSY page
-  flip on another output after a modeset) is recorded, not fixed.
+  test_kms_backend covers it; full `make test` green.
+
+  0.7.15 on dev (W88, B17 fix): after one output's modeset, a flip
+  already in the kernel on another output delivered its event late;
+  the backend took it for the next flip, freed the buffer on screen
+  and sent a second frame whose flip failed EBUSY. Flips now carry a
+  per-output serial in the kernel user data, events are matched by
+  connector and serial, and a modeset adopts the in-flight flip's
+  buffer. test_kms_backend covers it; ASan/UBSan clean; full
+  `make test` green. Neither fix is in a build Fred runs yet.
 
   0.7.13 on dev (W86, P6 0.7.x cursor scale): per-output cursor
   scale for the own Xcursor loader. Images load at the theme's best
@@ -434,26 +442,23 @@ STATE
 
 NEXT
 
-  1. B17: a page flip fails EBUSY on one output right after another
-     output's modeset (bugs/B17). Find the cause before the next P6
-     slice; compare the retired wlroots DRM backend's pending-flip
-     handling.
-  2. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
+  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
      scene graph (cursor loader done through per-output scale in
      0.7.13; still to go: surface/damage scene graph and pixman
      removal), and libtam-wire.a + XML protocol scanner.
-  3. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
+  2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.
-  4. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
+  3. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
 
 
 WAITING FOR FRED
 
-  - B16: after the compositor restarts into 0.7.14 or later, a resume
-    where the MSI workaround runs leaves DP-2 drawing (clock moves).
+  - B16 and B17: after the compositor restarts into 0.7.15 or later,
+    a resume where the MSI workaround runs leaves DP-2 drawing (clock
+    moves), and turning an output off and on logs no `errno=16`.
     If an output freezes again, `tam-pane msg dispatch dpms off`, then
     `dpms on`, for that output recovers it; save the journal window.
   - B15: during 0.6.0 TAM_PANE_INPUT=tam trial on bosgame, Caps Lock once
@@ -485,6 +490,9 @@ WATCH OUT
   - Every successful commit on an enabled output must be answered by a
     frame event (page flip or idle frame), even when the backend makes
     no kernel call; otherwise that output never draws again (B16).
+  - A page-flip event belongs to the flip whose serial it carries in
+    its user data, never to whatever is pending on that CRTC: a
+    modeset can supersede a flip whose event still arrives (B17).
   - Every new Wayland global must be explicitly classified in
     src/security.c and arch/protocols.md (including capture-source
     companions and replacement clipboard protocols); test_input_headless

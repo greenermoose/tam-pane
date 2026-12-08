@@ -84,6 +84,7 @@ struct fake_kms {
 	uint32_t next_fb;
 	struct tam_kms_request last_commit_req;
 	unsigned int last_commit_flags;
+	uint64_t last_flip_user_data;
 };
 
 static enum tam_kms_result f_snapshot_read(void *ctx, int fd,
@@ -169,7 +170,6 @@ static enum tam_kms_result f_apply(void *ctx, int fd,
 	const struct tam_kms_request *req, unsigned int flags,
 	uint64_t user_data, struct tam_kms_error *err) {
 	(void)fd;
-	(void)user_data;
 	struct fake_kms *f = ctx;
 	if (flags & TAM_KMS_APPLY_TEST_ONLY) {
 		f->test_calls++;
@@ -185,6 +185,8 @@ static enum tam_kms_result f_apply(void *ctx, int fd,
 	f->commit_calls++;
 	f->last_commit_req = *req;
 	f->last_commit_flags = flags;
+	if (flags & TAM_KMS_APPLY_PAGE_FLIP_EVENT)
+		f->last_flip_user_data = user_data;
 	return TAM_KMS_OK;
 }
 
@@ -454,7 +456,8 @@ int main(void) {
 
 	struct tam_kms_flip_event ev = {
 		.crtc_id = 108, .sequence = 10,
-		.tv_sec = 100, .tv_usec = 500000
+		.tv_sec = 100, .tv_usec = 500000,
+		.user_data = fk.last_flip_user_data,
 	};
 	/* A no-op commit while that flip is in flight leaves the frame to the
 	 * flip event: exactly one frame, not two. */
@@ -471,6 +474,62 @@ int main(void) {
 	assert(h.frame_count == frames_before_flip + 1);
 	wl_event_loop_dispatch(loop, 0);
 	assert(h.frame_count == frames_before_flip + 1);
+
+	/* B17: a modeset of another output supersedes a flip in flight. The
+	 * kernel still delivers that flip's event afterwards. It must not be
+	 * taken for the output's next flip: no second frame (whose page flip
+	 * would fail EBUSY) and no buffer freed early. */
+	struct wlr_output_state f1_st;
+	wlr_output_state_init(&f1_st);
+	wlr_output_state_set_buffer(&f1_st, bufs[0]);
+	assert(wlr_output_commit_state(h.outs[0], &f1_st));
+	wlr_output_state_finish(&f1_st);
+	struct tam_kms_flip_event stale = {
+		.crtc_id = 108, .sequence = 11,
+		.tv_sec = 101, .tv_usec = 0,
+		.user_data = fk.last_flip_user_data,
+	};
+	int presents_before_b17 = h.present_count;
+	int frames_before_b17 = h.frame_count;
+	struct wlr_output_state b17_off;
+	wlr_output_state_init(&b17_off);
+	wlr_output_state_set_enabled(&b17_off, false);
+	assert(wlr_output_commit_state(h.outs[2], &b17_off));
+	wlr_output_state_finish(&b17_off);
+	/* The superseded flip's content is what the modeset scans out. */
+	assert(h.present_count == presents_before_b17 + 1);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.frame_count == frames_before_b17 + 2); /* outs[0], outs[1] */
+	struct wlr_output_state f2_st;
+	wlr_output_state_init(&f2_st);
+	wlr_output_state_set_buffer(&f2_st, bufs[0]);
+	assert(wlr_output_commit_state(h.outs[0], &f2_st));
+	wlr_output_state_finish(&f2_st);
+	assert(fk.last_flip_user_data != stale.user_data);
+	struct tam_kms_flip_event fresh = {
+		.crtc_id = 108, .sequence = 12,
+		.tv_sec = 101, .tv_usec = 16000,
+		.user_data = fk.last_flip_user_data,
+	};
+	int fb_destroys_before_stale = fk.fb_destroys;
+	int frames_before_stale = h.frame_count;
+	tp_kms_backend_handle_flip(be, &stale);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.frame_count == frames_before_stale);
+	assert(fk.fb_destroys == fb_destroys_before_stale);
+	assert(h.outs[0]->frame_pending);
+	tp_kms_backend_handle_flip(be, &fresh);
+	assert(h.frame_count == frames_before_stale + 1);
+	assert(!h.outs[0]->frame_pending);
+	/* Turn outs[2] back on for the tests below. */
+	struct wlr_output_state b17_on;
+	wlr_output_state_init(&b17_on);
+	wlr_output_state_set_enabled(&b17_on, true);
+	wlr_output_state_set_mode(&b17_on, wlr_output_preferred_mode(h.outs[2]));
+	wlr_output_state_set_buffer(&b17_on, bufs[2]);
+	assert(wlr_output_commit_state(h.outs[2], &b17_on));
+	wlr_output_state_finish(&b17_on);
+	wl_event_loop_dispatch(loop, 0);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;

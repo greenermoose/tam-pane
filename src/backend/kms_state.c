@@ -382,6 +382,32 @@ static void schedule_idle_frame(struct tp_kms_output *out, bool present) {
 	}
 }
 
+/* A page flip's kernel user data: connector id above, flip serial below. */
+static uint64_t flip_user_data(const struct tp_kms_output *out,
+	uint32_t serial) {
+	return ((uint64_t)out->connector_id << 32) | serial;
+}
+
+/* A synchronous modeset replaced the flip in flight on this output. The
+ * modeset waited for that flip and scans out its buffer (or a newer one),
+ * so report it presented now. Its kernel event still arrives later and is
+ * dropped as stale (B17). */
+static void supersede_flip(struct tp_kms_output *out, bool presented) {
+	if (!out->flip_pending)
+		return;
+	out->flip_pending = false;
+	struct wlr_output_event_present pev = {
+		.commit_seq = out->pending_commit_seq,
+		.presented = presented,
+	};
+	if (presented) {
+		clock_gettime(CLOCK_MONOTONIC, &pev.when);
+		pev.flags = WLR_OUTPUT_PRESENT_HW_COMPLETION |
+			WLR_OUTPUT_PRESENT_ZERO_COPY;
+	}
+	wlr_output_send_present(&out->wlr, &pev);
+}
+
 static bool backend_is_master(struct tp_kms_backend *b) {
 	if (!b || !b->ops.is_master)
 		return true;
@@ -488,10 +514,13 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
 				b->ops.apply(b->ops_ctx, b->drm_fd, req,
 					TAM_KMS_APPLY_TEST_ONLY, 0, &err) == TAM_KMS_OK;
+			uint32_t serial = out->flip_serial + 1;
+			if (serial == 0)
+				serial = 1;
 			if (ok && commit) {
 				ok = b->ops.apply(b->ops_ctx, b->drm_fd, req,
 					TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT,
-					out->connector_id, &err) == TAM_KMS_OK;
+					flip_user_data(out, serial), &err) == TAM_KMS_OK;
 			}
 			free(req);
 			if (!ok) {
@@ -527,6 +556,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				out->has_gamma = new_gamma.id != 0;
 			}
 			out->flip_pending = true;
+			out->flip_serial = serial;
 			out->pending_commit_seq = out->wlr.commit_seq + 1;
 			return true;
 		}
@@ -600,6 +630,14 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			st->fb_id = st->temp_fb.fb_id;
 			st->w = (uint32_t)st->req_state->buffer->width;
 			st->h = (uint32_t)st->req_state->buffer->height;
+		} else if (out->flip_pending && out->pending_fb.fb_id != 0) {
+			/* Keep the newest content: the blocking modeset waits for the
+			 * flip in flight, then scans out its buffer (B17). front_w/h
+			 * and front_fourcc already describe it. */
+			st->fb_id = out->pending_fb.fb_id;
+			st->fourcc = out->front_fourcc;
+			st->w = out->front_w;
+			st->h = out->front_h;
 		} else if (out->front_fb.fb_id != 0) {
 			st->fb_id = out->front_fb.fb_id;
 			st->fourcc = out->front_fourcc;
@@ -631,6 +669,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		if (!st->want_enabled) {
 			o->crtc_id = 0;
 			o->primary_plane_id = 0;
+			supersede_flip(o, false);
 			tp_kms_output_release_pending(o);
 			continue;
 		}
@@ -660,6 +699,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			st->temp_gamma_blob.owned = false;
 			o->has_gamma = o->gamma_blob.id != 0;
 		}
+		bool superseded = o->flip_pending;
+		supersede_flip(o, true);
 		if (st->has_new_buf) {
 			/* Synchronous modeset completed: promote straight to front buffer. */
 			tp_kms_output_release_pending(o);
@@ -670,8 +711,16 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->front_fourcc = st->fourcc;
 			o->front_w = st->w;
 			o->front_h = st->h;
+		} else if (superseded &&
+				(o->pending_fb.owned || o->pending_buf)) {
+			/* The modeset scans out the superseded flip's buffer, so
+			 * it becomes the front; the old front is off screen. */
+			tp_kms_output_release_front(o);
+			o->front_fb = o->pending_fb;
+			o->front_buf = o->pending_buf;
+			o->pending_fb = (struct tam_kms_fb){0};
+			o->pending_buf = NULL;
 		}
-		o->flip_pending = false;
 		schedule_idle_frame(o, true);
 	}
 	return true;
@@ -845,8 +894,15 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	const struct tam_kms_flip_event *ev) {
 	if (!b || !ev)
 		return;
-	struct tp_kms_output *out = tp_kms_find_output_by_crtc(b, ev->crtc_id);
-	if (!out)
+	/* Match the event to the flip in flight by connector and serial, not
+	 * by CRTC: a modeset may have superseded the flip that raised it, or
+	 * moved the output to another CRTC (B17). A stale event changes
+	 * nothing; promoting on it would free a buffer still on screen and
+	 * send a frame whose flip fails EBUSY. */
+	struct tp_kms_output *out =
+		tp_kms_find_output(b, (uint32_t)(ev->user_data >> 32));
+	if (!out || !out->flip_pending ||
+		(uint32_t)ev->user_data != out->flip_serial)
 		return;
 
 	/* Promote pending buffer/FB to front buffer/FB. */

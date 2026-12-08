@@ -53,6 +53,11 @@ struct tp_kms_output {
 	struct tam_kms_fb pending_fb;
 	uint32_t pending_commit_seq;
 	bool flip_pending;
+	/* Serial of the page flip in flight, sent to the kernel in the flip's
+	 * user data with the connector id. A modeset can supersede a flip
+	 * whose event the kernel still delivers afterwards; the serial tells
+	 * that stale event from the event of the flip now pending (B17). */
+	uint32_t flip_serial;
 
 	struct wlr_drm_format_set primary_formats;
 	/* Every successful commit on an enabled output owes the output layer
@@ -103,8 +108,6 @@ extern const struct wlr_output_impl tp_kms_output_impl;
 struct tp_kms_output *tp_kms_output_from_wlr(struct wlr_output *wlr);
 struct tp_kms_output *tp_kms_find_output(struct tp_kms_backend *b,
 	uint32_t connector_id);
-struct tp_kms_output *tp_kms_find_output_by_crtc(struct tp_kms_backend *b,
-	uint32_t crtc_id);
 struct tp_kms_output *tp_kms_output_create(struct tp_kms_backend *b,
 	const struct tam_kms_connector *conn);
 void tp_kms_output_update_from_snapshot(struct tp_kms_output *out,

@@ -1,0 +1,40 @@
+W88-stale-flip-event (2026-12-07, tam-pane 0.7.15)
+
+Harness: Claude Code 2.1.339; model: Claude Opus 5.5 (claude-opus-5-5).
+
+Asked: Fred, after W87: "Yes, investigate the root cause of B17 and fix
+that, too."
+
+Root cause (details in bugs/B17)
+- A whole-device modeset clears `flip_pending` on every output, but a
+  flip already in the kernel still delivers its event afterwards.
+- `tp_kms_on_flip` found the output by CRTC and every flip carried
+  the same user data (the connector id), so the stale event was taken
+  for the output's next flip: the buffer on screen was freed early and
+  a second frame was sent, whose flip failed EBUSY.
+- Shown by the new test on 0.7.14: it fails at
+  `fk.last_flip_user_data != stale.user_data`.
+
+What changed
+- `src/backend/kms_state.c`: flips carry `connector id << 32 |
+  serial` in their kernel user data; `tp_kms_on_flip` matches by
+  connector and serial and drops stale events. A modeset scans out the
+  buffer of a flip in flight, promotes it to the front, and reports
+  that flip presented (`supersede_flip`; discarded if the output is
+  turned off).
+- `src/backend/kms_internal.h`: `flip_serial` field; removed the
+  now-unused `tp_kms_find_output_by_crtc` (also from `kms_output.c`).
+- `tests/test_kms_backend.c`: fake records the flip user data; B17
+  block (flip in flight, modeset of another output, next flip, stale
+  event: no frame, no buffer freed; fresh event: one frame).
+- `bugs/B17-...` updated; VERSION 0.7.15.
+
+Verification
+- test_kms_backend passes; clean under ASan+UBSan (scratch build).
+- Full `make test` passed outside the sandbox.
+- Not yet run by Fred.
+
+Next
+- Fred's check of 0.7.14 and 0.7.15 together after a compositor
+  restart: B16 (resume with the MSI workaround) and B17 (no
+  `errno=16` when an output is turned off and on).

@@ -26,18 +26,6 @@ struct tp_kms_output *tp_kms_find_output(struct tp_kms_backend *b,
 	return NULL;
 }
 
-struct tp_kms_output *tp_kms_find_output_by_crtc(struct tp_kms_backend *b,
-	uint32_t crtc_id) {
-	if (crtc_id == 0)
-		return NULL;
-	struct tp_kms_output *out;
-	wl_list_for_each(out, &b->outputs, link) {
-		if (out->crtc_id == crtc_id)
-			return out;
-	}
-	return NULL;
-}
-
 static int32_t calc_refresh_mhz(const struct tam_kms_mode *m) {
 	if (m->htotal == 0 || m->vtotal == 0)
 		return (int32_t)(m->vrefresh * 1000u);
