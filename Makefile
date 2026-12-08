@@ -99,7 +99,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/scene_env.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
-	src/backend/headless.c
+	src/backend/headless.c src/backend/nested.c
 ifeq ($(XWAYLAND),1)
 WM_SRCS += src/xwayland.c
 endif
@@ -115,14 +115,17 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_egl_renderer build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_transform build/tests/test_headless_backend
+	build/tests/test_scene_transform build/tests/test_headless_backend \
+	build/tests/test_nested_backend
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
+	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
 	build/protocols/wlr-output-power-management-unstable-v1-protocol.h \
 	build/protocols/viewporter-client-protocol.h \
 	build/protocols/fractional-scale-v1-client-protocol.h
-PROTO_SRCS = build/protocols/viewporter-protocol.c \
+PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
+	build/protocols/viewporter-protocol.c \
 	build/protocols/fractional-scale-v1-protocol.c
 PROTO_OBJS = $(PROTO_SRCS:.c=.o)
 CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
@@ -151,7 +154,8 @@ CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-data-control-unstable-v1-client-protocol.h \
 	build/protocols/ext-data-control-v1-client-protocol.h \
 	build/protocols/xdg-decoration-unstable-v1-client-protocol.h
-CLIENT_PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
+# xdg-shell-protocol.c lives in PROTO_SRCS (needed by the nested backend).
+CLIENT_PROTO_SRCS = \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 	build/protocols/security-context-v1-protocol.c \
 	build/protocols/wlr-foreign-toplevel-management-unstable-v1-protocol.c \
@@ -544,6 +548,14 @@ build/tests/test_headless_backend: tests/test_headless_backend.c \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/headless.o $(LIBTAM) $(PKG_LIBS) -lm
 
+build/tests/test_nested_backend: tests/test_nested_backend.c \
+	build/backend/nested.o build/protocols/xdg-shell-protocol.o $(LIBTAM) \
+	build/protocols/xdg-shell-client-protocol.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/nested.o build/protocols/xdg-shell-protocol.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
+
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
@@ -562,12 +574,10 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) \
 	build/protocols/xdg-shell-client-protocol.h \
-	build/protocols/xdg-shell-protocol.c \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
-		build/protocols/xdg-shell-protocol.c \
 		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 		$(CORE_OBJS) $(LUA_HOST_OBJS) \
 		$(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) $(LUA_OBJS) \
@@ -580,6 +590,15 @@ build/playpen/demo-locker: playpen/demo-locker.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -Ibuild/protocols -o $@ $< \
 		build/protocols/ext-session-lock-v1-protocol.c \
+		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+
+# PTY-free xdg client for smoke-headless.sh "windows" (two mapped surfaces).
+build/tests/smoke-xdg-client: tests/smoke-xdg-client.c \
+	build/protocols/xdg-shell-client-protocol.h \
+	build/protocols/xdg-shell-protocol.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Ibuild/protocols -o $@ $< \
+		build/protocols/xdg-shell-protocol.c \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 DEMO_BINS = build/playpen/demo-locker
@@ -595,7 +614,7 @@ check-nested-input:
 	$(LUAJIT) tests/test_nested_input.lua
 
 test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless \
-	build/tests/test_visuals_gles2 $(DEMO_BINS)
+	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
 	@for t in $(TESTS); do $$t || exit 1; done
 	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \
 		echo "ERROR: build/tam-pane exports dynamic lua_* symbols"; exit 1; \

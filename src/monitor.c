@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/cursor.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/nested.h"
 #include "tam-pane/scene.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "tam-pane/capture.h"
@@ -29,7 +30,6 @@
 #include <time.h>
 #include <wayland-client-core.h>
 #include <wlr/backend.h>
-#include <wlr/backend/wayland.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
@@ -215,9 +215,9 @@ static void on_host_sync_done(void *data, struct wl_callback *cb,
 		wl_registry_destroy(m->host_reg);
 		m->host_reg = NULL;
 	}
-	if (!m->output || !wlr_output_is_wl(m->output))
+	if (!m->output || !tp_output_is_nested(m->output))
 		return;
-	struct wl_surface *surface = wlr_wl_output_get_surface(m->output);
+	struct wl_surface *surface = tp_nested_output_get_surface(m->output);
 	if (!surface)
 		return;
 	if (m->host_viewporter && m->host_fsm) {
@@ -236,16 +236,16 @@ static const struct wl_callback_listener host_sync_listener = {
 };
 
 static void setup_nested_scale(struct tp_monitor *m) {
-	if (!wlr_output_is_wl(m->output) || !wlr_backend_is_wl(m->output->backend))
+	if (!tp_output_is_nested(m->output) || !tp_backend_is_nested(m->output->backend))
 		return;
 	struct wl_display *remote =
-		wlr_wl_backend_get_remote_display(m->output->backend);
-	struct wl_surface *surface = wlr_wl_output_get_surface(m->output);
+		tp_nested_backend_get_remote_display(m->output->backend);
+	struct wl_surface *surface = tp_nested_output_get_surface(m->output);
 	if (!remote || !surface)
 		return;
 
 	/* Discover host globals asynchronously on the remote display queue
-	 * already dispatched by wlr_wl_backend (no blocking roundtrip). */
+	 * already dispatched by the nested backend (no blocking roundtrip). */
 	m->host_reg = wl_display_get_registry(remote);
 	if (!m->host_reg)
 		return;
@@ -977,7 +977,7 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 	if (!enabled) {
 		if (m->disabled)
 			return true;
-		if (wlr_output_is_wl(m->output)) {
+		if (tp_output_is_nested(m->output)) {
 			set_err(err, err_size, "cannot disable nested Wayland output");
 			return false;
 		}

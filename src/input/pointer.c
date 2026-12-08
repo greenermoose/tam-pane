@@ -10,6 +10,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/nested.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
@@ -22,7 +23,6 @@
 #include <stdlib.h>
 #include <tam.h>
 #include <time.h>
-#include <wlr/backend/wayland.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -257,13 +257,13 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 	tp_idle_notify_activity(s);
 	struct wlr_input_device *device = &ev->pointer->base;
 	double x = ev->x, y = ev->y;
-	if (wlr_input_device_is_wl(device)) {
+	if (tp_input_device_is_nested(device)) {
 		struct tp_monitor *m = tp_monitor_by_name(s, ev->pointer->output_name);
 		if (!m || !wlr_output_layout_get(s->output_layout, m->output))
 			return;
 
 		tp_cursor_map_input_to_output(s->cursor, device, m->output);
-		/* wlroots divides host-surface coordinates by the buffer size.
+		/* Nested backends divide host-surface coordinates by the buffer size.
 		 * With a host viewport, normalize by its logical destination. */
 		if (m->host_viewport && m->host_scale > 0 &&
 				m->host_w > 0 && m->host_h > 0) {

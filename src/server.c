@@ -10,6 +10,7 @@
 #include "tam-pane/foreign_toplevel.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/headless.h"
+#include "tam-pane/nested.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
 #include "tam-pane/ipc.h"
@@ -238,6 +239,8 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		return NULL;
 	if (!tp_headless_env_valid(NULL))
 		return NULL;
+	if (!tp_nested_env_valid(NULL))
+		return NULL;
 
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
@@ -251,7 +254,14 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	if (wlr_backends && strcmp(wlr_backends, "headless") == 0)
 		return tp_headless_backend_create(s->loop);
 
-	/* Nested runs stay on wlroots backends until a later P6 slice. */
+	/* P6 0.7.27: nested Wayland sessions opt into the own backend via
+	 * TAM_PANE_NESTED=tam; default remains wlroots. */
+	bool nested_wayland =
+		(wlr_backends && strcmp(wlr_backends, "wayland") == 0) ||
+		((!wlr_backends || !*wlr_backends) && getenv("WAYLAND_DISPLAY"));
+	if (nested_wayland && tp_nested_env_use_tam())
+		return tp_nested_backend_create(s->loop);
+
 	if ((wlr_backends && *wlr_backends) ||
 		getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
 		return wlr_backend_autocreate(s->loop, NULL);

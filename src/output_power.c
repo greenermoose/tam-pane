@@ -2,10 +2,10 @@
 #include "tam-pane/output_power.h"
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/nested.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include <tam.h>
-#include <wlr/backend/wayland.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
 
@@ -14,9 +14,9 @@ static bool set_power(struct tp_server *s, struct wlr_output *output,
 	if (!s || !output || s->stopping)
 		return false;
 
-	if (!enable && wlr_output_is_wl(output)) {
+	if (!enable && tp_output_is_nested(output)) {
 		/*
-		 * On wlroots's Wayland backend, committing enabled=false unmaps and
+		 * On a nested Wayland backend, committing enabled=false unmaps and
 		 * tears down the nested host window, leaving the nested session
 		 * unreachable. Leave the nested output enabled so the locker's
 		 * software black frame blanks the window instead.
@@ -54,7 +54,7 @@ bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
 
 bool tp_output_power_set_idle(struct tp_server *s, struct wlr_output *output,
 							  bool enable) {
-	return !wlr_output_is_wl(output) && set_power(s, output, enable, true);
+	return !tp_output_is_nested(output) && set_power(s, output, enable, true);
 }
 
 static void on_set_mode(struct wl_listener *l, void *data) {

@@ -1815,6 +1815,8 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 		unsetenv("WAYLAND_SOCKET");
 		setenv("WLR_BACKENDS", "wayland", 1);
 		setenv("WLR_WL_OUTPUTS", "1", 1);
+		/* P6 0.7.27 hard bar: exercise the own nested backend. */
+		setenv("TAM_PANE_NESTED", "tam", 1);
 		execl(pane, pane, "-c", "/dev/null", (char *)NULL);
 		_exit(127);
 	}

@@ -6,8 +6,10 @@
 #   0. -v and --version print identical version lines, exit 0, and match
 #      the VERSION passed by make test (when one is given);
 #   1. start, open the Wayland socket, exit 0 on SIGTERM;
-#   2. when foot is installed: map two windows, let one close, and still
-#      exit 0 on SIGTERM while the other is connected;
+#   2. windows: map two in-process xdg clients (no PTY) and assert two
+#      "window mapped" lines, then exit 0 on SIGTERM;
+#   2b. tam-last: same two-window check via tam-last when /dev/ptmx works;
+#       otherwise skip (agent sandboxes often lack a PTY);
 #   3. tam-pane msg queries (version, monitors) and live reload (valid + broken);
 #   4. a startup hook runs once, after WAYLAND_DISPLAY and TAM_PANE_SOCKET are
 #      set, and not again on reload;
@@ -20,6 +22,11 @@ bin=${1:-build/tam-pane}
 # cannot drift apart without failing the suite.
 expected=${2:-}
 fail=0
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+pane_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+xdg_client=${XDG_CLIENT:-$pane_root/build/tests/smoke-xdg-client}
+# Hold both clients long enough that poll-for-mapped cannot race startup.
+client_hold_s=5
 
 # wait_for MAX_TICKS CONDITION_CMD: poll every 50ms until condition succeeds.
 wait_for() {
@@ -39,11 +46,17 @@ has_socket() {
 	ls "$dir"/wayland-* >/dev/null 2>&1
 }
 
+# two_mapped: true when $dir/log has >=2 "window mapped: $mapped_app" lines.
 two_mapped() {
-	[ "$(grep -c 'window mapped: foot' "$dir/log" 2>/dev/null || echo 0)" -ge 2 ]
+	[ "$(grep -c "window mapped: $mapped_app" "$dir/log" 2>/dev/null || echo 0)" -ge 2 ]
+}
+
+have_ptmx() {
+	(exec 3<>/dev/ptmx) 2>/dev/null
 }
 
 # run NAME MODE [tam-pane args...]: start, poll until ready, SIGTERM, collect.
+# MODE=windows polls for two mapped surfaces ($mapped_app must be set).
 run() {
 	name=$1 mode=$2
 	shift 2
@@ -56,10 +69,8 @@ run() {
 	pid=$!
 	wait_for 40 has_socket
 	if [ "$mode" = windows ]; then
-		if wait_for 60 two_mapped; then
-			# Let the short-lived foot exit while the second stays connected.
-			sleep 0.2
-		fi
+		# Poll the log for two mapped lines (both clients hold equally long).
+		wait_for 100 two_mapped || true
 	fi
 	socket=no
 	has_socket && socket=yes
@@ -73,6 +84,12 @@ run() {
 report() {
 	if [ "$1" = ok ]; then
 		echo "smoke-headless: $name: ok"
+	elif [ "$1" = skip ]; then
+		if [ -n "${2:-}" ]; then
+			echo "smoke-headless: $name: skip ($2)"
+		else
+			echo "smoke-headless: $name: skip"
+		fi
 	else
 		echo "smoke-headless: $name: FAILED ($2)"
 		printf '%s\n' "$log" | grep -E '^\[(INFO|WARN|ERROR|DEBUG)\]|ssert' |
@@ -105,13 +122,30 @@ else
 	report bad "socket: $socket, exit status: $status (expected startup timing log)"
 fi
 
-if command -v foot >/dev/null 2>&1; then
-	run windows windows -d -s "foot sh -c 'sleep 0.15' & foot sh -c 'sleep 5'"
-	mapped=$(printf '%s\n' "$log" | grep -c 'window mapped: foot')
+# 2. windows: PTY-free in-process xdg clients (sandbox-safe).
+mapped_app=tam-pane-smoke
+if [ -x "$xdg_client" ]; then
+	run windows windows -d -s "$xdg_client $client_hold_s & $xdg_client $client_hold_s"
+	mapped=$(printf '%s\n' "$log" | grep -c "window mapped: $mapped_app")
 	if [ "$mapped" -eq 2 ] && [ "$status" -eq 0 ]; then report ok
 	else report bad "windows mapped: $mapped of 2, exit status: $status"; fi
 else
-	echo "smoke-headless: windows: skipped (foot is not installed)"
+	name=windows
+	report bad "smoke-xdg-client missing at $xdg_client (build with make)"
+fi
+
+# 2b. tam-last: needs a PTY; skip (not fail) when /dev/ptmx is unavailable.
+name=tam-last
+mapped_app=tam-last
+if ! command -v tam-last >/dev/null 2>&1; then
+	report skip "tam-last is not installed"
+elif ! have_ptmx; then
+	report skip "no /dev/ptmx"
+else
+	run tam-last windows -d -s "tam-last -e sh -c 'sleep $client_hold_s' & tam-last -e sh -c 'sleep $client_hold_s'"
+	mapped=$(printf '%s\n' "$log" | grep -c "window mapped: $mapped_app")
+	if [ "$mapped" -eq 2 ] && [ "$status" -eq 0 ]; then report ok
+	else report bad "windows mapped: $mapped of 2, exit status: $status"; fi
 fi
 
 # 3. IPC queries and live reload via `tam-pane msg`: valid reload succeeds,
@@ -600,6 +634,69 @@ if [ "$rc15a" -ne 0 ] && [ "$rc15b" -ne 0 ] \
 else
 	log=$(printf '%s\n%s\n' "$log1" "$log2")
 	report bad "rc15a=$rc15a rc15b=$rc15b (expected non-zero and retirement/unknown TAM_PANE_HEADLESS diagnostics)"
+fi
+
+# 16. Invalid TAM_PANE_NESTED is rejected, and TAM_PANE_NESTED=tam boots a
+# nested compositor under a headless host (P6 0.7.27 experimental).
+name=nested-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NESTED \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_NESTED=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc16a=$?
+log1=$(cat "$dir/log1")
+rm -rf "$dir"
+if [ "$rc16a" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_NESTED='bogus'"; then
+	hostdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-nested-host.XXXXXX") || exit 1
+	childdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-nested-child.XXXXXX") || exit 1
+	chmod 700 "$hostdir" "$childdir"
+	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NESTED \
+		XDG_RUNTIME_DIR="$hostdir" XDG_STATE_HOME="$hostdir" \
+		XDG_CONFIG_HOME="$hostdir/config" \
+		WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 \
+		"$bin" >"$hostdir/log" 2>&1 &
+	hostpid=$!
+	dir=$hostdir
+	wait_for 40 has_socket
+	host_socket=no
+	has_socket && host_socket=yes
+	child_socket=no
+	child_log=
+	if [ "$host_socket" = yes ]; then
+		host_display=$(ls -1 "$hostdir"/wayland-* 2>/dev/null | head -1 || true)
+		env -u DISPLAY -u TAM_PANE_SOCKET \
+			XDG_RUNTIME_DIR="$childdir" XDG_STATE_HOME="$childdir" \
+			XDG_CONFIG_HOME="$childdir/config" \
+			WAYLAND_DISPLAY="$host_display" \
+			WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1 WLR_RENDERER=pixman \
+			TAM_PANE_NESTED=tam \
+			"$bin" >"$childdir/log" 2>&1 &
+		childpid=$!
+		dir=$childdir
+		wait_for 40 has_socket
+		has_socket && child_socket=yes
+		kill -TERM "$childpid" 2>/dev/null
+		wait "$childpid" 2>/dev/null || true
+		child_log=$(cat "$childdir/log")
+	fi
+	kill -TERM "$hostpid" 2>/dev/null
+	wait "$hostpid" 2>/dev/null || true
+	rm -rf "$hostdir" "$childdir"
+	if [ "$child_socket" = yes ] &&
+		printf '%s\n' "$child_log" | grep -q "nested: tam ("; then
+		log=$child_log
+		report ok
+	else
+		log=$child_log
+		report bad "host_socket=$host_socket child_socket=$child_socket (expected nested: tam boot)"
+	fi
+else
+	log=$log1
+	report bad "rc16a=$rc16a (expected non-zero and unknown TAM_PANE_NESTED diagnostic)"
 fi
 
 exit "$fail"
