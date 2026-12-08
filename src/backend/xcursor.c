@@ -524,8 +524,11 @@ static int upload_image(struct wlr_allocator *alloc,
 	};
 	struct wlr_buffer *buf = wlr_allocator_create_buffer(alloc,
 		(int)img->width, (int)img->height, &fmt);
-	if (!buf)
+	if (!buf) {
+		tam_log_error("tam xcursor: cannot allocate %ux%u "
+			"ARGB8888 cursor buffer", img->width, img->height);
 		return -1;
+	}
 	void *map = NULL;
 	uint32_t map_format = 0;
 	size_t stride = 0;
@@ -533,6 +536,8 @@ static int upload_image(struct wlr_allocator *alloc,
 			WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &map, &map_format,
 			&stride) ||
 		!map || map_format != DRM_FORMAT_ARGB8888) {
+		tam_log_error("tam xcursor: cannot map cursor buffer "
+			"(format 0x%x)", map_format);
 		wlr_buffer_drop(buf);
 		return -1;
 	}
@@ -556,8 +561,11 @@ int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
 	if (!alloc || !cursor)
 		return -1;
 	struct tp_xcursor_image img = {0};
-	if (tp_xcursor_load_named(theme, size, name, ops, ops_ctx, &img) != 0)
+	if (tp_xcursor_load_named(theme, size, name, ops, ops_ctx, &img) != 0) {
+		tam_log_error("tam xcursor: cannot find '%s' in theme '%s' "
+			"(size %u)", name, theme ? theme : "(default)", size);
 		return -1;
+	}
 	int rc = upload_image(alloc, cursor, &img);
 	if (rc == 0) {
 		tam_log_info("tam xcursor: loaded '%s' %ux%u hotspot %u,%u",
