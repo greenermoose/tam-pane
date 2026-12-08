@@ -1,0 +1,33 @@
+W101 P6 0.7.26 RETIRE HEADLESS WLR
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.26: Retire headless wlr path — Implement the plan as
+  specified."
+
+DONE
+
+  - TAM_PANE_HEADLESS=wlr is rejected. Headless sessions always use
+    tp_headless_backend_create. tp_headless_add_output no longer
+    forwards to wlr_headless_add_output; <wlr/backend/headless.h> is
+    gone from src/backend/headless.c.
+  - test_headless_backend rejects wlr and WLR. smoke-headless check
+    #15 rejects wlr and bogus, then proves the default tam boot.
+    Makefile test gates zero wlr_headless_* symbols.
+  - VERSION 0.7.26; updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: nested test backend. pixman waits for 0.8.x.
+  - Extension protocol XML stubs for libtam-wire.a follow as needed
+    for the 0.8.x cutover.

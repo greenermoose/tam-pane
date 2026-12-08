@@ -1,11 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Own headless test backend (P6 0.7.25): TAM_PANE_HEADLESS=wlr|tam (default tam). */
+/* Own headless test backend (P6 0.7.26): TAM_PANE_HEADLESS=tam only. */
 #include "tam-pane/headless.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#include <wlr/backend/headless.h>
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
@@ -52,11 +51,11 @@ bool tp_headless_env_valid(bool *out_use_tam) {
 	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
 	if (strcmp(choice, "wlr") == 0) {
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
+		tam_log_error("TAM_PANE_HEADLESS=wlr was retired in P6 0.7.26; "
+			"tam-pane owns the headless test backend");
+		return false;
 	}
-	tam_log_error("unknown TAM_PANE_HEADLESS='%s' (expected 'wlr' or 'tam')",
+	tam_log_error("unknown TAM_PANE_HEADLESS='%s' (expected 'tam')",
 		choice);
 	return false;
 }
@@ -277,8 +276,6 @@ struct wlr_output *tp_headless_add_output(struct wlr_backend *backend,
 	unsigned int width, unsigned int height) {
 	if (!backend)
 		return NULL;
-	if (wlr_backend_is_headless(backend))
-		return wlr_headless_add_output(backend, width, height);
 
 	struct tp_headless_backend *tam = backend_from_wlr(backend);
 	if (!tam) {

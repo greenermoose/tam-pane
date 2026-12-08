@@ -7,11 +7,11 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 
-/* P6 0.7.25: own headless test backend behind
- * TAM_PANE_HEADLESS=wlr|tam (default tam). Matches the wlroots 0.20
- * headless contract so pixman / wlr_allocator_autocreate keep working. */
+/* P6 0.7.26: own headless test backend. TAM_PANE_HEADLESS=wlr is rejected.
+ * Matches the wlroots 0.20 headless contract so pixman /
+ * wlr_allocator_autocreate keep working until 0.8.x. */
 
-/* Validate TAM_PANE_HEADLESS. unset/""/"tam" -> tam; "wlr" -> wlr. */
+/* Validate TAM_PANE_HEADLESS. unset/""/"tam" -> tam; rejects retired "wlr". */
 bool tp_headless_env_valid(bool *out_use_tam);
 
 /* True when TAM_PANE_HEADLESS selects the tam headless backend. */
@@ -23,8 +23,7 @@ struct wlr_backend *tp_headless_backend_create(struct wl_event_loop *loop);
 
 bool tp_backend_is_tam_headless(const struct wlr_backend *backend);
 
-/* Add an output. Forwards to wlr_headless_add_output when backend is the
- * wlroots headless backend; otherwise requires a tam headless backend. */
+/* Add an output. Requires a tam headless backend. */
 struct wlr_output *tp_headless_add_output(struct wlr_backend *backend,
 	unsigned int width, unsigned int height);
 

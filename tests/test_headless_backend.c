@@ -50,8 +50,11 @@ static void test_env_matrix(void) {
 	CHECK(tp_headless_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_HEADLESS", "wlr", 1);
-	use_tam = true;
-	CHECK(tp_headless_env_valid(&use_tam) && !use_tam);
+	CHECK(!tp_headless_env_valid(&use_tam));
+	CHECK(!tp_headless_env_use_tam());
+
+	setenv("TAM_PANE_HEADLESS", "WLR", 1);
+	CHECK(!tp_headless_env_valid(&use_tam));
 	CHECK(!tp_headless_env_use_tam());
 
 	setenv("TAM_PANE_HEADLESS", "tam", 1);

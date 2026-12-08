@@ -551,21 +551,29 @@ else
 	report bad "rc14a=$rc14a rc14b=$rc14b (expected non-zero and retirement/unknown TAM_PANE_SCENE diagnostics)"
 fi
 
-# 15. Invalid TAM_PANE_HEADLESS values are rejected, and unset
-# TAM_PANE_HEADLESS boots the own headless backend by default (P6 0.7.25).
+# 15. Retired TAM_PANE_HEADLESS=wlr and invalid values are rejected, and an
+# unset default boots the own headless backend (P6 0.7.26).
 name=headless-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_HEADLESS \
 	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_HEADLESS=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	TAM_PANE_HEADLESS=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log1" 2>&1
 rc15a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_HEADLESS \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_HEADLESS=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc15b=$?
 log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
 rm -rf "$dir"
-if [ "$rc15a" -ne 0 ] \
-	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_HEADLESS='bogus'"; then
+if [ "$rc15a" -ne 0 ] && [ "$rc15b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_HEADLESS=wlr was retired" \
+	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_HEADLESS='bogus'"; then
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
 	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_HEADLESS \
@@ -590,7 +598,8 @@ if [ "$rc15a" -ne 0 ] \
 		report bad "socket=$socket status=$status (expected default tam headless boot)"
 	fi
 else
-	report bad "rc15a=$rc15a (expected non-zero and unknown TAM_PANE_HEADLESS diagnostic)"
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc15a=$rc15a rc15b=$rc15b (expected non-zero and retirement/unknown TAM_PANE_HEADLESS diagnostics)"
 fi
 
 exit "$fail"
