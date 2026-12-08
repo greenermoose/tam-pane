@@ -45,14 +45,13 @@ any dependency change.
     aggregation, and image attach are unconditional in
     `src/backend/cursor.c` since P6 `0.7.18` (`wlr_cursor` retired;
     zero `wlr_cursor_*` symbols excluding `wlr_cursor_shape_*`), still
-    presented through per-output `wlr_output_cursor`.     Scene present
-    defaults to `tam` since P6 `0.7.20` (`TAM_PANE_SCENE=wlr|tam`,
-    still accepted until retirement) and paints the existing
-    `wlr_scene` tree through `src/backend/scene*.c`; since `0.7.22`
-    that path also applies night-light output-state gamma, freeze
-    snapshots (`tp_scene_render_to_swapchain`), and non-normal
-    output transforms. Node construction stays on wlroots;
-    `TAM_PANE_SCENE=wlr` escape hatch remains until retirement.
+    presented through per-output `wlr_output_cursor`. Scene present is
+    unconditional in `src/backend/scene*.c` since P6 `0.7.23`
+    (`TAM_PANE_SCENE=wlr` retired; zero `wlr_scene_output_commit` /
+    `wlr_scene_output_build_state`), painting the existing `wlr_scene`
+    tree with night-light output-state gamma, freeze snapshots
+    (`tp_scene_render_to_swapchain`), and non-normal output transforms
+    (since `0.7.22`). Node construction stays on wlroots.
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.

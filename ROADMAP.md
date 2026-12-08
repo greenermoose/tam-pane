@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.22`, scene gamma/capture/transform on `tam`; `TAM_PANE_SCENE=wlr` still accepted; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.23`, plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr` retired; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
@@ -145,7 +145,8 @@ Fred decided these on 2026-11-17:
 | **0.7.20** | Hardware acceptance of `TAM_PANE_SCENE=tam` on `bosgame` (`scene: tam`, startup 621.6ms) and default flip to `tam` | Done (2026-12-08) |
 | **0.7.21** | B18: paint scene list forward so overlay dock applets are not covered | Done (2026-12-08) |
 | **0.7.22** | Scene fallbacks: night-light output-state gamma, freeze snapshot helper, non-normal transform math on `tam` present path | Done (2026-12-08) |
-| **0.7.x** | Remaining scene graph (retire plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr`, headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
+| **0.7.23** | Retire plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr` (rejected in env validation + `smoke-headless.sh` check #14; zero `wlr_scene_output_commit` / `wlr_scene_output_build_state`) | Done (2026-12-08) |
+| **0.7.x** | Remaining scene graph (headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 
 ### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)

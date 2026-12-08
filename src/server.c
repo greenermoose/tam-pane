@@ -371,17 +371,14 @@ bool tp_server_init(struct tp_server *s) {
 	 * output, whose refresh is 0 (B6). */
 	wlr_presentation_create(s->display, s->backend, 2);
 
-	if (!tp_scene_env_valid(&s->scene_tam))
+	if (!tp_scene_env_valid(NULL))
 		return false;
 	s->scene = wlr_scene_create();
 	if (!s->scene) {
 		tam_log_error("cannot create scene graph");
 		return false;
 	}
-	if (s->scene_tam)
-		tam_log_info("scene: tam (render list)");
-	else
-		tam_log_info("scene: wlr");
+	tam_log_info("scene: tam (render list)");
 	for (int i = 0; i < TP_LAYER_COUNT; i++) {
 		s->layer[i] = wlr_scene_tree_create(&s->scene->tree);
 		if (!s->layer[i]) {

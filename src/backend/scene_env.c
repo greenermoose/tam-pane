@@ -5,14 +5,17 @@
 #include <tam.h>
 
 bool tp_scene_env_valid(bool *out_use_tam) {
-	const char *choice = getenv("TAM_PANE_SCENE");
-	bool use_tam = !choice || !*choice || strcmp(choice, "tam") == 0;
 	if (out_use_tam)
-		*out_use_tam = use_tam;
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0 ||
-		strcmp(choice, "tam") == 0)
+		*out_use_tam = true;
+	const char *choice = getenv("TAM_PANE_SCENE");
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	tam_log_error("unknown TAM_PANE_SCENE='%s' (expected 'wlr' or 'tam')",
+	if (strcmp(choice, "wlr") == 0) {
+		tam_log_error("TAM_PANE_SCENE=wlr was retired in P6 0.7.23; "
+			"tam-pane owns scene present");
+		return false;
+	}
+	tam_log_error("unknown TAM_PANE_SCENE='%s' (expected 'tam')",
 		choice);
 	return false;
 }

@@ -14,12 +14,10 @@ struct wlr_box;
 struct wlr_scene_output_state_options;
 struct wlr_swapchain;
 
-/* P6 0.7.22: own scene present behind TAM_PANE_SCENE=wlr|tam (default tam).
- * The tam path owns a damage ring and paints the existing wlr_scene tree
- * through wlr_renderer; node construction stays on wlroots. Covers
- * night-light output-state gamma, freeze snapshots, and non-normal
- * output transforms. Explicit TAM_PANE_SCENE=wlr stays accepted until
- * the later retirement. */
+/* P6 0.7.23: own scene present (TAM_PANE_SCENE=wlr retired). The tam path
+ * owns a damage ring and paints the existing wlr_scene tree through
+ * wlr_renderer; node construction stays on wlroots. Covers night-light
+ * output-state gamma, freeze snapshots, and non-normal output transforms. */
 
 #define TP_DAMAGE_RING_SLOTS 8
 
@@ -99,17 +97,17 @@ void tp_scene_layout_to_buffer_box(struct wlr_box *box, int so_x, int so_y,
 	float scale, enum wl_output_transform transform, int trans_width,
 	int trans_height);
 
-/* Validate TAM_PANE_SCENE (unset/""/"tam" -> tam; "wlr" -> wlr). */
+/* Validate TAM_PANE_SCENE (unset/""/"tam" -> tam; "wlr" rejected). */
 bool tp_scene_env_valid(bool *out_use_tam);
 
 /* True when TAM_PANE_SCENE selects the tam present path. */
 bool tp_scene_env_use_tam(void);
 
 /* Present one output with the tam path. Returns true when the frame was
- * handled (committed or intentionally skipped). Returns false to ask the
- * caller to fall back to wlr_scene_output_commit (unused timer /
- * opts->color_transform only). Applies night-light via
- * wlr_output_state_set_color_transform, not opts->color_transform. */
+ * handled (committed or intentionally skipped). Returns false on unused
+ * opts (timer / opts->color_transform / opts->swapchain) or paint/commit
+ * failure. Applies night-light via wlr_output_state_set_color_transform,
+ * not opts->color_transform. */
 bool tp_scene_commit_output(struct tp_monitor *m,
 	const struct wlr_scene_output_state_options *opts);
 

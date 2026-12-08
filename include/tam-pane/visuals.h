@@ -4,7 +4,7 @@
  * window borders, drop shadows, Dual-Kawase backdrop blur, and frame-clock
  * animations. Lives in one self-contained module; tp_client never grows effect
  * flags, and when all effects/animations are off or idle the compositor uses
- * the plain wlr_scene_output_commit path.
+ * the tam scene present path (tp_scene_commit_output).
  */
 #ifndef TAM_PANE_VISUALS_H
 #define TAM_PANE_VISUALS_H
@@ -47,7 +47,7 @@ void tp_visuals_on_config_reload(struct tp_server *s);
 /*
  * True when the current frame must enter tp_visuals_commit_output(): either a
  * persistent visual effect (corners, shadow, blur) is enabled, or at least one
- * animation is currently running. When false, on_frame uses plain wlr_scene.
+ * animation is currently running. When false, on_frame uses tp_scene_commit_output.
  */
 bool tp_visuals_needs_render(const struct tp_server *s);
 
@@ -55,11 +55,11 @@ bool tp_visuals_needs_render(const struct tp_server *s);
  * Render and commit one output frame using Mesa GLES2 effects and animations.
  * Returns true if the frame was committed; returns false when the renderer is
  * not GLES2 or shaders are unavailable so the caller falls back cleanly to
- * plain wlr_scene_output_commit().
+ * tp_scene_commit_output().
  */
 bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m);
 
-/* Record a plain scene_output_commit frame (for idle-frame verification). */
+/* Record a plain tam scene present frame (for idle-frame verification). */
 void tp_visuals_note_plain_frame(struct tp_server *s);
 
 /* Populate current visuals status, animation state, and frame counters. */

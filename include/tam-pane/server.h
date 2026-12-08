@@ -129,7 +129,6 @@ struct tp_server {
 	struct wlr_scene_tree *layer[TP_LAYER_COUNT];
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene_output_layout *scene_layout;
-	bool scene_tam; /* TAM_PANE_SCENE=tam experimental present path */
 
 	struct wl_list monitors;	/* tp_monitor.link */
 	enum tp_desktop_mode desktop_mode;

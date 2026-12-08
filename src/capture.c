@@ -189,22 +189,10 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	if (!sc)
 		return NULL;
 
-	struct wlr_buffer *buf = NULL;
-	if (s->scene_tam) {
-		/* Tam path: paint into the offscreen swapchain without rotating
-		 * the on-screen damage ring (intentional divergence from
-		 * wlr_scene_output_build_state's custom-swapchain side effect). */
-		buf = tp_scene_render_to_swapchain(m, sc);
-	} else {
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		struct wlr_scene_output_state_options opts = {.swapchain = sc};
-		if (wlr_scene_output_build_state(m->scene_output, &state, &opts) &&
-			state.buffer) {
-			buf = wlr_buffer_lock(state.buffer);
-		}
-		wlr_output_state_finish(&state);
-	}
+	/* Paint into the offscreen swapchain without rotating the on-screen
+	 * damage ring (intentional divergence from the retired
+	 * wlr_scene_output_build_state custom-swapchain side effect). */
+	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, sc);
 	wlr_swapchain_destroy(sc);
 	return buf;
 }

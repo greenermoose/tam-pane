@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W97 (P6 0.7.22 scene fallbacks)
+Updated: 2026-12-08, with W98 (P6 0.7.23 retire scene wlr)
 
 
 STATE
+
+  0.7.23 on dev (W98, P6 scene wlr retirement): `TAM_PANE_SCENE=wlr`
+  is rejected. Present and freeze always use the tam path
+  (`tp_scene_commit_output` / `tp_scene_render_to_swapchain`);
+  `wlr_scene_output_commit` and `wlr_scene_output_build_state` are
+  gone. Node construction stays on `wlr_scene`. `smoke-headless.sh`
+  check #14 and `nm -u` gate the retirement. Next: headless/nested
+  test backends; `pixman` waits for 0.8.x.
 
   0.7.22 on dev (W97, P6 scene gamma/capture/transform): tam present
   path applies night-light via `wlr_output_state_set_color_transform`
@@ -14,7 +22,7 @@ STATE
   `tp_scene_render_to_swapchain` without rotating the on-screen damage
   ring; logical→buffer helpers match wlroots so non-normal transforms
   no longer fall back. `test_scene_transform` added. `TAM_PANE_SCENE=wlr`
-  still accepted. Next: retire plain `wlr_scene_output_commit`.
+  stayed accepted until 0.7.23.
 
   0.7.21 on dev (W96, B18 verified): `paint_entries` paints the
   collected scene list forward (bottom-to-top). 0.7.19/0.7.20 painted
@@ -510,8 +518,7 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x scene slices:
-     retire plain wlr_scene_output_commit / reject TAM_PANE_SCENE=wlr;
-     then headless/nested test backends. pixman waits for 0.8.x.
+     headless/nested test backends. pixman waits for 0.8.x.
      Extension protocol XML stubs for libtam-wire.a follow as needed
      for the 0.8.x cutover.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

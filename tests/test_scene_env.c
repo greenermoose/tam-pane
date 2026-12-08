@@ -14,15 +14,17 @@ static void test_env_matrix(void) {
 	use_tam = false;
 	CHECK(tp_scene_env_valid(&use_tam) && use_tam);
 
-	setenv("TAM_PANE_SCENE", "wlr", 1);
-	use_tam = true;
-	CHECK(tp_scene_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_scene_env_use_tam());
-
 	setenv("TAM_PANE_SCENE", "tam", 1);
 	use_tam = false;
 	CHECK(tp_scene_env_valid(&use_tam) && use_tam);
 	CHECK(tp_scene_env_use_tam());
+
+	setenv("TAM_PANE_SCENE", "wlr", 1);
+	CHECK(!tp_scene_env_valid(&use_tam));
+	CHECK(!tp_scene_env_use_tam());
+
+	setenv("TAM_PANE_SCENE", "WLR", 1);
+	CHECK(!tp_scene_env_valid(&use_tam));
 
 	setenv("TAM_PANE_SCENE", "bogus", 1);
 	CHECK(!tp_scene_env_valid(&use_tam));
