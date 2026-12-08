@@ -1,0 +1,422 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* tam-pane's own Xcursor theme loader (P6 0.7.9, experimental).
+ *
+ * Parses Xcursor image files with libc only and uploads the pixels
+ * through the compositor allocator into the still-shared wlr_cursor,
+ * replacing the wlr_xcursor_manager lookup while wlr_cursor remains.
+ * Selectable with TAM_PANE_XCURSOR=wlr|tam (default wlr).
+ */
+#include "tam-pane/xcursor.h"
+#include <drm/drm_fourcc.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tam.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/drm_format_set.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_cursor.h>
+
+/* Xcursor file format (Xcursor(3)): little-endian CARD32 fields. */
+#define TP_XCUR_MAGIC 0x72756358u /* "Xcur" */
+#define TP_XCUR_FILE_HEADER_LEN 16u
+#define TP_XCUR_TOC_ENTRY_LEN 12u
+#define TP_XCUR_IMAGE_TYPE 0xfffd0002u
+#define TP_XCUR_IMAGE_HEADER_LEN 36u
+
+/* Bounds: cursor files are small; anything bigger is corrupt or hostile. */
+#define TP_XCUR_FILE_MAX (16u * 1024u * 1024u)
+#define TP_XCUR_DIM_MAX 256u
+#define TP_XCUR_TOC_MAX 256u
+#define TP_XCUR_NAME_MAX 128u
+
+static uint32_t read_u32le(const uint8_t *p) {
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+		((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+void tp_xcursor_image_finish(struct tp_xcursor_image *img) {
+	if (!img)
+		return;
+	free(img->pixels);
+	*img = (struct tp_xcursor_image){0};
+}
+
+bool tp_xcursor_env_valid(bool *out_use_tam) {
+	if (out_use_tam)
+		*out_use_tam = false;
+	const char *choice = getenv("TAM_PANE_XCURSOR");
+	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
+		return true;
+	if (strcmp(choice, "tam") == 0) {
+		if (out_use_tam)
+			*out_use_tam = true;
+		return true;
+	}
+	tam_log_error("unknown TAM_PANE_XCURSOR='%s' (expected 'wlr|tam')",
+		choice);
+	return false;
+}
+
+/* Best-size match: smallest nominal size >= want, else the largest. */
+static bool better_subtype(uint32_t cand, uint32_t best, uint32_t want,
+	bool have_best) {
+	if (!have_best)
+		return true;
+	bool cand_ge = cand >= want;
+	bool best_ge = best >= want;
+	if (cand_ge != best_ge)
+		return cand_ge;
+	if (cand_ge)
+		return cand < best;
+	return cand > best;
+}
+
+int tp_xcursor_parse(const uint8_t *data, size_t len, uint32_t want_size,
+	struct tp_xcursor_image *out) {
+	if (!data || len == 0 || !out)
+		return -1;
+	*out = (struct tp_xcursor_image){0};
+	if (want_size == 0)
+		want_size = 24;
+	if (len < TP_XCUR_FILE_HEADER_LEN)
+		return -1;
+	if (read_u32le(data) != TP_XCUR_MAGIC)
+		return -1;
+	if (read_u32le(data + 4) < TP_XCUR_FILE_HEADER_LEN)
+		return -1;
+	uint32_t ntoc = read_u32le(data + 12);
+	if (ntoc == 0 || ntoc > TP_XCUR_TOC_MAX)
+		return -1;
+	if (TP_XCUR_TOC_MAX > (SIZE_MAX - TP_XCUR_FILE_HEADER_LEN) /
+			TP_XCUR_TOC_ENTRY_LEN)
+		return -1;
+	if ((size_t)ntoc * TP_XCUR_TOC_ENTRY_LEN >
+		len - TP_XCUR_FILE_HEADER_LEN)
+		return -1;
+
+	bool have_best = false;
+	uint32_t best_subtype = 0;
+	uint32_t best_w = 0, best_h = 0, best_xhot = 0, best_yhot = 0;
+	uint32_t best_delay = 0, best_off = 0;
+
+	for (uint32_t i = 0; i < ntoc; i++) {
+		const uint8_t *toc = data + TP_XCUR_FILE_HEADER_LEN +
+			(size_t)i * TP_XCUR_TOC_ENTRY_LEN;
+		uint32_t type = read_u32le(toc);
+		uint32_t subtype = read_u32le(toc + 4);
+		uint32_t pos = read_u32le(toc + 8);
+		if (type != TP_XCUR_IMAGE_TYPE)
+			continue; /* comment or unknown chunk: skip */
+		if (pos < TP_XCUR_FILE_HEADER_LEN || pos > len)
+			continue;
+		if (len - pos < TP_XCUR_IMAGE_HEADER_LEN)
+			continue;
+		const uint8_t *ch = data + pos;
+		if (read_u32le(ch) != TP_XCUR_IMAGE_HEADER_LEN)
+			continue;
+		if (read_u32le(ch + 4) != TP_XCUR_IMAGE_TYPE)
+			continue;
+		uint32_t w = read_u32le(ch + 16);
+		uint32_t h = read_u32le(ch + 20);
+		if (w == 0 || h == 0 || w > TP_XCUR_DIM_MAX ||
+			h > TP_XCUR_DIM_MAX)
+			continue;
+		if ((uint64_t)w * h > (uint64_t)TP_XCUR_DIM_MAX *
+				TP_XCUR_DIM_MAX)
+			continue;
+		if (len - pos - TP_XCUR_IMAGE_HEADER_LEN <
+			(size_t)w * h * 4)
+			continue;
+		/* First frame wins for repeated subtypes (animations). */
+		if (have_best && subtype == best_subtype)
+			continue;
+		if (!better_subtype(subtype, best_subtype, want_size,
+				have_best))
+			continue;
+		have_best = true;
+		best_subtype = subtype;
+		best_w = w;
+		best_h = h;
+		best_xhot = read_u32le(ch + 24);
+		best_yhot = read_u32le(ch + 28);
+		best_delay = read_u32le(ch + 32);
+		best_off = pos + TP_XCUR_IMAGE_HEADER_LEN;
+	}
+
+	if (!have_best)
+		return -1;
+	if (best_xhot > best_w)
+		best_xhot = best_w;
+	if (best_yhot > best_h)
+		best_yhot = best_h;
+	size_t px = (size_t)best_w * best_h * 4;
+	uint32_t *pixels = malloc(px);
+	if (!pixels)
+		return -1;
+	memcpy(pixels, data + best_off, px);
+	*out = (struct tp_xcursor_image){
+		.width = best_w,
+		.height = best_h,
+		.xhot = best_xhot,
+		.yhot = best_yhot,
+		.delay = best_delay,
+		.pixels = pixels,
+	};
+	return 0;
+}
+
+/* ---- Theme lookup ---- */
+
+static bool name_ok(const char *s) {
+	if (!s || !*s || strlen(s) > TP_XCUR_NAME_MAX)
+		return false;
+	if (strchr(s, '/') || strstr(s, ".."))
+		return false;
+	for (const char *p = s; *p; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c < 0x20 || c > 0x7e)
+			return false;
+	}
+	return true;
+}
+
+static const char *op_getenv(const struct tp_xcursor_ops *ops, void *ctx,
+	const char *name) {
+	if (ops && ops->getenv)
+		return ops->getenv(ctx, name);
+	return getenv(name);
+}
+
+/* Production whole-file read with a hard size cap. */
+static uint8_t *prod_load_file(void *ctx, const char *path, size_t *out_len) {
+	(void)ctx;
+	if (out_len)
+		*out_len = 0;
+	FILE *f = fopen(path, "rb");
+	if (!f)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) != 0) {
+		fclose(f);
+		return NULL;
+	}
+	long n = ftell(f);
+	if (n <= 0 || (uint64_t)n > TP_XCUR_FILE_MAX) {
+		fclose(f);
+		return NULL;
+	}
+	if (fseek(f, 0, SEEK_SET) != 0) {
+		fclose(f);
+		return NULL;
+	}
+	uint8_t *buf = malloc((size_t)n);
+	if (!buf) {
+		fclose(f);
+		return NULL;
+	}
+	size_t got = fread(buf, 1, (size_t)n, f);
+	fclose(f);
+	if (got != (size_t)n) {
+		free(buf);
+		return NULL;
+	}
+	if (out_len)
+		*out_len = (size_t)n;
+	return buf;
+}
+
+static uint8_t *op_load_file(const struct tp_xcursor_ops *ops, void *ctx,
+	const char *path, size_t *out_len) {
+	if (out_len)
+		*out_len = 0;
+	if (ops && ops->load_file)
+		return ops->load_file(ctx, path, out_len);
+	return prod_load_file(ctx, path, out_len);
+}
+
+static void op_free_file(const struct tp_xcursor_ops *ops, void *ctx,
+	uint8_t *data) {
+	if (ops && ops->free_file) {
+		ops->free_file(ctx, data);
+		return;
+	}
+	free(data);
+}
+
+/* Try one theme name across every search dir. */
+static int load_from_theme(const char *theme, const char *name,
+	uint32_t want_size, const struct tp_xcursor_ops *ops, void *ctx,
+	const char *const *dirs, size_t ndirs,
+	struct tp_xcursor_image *out) {
+	char path[4096];
+	for (size_t i = 0; i < ndirs; i++) {
+		if (!dirs[i] || !*dirs[i])
+			continue;
+		int n = snprintf(path, sizeof(path), "%s/%s/cursors/%s",
+			dirs[i], theme, name);
+		if (n <= 0 || (size_t)n >= sizeof(path))
+			continue;
+		size_t len = 0;
+		uint8_t *data = op_load_file(ops, ctx, path, &len);
+		if (!data)
+			continue;
+		int rc = tp_xcursor_parse(data, len, want_size, out);
+		op_free_file(ops, ctx, data);
+		if (rc == 0)
+			return 0;
+	}
+	return -1;
+}
+
+int tp_xcursor_load_named(const char *theme, uint32_t size, const char *name,
+	const struct tp_xcursor_ops *ops, void *ops_ctx,
+	struct tp_xcursor_image *out) {
+	if (!out)
+		return -1;
+	*out = (struct tp_xcursor_image){0};
+	if (!name_ok(name))
+		return -1;
+	if (!name_ok(theme))
+		theme = NULL;
+	if (!theme || !*theme)
+		theme = op_getenv(ops, ops_ctx, "XCURSOR_THEME");
+	if (!theme || !*theme)
+		theme = "default";
+	if (!name_ok(theme))
+		theme = "default";
+	if (size == 0)
+		size = 24;
+
+	char home_icons[4096];
+	char xdg_icons[4096];
+	const char *defaults[8];
+	size_t ndefaults = 0;
+	const char *const *dirs = NULL;
+	size_t ndirs = 0;
+
+	const char *xcpath = op_getenv(ops, ops_ctx, "XCURSOR_PATH");
+	const char *home = op_getenv(ops, ops_ctx, "HOME");
+	const char *xdg = op_getenv(ops, ops_ctx, "XDG_DATA_HOME");
+
+	if (ops && ops->search_dirs) {
+		for (dirs = ops->search_dirs; dirs[ndirs]; ndirs++)
+			;
+	} else if (xcpath && *xcpath) {
+		/* Colon-separated dir list (libXcursor-compatible). */
+		static char split[8][4096];
+		size_t n = 0;
+		const char *p = xcpath;
+		while (*p && n < 8) {
+			const char *end = strchr(p, ':');
+			size_t l = end ? (size_t)(end - p) : strlen(p);
+			if (l > 0 && l < sizeof(split[0])) {
+				memcpy(split[n], p, l);
+				split[n][l] = '\0';
+				defaults[ndefaults++] = split[n];
+				n++;
+			}
+			p = end ? end + 1 : p + l;
+		}
+		dirs = defaults;
+		ndirs = ndefaults;
+	} else {
+		if (home && *home) {
+			int n = snprintf(home_icons, sizeof(home_icons),
+				"%s/.icons", home);
+			if (n > 0 && (size_t)n < sizeof(home_icons))
+				defaults[ndefaults++] = home_icons;
+		}
+		const char *base = (xdg && *xdg) ? xdg : NULL;
+		char xdg_base[4096];
+		if (!base && home && *home) {
+			if (snprintf(xdg_base, sizeof(xdg_base),
+					"%s/.local/share/icons", home) > 0)
+				base = xdg_base;
+		}
+		if (base && *base) {
+			size_t l = strlen(base);
+			if (l < sizeof(xdg_icons)) {
+				memcpy(xdg_icons, base, l + 1);
+				defaults[ndefaults++] = xdg_icons;
+			}
+		}
+		defaults[ndefaults++] = "/usr/share/icons";
+		defaults[ndefaults++] = "/usr/local/share/icons";
+		dirs = defaults;
+		ndirs = ndefaults;
+	}
+
+	if (load_from_theme(theme, name, size, ops, ops_ctx, dirs, ndirs,
+			out) == 0)
+		return 0;
+	if (strcmp(theme, "default") != 0)
+		return load_from_theme("default", name, size, ops, ops_ctx,
+			dirs, ndirs, out);
+	return -1;
+}
+
+/* ---- Upload onto wlr_cursor via the compositor allocator ---- */
+
+static int upload_image(struct wlr_allocator *alloc,
+	struct wlr_cursor *cursor, const struct tp_xcursor_image *img) {
+	if (!alloc || !cursor || !img || !img->pixels || img->width == 0 ||
+		img->height == 0)
+		return -1;
+	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
+	struct wlr_drm_format fmt = {
+		.format = DRM_FORMAT_ARGB8888,
+		.len = 1,
+		.capacity = 1,
+		.modifiers = &linear,
+	};
+	struct wlr_buffer *buf = wlr_allocator_create_buffer(alloc,
+		(int)img->width, (int)img->height, &fmt);
+	if (!buf)
+		return -1;
+	void *map = NULL;
+	uint32_t map_format = 0;
+	size_t stride = 0;
+	if (!wlr_buffer_begin_data_ptr_access(buf,
+			WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &map, &map_format,
+			&stride) ||
+		!map || map_format != DRM_FORMAT_ARGB8888) {
+		wlr_buffer_drop(buf);
+		return -1;
+	}
+	const uint8_t *src = (const uint8_t *)img->pixels;
+	uint8_t *dst = map;
+	size_t row = (size_t)img->width * 4;
+	for (uint32_t y = 0; y < img->height; y++)
+		memcpy(dst + (size_t)y * stride, src + (size_t)y * row, row);
+	wlr_buffer_end_data_ptr_access(buf);
+	/* Fractional-scale outputs sample the buffer scaled; per-output
+	 * cursor scale selection stays open for the 0.7.10 default flip. */
+	wlr_cursor_set_buffer(cursor, buf, (int32_t)img->xhot,
+		(int32_t)img->yhot, 1);
+	wlr_buffer_drop(buf); /* the cursor holds its own lock */
+	return 0;
+}
+
+int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
+	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx) {
+	if (!alloc || !cursor)
+		return -1;
+	struct tp_xcursor_image img = {0};
+	if (tp_xcursor_load_named(theme, size, name, ops, ops_ctx, &img) != 0)
+		return -1;
+	int rc = upload_image(alloc, cursor, &img);
+	if (rc == 0) {
+		tam_log_info("tam xcursor: loaded '%s' %ux%u hotspot %u,%u",
+			name, img.width, img.height, img.xhot, img.yhot);
+	}
+	tp_xcursor_image_finish(&img);
+	return rc;
+}
+
+int tp_xcursor_set_named(struct wlr_allocator *alloc,
+	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	const char *name) {
+	return tp_xcursor_set_named_with_ops(alloc, cursor, theme, size,
+		name, NULL, NULL);
+}

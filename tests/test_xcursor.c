@@ -1,0 +1,514 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Hardware-free unit tests for src/backend/xcursor.c via tp_xcursor_ops. */
+#include "check.h"
+#include "tam-pane/xcursor.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---- Minimal Xcursor file builder ---- */
+
+#define TBUF_MAX 4096
+static uint8_t tbuf[TBUF_MAX];
+static size_t tpos;
+
+static void t_u32(uint32_t v) {
+	tbuf[tpos++] = (uint8_t)v;
+	tbuf[tpos++] = (uint8_t)(v >> 8);
+	tbuf[tpos++] = (uint8_t)(v >> 16);
+	tbuf[tpos++] = (uint8_t)(v >> 24);
+}
+
+/* Begin a file with ntoc table entries; call t_image() per entry, then
+ * t_end() to patch positions. */
+static uint32_t toc_pos_off[16];
+
+static void t_begin(uint32_t ntoc) {
+	tpos = 0;
+	t_u32(0x72756358u);
+	t_u32(16);
+	t_u32(1);
+	t_u32(ntoc);
+	for (size_t i = 0; i < ntoc; i++) {
+		toc_pos_off[i] = (uint32_t)tpos + 8;
+		t_u32(0);
+		t_u32(0);
+		t_u32(0);
+	}
+}
+
+/* Append one image chunk; subtype selects nominal size. Frame f fills
+ * every pixel with byte f (ARGB identical channels). */
+static void t_image(uint32_t subtype, uint32_t w, uint32_t h,
+	uint32_t xhot, uint32_t yhot, uint8_t fill) {
+	size_t at = tpos;
+	t_u32(36);
+	t_u32(0xfffd0002u);
+	t_u32(subtype);
+	t_u32(1);
+	t_u32(w);
+	t_u32(h);
+	t_u32(xhot);
+	t_u32(yhot);
+	t_u32(10); /* delay */
+	for (uint32_t i = 0; i < w * h * 4; i++)
+		tbuf[tpos++] = fill;
+	(void)at;
+}
+
+static uint32_t pending_type[16];
+static uint32_t pending_sub[16];
+static size_t pn;
+
+static void t_plan(uint32_t type, uint32_t subtype) {
+	pending_type[pn] = type;
+	pending_sub[pn] = subtype;
+	pn++;
+}
+
+/* Types+subtypes must be planned before t_begin via t_plan_reset/t_plan;
+ * chunk bodies are appended after the table in plan order. */
+static void t_plan_reset(void) {
+	pn = 0;
+}
+
+static void t_begin_planned(void) {
+	size_t n = pn;
+	uint32_t types[16], subs[16];
+	for (size_t i = 0; i < n; i++) {
+		types[i] = pending_type[i];
+		subs[i] = pending_sub[i];
+	}
+	t_begin((uint32_t)n);
+	for (size_t i = 0; i < n; i++) {
+		/* patch type/subtype now; positions patched in t_seal */
+		uint8_t *toc = tbuf + 16 + i * 12;
+		toc[0] = (uint8_t)types[i];
+		toc[1] = (uint8_t)(types[i] >> 8);
+		toc[2] = (uint8_t)(types[i] >> 16);
+		toc[3] = (uint8_t)(types[i] >> 24);
+		toc[4] = (uint8_t)subs[i];
+		toc[5] = (uint8_t)(subs[i] >> 8);
+		toc[6] = (uint8_t)(subs[i] >> 16);
+		toc[7] = (uint8_t)(subs[i] >> 24);
+		toc_pos_off[i] = 16 + (uint32_t)i * 12 + 8;
+	}
+}
+
+/* Record the current tail as the body of plan entry idx. */
+static void t_seal(size_t idx) {
+	uint32_t at = (uint32_t)tpos;
+	uint8_t *p = tbuf + toc_pos_off[idx];
+	p[0] = (uint8_t)at;
+	p[1] = (uint8_t)(at >> 8);
+	p[2] = (uint8_t)(at >> 16);
+	p[3] = (uint8_t)(at >> 24);
+}
+
+static void t_comment_body(void) {
+	t_u32(20);
+	t_u32(0xfffd0001u);
+	t_u32(1);
+	t_u32(1);
+	t_u32(4);
+	t_u32(0);
+	tbuf[tpos++] = 'h';
+	tbuf[tpos++] = 'i';
+	tbuf[tpos++] = '!';
+	tbuf[tpos++] = '\0';
+}
+
+/* ---- Fake file/env ops ---- */
+
+#define FMAX 8
+struct fake_file {
+	char path[256];
+	uint8_t data[TBUF_MAX];
+	size_t len;
+};
+
+struct fake {
+	struct fake_file files[FMAX];
+	size_t nfiles;
+	const char *dirs[4];
+	const char *env_key[4];
+	const char *env_val[4];
+	size_t nenv;
+	int load_calls;
+	char last_path[256];
+};
+
+static uint8_t *fake_load(void *ctx, const char *path, size_t *out_len) {
+	struct fake *f = ctx;
+	if (out_len)
+		*out_len = 0;
+	snprintf(f->last_path, sizeof(f->last_path), "%s", path);
+	f->load_calls++;
+	for (size_t i = 0; i < f->nfiles; i++) {
+		if (strcmp(f->files[i].path, path) == 0) {
+			if (out_len)
+				*out_len = f->files[i].len;
+			return f->files[i].data;
+		}
+	}
+	return NULL;
+}
+
+static void fake_free(void *ctx, uint8_t *data) {
+	(void)ctx;
+	(void)data;
+}
+
+static const char *fake_getenv(void *ctx, const char *name) {
+	struct fake *f = ctx;
+	for (size_t i = 0; i < f->nenv; i++) {
+		if (strcmp(f->env_key[i], name) == 0)
+			return f->env_val[i];
+	}
+	return NULL;
+}
+
+static void fake_add(struct fake *f, const char *path, const uint8_t *data,
+	size_t len) {
+	snprintf(f->files[f->nfiles].path,
+		sizeof(f->files[f->nfiles].path), "%s", path);
+	memcpy(f->files[f->nfiles].data, data, len);
+	f->files[f->nfiles].len = len;
+	f->nfiles++;
+}
+
+/* Snapshot the current builder buffer into a fake file. */
+static void fake_add_built(struct fake *f, const char *path) {
+	fake_add(f, path, tbuf, tpos);
+}
+
+static struct tp_xcursor_ops *fake_ops_ptr(struct fake *f,
+	struct tp_xcursor_ops *ops) {
+	ops->load_file = fake_load;
+	ops->free_file = fake_free;
+	ops->search_dirs = f->dirs[0] ? f->dirs : NULL;
+	ops->getenv = fake_getenv;
+	return ops;
+}
+
+/* ---- Tests ---- */
+
+static void test_env_validation(void) {
+	bool use_tam = true;
+
+	unsetenv("TAM_PANE_XCURSOR");
+	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+
+	setenv("TAM_PANE_XCURSOR", "", 1);
+	use_tam = true;
+	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+
+	setenv("TAM_PANE_XCURSOR", "wlr", 1);
+	use_tam = true;
+	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+
+	setenv("TAM_PANE_XCURSOR", "tam", 1);
+	use_tam = false;
+	CHECK(tp_xcursor_env_valid(&use_tam) && use_tam);
+
+	setenv("TAM_PANE_XCURSOR", "bogus", 1);
+	use_tam = true;
+	CHECK(!tp_xcursor_env_valid(&use_tam));
+
+	setenv("TAM_PANE_XCURSOR", "WLR", 1);
+	CHECK(!tp_xcursor_env_valid(NULL));
+
+	unsetenv("TAM_PANE_XCURSOR");
+}
+
+static void test_parse_single(void) {
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 1, 0, 0x7f);
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == 0);
+	CHECK(img.width == 2 && img.height == 2);
+	CHECK(img.xhot == 1 && img.yhot == 0);
+	CHECK(img.delay == 10);
+	CHECK(img.pixels && img.pixels[0] == 0x7f7f7f7fu);
+	tp_xcursor_image_finish(&img);
+	CHECK(img.pixels == NULL && img.width == 0);
+}
+
+static void test_parse_size_selection(void) {
+	struct tp_xcursor_image img = {0};
+
+	t_plan_reset();
+	t_plan(0xfffd0002u, 16);
+	t_plan(0xfffd0002u, 32);
+	t_begin_planned();
+	t_seal(0);
+	t_image(16, 2, 2, 0, 0, 0x10);
+	t_seal(1);
+	t_image(32, 4, 4, 0, 0, 0x20);
+
+	CHECK(tp_xcursor_parse(tbuf, tpos, 16, &img) == 0);
+	CHECK(img.pixels[0] == 0x10101010u);
+	tp_xcursor_image_finish(&img);
+
+	/* Smallest subtype >= want wins. */
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == 0);
+	CHECK(img.width == 4 && img.pixels[0] == 0x20202020u);
+	tp_xcursor_image_finish(&img);
+
+	/* Nothing >= want: largest wins. */
+	CHECK(tp_xcursor_parse(tbuf, tpos, 48, &img) == 0);
+	CHECK(img.width == 4 && img.pixels[0] == 0x20202020u);
+	tp_xcursor_image_finish(&img);
+
+	/* Below all: smallest wins. */
+	CHECK(tp_xcursor_parse(tbuf, tpos, 8, &img) == 0);
+	CHECK(img.width == 2 && img.pixels[0] == 0x10101010u);
+	tp_xcursor_image_finish(&img);
+
+	/* Zero want means the 24 default: picks 32. */
+	CHECK(tp_xcursor_parse(tbuf, tpos, 0, &img) == 0);
+	CHECK(img.width == 4);
+	tp_xcursor_image_finish(&img);
+}
+
+static void test_parse_animation_first_frame(void) {
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0xaa);
+	t_seal(1);
+	t_image(24, 2, 2, 0, 0, 0xbb);
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == 0);
+	CHECK(img.pixels[0] == 0xaaaaaaaaU);
+	tp_xcursor_image_finish(&img);
+}
+
+static void test_parse_hotspot_clamp(void) {
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 99, 98, 0x01);
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == 0);
+	CHECK(img.xhot == 2 && img.yhot == 2);
+	tp_xcursor_image_finish(&img);
+}
+
+static void test_parse_rejects(void) {
+	struct tp_xcursor_image img = {0};
+
+	/* Bad magic. */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0x01);
+	tbuf[0] = 'N';
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == -1);
+
+	/* Truncated header and NULL input. */
+	CHECK(tp_xcursor_parse(tbuf, 10, 24, &img) == -1);
+	CHECK(tp_xcursor_parse(NULL, 100, 24, &img) == -1);
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, NULL) == -1);
+
+	/* Zero TOC entries. */
+	tpos = 0;
+	t_u32(0x72756358u);
+	t_u32(16);
+	t_u32(1);
+	t_u32(0);
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == -1);
+
+	/* Comment-only file: no usable image. */
+	t_plan_reset();
+	t_plan(0xfffd0001u, 1);
+	t_begin_planned();
+	t_seal(0);
+	t_comment_body();
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == -1);
+
+	/* Zero-size image. */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 0, 2, 0, 0, 0x01);
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == -1);
+
+	/* Oversized dimensions (patch the chunk width to 1024). */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0x01);
+	tbuf[tpos - 36] = 0x00;
+	tbuf[tpos - 35] = 0x04;
+	CHECK(tp_xcursor_parse(tbuf, tpos, 24, &img) == -1);
+
+	/* Pixel data truncated. */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 4, 4, 0, 0, 0x01);
+	CHECK(tp_xcursor_parse(tbuf, tpos - 7, 24, &img) == -1);
+}
+
+static void test_lookup_theme(void) {
+	struct fake f = {0};
+	struct tp_xcursor_ops ops_storage;
+	struct tp_xcursor_ops *ops;
+	f.dirs[0] = "/d0";
+	f.dirs[1] = "/d1";
+	f.dirs[2] = NULL;
+	ops = fake_ops_ptr(&f, &ops_storage);
+
+	/* Theme t1 carries "ptr" (subtype 20); "default" carries "other". */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 20);
+	t_begin_planned();
+	t_seal(0);
+	t_image(20, 2, 2, 0, 0, 0x11);
+	fake_add_built(&f, "/d1/t1/cursors/ptr");
+
+	t_plan_reset();
+	t_plan(0xfffd0002u, 20);
+	t_begin_planned();
+	t_seal(0);
+	t_image(20, 3, 3, 1, 1, 0x22);
+	fake_add_built(&f, "/d1/default/cursors/other");
+
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_load_named("t1", 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.width == 2 && img.pixels[0] == 0x11111111u);
+	tp_xcursor_image_finish(&img);
+
+	/* Falls back to the default theme for names the theme lacks. */
+	CHECK(tp_xcursor_load_named("t1", 24, "other", ops, &f,
+		&img) == 0);
+	CHECK(img.width == 3 && img.xhot == 1 && img.yhot == 1);
+	tp_xcursor_image_finish(&img);
+
+	/* Missing everywhere. */
+	CHECK(tp_xcursor_load_named("t1", 24, "nope", ops, &f, &img) == -1);
+
+	/* Corrupt file in the only hit: still -1, no fallback accident. */
+	uint8_t junk[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+	fake_add(&f, "/d0/t1/cursors/junk", junk, sizeof(junk));
+	CHECK(tp_xcursor_load_named("t1", 24, "junk", ops, &f, &img) == -1);
+
+	/* Traversal and empty names are refused without touching files. */
+	int before = f.load_calls;
+	CHECK(tp_xcursor_load_named("t1", 24, "../x", ops, &f, &img) == -1);
+	CHECK(tp_xcursor_load_named("t1", 24, "a/b", ops, &f, &img) == -1);
+	CHECK(tp_xcursor_load_named("t1", 24, "", ops, &f, &img) == -1);
+	CHECK(f.load_calls == before);
+
+	/* A hostile theme name falls back to default without touching it. */
+	CHECK(tp_xcursor_load_named("../t", 24, "other", ops, &f,
+		&img) == 0);
+	CHECK(strstr(f.last_path, "..") == NULL);
+	CHECK(strstr(f.last_path, "/default/") != NULL);
+	tp_xcursor_image_finish(&img);
+}
+
+static void test_lookup_env_theme(void) {
+	struct fake f = {0};
+	struct tp_xcursor_ops ops_storage;
+	struct tp_xcursor_ops *ops;
+	f.dirs[0] = "/d";
+	f.dirs[1] = NULL;
+	f.nenv = 0; /* set per-case below */
+	ops = fake_ops_ptr(&f, &ops_storage);
+
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0x33);
+	fake_add_built(&f, "/d/t1/cursors/ptr");
+	fake_add_built(&f, "/d/default/cursors/ptr");
+
+	/* NULL theme with XCURSOR_THEME set uses the env theme ... */
+	f.env_key[0] = "XCURSOR_THEME";
+	f.env_val[0] = "t1";
+	f.nenv = 1;
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_load_named(NULL, 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.pixels[0] == 0x33333333u);
+	CHECK(strstr(f.last_path, "/t1/") != NULL);
+	tp_xcursor_image_finish(&img);
+
+	/* ... and without it falls back to "default". */
+	f.nenv = 0;
+	CHECK(tp_xcursor_load_named(NULL, 24, "ptr", ops, &f, &img) == 0);
+	CHECK(strstr(f.last_path, "/default/") != NULL);
+	tp_xcursor_image_finish(&img);
+
+	/* XCURSOR_PATH entries become the search dirs. */
+	struct fake g = {0};
+	g.env_key[0] = "XCURSOR_PATH";
+	g.env_val[0] = "/xp";
+	g.nenv = 1;
+	struct tp_xcursor_ops ops2_storage;
+	struct tp_xcursor_ops *ops2 = fake_ops_ptr(&g, &ops2_storage);
+	ops2->search_dirs = NULL; /* force the XCURSOR_PATH branch */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0x44);
+	g.nfiles = 0;
+	fake_add(&g, "/xp/t1/cursors/ptr", tbuf, tpos);
+	CHECK(tp_xcursor_load_named("t1", 24, "ptr", ops2, &g, &img) == 0);
+	CHECK(img.pixels[0] == 0x44444444u);
+	tp_xcursor_image_finish(&img);
+}
+
+/* Dump a minimal valid cursor file for the headless smoke run. */
+static int dump_fixture(const char *path) {
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 4, 4, 1, 1, 0x99);
+	FILE *f = fopen(path, "wb");
+	if (!f) {
+		fprintf(stderr, "cannot open %s\n", path);
+		return 1;
+	}
+	size_t n = fwrite(tbuf, 1, tpos, f);
+	fclose(f);
+	if (n != tpos) {
+		fprintf(stderr, "short write to %s\n", path);
+		return 1;
+	}
+	printf("test_xcursor: dumped %zu bytes to %s\n", n, path);
+	return 0;
+}
+
+int main(int argc, char **argv) {
+	if (argc == 3 && strcmp(argv[1], "--dump") == 0)
+		return dump_fixture(argv[2]);
+	if (argc != 1) {
+		fprintf(stderr, "usage: test_xcursor [--dump FILE]\n");
+		return 1;
+	}
+	test_env_validation();
+	test_parse_single();
+	test_parse_size_selection();
+	test_parse_animation_first_frame();
+	test_parse_hotspot_clamp();
+	test_parse_rejects();
+	test_lookup_theme();
+	test_lookup_env_theme();
+	CHECK_DONE("test_xcursor");
+}

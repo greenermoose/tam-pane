@@ -93,7 +93,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
-	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c \
+	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c
 ifeq ($(XWAYLAND),1)
@@ -108,7 +108,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
 	build/tests/test_session_adapter build/tests/test_gbm_allocator \
-	build/tests/test_egl_renderer
+	build/tests/test_egl_renderer build/tests/test_xcursor
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
@@ -493,6 +493,12 @@ build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/gles2_renderer.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_xcursor: tests/test_xcursor.c \
+	build/backend/xcursor.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/xcursor.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)

@@ -1,0 +1,55 @@
+W82-xcursor-loader (2026-12-08, tam-pane 0.7.9)
+
+P6 0.7.9: experimental own Xcursor theme loader behind
+`TAM_PANE_XCURSOR=wlr|tam` (default `wlr`). First scene-graph-adjacent
+slice of the remaining 0.7.x work: libc-only Xcursor file parsing plus
+theme lookup, uploading pixels through the compositor allocator into the
+still-shared `wlr_cursor`.
+
+What changed
+- Added `include/tam-pane/xcursor.h` and `src/backend/xcursor.c`:
+  `tp_xcursor_env_valid()` (`wlr` default, `tam` opt-in; bogus rejected
+  with diagnostic), pure OS-free `tp_xcursor_parse()` (magic, TOC,
+  image-chunk validation, best-size match, animation collapse to first
+  frame, hotspot clamp, hard bounds: 16 MiB file, 256 TOC entries,
+  256 px dims, traversal-safe names), `tp_xcursor_load_named()` theme
+  lookup (`XCURSOR_PATH`, `~/.icons`, `XDG_DATA_HOME`, system dirs,
+  `XCURSOR_THEME`, `default`-theme fallback) with an injectable
+  `tp_xcursor_ops` file/env seam, and `tp_xcursor_set_named()` which
+  allocates an ARGB8888 linear buffer from the compositor allocator,
+  copies rows by stride, and hands it to `wlr_cursor_set_buffer`.
+- Wired a `set_cursor_named()` dispatch into `src/input/pointer.c`
+  (all five `wlr_cursor_set_xcursor` call sites, init, and settings
+  reload): the `wlr` path is byte-identical to before, the `tam` path
+  owns no `wlr_xcursor_manager`, and a missing theme only warns (like
+  wlroots on a missing entry). Only a bogus `TAM_PANE_XCURSOR` fails.
+- Added `tests/test_xcursor.c` (55 checks: env matrix, parse vectors,
+  size selection, animation, hotspot, 10 malformed inputs, theme
+  lookup/fallback, traversal refusal, `XCURSOR_THEME`/`XCURSOR_PATH`)
+  with a `--dump` fixture mode, `tests/smoke-headless.sh` check #12
+  (bogus rejected; `tam` boots headless and logs the fixture load), and
+  the `Makefile` `test_xcursor` target. Bumped `VERSION` to `0.7.9`
+  and updated `plans/P6-own-the-stack.md`, `ROADMAP.md`,
+  `arch/dependencies.md`, and `work/WHATNOW`.
+
+Verification
+- Full `make clean && make test` passed outside the sandbox (Wayland
+  socket tests cannot bind inside it): all unit tests including
+  `test_xcursor` 55 checks, symbol checks, `smoke-headless.sh` 13/13
+  (new `xcursor-tam: ok` with `tam xcursor: loaded 'default' 4x4`
+  in the log), `test_input_headless`, and `test_visuals_gles2`.
+- `test_xcursor` passed under ASan+UBSan (55 checks, 0 failed;
+  LSan disabled: it cannot run in this sandbox).
+- `readelf -d build/tam-pane` shows zero new `NEEDED` libraries
+  (the loader is libc-only). `wlr_xcursor_*` symbols remain for the
+  default `wlr` path until the later retire slice.
+
+Next
+- Remaining P6 `0.7.x` slices: scene-graph remainder (surface/damage
+  scene graph over the explicit GLES2 selection, per-output cursor
+  scale, headless/nested test backends), and `libtam-wire.a` + XML
+  protocol scanner.
+- `0.7.10`: live hardware acceptance of `TAM_PANE_XCURSOR=tam` on
+  `bosgame` and default flip to `tam`.
+- `0.7.11`: retire `wlr_xcursor_manager` (reject
+  `TAM_PANE_XCURSOR=wlr`, assert zero `wlr_xcursor_*` symbols).

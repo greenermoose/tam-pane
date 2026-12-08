@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.8` (branch `dev`)
+- **Current version:** `0.7.9` (branch `dev`)
 - **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.8`) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.9`) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
@@ -127,8 +127,12 @@ Fred decided these on 2026-11-17:
 | **0.7.2** | Retire `wlr_session`, remove `<wlr/backend/session.h>`, reject `TAM_PANE_SESSION=wlr`, and assert zero `wlr_session_*` device-session symbols (`nm -u`) | Done (2026-12-07) |
 | **0.7.3** | Direct Mesa `libgbm` DMABUF allocator (`src/backend/gbm_allocator.c`) behind `TAM_PANE_ALLOCATOR=wlr\|tam` (default `wlr`), `tp_gbm_ops` seam, `test_gbm_allocator`, and `TAM_PANE_ALLOCATOR=tam` GLES2 visuals verification | Done (2026-12-07) |
 | **0.7.4** | Hardware acceptance of `TAM_PANE_ALLOCATOR=tam` on `bosgame` (boot `d881cd60`, `allocator: tam gbm (scanout+rendering, backend fd)`, 3 displays, visuals, VT switch) and default flip to `tam` | Done (2026-12-07) |
-| **0.7.5** | Retire `TAM_PANE_ALLOCATOR=wlr` on DMABUF/DRM sessions (rejected in env validation + `smoke-headless.sh`; `wlr_allocator_autocreate` kept only for non-DMABUF pixman headless tests) | Done (2026-12-07) |
-| **0.7.x** | Direct Mesa EGL/GLES2 renderer & scene graph, and `libtam-wire.a` + XML scanner | Planned |
+| **0.7.5** | Retire `TAM_PANE_ALLOCATOR=wlr` on DMABUF/DRM sessions (rejected in env validation + `smoke-headless.sh` check #10; `wlr_allocator_autocreate` kept only for non-DMABUF pixman headless tests) | Done (2026-12-07) |
+| **0.7.6** | Explicit direct Mesa GLES2 renderer selection (`src/backend/gles2_renderer.c`) behind `TAM_PANE_RENDERER=wlr\|tam` (default `wlr`) with `test_egl_renderer` | Done (2026-12-08) |
+| **0.7.7** | Hardware acceptance of `TAM_PANE_RENDERER=tam` on `bosgame` and default flip to `tam` | Done (2026-12-08) |
+| **0.7.8** | Retire `TAM_PANE_RENDERER=wlr` on DRM sessions (explicit GLES2 selection unconditional; `wlr_renderer_autocreate` kept only for non-DRM headless/nested tests) | Done (2026-12-08) |
+| **0.7.9** | Experimental own Xcursor theme loader (`src/backend/xcursor.c`) behind `TAM_PANE_XCURSOR=wlr\|tam` (default `wlr`), with `test_xcursor` and `smoke-headless.sh` check #12 | Done (2026-12-08) |
+| **0.7.x** | Remaining scene graph (surface/damage over explicit GLES2, per-output cursor scale, headless/nested test backends), and `libtam-wire.a` + XML scanner | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 
 ### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)

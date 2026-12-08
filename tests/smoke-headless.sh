@@ -403,4 +403,42 @@ else
 	report bad "rc11a=$rc11a rc11b=$rc11b (expected non-zero and retirement/unknown TAM_PANE_RENDERER diagnostic)"
 fi
 
+# 12. Invalid TAM_PANE_XCURSOR values are rejected, and TAM_PANE_XCURSOR=tam
+# boots headless and loads a fixture theme (P6 0.7.9).
+name=xcursor-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_XCURSOR=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc12a=$?
+log1=$(cat "$dir/log1")
+mkdir -p "$dir/icons/default/cursors"
+dump_rc=1
+if [ -x build/tests/test_xcursor ]; then
+	build/tests/test_xcursor --dump "$dir/icons/default/cursors/default" >"$dir/dump" 2>&1
+	dump_rc=$?
+fi
+rm -rf "$dir"
+if [ "$rc12a" -ne 0 ] && printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_XCURSOR='bogus'" && [ "$dump_rc" -eq 0 ]; then
+	fixdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-xcursor.XXXXXX") || exit 1
+	chmod 700 "$fixdir"
+	mkdir -p "$fixdir/icons/default/cursors"
+	build/tests/test_xcursor --dump "$fixdir/icons/default/cursors/default" >/dev/null 2>&1
+	export XCURSOR_PATH="$fixdir/icons" TAM_PANE_XCURSOR=tam
+	run xcursor-tam socket
+	unset XCURSOR_PATH TAM_PANE_XCURSOR
+	rm -rf "$fixdir"
+	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&
+		printf '%s\n' "$log" | grep -q "tam xcursor: loaded 'default'"; then
+		report ok
+	else
+		report bad "socket=$socket status=$status dump_rc=$dump_rc (expected tam xcursor load on headless boot)"
+	fi
+else
+	log="$log1"
+	report bad "rc12a=$rc12a dump_rc=$dump_rc (expected non-zero and unknown TAM_PANE_XCURSOR diagnostic)"
+fi
+
 exit "$fail"

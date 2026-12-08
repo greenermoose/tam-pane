@@ -30,11 +30,17 @@ any dependency change.
     was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
     device session (`wlr_session`) was retired in P6 (`0.7.2`, zero
     `wlr_session_*` device-session symbols); its DMABUF/DRM allocator
-    path (`TAM_PANE_ALLOCATOR=wlr`) was retired in P6 (`0.7.5`). DRM
-    sessions unconditionally use `libtam-kms`, `tam-pane`'s direct
-    `libinput` backend (`src/backend/input_*.c`), `libtam-session.a`,
-    and `tam-pane`'s direct Mesa `libgbm` allocator
-    (`src/backend/gbm_allocator.c`).
+    path (`TAM_PANE_ALLOCATOR=wlr`) was retired in P6 (`0.7.5`); its
+    explicit DRM renderer path (`TAM_PANE_RENDERER=wlr`) was retired in
+    P6 (`0.7.8`). DRM sessions unconditionally use `libtam-kms`,
+    `tam-pane`'s direct `libinput` backend (`src/backend/input_*.c`),
+    `libtam-session.a`, `tam-pane`'s direct Mesa `libgbm` allocator
+    (`src/backend/gbm_allocator.c`), and explicit Mesa GLES2 renderer
+    selection (`src/backend/gles2_renderer.c`). `tam-pane`'s own
+    libc-only Xcursor theme loader (`src/backend/xcursor.c`, P6
+    `0.7.9`, experimental behind `TAM_PANE_XCURSOR`, default `wlr`)
+    duplicates the `wlr_xcursor_manager` lookup with zero new linked
+    libraries until that manager retires.
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.

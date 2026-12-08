@@ -12,6 +12,7 @@
 #include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
+#include "tam-pane/xcursor.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/spawn.h"
 #include "tam-pane/xwayland.h"
@@ -33,6 +34,28 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/util/edges.h>
+
+/* P6 0.7.9: cursor image selection behind TAM_PANE_XCURSOR. The wlr
+ * path keeps wlr_xcursor_manager; the tam path loads Xcursor files
+ * directly and uploads the pixels through the compositor allocator.
+ * A failed tam load keeps the current image (like wlroots on a missing
+ * entry); only a bogus TAM_PANE_XCURSOR value fails the call. */
+static bool set_cursor_named(struct tp_server *s, const char *name) {
+	bool use_tam = false;
+	if (!tp_xcursor_env_valid(&use_tam))
+		return false;
+	if (!use_tam) {
+		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, name);
+		return true;
+	}
+	if (tp_xcursor_set_named(s->allocator, s->cursor,
+			tp_settings_cursor_theme(&s->settings),
+			s->settings.cursor_size, name) != 0) {
+		tam_log_warn("tam xcursor: cannot load '%s'; "
+			"keeping current cursor", name);
+	}
+	return true;
+}
 
 static const char *resize_cursor_name(uint32_t edges) {
 	if ((edges & WLR_EDGE_TOP) && (edges & WLR_EDGE_LEFT))
@@ -60,7 +83,7 @@ void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
 			return;
 		}
 		s->cursor_shape_name = "default";
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "default");
+		(void)set_cursor_named(s, "default");
 		wlr_seat_pointer_clear_focus(s->seat);
 		return;
 	}
@@ -80,9 +103,9 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 	if (s->grab.drop_preview)
 		wlr_scene_node_destroy(&s->grab.drop_preview->node);
 	s->grab = (struct tp_pointer_grab){0};
-	if (s->cursor && s->cursor_mgr) {
+	if (s->cursor) {
 		s->cursor_shape_name = "default";
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "default");
+		(void)set_cursor_named(s, "default");
 	}
 	if (s->stopping || !s->cursor || !s->seat)
 		return;
@@ -405,7 +428,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.move_outline = c->floating ? NULL : move_outline(s, c->geom),
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "grabbing");
+		if (!set_cursor_named(s, "grabbing"))
+			return false;
 		return true;
 	}
 
@@ -425,8 +449,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.tiled = false,
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr,
-							   resize_cursor_name(edges));
+		if (!set_cursor_named(s, resize_cursor_name(edges)))
+			return false;
 		return true;
 	}
 
@@ -447,7 +471,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.drag = drag,
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "grabbing");
+		if (!set_cursor_named(s, "grabbing"))
+			return false;
 		return true;
 	}
 
@@ -612,17 +637,35 @@ static void on_request_cursor_shape(struct wl_listener *l, void *data) {
 	const char *name = wlr_cursor_shape_v1_name(ev->shape);
 	if (name) {
 		s->cursor_shape_name = name;
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, name);
+		(void)set_cursor_named(s, name);
 	}
 }
 
 bool tp_pointer_init(struct tp_server *s) {
+	bool use_tam = false;
+	if (!tp_xcursor_env_valid(&use_tam))
+		return false;
 	s->cursor = wlr_cursor_create();
-	s->cursor_mgr = wlr_xcursor_manager_create(
-		tp_settings_cursor_theme(&s->settings), s->settings.cursor_size);
-	if (!s->cursor || !s->cursor_mgr) {
+	if (!s->cursor) {
 		tam_log_error("cannot create the cursor");
 		return false;
+	}
+	if (!use_tam) {
+		s->cursor_mgr = wlr_xcursor_manager_create(
+			tp_settings_cursor_theme(&s->settings),
+			s->settings.cursor_size);
+		if (!s->cursor_mgr) {
+			tam_log_error("cannot create the cursor");
+			wlr_cursor_destroy(s->cursor);
+			s->cursor = NULL;
+			return false;
+		}
+	} else {
+		/* P6 0.7.9: the tam path owns no xcursor manager; a
+		 * missing theme only warns (the default image appears
+		 * once the theme is installed). */
+		s->cursor_mgr = NULL;
+		(void)set_cursor_named(s, "default");
 	}
 	wlr_cursor_attach_output_layout(s->cursor, s->output_layout);
 
@@ -656,6 +699,21 @@ void tp_pointer_add(struct tp_server *s, struct wlr_input_device *dev) {
 void tp_pointer_apply_settings(struct tp_server *s) {
 	if (!s || !s->cursor)
 		return;
+	bool use_tam = false;
+	if (!tp_xcursor_env_valid(&use_tam)) {
+		tam_log_warn("reload: bogus TAM_PANE_XCURSOR; keeping current cursor");
+		return;
+	}
+	if (use_tam) {
+		/* P6 0.7.9: drop the manager; the tam path loads files. */
+		if (s->cursor_mgr) {
+			wlr_xcursor_manager_destroy(s->cursor_mgr);
+			s->cursor_mgr = NULL;
+		}
+		if (s->grab.mode == TP_GRAB_NONE)
+			(void)set_cursor_named(s, "default");
+		return;
+	}
 	struct wlr_xcursor_manager *mgr = wlr_xcursor_manager_create(
 		tp_settings_cursor_theme(&s->settings), s->settings.cursor_size);
 	if (!mgr) {
@@ -666,7 +724,7 @@ void tp_pointer_apply_settings(struct tp_server *s) {
 		wlr_xcursor_manager_destroy(s->cursor_mgr);
 	s->cursor_mgr = mgr;
 	if (s->grab.mode == TP_GRAB_NONE)
-		wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "default");
+		(void)set_cursor_named(s, "default");
 }
 
 void tp_pointer_finish(struct tp_server *s) {

@@ -3,10 +3,23 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W81 (0.7.8)
+Updated: 2026-12-08, with W82 (0.7.9)
 
 
 STATE
+
+  0.7.9 on dev (W82, P6 0.7.x scene-graph-adjacent Slice 4
+  experimental): own libc-only Xcursor theme loader
+  (`src/backend/xcursor.c`) behind `TAM_PANE_XCURSOR=wlr|tam`
+  (default `wlr`): pure `tp_xcursor_parse`, theme lookup with
+  `tp_xcursor_ops` seam, `set_cursor_named()` dispatch in
+  `src/input/pointer.c`, `tests/test_xcursor.c` (55 checks,
+  ASan/UBSan clean, `--dump` fixture), `smoke-headless.sh`
+  check #12, zero new `NEEDED` libs. Full `make test` passed
+  outside the sandbox (13/13 smoke, `tam xcursor: loaded
+  'default'` in the log). Next: live hardware acceptance of
+  `TAM_PANE_XCURSOR=tam` on `bosgame` (0.7.10, default flip),
+  then `wlr_xcursor_manager` retirement (0.7.11).
 
   0.7.8 on dev (W81, P6 0.7.x Slice 3 complete): retired
   TAM_PANE_RENDERER=wlr after the 0.7.7 live hardware acceptance of
@@ -372,9 +385,9 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     scene graph (replacing wlr_renderer internals, wlr_scene,
-     wlr_damage_ring, wlr_cursor, and pixman), and libtam-wire.a +
-     XML protocol scanner.
+     scene graph (Xcursor loader experimental in 0.7.9; still to go:
+     surface/damage scene graph, per-output cursor scale, and pixman
+     removal), and libtam-wire.a + XML protocol scanner.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

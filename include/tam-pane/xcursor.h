@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef TAM_PANE_XCURSOR_H
+#define TAM_PANE_XCURSOR_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct wlr_allocator;
+struct wlr_cursor;
+
+/* P6 0.7.9: tam-pane's own Xcursor theme loader. Parses Xcursor image
+ * files with libc only (no libXcursor link) so the wlr_xcursor_manager
+ * glue can retire in a later slice; pixels are uploaded through the
+ * compositor allocator into the still-shared wlr_cursor until wlr_cursor
+ * itself is replaced. Cursor loads happen on theme/config change, never
+ * per frame.
+ */
+
+/* One decoded Xcursor image: width*height ARGB pixels, caller-owned. */
+struct tp_xcursor_image {
+	uint32_t width;
+	uint32_t height;
+	uint32_t xhot;
+	uint32_t yhot;
+	uint32_t delay;
+	uint32_t *pixels;
+};
+
+void tp_xcursor_image_finish(struct tp_xcursor_image *img);
+
+/* Injectable file/theme seams for hardware-free unit tests. A NULL ops
+ * pointer selects production behavior (fopen/fread, getenv, and the
+ * standard icon search path). */
+struct tp_xcursor_ops {
+	/* Read a whole file; returns heap bytes and sets *out_len, or NULL. */
+	uint8_t *(*load_file)(void *ctx, const char *path, size_t *out_len);
+	void (*free_file)(void *ctx, uint8_t *data);
+	/* NULL-terminated theme root dirs, or NULL for the default path. */
+	const char *const *search_dirs;
+	/* Environment lookup, or NULL for getenv. */
+	const char *(*getenv)(void *ctx, const char *name);
+};
+
+/* Validate TAM_PANE_XCURSOR ("wlr" default, "tam" opt-in; bogus rejected
+ * with a diagnostic). */
+bool tp_xcursor_env_valid(bool *out_use_tam);
+
+/* Parse one Xcursor file in memory, selecting the image whose nominal
+ * size best matches want_size. Returns 0 on success, -1 on malformed
+ * input (bad magic, truncation, overflow, no usable image). */
+int tp_xcursor_parse(const uint8_t *data, size_t len, uint32_t want_size,
+	struct tp_xcursor_image *out);
+
+/* Load a named cursor from a theme ("default" when theme is NULL or
+ * empty), falling back to the "default" theme when the requested theme
+ * lacks the name. Animation frames collapse to the first frame.
+ * Returns 0 on success, -1 when nothing usable was found. */
+int tp_xcursor_load_named(const char *theme, uint32_t size, const char *name,
+	const struct tp_xcursor_ops *ops, void *ops_ctx,
+	struct tp_xcursor_image *out);
+
+/* Upload a named cursor theme image onto a wlr_cursor (scale 1),
+ * allocating the pixel buffer from the compositor allocator. The ops
+ * variant is for tests; the plain variant uses production file and
+ * environment access. Returns 0 on success, -1 on failure. */
+int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
+	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx);
+int tp_xcursor_set_named(struct wlr_allocator *alloc,
+	struct wlr_cursor *cursor, const char *theme, uint32_t size,
+	const char *name);
+
+#endif
