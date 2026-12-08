@@ -1,0 +1,51 @@
+W87-empty-commit-frame (2026-12-07, tam-pane 0.7.14)
+
+Harness: Claude Code 2.1.339; model: Claude Opus 5.5 (claude-opus-5-5).
+
+Asked: Fred, on bosgame: "I'm not able to move my mouse or get focus
+on a window on MSI. The other two displays (Dell and hp) are working
+fine. Find the root cause and fix." Then: "Its display is frozen. Time
+shows 22:40 on MSI but 22:44 on the other two displays."
+
+Diagnosis (journal, current boot, 22:36 to 22:49)
+- Running compositor: dev build 0.7.10, tam KMS backend. Idle
+  suspend at 22:36, resume at 22:40:29. DP-1 and HDMI-A-1 were
+  destroyed and re-created by hotplug; DP-2 kept its state.
+- `modetest -p` (read-only): DP-2's primary plane (CRTC 120) stuck
+  on one framebuffer while the other two kept flipping. No commit
+  failure logged for DP-2, so nothing was committing to it.
+- msi-mp161-resume-workaround asked for DP-2 1920x1080@60 after
+  unlock, the mode it already had: "returned ok but no DRM modeset
+  was logged". The output layer drops the unchanged mode; the backend
+  got an empty commit, returned true without a kernel call and never
+  sent a frame. The output layer waits for a frame after every
+  commit, so DP-2 never drew again. Recorded as B16.
+- Recovered live with `tam-pane msg dispatch dpms off DP-2` then
+  `dpms on DP-2` (Fred approved); DP-2 flips again.
+- The recovery modeset logged two EBUSY page-flip failures on
+  HDMI-A-1, which recovered by itself. Recorded as B17, not fixed.
+
+What changed
+- `src/backend/kms_state.c`: the no-kernel-call commit path queues a
+  frame through the idle source, unless a flip is in flight.
+  `on_modeset_frame_idle`/`schedule_modeset_frame` became
+  `on_frame_idle`/`schedule_idle_frame(out, present)`; only modesets
+  send a present.
+- `src/backend/kms_internal.h`, `src/backend/kms_output.c`: field
+  `modeset_frame_idle` renamed `frame_idle`, plus `frame_idle_present`.
+- `tests/test_kms_backend.c`: scale-only commit, same-mode commit
+  (the B16 reproducer) and a no-op commit during a pending flip must
+  each yield exactly one frame; later frame counts made relative.
+- `bugs/B16-...`, `bugs/B17-...`, bug index. VERSION 0.7.14.
+
+Verification
+- With the new frame call disabled, test_kms_backend fails at
+  `!h.outs[0]->frame_pending`; with it, all assertions pass.
+- Full `make test` passed outside the sandbox (13/13 smoke, every
+  suite 0 failed).
+- Not yet run by Fred: the fix needs a compositor restart into a
+  0.7.14 build, then a resume where the MSI workaround runs.
+
+Next
+- B17: find why a page flip fails busy right after another output's
+  modeset.

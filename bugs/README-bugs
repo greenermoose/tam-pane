@@ -135,3 +135,9 @@ IN THIS REPOSITORY
                                       Caps Lock chord popup swallows A-Z
                                       letters instead of entering Caps
                                       Lock
+    B16-output-freezes-after-no-op-commit.md
+                                      an output freezes after a commit
+                                      that needs no kernel call
+    B17-pageflip-busy-after-another-outputs-modeset.md
+                                      a page flip fails busy after
+                                      another output's modeset

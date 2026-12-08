@@ -308,9 +308,9 @@ static void output_destroy(struct wlr_output *wlr_out) {
 	if (!out)
 		return;
 	struct tp_kms_backend *b = out->backend;
-	if (out->modeset_frame_idle) {
-		wl_event_source_remove(out->modeset_frame_idle);
-		out->modeset_frame_idle = NULL;
+	if (out->frame_idle) {
+		wl_event_source_remove(out->frame_idle);
+		out->frame_idle = NULL;
 	}
 	wl_list_remove(&out->link);
 	/* Emit events.destroy and clean up wlroots output state while name/modes

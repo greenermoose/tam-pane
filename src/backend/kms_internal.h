@@ -55,7 +55,15 @@ struct tp_kms_output {
 	bool flip_pending;
 
 	struct wlr_drm_format_set primary_formats;
-	struct wl_event_source *modeset_frame_idle;
+	/* Every successful commit on an enabled output owes the output layer
+	 * a frame event: it marks the output frame-pending after any commit
+	 * and draws nothing more until the frame arrives (B16). Commits that
+	 * get no kernel page-flip event (synchronous modesets, and commits
+	 * with nothing for the kernel to do) send it from this idle source.
+	 * frame_idle_present also reports the commit as presented; only a
+	 * modeset puts new content on screen this way. */
+	struct wl_event_source *frame_idle;
+	bool frame_idle_present;
 	bool announced;
 };
 

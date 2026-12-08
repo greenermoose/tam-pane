@@ -403,16 +403,46 @@ int main(void) {
 	assert(h.present_count == 3 && h.last_presented == true);
 	assert(h.frame_count == 3);
 
-	/* Backend-optional-only commit (SCALE) must NOT issue any DRM commit. */
+	/* Backend-optional-only commit (SCALE) must NOT issue any DRM commit,
+	 * but must still answer with a frame (B16): the output layer marks the
+	 * output frame-pending after every commit and draws nothing until the
+	 * frame arrives. No present: nothing new reached the screen. */
 	int commits_before_scale = fk.commit_calls;
+	int frames_before_scale = h.frame_count;
+	int presents_before_scale = h.present_count;
 	struct wlr_output_state scale_st;
 	wlr_output_state_init(&scale_st);
 	wlr_output_state_set_scale(&scale_st, 1.25f);
 	assert(wlr_output_commit_state(h.outs[0], &scale_st));
 	wlr_output_state_finish(&scale_st);
 	assert(fk.commit_calls == commits_before_scale);
+	assert(h.outs[0]->frame_pending);
+	wl_event_loop_dispatch(loop, 0);
+	assert(!h.outs[0]->frame_pending);
+	assert(h.frame_count == frames_before_scale + 1);
+	assert(h.present_count == presents_before_scale);
+
+	/* B16 reproducer: a request for the mode the output already has. The
+	 * output layer drops the unchanged mode, so the backend sees an empty
+	 * commit. Before the fix it returned true and never sent a frame, and
+	 * the output froze (DP-2 after resume, 2026-12-07). */
+	int commits_before_same = fk.commit_calls;
+	int frames_before_same = h.frame_count;
+	struct wlr_output_state same_st;
+	wlr_output_state_init(&same_st);
+	wlr_output_state_set_mode(&same_st, h.outs[1]->current_mode);
+	assert(wlr_output_commit_state(h.outs[1], &same_st));
+	wlr_output_state_finish(&same_st);
+	assert(fk.commit_calls == commits_before_same);
+	assert(h.outs[1]->frame_pending);
+	wl_event_loop_dispatch(loop, 0);
+	assert(!h.outs[1]->frame_pending);
+	assert(h.frame_count == frames_before_same + 1);
+	assert(h.present_count == presents_before_scale);
 
 	/* Non-modeset per-output pageflip uses NONBLOCK|PAGE_FLIP_EVENT and delivers present+frame. */
+	int frames_before_flip = h.frame_count;
+	int presents_before_flip = h.present_count;
 	struct wlr_output_state flip_st;
 	wlr_output_state_init(&flip_st);
 	wlr_output_state_set_buffer(&flip_st, bufs[0]);
@@ -426,9 +456,21 @@ int main(void) {
 		.crtc_id = 108, .sequence = 10,
 		.tv_sec = 100, .tv_usec = 500000
 	};
+	/* A no-op commit while that flip is in flight leaves the frame to the
+	 * flip event: exactly one frame, not two. */
+	struct wlr_output_state noop_st;
+	wlr_output_state_init(&noop_st);
+	wlr_output_state_set_scale(&noop_st, 1.0f);
+	assert(wlr_output_commit_state(h.outs[0], &noop_st));
+	wlr_output_state_finish(&noop_st);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.frame_count == frames_before_flip);
 	tp_kms_backend_handle_flip(be, &ev);
-	assert(h.present_count == 4 && h.last_presented == true);
-	assert(h.frame_count == 4);
+	assert(h.present_count == presents_before_flip + 1 &&
+		h.last_presented == true);
+	assert(h.frame_count == frames_before_flip + 1);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.frame_count == frames_before_flip + 1);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;

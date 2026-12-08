@@ -3,10 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W86 (0.7.13)
+Updated: 2026-12-07, with W87 (0.7.14)
 
 
 STATE
+
+  0.7.14 on dev (W87, B16 fix): an output froze for good after a
+  commit that needed no kernel call (same mode, scale only): the tam
+  KMS backend returned success but never sent a frame, and the output
+  layer draws nothing until one arrives. Seen on DP-2 after resume,
+  when the MSI workaround asked for the mode DP-2 already had. The
+  backend now queues an idle frame for such commits (no present).
+  test_kms_backend covers it; full `make test` green. B17 (EBUSY page
+  flip on another output after a modeset) is recorded, not fixed.
 
   0.7.13 on dev (W86, P6 0.7.x cursor scale): per-output cursor
   scale for the own Xcursor loader. Images load at the theme's best
@@ -425,20 +434,28 @@ STATE
 
 NEXT
 
-  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
+  1. B17: a page flip fails EBUSY on one output right after another
+     output's modeset (bugs/B17). Find the cause before the next P6
+     slice; compare the retired wlroots DRM backend's pending-flip
+     handling.
+  2. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
      scene graph (cursor loader done through per-output scale in
      0.7.13; still to go: surface/damage scene graph and pixman
      removal), and libtam-wire.a + XML protocol scanner.
-  2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
+  3. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.
-  3. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
+  4. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
      acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
      daily-use issues in bugs/.
 
 
 WAITING FOR FRED
 
+  - B16: after the compositor restarts into 0.7.14 or later, a resume
+    where the MSI workaround runs leaves DP-2 drawing (clock moves).
+    If an output freezes again, `tam-pane msg dispatch dpms off`, then
+    `dpms on`, for that output recovers it; save the journal window.
   - B15: during 0.6.0 TAM_PANE_INPUT=tam trial on bosgame, Caps Lock once
     opened the chord popup and swallowed A-Z (then worked normally right
     after); flag if it recurs so tam-pane msg chord can be captured live.
@@ -465,6 +482,9 @@ WAITING FOR FRED
 
 WATCH OUT
 
+  - Every successful commit on an enabled output must be answered by a
+    frame event (page flip or idle frame), even when the backend makes
+    no kernel call; otherwise that output never draws again (B16).
   - Every new Wayland global must be explicitly classified in
     src/security.c and arch/protocols.md (including capture-source
     companions and replacement clipboard protocols); test_input_headless

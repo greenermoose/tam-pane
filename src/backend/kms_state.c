@@ -341,34 +341,44 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 	return ok;
 }
 
-static void on_modeset_frame_idle(void *data) {
+static void on_frame_idle(void *data) {
 	struct tp_kms_output *out = data;
-	out->modeset_frame_idle = NULL;
+	out->frame_idle = NULL;
+	bool present = out->frame_idle_present;
+	out->frame_idle_present = false;
 	struct tp_kms_backend *b = out->backend;
 	if (!b || b->destroying || !b->active || !out->desired_enabled)
 		return;
 
-	struct timespec now = {0};
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	int refresh_ns = 0;
-	if (out->wlr.refresh > 0)
-		refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
-	struct wlr_output_event_present pev = {
-		.commit_seq = out->wlr.commit_seq,
-		.presented = true,
-		.when = now,
-		.refresh = refresh_ns,
-		.flags = WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_COMPLETION |
-			WLR_OUTPUT_PRESENT_ZERO_COPY,
-	};
-	wlr_output_send_present(&out->wlr, &pev);
+	if (present) {
+		struct timespec now = {0};
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		int refresh_ns = 0;
+		if (out->wlr.refresh > 0)
+			refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
+		struct wlr_output_event_present pev = {
+			.commit_seq = out->wlr.commit_seq,
+			.presented = true,
+			.when = now,
+			.refresh = refresh_ns,
+			.flags = WLR_OUTPUT_PRESENT_VSYNC |
+				WLR_OUTPUT_PRESENT_HW_COMPLETION |
+				WLR_OUTPUT_PRESENT_ZERO_COPY,
+		};
+		wlr_output_send_present(&out->wlr, &pev);
+	}
 	wlr_output_send_frame(&out->wlr);
 }
 
-static void schedule_modeset_frame(struct tp_kms_output *out) {
-	if (!out->modeset_frame_idle && out->backend && out->backend->loop) {
-		out->modeset_frame_idle = wl_event_loop_add_idle(
-			out->backend->loop, on_modeset_frame_idle, out);
+/* Answer a commit that gets no kernel page-flip event with a frame on the
+ * next event-loop pass, once the commit has been applied (B16). An event,
+ * not a timer: the idle source runs as soon as this dispatch pass ends. */
+static void schedule_idle_frame(struct tp_kms_output *out, bool present) {
+	if (present)
+		out->frame_idle_present = true;
+	if (!out->frame_idle && out->backend && out->backend->loop) {
+		out->frame_idle = wl_event_loop_add_idle(
+			out->backend->loop, on_frame_idle, out);
 	}
 }
 
@@ -412,9 +422,16 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		if (!enable_changing && !mode_changing && out->desired_enabled &&
 			out->crtc_id != 0 && out->primary_plane_id != 0) {
 			/* Pure compositor-side state changes (scale, transform, damage,
-			 * render_format, subpixel) require no kernel DRM ioctl. */
+			 * render_format, subpixel) require no kernel DRM ioctl. The
+			 * output layer drops fields that did not change, so a request
+			 * for the current mode lands here too. No page flip follows,
+			 * so send the frame ourselves, or the output waits for it
+			 * forever and its screen freezes (B16). Leave a flip already
+			 * in flight to deliver it. */
 			if (!(st->committed &
 					(WLR_OUTPUT_STATE_BUFFER | WLR_OUTPUT_STATE_COLOR_TRANSFORM))) {
+				if (commit && !out->flip_pending)
+					schedule_idle_frame(out, false);
 				return true;
 			}
 			struct tam_kms_error err = {0};
@@ -655,7 +672,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->front_h = st->h;
 		}
 		o->flip_pending = false;
-		schedule_modeset_frame(o);
+		schedule_idle_frame(o, true);
 	}
 	return true;
 }
@@ -674,9 +691,10 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	b->snapshot_valid = false;
 	struct tp_kms_output *out;
 	wl_list_for_each(out, &b->outputs, link) {
-		if (out->modeset_frame_idle) {
-			wl_event_source_remove(out->modeset_frame_idle);
-			out->modeset_frame_idle = NULL;
+		if (out->frame_idle) {
+			wl_event_source_remove(out->frame_idle);
+			out->frame_idle = NULL;
+			out->frame_idle_present = false;
 		}
 		if (out->flip_pending) {
 			struct wlr_output_event_present ev = {
