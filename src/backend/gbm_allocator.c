@@ -409,14 +409,14 @@ bool tp_allocator_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
 		*out_use_tam = false;
 	const char *choice = getenv("TAM_PANE_ALLOCATOR");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
-		return true;
-	if (strcmp(choice, "tam") == 0) {
+	if (!choice || !*choice || strcmp(choice, "tam") == 0) {
 		if (out_use_tam)
 			*out_use_tam = true;
 		return true;
 	}
-	tam_log_error("unknown TAM_PANE_ALLOCATOR='%s' (expected 'wlr' or 'tam')",
+	if (strcmp(choice, "wlr") == 0)
+		return true;
+	tam_log_error("unknown TAM_PANE_ALLOCATOR='%s' (expected 'tam' or 'wlr')",
 		choice);
 	return false;
 }

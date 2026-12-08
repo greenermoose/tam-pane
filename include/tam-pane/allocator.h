@@ -33,7 +33,7 @@ struct tp_gbm_ops {
 	int (*bo_get_fd)(void *ctx, struct gbm_bo *bo);
 };
 
-/* Validate TAM_PANE_ALLOCATOR (unset/""/"wlr" -> false, "tam" -> true).
+/* Validate TAM_PANE_ALLOCATOR (unset/""/"tam" -> true, "wlr" -> false).
  * Returns false and logs an error on unknown values. */
 bool tp_allocator_env_valid(bool *out_use_tam);
 

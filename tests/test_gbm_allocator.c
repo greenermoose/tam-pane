@@ -235,16 +235,16 @@ static void init_fake(struct fake_gbm *f) {
 }
 
 static void test_env_validation(void) {
-	bool use_tam = true;
+	bool use_tam = false;
 
 	unsetenv("TAM_PANE_ALLOCATOR");
 	CHECK(tp_allocator_env_valid(&use_tam) == true);
-	CHECK(use_tam == false);
+	CHECK(use_tam == true);
 
 	setenv("TAM_PANE_ALLOCATOR", "", 1);
-	use_tam = true;
+	use_tam = false;
 	CHECK(tp_allocator_env_valid(&use_tam) == true);
-	CHECK(use_tam == false);
+	CHECK(use_tam == true);
 
 	setenv("TAM_PANE_ALLOCATOR", "wlr", 1);
 	use_tam = true;
