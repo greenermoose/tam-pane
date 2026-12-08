@@ -141,7 +141,8 @@ Fred decided these on 2026-11-17:
 | **0.7.16** | Experimental own pointer cursor (`src/backend/cursor.c`) behind `TAM_PANE_CURSOR=wlr\|tam` (default `wlr`) with `test_cursor` and `smoke-headless.sh` check #13 | Done (2026-12-08) |
 | **0.7.17** | Hardware acceptance of `TAM_PANE_CURSOR=tam` on `bosgame` (`cursor: tam`, startup 607.8ms) and default flip to `tam` | Done (2026-12-08) |
 | **0.7.18** | Retire `wlr_cursor` (rejected in env validation + `smoke-headless.sh` check #13; zero `wlr_cursor_*` symbols excluding `wlr_cursor_shape_*`) | Done (2026-12-08) |
-| **0.7.x** | Remaining scene graph (surface/damage over explicit GLES2, headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
+| **0.7.19** | Experimental scene present (`src/backend/scene*.c`) behind `TAM_PANE_SCENE=wlr\|tam` (default `wlr`) with damage ring, growable render list, and `test_scene_*` | Done (2026-12-08) |
+| **0.7.x** | Remaining scene graph (hardware accept + default flip, retire plain `wlr_scene_output_commit`, headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 
 ### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)

@@ -2,6 +2,7 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/gamma.h"
+#include "tam-pane/scene.h"
 #include <wlr/render/color.h>
 #include "fractional-scale-v1-client-protocol.h"
 #include "tam-pane/capture.h"
@@ -63,6 +64,9 @@ static const char *monitor_name(const struct tp_monitor *m) {
 
 static void scene_commit(struct tp_monitor *m,
 						 const struct wlr_scene_output_state_options *opts) {
+	if (m->server && m->server->scene_tam &&
+		tp_scene_commit_output(m, opts))
+		return;
 	if (wlr_scene_output_commit(m->scene_output, opts))
 		return;
 	m->commit_fail_count++;

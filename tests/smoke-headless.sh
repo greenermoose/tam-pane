@@ -500,4 +500,47 @@ else
 	report bad "rc13a=$rc13a rc13b=$rc13b (expected non-zero and retirement/unknown TAM_PANE_CURSOR diagnostics)"
 fi
 
+# 14. Invalid TAM_PANE_SCENE is rejected, and TAM_PANE_SCENE=tam boots
+# headless on the experimental present path (P6 0.7.19).
+name=scene-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_SCENE \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_SCENE=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc14a=$?
+log1=$(cat "$dir/log1")
+rm -rf "$dir"
+if [ "$rc14a" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_SCENE='bogus'"; then
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+	chmod 700 "$dir"
+	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_SCENE \
+		XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+		XDG_CONFIG_HOME="$dir/config" \
+		TAM_PANE_SCENE=tam WLR_BACKENDS=headless WLR_RENDERER=pixman \
+		WLR_HEADLESS_OUTPUTS=1 \
+		"$bin" >"$dir/log" 2>&1 &
+	pid=$!
+	wait_for 40 has_socket
+	socket=no
+	has_socket && socket=yes
+	kill -TERM "$pid" 2>/dev/null
+	wait "$pid"
+	status=$?
+	log=$(cat "$dir/log")
+	rm -rf "$dir"
+	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&
+		printf '%s\n' "$log" | grep -q "scene: tam (render list)"; then
+		report ok
+	else
+		report bad "socket=$socket status=$status (expected scene: tam headless boot)"
+	fi
+else
+	log=$log1
+	report bad "rc14a=$rc14a (expected non-zero and unknown TAM_PANE_SCENE diagnostic)"
+fi
+
 exit "$fail"

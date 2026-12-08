@@ -94,7 +94,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
-	src/backend/cursor.c \
+	src/backend/cursor.c src/backend/scene.c src/backend/scene_damage.c \
+	src/backend/scene_list.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c
 ifeq ($(XWAYLAND),1)
@@ -110,7 +111,8 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
 	build/tests/test_session_adapter build/tests/test_gbm_allocator \
 	build/tests/test_egl_renderer build/tests/test_xcursor \
-	build/tests/test_cursor
+	build/tests/test_cursor build/tests/test_scene_damage \
+	build/tests/test_scene_list build/tests/test_scene_env
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
@@ -507,6 +509,25 @@ build/tests/test_cursor: tests/test_cursor.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/cursor.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_scene_damage: tests/test_scene_damage.c \
+	build/backend/scene_damage.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/scene_damage.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_scene_list: tests/test_scene_list.c \
+	build/backend/scene_list.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/scene_list.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_scene_env: tests/test_scene_env.c \
+	build/backend/scene.o build/backend/scene_damage.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/scene.o build/backend/scene_damage.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)

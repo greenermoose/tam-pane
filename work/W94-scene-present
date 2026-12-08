@@ -1,0 +1,38 @@
+W94 P6 0.7.19 EXPERIMENTAL SCENE PRESENT
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.19: experimental scene present — Implement the plan."
+
+DONE
+
+  - Added include/tam-pane/scene.h and src/backend/scene{,_damage,_list}.c
+    behind TAM_PANE_SCENE=wlr|tam (default wlr). The tam path owns a
+    damage ring and a growable render list (wlroots-shaped, no hard
+    cap), paints the existing wlr_scene tree through wlr_renderer, and
+    falls back to wlr_scene_output_commit for gamma / custom swapchain
+    / timer / non-normal transform. Software cursors still use
+    wlr_output_add_software_cursors_to_render_pass.
+  - Wired scene_commit() in monitor.c and env validation / logging in
+    server.c (scene: wlr | scene: tam (render list)).
+  - tests/test_scene_damage (12), test_scene_list (18), test_scene_env
+    (8); ASan/UBSan clean with LSan disabled in this sandbox;
+    smoke-headless.sh check #14.
+  - VERSION 0.7.19; updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing in this slice. Hardware acceptance is 0.7.20.
+
+HANDOFF
+
+  - Next: live verify TAM_PANE_SCENE=tam on bosgame, flip default, then
+    cover gamma/capture/fallbacks and retire the plain
+    wlr_scene_output_commit path. Headless/nested backends and pixman
+    wait for later 0.7.x / 0.8.x.
