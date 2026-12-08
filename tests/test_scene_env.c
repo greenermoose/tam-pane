@@ -7,12 +7,12 @@ static void test_env_matrix(void) {
 	bool use_tam = true;
 
 	unsetenv("TAM_PANE_SCENE");
-	CHECK(tp_scene_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_scene_env_use_tam());
+	CHECK(tp_scene_env_valid(&use_tam) && use_tam);
+	CHECK(tp_scene_env_use_tam());
 
 	setenv("TAM_PANE_SCENE", "", 1);
-	use_tam = true;
-	CHECK(tp_scene_env_valid(&use_tam) && !use_tam);
+	use_tam = false;
+	CHECK(tp_scene_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_SCENE", "wlr", 1);
 	use_tam = true;

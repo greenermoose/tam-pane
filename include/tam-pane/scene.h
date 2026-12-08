@@ -12,9 +12,10 @@ struct wlr_buffer;
 struct wlr_box;
 struct wlr_scene_output_state_options;
 
-/* P6 0.7.19: experimental own scene present behind TAM_PANE_SCENE=wlr|tam
- * (default wlr). The tam path owns a damage ring and paints the existing
- * wlr_scene tree through wlr_renderer; node construction stays on wlroots. */
+/* P6 0.7.20: own scene present behind TAM_PANE_SCENE=wlr|tam (default tam).
+ * The tam path owns a damage ring and paints the existing wlr_scene tree
+ * through wlr_renderer; node construction stays on wlroots. Explicit
+ * TAM_PANE_SCENE=wlr stays accepted until the later retirement. */
 
 #define TP_DAMAGE_RING_SLOTS 8
 
@@ -80,10 +81,10 @@ bool tp_scene_list_build(struct tp_scene_list *list,
 	const struct tp_scene_synth *nodes, size_t nnodes,
 	const struct wlr_box *output_box);
 
-/* Validate TAM_PANE_SCENE (unset/""/"wlr" -> wlr; "tam" -> tam). */
+/* Validate TAM_PANE_SCENE (unset/""/"tam" -> tam; "wlr" -> wlr). */
 bool tp_scene_env_valid(bool *out_use_tam);
 
-/* True when TAM_PANE_SCENE selects the experimental tam present path. */
+/* True when TAM_PANE_SCENE selects the tam present path. */
 bool tp_scene_env_use_tam(void);
 
 /* Present one output with the tam path. Returns true when the frame was

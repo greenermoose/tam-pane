@@ -500,8 +500,8 @@ else
 	report bad "rc13a=$rc13a rc13b=$rc13b (expected non-zero and retirement/unknown TAM_PANE_CURSOR diagnostics)"
 fi
 
-# 14. Invalid TAM_PANE_SCENE is rejected, and TAM_PANE_SCENE=tam boots
-# headless on the experimental present path (P6 0.7.19).
+# 14. Invalid TAM_PANE_SCENE is rejected, and an unset default boots
+# headless on the tam present path (P6 0.7.20).
 name=scene-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
@@ -520,7 +520,7 @@ if [ "$rc14a" -ne 0 ] \
 	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_SCENE \
 		XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 		XDG_CONFIG_HOME="$dir/config" \
-		TAM_PANE_SCENE=tam WLR_BACKENDS=headless WLR_RENDERER=pixman \
+		WLR_BACKENDS=headless WLR_RENDERER=pixman \
 		WLR_HEADLESS_OUTPUTS=1 \
 		"$bin" >"$dir/log" 2>&1 &
 	pid=$!
@@ -536,7 +536,7 @@ if [ "$rc14a" -ne 0 ] \
 		printf '%s\n' "$log" | grep -q "scene: tam (render list)"; then
 		report ok
 	else
-		report bad "socket=$socket status=$status (expected scene: tam headless boot)"
+		report bad "socket=$socket status=$status (expected default scene: tam headless boot)"
 	fi
 else
 	log=$log1

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.19: experimental scene present behind TAM_PANE_SCENE. */
+/* P6 0.7.20: scene present behind TAM_PANE_SCENE (default tam). */
 #include "tam-pane/scene.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
@@ -41,7 +41,7 @@ static bool states_inited;
 
 bool tp_scene_env_valid(bool *out_use_tam) {
 	const char *choice = getenv("TAM_PANE_SCENE");
-	bool use_tam = choice && strcmp(choice, "tam") == 0;
+	bool use_tam = !choice || !*choice || strcmp(choice, "tam") == 0;
 	if (out_use_tam)
 		*out_use_tam = use_tam;
 	if (!choice || !*choice || strcmp(choice, "wlr") == 0 ||

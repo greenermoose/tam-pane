@@ -1,0 +1,35 @@
+W95 P6 0.7.20 SCENE DEFAULT FLIP
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.20: scene hardware acceptance + default flip —
+  Implement the plan as specified."
+  Fred: "everything looks good so far"
+
+DONE
+
+  - Hardware acceptance on bosgame (boot d881cd60, 11:05:11 EST,
+    tam-pane 0.7.19 SHA-256 2beb1ea8421f21dbca7c48140ae87e01593f50e61dfb6b0cc0ffe31a8354d256):
+    journal scene: tam (render list), startup total=621.6ms.
+  - tp_scene_env_valid() defaults unset/"" to tam;
+    TAM_PANE_SCENE=wlr stays accepted until later retirement.
+  - test_scene_env and smoke-headless check #14 prove the flipped
+    default; VERSION 0.7.20; updated P6, ROADMAP, dependencies,
+    WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: cover gamma/capture/fallbacks and retire the plain
+    wlr_scene_output_commit path. Headless/nested backends and
+    pixman wait for later 0.7.x / 0.8.x.
+  - ~/scene-on.sh and ~/scene-off.sh stay until that retirement.
