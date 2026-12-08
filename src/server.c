@@ -254,8 +254,8 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	if (wlr_backends && strcmp(wlr_backends, "headless") == 0)
 		return tp_headless_backend_create(s->loop);
 
-	/* P6 0.7.27: nested Wayland sessions opt into the own backend via
-	 * TAM_PANE_NESTED=tam; default remains wlroots. */
+	/* P6 0.7.28: nested Wayland sessions use the own backend by default;
+	 * explicit TAM_PANE_NESTED=wlr still falls through to wlroots. */
 	bool nested_wayland =
 		(wlr_backends && strcmp(wlr_backends, "wayland") == 0) ||
 		((!wlr_backends || !*wlr_backends) && getenv("WAYLAND_DISPLAY"));

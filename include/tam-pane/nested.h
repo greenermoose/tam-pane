@@ -8,11 +8,11 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
 
-/* P6 0.7.27: experimental own nested Wayland test backend behind
- * TAM_PANE_NESTED=wlr|tam (default wlr). SHM-only; matches the wlroots
+/* P6 0.7.28: own nested Wayland test backend behind
+ * TAM_PANE_NESTED=wlr|tam (default tam). SHM-only; matches the wlroots
  * 0.20 Wayland-backend contract enough for nested pointer/fractional-scale. */
 
-/* Validate TAM_PANE_NESTED. unset/""/"wlr" -> wlr; "tam" -> tam. */
+/* Validate TAM_PANE_NESTED. unset/""/"tam" -> tam; "wlr" -> wlr. */
 bool tp_nested_env_valid(bool *out_use_tam);
 
 /* True when TAM_PANE_NESTED selects the tam nested backend. */

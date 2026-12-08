@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W102 (P6 0.7.27 experimental nested backend)
+Updated: 2026-12-08, with W103 (P6 0.7.28 nested default flip)
 
 
 STATE
+
+  0.7.28 on dev (W103, P6 nested default flip): unset/`""` select the
+  own nested Wayland test backend (`TAM_PANE_NESTED` default `tam`).
+  Explicit `TAM_PANE_NESTED=wlr` stays accepted until retirement.
+  Proven via `test_nested_backend`, smoke check #16 with the env
+  unset, and the nested pointer suite at 1.0 and 1.25. `pixman`
+  waits for 0.8.x.
+  Next: `TAM_PANE_NESTED=wlr` / `wlr_wl_*` retirement.
 
   0.7.27 on dev (W102, P6 experimental nested): own nested Wayland
   test backend behind `TAM_PANE_NESTED=wlr|tam` (default `wlr`) in
@@ -15,7 +23,6 @@ STATE
   under `TAM_PANE_NESTED=tam` at 1.0 and 1.25 is green; smoke check
   #16 covers bogus reject and nested:tam boot. Default flip and
   `wlr_wl_*` retirement stay later; `pixman` waits for 0.8.x.
-  Next: nested default flip / retirement.
 
   0.7.26 on dev (W101, P6 headless wlr retirement):
   `TAM_PANE_HEADLESS=wlr` is rejected. Headless sessions always use
@@ -542,9 +549,9 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x scene slices:
-     nested default flip then `TAM_PANE_NESTED=wlr` / `wlr_wl_*`
-     retirement. pixman waits for 0.8.x. Extension protocol XML stubs
-     for libtam-wire.a follow as needed for the 0.8.x cutover.
+     `TAM_PANE_NESTED=wlr` / `wlr_wl_*` retirement. pixman waits for
+     0.8.x. Extension protocol XML stubs for libtam-wire.a follow as
+     needed for the 0.8.x cutover.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

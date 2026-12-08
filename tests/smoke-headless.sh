@@ -636,8 +636,8 @@ else
 	report bad "rc15a=$rc15a rc15b=$rc15b (expected non-zero and retirement/unknown TAM_PANE_HEADLESS diagnostics)"
 fi
 
-# 16. Invalid TAM_PANE_NESTED is rejected, and TAM_PANE_NESTED=tam boots a
-# nested compositor under a headless host (P6 0.7.27 experimental).
+# 16. Invalid TAM_PANE_NESTED is rejected, and unset TAM_PANE_NESTED boots a
+# nested compositor under a headless host by default (P6 0.7.28).
 name=nested-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
@@ -668,12 +668,11 @@ if [ "$rc16a" -ne 0 ] \
 	child_log=
 	if [ "$host_socket" = yes ]; then
 		host_display=$(ls -1 "$hostdir"/wayland-* 2>/dev/null | head -1 || true)
-		env -u DISPLAY -u TAM_PANE_SOCKET \
+		env -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NESTED \
 			XDG_RUNTIME_DIR="$childdir" XDG_STATE_HOME="$childdir" \
 			XDG_CONFIG_HOME="$childdir/config" \
 			WAYLAND_DISPLAY="$host_display" \
 			WLR_BACKENDS=wayland WLR_WL_OUTPUTS=1 WLR_RENDERER=pixman \
-			TAM_PANE_NESTED=tam \
 			"$bin" >"$childdir/log" 2>&1 &
 		childpid=$!
 		dir=$childdir
@@ -692,7 +691,7 @@ if [ "$rc16a" -ne 0 ] \
 		report ok
 	else
 		log=$child_log
-		report bad "host_socket=$host_socket child_socket=$child_socket (expected nested: tam boot)"
+		report bad "host_socket=$host_socket child_socket=$child_socket (expected default nested: tam boot)"
 	fi
 else
 	log=$log1

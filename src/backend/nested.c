@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Own nested Wayland test backend (P6 0.7.27): TAM_PANE_NESTED=wlr|tam. */
+/* Own nested Wayland test backend (P6 0.7.28): TAM_PANE_NESTED=wlr|tam (default tam). */
 #include "tam-pane/nested.h"
 
 #include <drm_fourcc.h>
@@ -144,15 +144,14 @@ static struct tp_nested_output *output_from_wlr(struct wlr_output *wlr) {
 }
 
 bool tp_nested_env_valid(bool *out_use_tam) {
+	if (out_use_tam)
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_NESTED");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0) {
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
+		return true;
+	if (strcmp(choice, "wlr") == 0) {
 		if (out_use_tam)
 			*out_use_tam = false;
-		return true;
-	}
-	if (strcmp(choice, "tam") == 0) {
-		if (out_use_tam)
-			*out_use_tam = true;
 		return true;
 	}
 	tam_log_error("unknown TAM_PANE_NESTED='%s' (expected 'wlr' or 'tam')",

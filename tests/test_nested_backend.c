@@ -1,22 +1,24 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Unit tests for src/backend/nested.c (P6 0.7.27). */
+/* Unit tests for src/backend/nested.c (P6 0.7.28). */
 #include "check.h"
 #include "tam-pane/nested.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <wayland-server-core.h>
 
 static void test_env_matrix(void) {
 	bool use_tam = false;
 
 	unsetenv("TAM_PANE_NESTED");
-	CHECK(tp_nested_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_nested_env_use_tam());
+	CHECK(tp_nested_env_valid(&use_tam) && use_tam);
+	CHECK(tp_nested_env_use_tam());
 
 	setenv("TAM_PANE_NESTED", "", 1);
-	use_tam = true;
-	CHECK(tp_nested_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_nested_env_use_tam());
+	use_tam = false;
+	CHECK(tp_nested_env_valid(&use_tam) && use_tam);
+	CHECK(tp_nested_env_use_tam());
 
 	setenv("TAM_PANE_NESTED", "wlr", 1);
 	use_tam = true;
@@ -51,10 +53,25 @@ static void test_wrappers_null(void) {
 }
 
 static void test_create_without_parent(void) {
+	char tmpl[] = "/tmp/tam-pane-nested-none.XXXXXX";
+	char *empty_runtime = mkdtemp(tmpl);
+	CHECK(empty_runtime != NULL);
+
+	char *old_runtime = getenv("XDG_RUNTIME_DIR");
+	char old_runtime_copy[256];
+	bool had_runtime = old_runtime != NULL;
+	if (had_runtime) {
+		CHECK(snprintf(old_runtime_copy, sizeof(old_runtime_copy), "%s",
+			old_runtime) < (int)sizeof(old_runtime_copy));
+	}
+
 	unsetenv("WAYLAND_DISPLAY");
 	unsetenv("WAYLAND_SOCKET");
 	unsetenv("DISPLAY");
-	setenv("TAM_PANE_NESTED", "tam", 1);
+	unsetenv("TAM_PANE_NESTED");
+	/* Isolate from the live session socket so wl_display_connect(NULL)
+	 * cannot fall back to $XDG_RUNTIME_DIR/wayland-0. */
+	setenv("XDG_RUNTIME_DIR", empty_runtime, 1);
 
 	struct wl_display *display = wl_display_create();
 	CHECK(display != NULL);
@@ -65,7 +82,11 @@ static void test_create_without_parent(void) {
 	CHECK(tp_nested_backend_create(loop) == NULL);
 
 	wl_display_destroy(display);
-	unsetenv("TAM_PANE_NESTED");
+	if (had_runtime)
+		setenv("XDG_RUNTIME_DIR", old_runtime_copy, 1);
+	else
+		unsetenv("XDG_RUNTIME_DIR");
+	rmdir(empty_runtime);
 }
 
 int main(void) {

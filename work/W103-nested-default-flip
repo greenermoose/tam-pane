@@ -1,0 +1,33 @@
+W103 P6 0.7.28 NESTED DEFAULT FLIP
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.28: Nested default flip — Implement the plan as
+  specified."
+
+DONE
+
+  - tp_nested_env_valid() defaults unset/"" to tam;
+    TAM_PANE_NESTED=wlr stays accepted until later retirement.
+  - test_nested_backend env matrix, smoke-headless check #16, and the
+    nested pointer suite at 1.0/1.25 prove the flipped default (unset
+    env boots nested: tam).
+  - test_create_without_parent isolates XDG_RUNTIME_DIR so
+    wl_display_connect(NULL) cannot fall back to the live session.
+  - VERSION 0.7.28; updated P6, ROADMAP, dependencies, WHATNOW.
+  - make test green; no new NEEDED libs.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: retire TAM_PANE_NESTED=wlr (reject with diagnostic, remove
+    wlr_wl_* forwarding, nm -u gate). pixman waits for 0.8.x.
