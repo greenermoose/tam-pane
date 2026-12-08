@@ -1,0 +1,37 @@
+W99 P6 0.7.24 EXPERIMENTAL HEADLESS TEST BACKEND
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.24: experimental headless test backend —
+  Implement the plan as specified."
+
+DONE
+
+  - Own headless backend in include/tam-pane/headless.h and
+    src/backend/headless.c behind TAM_PANE_HEADLESS=wlr|tam
+    (default wlr). Matches wlroots 0.20 headless: buffer caps
+    DATA_PTR|DMABUF|SHM, HEADLESS-N naming, WLR_HEADLESS_OUTPUTS
+    (default 1) at 1280x720, frame-timer present path, no-op
+    cursor plane methods.
+  - create_backend() selects tp_headless_backend_create when
+    WLR_BACKENDS=headless and TAM_PANE_HEADLESS=tam. Nested stays
+    on wlr_backend_autocreate.
+  - tp_headless_add_output forwards to wlr_headless_add_output on
+    the wlroots path; test_input_headless retargeted.
+  - tests/test_headless_backend and smoke-headless check #15.
+    VERSION 0.7.24. Updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: hardware/default flip for TAM_PANE_HEADLESS, then retire
+    wlr headless; nested test backend. pixman waits for 0.8.x.

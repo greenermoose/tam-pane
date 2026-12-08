@@ -9,6 +9,7 @@
 #include "tam-pane/focus.h"
 #include "tam-pane/foreign_toplevel.h"
 #include "tam-pane/gamma.h"
+#include "tam-pane/headless.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
 #include "tam-pane/ipc.h"
@@ -235,6 +236,8 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		return NULL;
 	if (!tp_allocator_env_valid(NULL))
 		return NULL;
+	if (!tp_headless_env_valid(NULL))
+		return NULL;
 
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
@@ -244,7 +247,14 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		return NULL;
 	}
 
-	/* Nested and headless runs stay on wlroots backends until P6. */
+	/* P6 0.7.24: experimental own headless backend behind TAM_PANE_HEADLESS. */
+	if (wlr_backends && strcmp(wlr_backends, "headless") == 0) {
+		if (tp_headless_env_use_tam())
+			return tp_headless_backend_create(s->loop);
+		return wlr_backend_autocreate(s->loop, NULL);
+	}
+
+	/* Nested runs stay on wlroots backends until a later P6 slice. */
 	if ((wlr_backends && *wlr_backends) ||
 		getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
 		return wlr_backend_autocreate(s->loop, NULL);

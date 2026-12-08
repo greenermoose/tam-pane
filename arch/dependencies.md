@@ -24,9 +24,11 @@ any dependency change.
     dependency). More of it will be used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** nested/headless backends, renderer, non-DMABUF pixman SHM
-    allocator fallback, scene graph (minus the Xcursor lookup, owned by
-    `tam-pane` since P6 `0.7.12`), and the protocol implementations.
+  - **Why:** nested backend (default headless still wlroots; experimental
+    own headless behind `TAM_PANE_HEADLESS=tam` since P6 `0.7.24`),
+    renderer, non-DMABUF pixman SHM allocator fallback, scene graph
+    (minus the Xcursor lookup, owned by `tam-pane` since P6 `0.7.12`),
+    and the protocol implementations.
     Its DRM backend was retired in P8 K5 (`0.5.4`); its libinput backend
     was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
     device session (`wlr_session`) was retired in P6 (`0.7.2`, zero
@@ -51,7 +53,10 @@ any dependency change.
     `wlr_scene_output_build_state`), painting the existing `wlr_scene`
     tree with night-light output-state gamma, freeze snapshots
     (`tp_scene_render_to_swapchain`), and non-normal output transforms
-    (since `0.7.22`). Node construction stays on wlroots.
+    (since `0.7.22`). Node construction stays on wlroots. Experimental
+    own headless test backend (`src/backend/headless.c`, P6 `0.7.24`)
+    is available behind `TAM_PANE_HEADLESS=tam`; default headless and
+    all nested sessions still use wlroots backends.
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.

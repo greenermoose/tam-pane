@@ -98,7 +98,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
-	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c
+	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
+	src/backend/headless.c
 ifeq ($(XWAYLAND),1)
 WM_SRCS += src/xwayland.c
 endif
@@ -114,7 +115,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_egl_renderer build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_transform
+	build/tests/test_scene_transform build/tests/test_headless_backend
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
@@ -536,6 +537,12 @@ build/tests/test_scene_transform: tests/test_scene_transform.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/scene_transform.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_headless_backend: tests/test_headless_backend.c \
+	build/backend/headless.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/headless.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)

@@ -21,7 +21,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
-#include <wlr/backend/headless.h>
+#include "tam-pane/headless.h"
 #include "tam-pane/session.h"
 #include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
@@ -3622,7 +3622,7 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	if (client.keyboard_focus != client.windows[0].surface)
 		goto cleanup;
 
-	struct wlr_output *output = wlr_headless_add_output(primary->output->backend, 440, 480);
+	struct wlr_output *output = tp_headless_add_output(primary->output->backend, 440, 480);
 	if (!output || !output->data || !tp_monitor_set_scale(s, output->name, 1.25))
 		goto cleanup;
 	struct tp_monitor *narrow = output->data;
@@ -3991,7 +3991,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));
 	CHECK(strncmp(reply, "ERR", 3) == 0);
 
-	struct wlr_output *output = wlr_headless_add_output(left->output->backend, 800, 640);
+	struct wlr_output *output = tp_headless_add_output(left->output->backend, 800, 640);
 	if (!output || !output->data)
 		goto fail;
 	struct tp_monitor *center = output->data;
@@ -4004,7 +4004,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(!tp_desktop_select(left, 5, false));
 	CHECK(!tp_desktop_tag(left, 9, false));
 
-	struct wlr_output *third = wlr_headless_add_output(left->output->backend, 960, 600);
+	struct wlr_output *third = tp_headless_add_output(left->output->backend, 960, 600);
 	if (!third || !third->data)
 		goto fail;
 	struct tp_monitor *right = third->data;
@@ -5232,7 +5232,7 @@ int main(int argc, char **argv) {
 
 	/* ---- 0.0.5: multi-monitor focus, window move, hot-plug recovery ---- */
 	struct wlr_backend *headless = m1->output->backend;
-	struct wlr_output *o2 = wlr_headless_add_output(headless, 800, 600);
+	struct wlr_output *o2 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o2 != NULL);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -5471,7 +5471,7 @@ int main(int argc, char **argv) {
 		free(parked->name);
 		parked->name = strdup("HEADLESS-3");
 	}
-	struct wlr_output *o3 = wlr_headless_add_output(headless, 800, 600);
+	struct wlr_output *o3 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o3 != NULL && strcmp(o3->name, "HEADLESS-3") == 0);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -5653,7 +5653,7 @@ int main(int argc, char **argv) {
 
 	/* Adding and removing a headless output fires monitor.add / monitor.remove. */
 	hook_event_count = 0;
-	struct wlr_output *o4 = wlr_headless_add_output(headless, 640, 480);
+	struct wlr_output *o4 = tp_headless_add_output(headless, 640, 480);
 	CHECK(o4 != NULL);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -5770,7 +5770,7 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(tp_tagview_current(&server.selmon->view) == tp_tag_mask(1));
 
-	struct wlr_output *o5 = wlr_headless_add_output(headless, 800, 600);
+	struct wlr_output *o5 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o5 != NULL);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -6771,7 +6771,7 @@ int main(int argc, char **argv) {
 		char count[sizeof(command) + sizeof(".count")];
 		snprintf(count, sizeof(count), "%s.count", command);
 
-		struct wlr_output *dark = wlr_headless_add_output(headless, 320, 240);
+		struct wlr_output *dark = tp_headless_add_output(headless, 320, 240);
 		CHECK(dark && tp_output_power_set(&server, dark, false));
 		server.settings.idle_blank_after = 1;
 		server.settings.idle_suspend_after = 2;
@@ -6784,7 +6784,7 @@ int main(int argc, char **argv) {
 		}
 		CHECK(server.idle_blanked && !m1->output->enabled);
 		CHECK(!dark->enabled);
-		struct wlr_output *added = wlr_headless_add_output(headless, 320, 240);
+		struct wlr_output *added = tp_headless_add_output(headless, 320, 240);
 		CHECK(added && !added->enabled);
 		CHECK(tp_output_power_set(&server, m1->output, false));
 
@@ -7142,7 +7142,7 @@ int main(int argc, char **argv) {
 		/* Protocol disable and re-enable must update logical monitor state. */
 		size_t old_head_count = omst.head_count;
 		omst.got_done = false;
-		struct wlr_output *extra = wlr_headless_add_output(headless, 640, 480);
+		struct wlr_output *extra = tp_headless_add_output(headless, 640, 480);
 		CHECK(extra != NULL);
 		for (unsigned int i = 0; i < 30 && (!omst.got_done || omst.head_count == old_head_count); i++)
 			if (!pump(&client, &server)) goto fail;
@@ -7739,7 +7739,7 @@ int main(int argc, char **argv) {
 			 *    leaving clean monitors untouched. */
 			wl_event_loop_dispatch(server.loop, 0);
 			struct wlr_output *extra_out =
-				wlr_headless_add_output(headless, 640, 480);
+				tp_headless_add_output(headless, 640, 480);
 			CHECK(extra_out != NULL);
 			wl_event_loop_dispatch(server.loop, 0);
 			struct tp_monitor *m_clean = extra_out ? extra_out->data : NULL;
@@ -8462,7 +8462,7 @@ int main(int argc, char **argv) {
 
 		/* 2. Monitor enable/disable with window displacement & reclamation */
 		struct wlr_output *out_d =
-			wlr_headless_add_output(headless, 800, 600);
+			tp_headless_add_output(headless, 800, 600);
 		CHECK(out_d != NULL);
 		for (unsigned int i = 0; i < 10; i++)
 			pump(&client, &server);
@@ -8982,7 +8982,7 @@ int main(int argc, char **argv) {
 			pump(&client, &server);
 		CHECK(cw && !cw->tree->node.enabled);
 
-		struct wlr_output *out_r = wlr_headless_add_output(headless, 800, 600);
+		struct wlr_output *out_r = tp_headless_add_output(headless, 800, 600);
 		CHECK(out_r != NULL);
 		for (unsigned int i = 0; i < 10; i++)
 			pump(&client, &server);
