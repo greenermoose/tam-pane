@@ -3,6 +3,7 @@
 #include "tam-pane/scene.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <math.h>
 #include <stdint.h>
@@ -25,6 +26,7 @@
 
 struct tp_scene_entry {
 	struct wlr_scene_node *node;
+	struct tp_scene_node *tp;
 	int lx, ly;
 };
 
@@ -105,8 +107,59 @@ static bool ensure_entries(struct tp_scene_output_state *st, size_t need) {
 	return true;
 }
 
+struct tp_scene_collect_tp {
+	struct tp_scene_output_state *st;
+	const struct wlr_box *box;
+	int base_x, base_y;
+};
+
+static int layer_index_of(struct tp_server *server, struct wlr_scene_node *node) {
+	if (!server || !node)
+		return -1;
+	for (int i = 0; i < TP_LAYER_COUNT; i++) {
+		if (server->layer[i] && &server->layer[i]->node == node)
+			return i;
+	}
+	return -1;
+}
+
+static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
+	void *user) {
+	struct tp_scene_collect_tp *c = user;
+	lx += c->base_x;
+	ly += c->base_y;
+	int w = 0, h = 0;
+	tp_scene_node_wh(leaf, &w, &h);
+	if (w <= 0 || h <= 0)
+		return;
+	struct wlr_box node_box = {.x = lx, .y = ly, .width = w, .height = h};
+	struct wlr_box hit;
+	if (!wlr_box_intersection(&hit, &node_box, c->box))
+		return;
+	if (!ensure_entries(c->st, c->st->entry_len + 1))
+		return;
+	c->st->entries[c->st->entry_len++] = (struct tp_scene_entry){
+		.tp = leaf,
+		.lx = lx,
+		.ly = ly,
+	};
+}
+
+static void collect_anchored(struct tp_scene_output_state *st,
+	struct tp_server *server, int layer, enum tp_scene_anchor anchor,
+	int lx, int ly, const struct wlr_box *box) {
+	struct tp_scene_collect_tp ctx = {
+		.st = st,
+		.box = box,
+		.base_x = lx,
+		.base_y = ly,
+	};
+	tp_scene_visit_anchored(server, layer, anchor, collect_tp_leaf, &ctx);
+}
+
 static void collect_nodes(struct tp_scene_output_state *st,
-	struct wlr_scene_node *node, int lx, int ly, const struct wlr_box *box) {
+	struct tp_server *server, struct wlr_scene_node *node, int lx, int ly,
+	const struct wlr_box *box) {
 	if (!node->enabled)
 		return;
 	lx += node->x;
@@ -114,9 +167,16 @@ static void collect_nodes(struct tp_scene_output_state *st,
 
 	if (node->type == WLR_SCENE_NODE_TREE) {
 		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
+		int layer = layer_index_of(server, node);
+		if (layer >= 0)
+			collect_anchored(st, server, layer, TP_SCENE_ANCHOR_BEFORE,
+				lx, ly, box);
 		struct wlr_scene_node *child;
 		wl_list_for_each(child, &tree->children, link)
-			collect_nodes(st, child, lx, ly, box);
+			collect_nodes(st, server, child, lx, ly, box);
+		if (layer >= 0)
+			collect_anchored(st, server, layer, TP_SCENE_ANCHOR_AFTER,
+				lx, ly, box);
 		return;
 	}
 
@@ -181,7 +241,64 @@ static void paint_entries(struct tp_scene_output_state *st,
 	 * reverse covered them under windows and wallpaper (B18). */
 	for (size_t i = 0; i < st->entry_len; i++) {
 		struct tp_scene_entry *e = &st->entries[i];
+		if (e->tp) {
+			int w = 0, h = 0;
+			tp_scene_node_wh(e->tp, &w, &h);
+			if (w <= 0 || h <= 0)
+				continue;
+			struct wlr_box dst = {
+				.x = e->lx, .y = e->ly, .width = w, .height = h,
+			};
+			tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y,
+				ctx->scale, ctx->transform, ctx->trans_width,
+				ctx->trans_height);
+			if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
+				float color[4];
+				tp_scene_rect_color(e->tp, color);
+				wlr_render_pass_add_rect(pass,
+					&(struct wlr_render_rect_options){
+						.box = dst,
+						.color = {
+							.r = color[0],
+							.g = color[1],
+							.b = color[2],
+							.a = color[3],
+						},
+						.clip = damage,
+					});
+				continue;
+			}
+			struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
+			if (!buffer) {
+				if (track_own_damage)
+					tp_damage_ring_add_box(&st->damage, &dst);
+				continue;
+			}
+			struct wlr_texture *tex =
+				wlr_texture_from_buffer(renderer, buffer);
+			if (!tex) {
+				if (track_own_damage)
+					tp_damage_ring_add_box(&st->damage, &dst);
+				continue;
+			}
+			float alpha = tp_scene_node_opacity(e->tp);
+			enum wl_output_transform transform = wlr_output_transform_invert(
+				tp_scene_node_transform(e->tp));
+			transform = wlr_output_transform_compose(transform, ctx->transform);
+			wlr_render_pass_add_texture(pass,
+				&(struct wlr_render_texture_options){
+					.texture = tex,
+					.dst_box = dst,
+					.alpha = alpha < 1.0f ? &alpha : NULL,
+					.clip = damage,
+					.transform = transform,
+				});
+			wlr_texture_destroy(tex);
+			continue;
+		}
 		struct wlr_scene_node *node = e->node;
+		if (!node)
+			continue;
 		if (node->type == WLR_SCENE_NODE_RECT) {
 			struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
 			struct wlr_box dst = {
@@ -284,7 +401,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		buf->height, ctx.scale, ctx.transform);
 
 	st->entry_len = 0;
-	collect_nodes(st, &m->server->scene->tree.node, 0, 0, &out_box);
+	collect_nodes(st, m->server, &m->server->scene->tree.node, 0, 0, &out_box);
 
 	pixman_region32_t buffer_damage;
 	pixman_region32_init(&buffer_damage);
@@ -448,4 +565,30 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 
 	/* Caller owns the lock; acquire already locked once. */
 	return buf;
+}
+
+void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
+	int w, int h) {
+	if (!server || w <= 0 || h <= 0)
+		return;
+	struct tp_monitor *m;
+	wl_list_for_each(m, &server->monitors, link) {
+		if (!m->output || !m->output->enabled || !m->scene_output)
+			continue;
+		struct wlr_box box = {.x = x, .y = y, .width = w, .height = h};
+		float scale = m->output->scale > 0.0f ? m->output->scale : 1.0f;
+		int trans_w = 0, trans_h = 0;
+		tp_scene_trans_size(m->output->width, m->output->height,
+			m->output->transform, &trans_w, &trans_h);
+		tp_scene_layout_to_buffer_box(&box, m->scene_output->x,
+			m->scene_output->y, scale, m->output->transform, trans_w,
+			trans_h);
+		if (box.width <= 0 || box.height <= 0)
+			continue;
+		struct tp_scene_output_state *st = state_for(m->scene_output);
+		if (st)
+			tp_damage_ring_add_box(&st->damage, &box);
+		wlr_damage_ring_add_box(&m->scene_output->damage_ring, &box);
+		wlr_output_schedule_frame(m->output);
+	}
 }

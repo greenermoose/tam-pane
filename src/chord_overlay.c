@@ -3,6 +3,7 @@
 #include "font8x16.h"
 #include "tam-pane/chord.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <drm_fourcc.h>
 #include <stdio.h>
@@ -12,7 +13,7 @@
 #include <wlr/types/wlr_scene.h>
 
 struct tp_chord_overlay {
-	struct wlr_scene_buffer *scene_buf;
+	struct tp_scene_node *scene_buf;
 };
 
 struct tp_pixel_buf {
@@ -117,12 +118,13 @@ bool tp_chord_overlay_init(struct tp_server *s) {
 	struct tp_chord_overlay *ov = calloc(1, sizeof(*ov));
 	if (!ov)
 		return false;
-	ov->scene_buf = wlr_scene_buffer_create(s->layer[TP_LAYER_OVERLAY], NULL);
+	ov->scene_buf = tp_scene_buffer_anchor(s, s->layer[TP_LAYER_OVERLAY],
+		TP_SCENE_ANCHOR_AFTER, NULL);
 	if (!ov->scene_buf) {
 		free(ov);
 		return false;
 	}
-	wlr_scene_node_set_enabled(&ov->scene_buf->node, false);
+	tp_scene_node_set_enabled(ov->scene_buf, false);
 	s->chord_overlay = ov;
 	return true;
 }
@@ -131,7 +133,7 @@ void tp_chord_overlay_finish(struct tp_server *s) {
 	if (!s || !s->chord_overlay)
 		return;
 	if (s->chord_overlay->scene_buf)
-		wlr_scene_node_destroy(&s->chord_overlay->scene_buf->node);
+		tp_scene_node_destroy(s->chord_overlay->scene_buf);
 	free(s->chord_overlay);
 	s->chord_overlay = NULL;
 }
@@ -143,7 +145,7 @@ void tp_chord_overlay_update(struct tp_server *s) {
 
 	if (s->locked || !s->settings.chord_overlay_builtin ||
 		!tp_chord_is_composing(&s->chord) || !s->selmon) {
-		wlr_scene_node_set_enabled(&ov->scene_buf->node, false);
+		tp_scene_node_set_enabled(ov->scene_buf, false);
 		return;
 	}
 
@@ -267,11 +269,11 @@ void tp_chord_overlay_update(struct tp_server *s) {
 
 	draw_text(pb->pixels, panel_w, panel_h, 12, fy + 6, max_cols, hint, fg_dim);
 
-	wlr_scene_buffer_set_buffer(ov->scene_buf, &pb->base);
+	tp_scene_buffer_set_buffer(ov->scene_buf, &pb->base);
 	wlr_buffer_drop(&pb->base);
 
 	int px = area.x + (area.w - panel_w) / 2;
 	int py = area.y + (area.h - panel_h) / 2;
-	wlr_scene_node_set_position(&ov->scene_buf->node, px, py);
-	wlr_scene_node_set_enabled(&ov->scene_buf->node, true);
+	tp_scene_node_set_position(ov->scene_buf, px, py, NULL, NULL);
+	tp_scene_node_set_enabled(ov->scene_buf, true);
 }

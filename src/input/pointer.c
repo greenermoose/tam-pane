@@ -12,6 +12,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/presentation.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/xcursor.h"
@@ -118,9 +119,9 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 	if (c && s->grab.client != c)
 		return;
 	if (s->grab.move_outline)
-		wlr_scene_node_destroy(&s->grab.move_outline->node);
+		tp_scene_node_destroy(s->grab.move_outline);
 	if (s->grab.drop_preview)
-		wlr_scene_node_destroy(&s->grab.drop_preview->node);
+		tp_scene_node_destroy(s->grab.drop_preview);
 	s->grab = (struct tp_pointer_grab){0};
 	if (s->cursor) {
 		s->cursor_shape_name = "default";
@@ -145,9 +146,9 @@ static void update_grab(struct tp_server *s) {
 	if (g->mode == TP_GRAB_MOVE) {
 		if (g->tiled) {
 			if (g->move_outline)
-				wlr_scene_node_set_position(&g->move_outline->node,
-											g->start_geom.x + (int32_t)dx,
-											g->start_geom.y + (int32_t)dy);
+				tp_scene_node_set_position(g->move_outline,
+					g->start_geom.x + (int32_t)dx,
+					g->start_geom.y + (int32_t)dy, NULL, NULL);
 			update_drop_preview(s);
 			return;
 		}
@@ -275,10 +276,10 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 	after_motion(s, ev->time_msec);
 }
 
-static struct wlr_scene_tree *move_outline(struct tp_server *s,
+static struct tp_scene_node *move_outline(struct tp_server *s,
 										  struct tp_rect box) {
-	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(s->layer[TP_LAYER_OVERLAY]);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
+		s->layer[TP_LAYER_OVERLAY], TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return NULL;
 	const float color[4] = {0.25f, 0.85f, 0.42f, 0.9f};
@@ -291,12 +292,12 @@ static struct wlr_scene_tree *move_outline(struct tp_server *s,
 	};
 	for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
 		struct tp_rect edge = edges[i];
-		struct wlr_scene_rect *rect =
-			wlr_scene_rect_create(tree, edge.w, edge.h, color);
+		struct tp_scene_node *rect =
+			tp_scene_rect_create(tree, edge.w, edge.h, color);
 		if (rect)
-			wlr_scene_node_set_position(&rect->node, edge.x, edge.y);
+			tp_scene_node_set_position(rect, edge.x, edge.y, NULL, NULL);
 	}
-	wlr_scene_node_set_position(&tree->node, box.x, box.y);
+	tp_scene_node_set_position(tree, box.x, box.y, NULL, NULL);
 	return tree;
 }
 
@@ -320,10 +321,10 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 	return NULL;
 }
 
-static struct wlr_scene_tree *drop_preview_tree(struct tp_server *s,
+static struct tp_scene_node *drop_preview_tree(struct tp_server *s,
 												struct tp_rect box) {
-	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(s->layer[TP_LAYER_OVERLAY]);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
+		s->layer[TP_LAYER_OVERLAY], TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return NULL;
 	const float fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};
@@ -331,7 +332,7 @@ static struct wlr_scene_tree *drop_preview_tree(struct tp_server *s,
 	int32_t b = 2;
 	if (box.w <= 0 || box.h <= 0)
 		return tree;
-	wlr_scene_rect_create(tree, box.w, box.h, fill);
+	tp_scene_rect_create(tree, box.w, box.h, fill);
 	if (box.w >= b && box.h >= b) {
 		struct tp_rect edges[] = {
 			{0, 0, box.w, b}, {0, box.h - b, box.w, b},
@@ -339,19 +340,19 @@ static struct wlr_scene_tree *drop_preview_tree(struct tp_server *s,
 		};
 		for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
 			struct tp_rect edge = edges[i];
-			struct wlr_scene_rect *rect =
-				wlr_scene_rect_create(tree, edge.w, edge.h, border);
+			struct tp_scene_node *rect =
+				tp_scene_rect_create(tree, edge.w, edge.h, border);
 			if (rect)
-				wlr_scene_node_set_position(&rect->node, edge.x, edge.y);
+				tp_scene_node_set_position(rect, edge.x, edge.y, NULL, NULL);
 		}
 	}
-	wlr_scene_node_set_position(&tree->node, box.x, box.y);
+	tp_scene_node_set_position(tree, box.x, box.y, NULL, NULL);
 	return tree;
 }
 
 static void clear_drop_preview(struct tp_pointer_grab *g) {
 	if (g->drop_preview) {
-		wlr_scene_node_destroy(&g->drop_preview->node);
+		tp_scene_node_destroy(g->drop_preview);
 		g->drop_preview = NULL;
 	}
 	g->drop_preview_box = (struct tp_rect){0};
@@ -395,8 +396,7 @@ static void update_drop_preview(struct tp_server *s) {
 	g->drop_preview = drop_preview_tree(s, preview);
 	if (g->drop_preview) {
 		if (g->move_outline)
-			wlr_scene_node_place_below(&g->drop_preview->node,
-									   &g->move_outline->node);
+			tp_scene_node_place_below(g->drop_preview, g->move_outline);
 		g->drop_preview_box = preview;
 	}
 }

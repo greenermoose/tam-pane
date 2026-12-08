@@ -706,4 +706,40 @@ else
 	report bad "rc16a=$rc16a rc16b=$rc16b (expected non-zero and retirement/unknown TAM_PANE_NESTED diagnostics)"
 fi
 
+# 17. TAM_PANE_NODES: bogus is rejected; tam boots and logs the opt-in line.
+name=nodes-env
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_NODES=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log-bogus" 2>&1
+rc17a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_NODES=tam WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	WLR_HEADLESS_OUTPUTS=1 \
+	"$bin" >"$dir/log-tam" 2>&1 &
+pid=$!
+wait_for 40 has_socket
+socket=no
+has_socket && socket=yes
+kill -TERM "$pid" 2>/dev/null
+wait "$pid"
+status=$?
+log=$(cat "$dir/log-bogus" "$dir/log-tam")
+tam_log=$(cat "$dir/log-tam")
+bogus_log=$(cat "$dir/log-bogus")
+rm -rf "$dir"
+if [ "$rc17a" -ne 0 ] &&
+	printf '%s\n' "$bogus_log" | grep -q "unknown TAM_PANE_NODES='bogus'" &&
+	[ "$socket" = yes ] && [ "$status" -eq 0 ] &&
+	printf '%s\n' "$tam_log" | grep -q "nodes: tam (freeze, lock background, overlay chrome)"; then
+	report ok
+else
+	report bad "rc17a=$rc17a socket=$socket status=$status (expected bogus reject and tam boot)"
+fi
+
 exit "$fail"

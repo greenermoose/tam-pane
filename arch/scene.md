@@ -1,0 +1,34 @@
+# Scene nodes
+
+Decision (2026-12-08): a surface node is a leaf to its parent and a tree
+only to its own implementation.
+
+The window tree holds compositor decorations and one surface node. Only
+the surface implementation writes internal positions. On a commit it
+keeps this order: subsurfaces below, the main buffer, subsurfaces
+above. The main buffer sits at `-geometry`, so the parent's origin is
+the window geometry. Subsurfaces may extend outside that geometry, and
+the buffer origin may be negative. The public bounds are the union of
+those parts.
+
+The parent walker paints, hit-tests, and damages the leaf as one node.
+The implementation expands it. A hit names the particular surface or
+subsurface and the coordinates inside it, and it honors that surface's
+input region and the internal stacking. A move, reparent, or enable
+damages the old union and the new one, and updates output visibility,
+scale, opacity, and clip for every buffer inside.
+
+Popups are their own surface nodes, parented by the shell. The default
+parent is the window tree, above that window's surface leaf, so a popup
+moves with the window and stacks above its own surface. A grabbing
+popup may be reparented onto the overlay, which is what layer-shell
+popups already do. Subsurfaces stay inside the leaf, because the
+protocol fixes their order relative to the parent surface.
+
+After `0.7.30` the code does this much: `TAM_PANE_NODES=tam` uses our
+list for the freeze layer, the lock background, and overlay chrome
+(move outline, drop preview, chord overlay). Unset, empty, and `wlr`
+keep today's `wlr_scene` path. Live xdg, subsurface, and layer-surface
+trees are still `wlr_scene`. The client cutover is the next slice.
+Shadows stay in the visuals pass. Per-output copies stay in
+`src/presentation.c` until the surface leaf grows a copy operation.

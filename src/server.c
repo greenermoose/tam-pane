@@ -29,6 +29,7 @@
 #include "tam-pane/presentation.h"
 #include "tam-pane/renderer.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/xdg_activation.h"
 #include "tam-pane/xwayland.h"
 #include <errno.h>
@@ -307,6 +308,7 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 bool tp_server_init(struct tp_server *s) {
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
+	tp_scene_slots_init(s);
 	wl_list_init(&s->clients);
 	wl_list_init(&s->presentations);
 	wl_list_init(&s->focus_stack);
@@ -389,12 +391,18 @@ bool tp_server_init(struct tp_server *s) {
 
 	if (!tp_scene_env_valid(NULL))
 		return false;
+	if (!tp_scene_nodes_env_valid(NULL))
+		return false;
+	tp_scene_node_set_damager(tp_scene_damage_layout_box);
 	s->scene = wlr_scene_create();
 	if (!s->scene) {
 		tam_log_error("cannot create scene graph");
 		return false;
 	}
 	tam_log_info("scene: tam (render list)");
+	tam_log_info("nodes: %s", tp_scene_nodes_use_tam()
+		? "tam (freeze, lock background, overlay chrome)"
+		: "wlr");
 	for (int i = 0; i < TP_LAYER_COUNT; i++) {
 		s->layer[i] = wlr_scene_tree_create(&s->scene->tree);
 		if (!s->layer[i]) {

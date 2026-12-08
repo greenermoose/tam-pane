@@ -8,6 +8,7 @@
 #include "tam-pane/layer.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/security.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/shortcuts_inhibit.h"
@@ -48,26 +49,27 @@ static void rebuild_bg_covers(struct tp_server *s) {
 	if (!s || !s->layer[TP_LAYER_LOCK])
 		return;
 	if (s->lock_bg_tree) {
-		wlr_scene_node_destroy(&s->lock_bg_tree->node);
+		tp_scene_node_destroy(s->lock_bg_tree);
 		s->lock_bg_tree = NULL;
 	}
 	if (!s->locked)
 		return;
 
-	s->lock_bg_tree = wlr_scene_tree_create(s->layer[TP_LAYER_LOCK]);
+	s->lock_bg_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_LOCK],
+		TP_SCENE_ANCHOR_BEFORE);
 	if (!s->lock_bg_tree)
 		return;
-	wlr_scene_node_lower_to_bottom(&s->lock_bg_tree->node);
+	tp_scene_node_lower_to_bottom(s->lock_bg_tree);
 
 	static const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) {
 		if (m->area.w <= 0 || m->area.h <= 0)
 			continue;
-		struct wlr_scene_rect *rect =
-			wlr_scene_rect_create(s->lock_bg_tree, m->area.w, m->area.h, black);
+		struct tp_scene_node *rect = tp_scene_rect_create(s->lock_bg_tree,
+			m->area.w, m->area.h, black);
 		if (rect)
-			wlr_scene_node_set_position(&rect->node, m->area.x, m->area.y);
+			tp_scene_node_set_position(rect, m->area.x, m->area.y, NULL, NULL);
 	}
 }
 
@@ -288,7 +290,7 @@ void tp_session_lock_finish(struct tp_server *s) {
 	s->active_lock = NULL;
 	s->locked = false;
 	if (s->lock_bg_tree) {
-		wlr_scene_node_destroy(&s->lock_bg_tree->node);
+		tp_scene_node_destroy(s->lock_bg_tree);
 		s->lock_bg_tree = NULL;
 	}
 }

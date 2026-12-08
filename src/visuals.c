@@ -12,6 +12,7 @@
 #include <wlr/render/color.h>
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals_math.h"
 #include "visuals_internal.h"
@@ -1204,10 +1205,87 @@ static void render_client_tree(const struct tp_frame_ctx *fc,
 	}
 }
 
+static void render_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
+	void *user) {
+	const struct tp_frame_ctx *fc = user;
+	int w = 0, h = 0;
+	tp_scene_node_wh(leaf, &w, &h);
+	if (w <= 0 || h <= 0)
+		return;
+	float x0, y0, x1, y1;
+	logical_rect_to_fb(fc, lx, ly, w, h, &x0, &y0, &x1, &y1);
+	if (tp_scene_node_kind(leaf) == TP_SNODE_RECT) {
+		float col[4];
+		tp_scene_rect_color(leaf, col);
+		draw_solid_rect(fc, x0, y0, x1, y1, col);
+		return;
+	}
+	if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
+		return;
+	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
+	if (!buffer || !fb_rect_visible(fc, x0, y0, x1, y1))
+		return;
+	struct wlr_texture *tex = wlr_texture_from_buffer(fc->s->renderer, buffer);
+	restore_frame_state(fc);
+	if (!tex || !wlr_texture_is_gles2(tex)) {
+		if (tex)
+			wlr_texture_destroy(tex);
+		return;
+	}
+	float alpha = tp_scene_node_opacity(leaf);
+	if (alpha <= 0.001f) {
+		wlr_texture_destroy(tex);
+		return;
+	}
+	struct wlr_gles2_texture_attribs attribs;
+	wlr_gles2_texture_get_attribs(tex, &attribs);
+	const struct tp_tex_prog *p = NULL;
+	if (attribs.target == GL_TEXTURE_2D)
+		p = &fc->v->tex_2d;
+	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES &&
+			 fc->v->ext_oes_supported)
+		p = &fc->v->tex_ext;
+	if (!p || !p->id) {
+		wlr_texture_destroy(tex);
+		return;
+	}
+	GLfloat pos[8];
+	quad_ndc(fc, x0, y0, x1, y1, pos);
+	static const GLfloat uv[8] = {
+		0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,
+	};
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(attribs.target, attribs.tex);
+	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glUseProgram(p->id);
+	glUniform1i(p->u_tex, 0);
+	glUniform1f(p->u_alpha, alpha);
+	glUniform1f(p->u_clip_enabled, 0.0f);
+	glVertexAttribPointer((GLuint)p->a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
+	glEnableVertexAttribArray((GLuint)p->a_pos);
+	glVertexAttribPointer((GLuint)p->a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
+	glEnableVertexAttribArray((GLuint)p->a_uv);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glDisableVertexAttribArray((GLuint)p->a_uv);
+	glDisableVertexAttribArray((GLuint)p->a_pos);
+	glBindTexture(attribs.target, 0);
+	wlr_texture_destroy(tex);
+}
+
+static void render_anchored(const struct tp_frame_ctx *fc, int layer,
+	enum tp_scene_anchor anchor) {
+	if (!tp_scene_nodes_use_tam())
+		return;
+	tp_scene_visit_anchored(fc->s, layer, anchor, render_tp_leaf,
+		(void *)fc);
+}
+
 static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 	struct wlr_scene_tree *layer = fc->s->layer[layer_idx];
 	if (!layer || !layer->node.enabled)
 		return;
+	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_BEFORE);
 	if (layer_idx != TP_LAYER_TILE && layer_idx != TP_LAYER_FLOAT) {
 		bool blur_panel_layer =
 			tp_visuals_blur_active(&fc->s->settings) &&
@@ -1216,6 +1294,7 @@ static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 			 layer_idx == TP_LAYER_OVERLAY);
 		render_node_tree(fc, &layer->node, 0, 0, NULL, NULL, false,
 						 blur_panel_layer);
+		render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER);
 		return;
 	}
 	struct wlr_scene_node *child;
@@ -1235,6 +1314,7 @@ static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 		if (g->in_use && g->mon == fc->m && g->layer == layer_idx)
 			draw_close_ghost(fc, g);
 	}
+	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER);
 }
 
 /* ---- Public API ---- */

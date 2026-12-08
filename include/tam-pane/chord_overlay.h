@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Zero-dependency built-in chord composer overlay rendered onto
- * TP_LAYER_OVERLAY via wlr_scene_buffer + embedded bitmap font.
+ * TP_LAYER_OVERLAY via a scene buffer and an embedded bitmap font.
  */
 #ifndef TAM_PANE_CHORD_OVERLAY_H
 #define TAM_PANE_CHORD_OVERLAY_H

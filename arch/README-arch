@@ -35,6 +35,7 @@ IN THIS REPOSITORY
   principles.md          the design rules every change follows
   data-structures.md     Server, Monitor, Client, tags and the layout tree,
                          as they are built today
+  scene.md               the surface-leaf rule and what 0.7.30 builds
   dependencies.md        every library tam-pane uses, why, and which
                          version removes it
   mango-evaluation.md    how MangoWM works; what to take and what not to

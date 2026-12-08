@@ -10,6 +10,7 @@
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/presentation.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
@@ -953,16 +954,13 @@ void tp_client_clear_home(struct tp_client *c) {
 	c->home_output = NULL;
 }
 
-struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
-							   struct wlr_surface **surface, double *sx,
-							   double *sy) {
-	double lx, ly;
-	struct wlr_scene_node *node =
-		wlr_scene_node_at(&s->scene->tree.node, x, y, &lx, &ly);
+static struct tp_client *client_from_wlr_node(struct wlr_scene_node *node,
+	struct wlr_surface **surface, double *sx, double *sy, double lx,
+	double ly) {
 	if (!node)
 		return NULL;
 	if (node->type == WLR_SCENE_NODE_RECT)
-		return node->parent->node.data;
+		return node->parent ? node->parent->node.data : NULL;
 	if (node->type != WLR_SCENE_NODE_BUFFER)
 		return NULL;
 	struct wlr_scene_surface *ss =
@@ -979,5 +977,58 @@ struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
 	for (struct wlr_scene_tree *t = node->parent; t; t = t->node.parent)
 		if (t->node.data)
 			return t->node.data;
+	return NULL;
+}
+
+/* A tam rect or buffer with no client data consumes the point. */
+static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out) {
+	if (!hit || !hit->node)
+		return false;
+	for (struct tp_scene_node *n = hit->node; n; n = tp_scene_node_parent(n)) {
+		void *data = tp_scene_node_data(n);
+		if (data) {
+			*out = data;
+			return true;
+		}
+	}
+	*out = NULL;
+	return true;
+}
+
+struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
+							   struct wlr_surface **surface, double *sx,
+							   double *sy) {
+	if (!tp_scene_nodes_use_tam()) {
+		double lx, ly;
+		struct wlr_scene_node *node =
+			wlr_scene_node_at(&s->scene->tree.node, x, y, &lx, &ly);
+		if (!node)
+			return NULL;
+		return client_from_wlr_node(node, surface, sx, sy, lx, ly);
+	}
+
+	for (int layer = TP_LAYER_LOCK; layer >= TP_LAYER_BACKGROUND; layer--) {
+		struct wlr_scene_tree *tree = s->layer[layer];
+		if (!tree || !tree->node.enabled)
+			continue;
+		struct tp_scene_hit hit;
+		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_AFTER, x, y,
+				&hit)) {
+			struct tp_client *client = NULL;
+			if (tam_hit_client(&hit, &client))
+				return client;
+		}
+		double lx, ly;
+		struct wlr_scene_node *node =
+			wlr_scene_node_at(&tree->node, x, y, &lx, &ly);
+		if (node)
+			return client_from_wlr_node(node, surface, sx, sy, lx, ly);
+		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_BEFORE, x, y,
+				&hit)) {
+			struct tp_client *client = NULL;
+			if (tam_hit_client(&hit, &client))
+				return client;
+		}
+	}
 	return NULL;
 }

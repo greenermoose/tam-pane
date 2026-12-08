@@ -12,7 +12,11 @@ the same commit as any change to them.
   - the wlroots core: display, event loop, backend, renderer, allocator
     and compositor;
   - the scene, with eight layer trees (`enum tp_layer`) from background
-    to `TP_LAYER_LOCK` (above `TP_LAYER_OVERLAY`, 0.2.0);
+    to `TP_LAYER_LOCK` (above `TP_LAYER_OVERLAY`, 0.2.0). Present paints
+    that tree. `TAM_PANE_NODES=tam` (0.7.30) builds the freeze layer,
+    the lock background, and overlay chrome on `tp_scene_node` lists
+    beside the wlroots children. Live xdg, subsurface, and layer-surface
+    trees stay `wlr_scene`. The surface-leaf rule is `arch/scene.md`;
   - the output layout;
   - lists of monitors, clients, the focus stack and keyboards,
     `focused_client` (`struct tp_client *`, explicit focused window kept
@@ -198,13 +202,16 @@ the same commit as any change to them.
   request made before the window mapped, and `on_unmap` clears the flag,
   so a remapped window follows the client's current request and is never
   left marked fullscreen in the tile or float layer.
-- **Popups (0.1.13):** an xdg popup rides on its parent's scene tree. On
-  its first commit it is unconstrained against its window's monitor
+- **Popups (0.1.13):** an xdg popup rides on its parent's content tree.
+  On its first commit it is unconstrained against its window's monitor
   (`usable`, or `area` when the window is fullscreen), in the root
   toplevel's surface coordinates, so menus near an edge flip or slide
   onto the screen. It is unconstrained again on each
   `xdg_popup.reposition`, which GTK 4 uses to move a popover (0.1.15,
-  B7). Layer-surface popups do the same in `src/layer.c`.
+  B7). Layer-surface popups do the same in `src/layer.c`, parented on
+  the overlay. Live clients still use those `wlr_scene` trees (0.7.30).
+  The long-run rule, one surface leaf per window and a shell-parented
+  popup above it, is `arch/scene.md`.
 - **Floating place (0.1.17):** every window keeps `float_geom`, the
   place Meta+V floats it to. A window that opens tiled gets half its
   monitor, centred; a window that opens floating keeps its own size if

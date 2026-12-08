@@ -68,6 +68,7 @@ struct tp_ipc_server;
 struct tp_layer_surface;
 struct tp_lua;
 struct tp_monitor;
+struct tp_scene_node;
 struct tp_text_input_relay;
 struct tp_visuals;
 
@@ -86,8 +87,8 @@ struct tp_pointer_grab {
 	struct tp_rect start_geom;
 	uint32_t edges;
 	bool tiled;
-	struct wlr_scene_tree *move_outline;
-	struct wlr_scene_tree *drop_preview;
+	struct tp_scene_node *move_outline;
+	struct tp_scene_node *drop_preview;
 	struct tp_rect drop_preview_box;
 	struct tp_layout_drag drag;
 };
@@ -127,6 +128,10 @@ struct tp_server {
 
 	struct wlr_scene *scene;
 	struct wlr_scene_tree *layer[TP_LAYER_COUNT];
+	/* Tam nodes beside each layer's wlroots children. before is underneath,
+	 * after is on top. Empty unless TAM_PANE_NODES=tam. */
+	struct wl_list scene_before[TP_LAYER_COUNT];
+	struct wl_list scene_after[TP_LAYER_COUNT];
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene_output_layout *scene_layout;
 
@@ -173,7 +178,7 @@ struct tp_server {
 	struct wl_listener lock_unlock;
 	struct wl_listener lock_destroy;
 	struct wl_list lock_surfaces; /* tp_lock_surface.link */
-	struct wlr_scene_tree *lock_bg_tree;
+	struct tp_scene_node *lock_bg_tree;
 	bool locked;
 
 	struct wl_event_source *idle_blank_timer, *idle_suspend_timer, *idle_wake_timer;
@@ -211,7 +216,7 @@ struct tp_server {
 	uint64_t gamma_serial;
 	struct wlr_color_transform *gamma_transform;
 	bool gamma_fallback_warned;
-	struct wlr_scene_tree *freeze_tree;
+	struct tp_scene_node *freeze_tree;
 	bool frozen;
 
 	struct wlr_text_input_manager_v3 *text_input_mgr;

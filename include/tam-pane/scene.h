@@ -9,15 +9,18 @@
 #include <wayland-server-protocol.h>
 
 struct tp_monitor;
+struct tp_server;
 struct wlr_buffer;
 struct wlr_box;
 struct wlr_scene_output_state_options;
 struct wlr_swapchain;
 
-/* P6 0.7.23: own scene present (TAM_PANE_SCENE=wlr retired). The tam path
- * owns a damage ring and paints the existing wlr_scene tree through
- * wlr_renderer; node construction stays on wlroots. Covers night-light
- * output-state gamma, freeze snapshots, and non-normal output transforms. */
+/* P6 0.7.30: own scene present (TAM_PANE_SCENE=wlr retired). The tam path
+ * owns a damage ring and paints through wlr_renderer. Node construction
+ * stays on wlroots unless TAM_PANE_NODES=tam, which builds the freeze
+ * layer, the lock background, and overlay chrome on our list. Covers
+ * night-light output-state gamma, freeze snapshots, and non-normal
+ * output transforms. */
 
 #define TP_DAMAGE_RING_SLOTS 8
 
@@ -116,5 +119,10 @@ bool tp_scene_commit_output(struct tp_monitor *m,
  * software cursors. Returns a locked buffer or NULL. */
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	struct wlr_swapchain *swapchain);
+
+/* Layout-space damage for tam-owned nodes. Adds the box to the tam and
+ * wlroots damage rings of every output it touches, and schedules a frame. */
+void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
+	int w, int h);
 
 #endif

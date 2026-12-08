@@ -3,6 +3,7 @@
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
 #include "tam-pane/spawn.h"
@@ -223,8 +224,8 @@ bool tp_capture_freeze(struct tp_server *s) {
 
 	tp_capture_unfreeze(s);
 
-	struct wlr_scene_tree *tree =
-		wlr_scene_tree_create(s->layer[TP_LAYER_FREEZE]);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
+		s->layer[TP_LAYER_FREEZE], TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return false;
 
@@ -240,19 +241,19 @@ bool tp_capture_freeze(struct tp_server *s) {
 						 m->output->name ? m->output->name : "(unnamed)");
 			continue;
 		}
-		struct wlr_scene_buffer *sb = wlr_scene_buffer_create(tree, buf);
+		struct tp_scene_node *sb = tp_scene_buffer_create(tree, buf);
 		wlr_buffer_unlock(buf);
 		if (!sb)
 			continue;
-		wlr_scene_node_set_position(&sb->node, m->area.x, m->area.y);
-		wlr_scene_buffer_set_dest_size(sb, m->area.w, m->area.h);
-		wlr_scene_buffer_set_transform(
-			sb, wlr_output_transform_invert(m->output->transform));
+		tp_scene_node_set_position(sb, m->area.x, m->area.y, NULL, NULL);
+		tp_scene_buffer_set_dest_size(sb, m->area.w, m->area.h);
+		tp_scene_buffer_set_transform(sb,
+			wlr_output_transform_invert(m->output->transform));
 		count++;
 	}
 
 	if (count == 0) {
-		wlr_scene_node_destroy(&tree->node);
+		tp_scene_node_destroy(tree);
 		return false;
 	}
 
@@ -269,7 +270,7 @@ void tp_capture_unfreeze(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->freeze_tree) {
-		wlr_scene_node_destroy(&s->freeze_tree->node);
+		tp_scene_node_destroy(s->freeze_tree);
 		s->freeze_tree = NULL;
 	}
 	bool was_frozen = s->frozen;

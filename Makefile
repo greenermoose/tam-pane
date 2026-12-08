@@ -94,9 +94,9 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
-	src/backend/cursor.c src/backend/scene.c src/backend/scene_damage.c \
+	src/backend/cursor.c 	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
-	src/backend/scene_env.c \
+	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
 	src/backend/headless.c src/backend/nested.c
@@ -115,6 +115,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_egl_renderer build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
+	build/tests/test_scene_node \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend
 
@@ -536,6 +537,12 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		build/backend/scene_env.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
+build/tests/test_scene_node: tests/test_scene_node.c \
+	build/backend/scene_node.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/scene_node.o $(LIBTAM) $(PKG_LIBS) -lm
+
 build/tests/test_scene_transform: tests/test_scene_transform.c \
 	build/backend/scene_transform.o $(LIBTAM)
 	@mkdir -p $(@D)
@@ -650,6 +657,7 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+	@TAM_PANE_NODES=tam sh tests/run-input-headless.sh build/tests/test_input_headless
 
 install: build/tam-pane build/tam-pane-output
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane
