@@ -2,10 +2,10 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.30. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.31. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
- * compositor-only subtrees: unset, "", and "wlr" keep wlroots; "tam" uses
- * this list for the freeze layer, the lock background, and overlay chrome.
+ * compositor trees: unset, "", and "wlr" keep wlroots; "tam" uses this list
+ * for freeze, lock background, overlay chrome, and live client surfaces.
  */
 
 #include <stdbool.h>
@@ -17,6 +17,8 @@ struct tp_scene_node;
 struct tp_server;
 struct wlr_buffer;
 struct wlr_scene_tree;
+struct wlr_surface;
+struct wlr_xdg_surface;
 
 enum tp_snode_kind {
 	TP_SNODE_TREE = 1,
@@ -38,6 +40,7 @@ struct tp_scene_box {
 
 struct tp_scene_hit {
 	struct tp_scene_node *node;
+	struct wlr_surface *surface;
 	double sx, sy;
 };
 
@@ -78,6 +81,17 @@ struct tp_scene_node *tp_scene_surface_set_main(struct tp_scene_node *surface,
 struct tp_scene_node *tp_scene_surface_add_above(struct tp_scene_node *surface,
 	struct tp_scene_node *node);
 
+/* Bind a live wlr_surface into an existing SURFACE leaf. On commit the leaf
+ * rebuilds below/main/above interiors and damages the old and new unions. */
+bool tp_scene_surface_bind(struct tp_scene_node *surface,
+	struct wlr_surface *wlr_surface);
+/* Like bind, and keeps the main buffer at (-geometry.x, -geometry.y). Popups
+ * also move their parent tree to popup->current.geometry. */
+bool tp_scene_surface_bind_xdg(struct tp_scene_node *surface,
+	struct wlr_xdg_surface *xdg);
+void tp_scene_surface_set_geometry(struct tp_scene_node *surface, int geom_x,
+	int geom_y);
+
 void tp_scene_node_destroy(struct tp_scene_node *node);
 void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled);
 void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
@@ -91,6 +105,9 @@ void tp_scene_node_lower_to_bottom(struct tp_scene_node *node);
 /* False when new_parent is node or a descendant. */
 bool tp_scene_node_reparent(struct tp_scene_node *node,
 	struct tp_scene_node *new_parent);
+/* Move a slotted root between layer anchors. */
+bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server,
+	struct wlr_scene_tree *layer, enum tp_scene_anchor anchor);
 
 void tp_scene_buffer_set_buffer(struct tp_scene_node *node,
 	struct wlr_buffer *buffer);
@@ -98,6 +115,11 @@ void tp_scene_buffer_set_dest_size(struct tp_scene_node *node, int width,
 	int height);
 void tp_scene_buffer_set_transform(struct tp_scene_node *node,
 	enum wl_output_transform transform);
+void tp_scene_buffer_set_opacity(struct tp_scene_node *node, float opacity);
+void tp_scene_buffer_set_surface(struct tp_scene_node *node,
+	struct wlr_surface *surface);
+void tp_scene_rect_set_size(struct tp_scene_node *node, int width, int height);
+void tp_scene_rect_set_color(struct tp_scene_node *node, const float color[4]);
 
 void tp_scene_node_add_destroy_listener(struct tp_scene_node *node,
 	struct tp_scene_listener *listener);
@@ -106,6 +128,8 @@ void tp_scene_node_set_data(struct tp_scene_node *node, void *data);
 enum tp_snode_kind tp_scene_node_kind(const struct tp_scene_node *node);
 struct tp_scene_node *tp_scene_node_parent(const struct tp_scene_node *node);
 void *tp_scene_node_data(const struct tp_scene_node *node);
+bool tp_scene_node_enabled(const struct tp_scene_node *node);
+int tp_scene_node_slot_layer(const struct tp_scene_node *node);
 bool tp_scene_node_coords(const struct tp_scene_node *node, int *lx, int *ly);
 bool tp_scene_node_bounds(const struct tp_scene_node *node,
 	struct tp_scene_box *box);
@@ -119,6 +143,7 @@ struct tp_scene_node *tp_scene_surface_interior_at(
 void tp_scene_rect_color(const struct tp_scene_node *node, float out[4]);
 void tp_scene_node_wh(const struct tp_scene_node *node, int *width, int *height);
 struct wlr_buffer *tp_scene_node_buffer(const struct tp_scene_node *node);
+struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node);
 float tp_scene_node_opacity(const struct tp_scene_node *node);
 enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node);
 
@@ -130,7 +155,8 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, double x, double y, struct tp_scene_hit *hit);
 
 /* Top-down hit. A surface leaf expands its interior and does not expose it
- * as children of the parent. */
+ * as children of the parent. A bound buffer names its wlr_surface and honors
+ * that surface's input region. */
 bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 	struct tp_scene_hit *hit);
 

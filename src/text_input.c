@@ -2,6 +2,7 @@
 #include "tam-pane/text_input.h"
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
@@ -30,6 +31,8 @@ struct tp_im_popup {
 	struct tp_text_input_relay *relay;
 	struct wlr_input_popup_surface_v2 *wlr;
 	struct wlr_scene_tree *tree;
+	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *tp_content;
 	struct wl_listener commit;
 	struct wl_listener destroy;
 };
@@ -125,10 +128,16 @@ static void update_popup_position(struct tp_im_popup *popup) {
 
 	if (!ti || !relay->focused_surface || !popup->wlr->surface->mapped ||
 		s->locked) {
-		wlr_scene_node_set_enabled(&popup->tree->node, false);
+		if (popup->tp_tree)
+			tp_scene_node_set_enabled(popup->tp_tree, false);
+		else if (popup->tree)
+			wlr_scene_node_set_enabled(&popup->tree->node, false);
 		return;
 	}
-	wlr_scene_node_set_enabled(&popup->tree->node, true);
+	if (popup->tp_tree)
+		tp_scene_node_set_enabled(popup->tp_tree, true);
+	else if (popup->tree)
+		wlr_scene_node_set_enabled(&popup->tree->node, true);
 
 	struct wlr_box cursor_rect = {0};
 	struct wlr_xdg_surface *xs =
@@ -136,9 +145,15 @@ static void update_popup_position(struct tp_im_popup *popup) {
 	if ((ti->wlr->current.features &
 		 WLR_TEXT_INPUT_V3_FEATURE_CURSOR_RECTANGLE) &&
 		xs && xs->data) {
-		struct wlr_scene_tree *tree = xs->data;
 		int lx = 0, ly = 0;
-		if (wlr_scene_node_coords(&tree->node, &lx, &ly)) {
+		bool ok = false;
+		if (tp_scene_nodes_use_tam())
+			ok = tp_scene_node_coords(xs->data, &lx, &ly);
+		else {
+			struct wlr_scene_tree *tree = xs->data;
+			ok = tree && wlr_scene_node_coords(&tree->node, &lx, &ly);
+		}
+		if (ok) {
 			cursor_rect = ti->wlr->current.cursor_rectangle;
 			cursor_rect.x += lx - xs->geometry.x;
 			cursor_rect.y += ly - xs->geometry.y;
@@ -170,8 +185,15 @@ static void update_popup_position(struct tp_im_popup *popup) {
 	wlr_xdg_positioner_rules_get_geometry(&rules, &popup_box);
 	wlr_xdg_positioner_rules_unconstrain_box(&rules, &output_box, &popup_box);
 
-	wlr_scene_node_set_position(&popup->tree->node, popup_box.x, popup_box.y);
-	wlr_scene_node_raise_to_top(&popup->tree->node);
+	if (popup->tp_tree) {
+		tp_scene_node_set_position(popup->tp_tree, popup_box.x, popup_box.y,
+			NULL, NULL);
+		tp_scene_node_raise_to_top(popup->tp_tree);
+	} else if (popup->tree) {
+		wlr_scene_node_set_position(&popup->tree->node, popup_box.x,
+			popup_box.y);
+		wlr_scene_node_raise_to_top(&popup->tree->node);
+	}
 
 	struct wlr_box rel = {
 		.x = cursor_rect.x - popup_box.x,
@@ -199,7 +221,9 @@ static void on_popup_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->destroy.link);
 	wl_list_remove(&p->link);
-	if (p->tree)
+	if (p->tp_tree)
+		tp_scene_node_destroy(p->tp_tree);
+	else if (p->tree)
 		wlr_scene_node_destroy(&p->tree->node);
 	free(p);
 }
@@ -213,13 +237,27 @@ static void on_im_new_popup_surface(struct wl_listener *l, void *data) {
 		return;
 	p->relay = relay;
 	p->wlr = ps;
-	p->tree = wlr_scene_subsurface_tree_create(
-		relay->server->layer[TP_LAYER_OVERLAY], ps->surface);
-	if (!p->tree) {
-		free(p);
-		return;
+	if (tp_scene_nodes_use_tam()) {
+		p->tp_tree = tp_scene_tree_anchor(relay->server,
+			relay->server->layer[TP_LAYER_OVERLAY], TP_SCENE_ANCHOR_AFTER);
+		p->tp_content =
+			p->tp_tree ? tp_scene_surface_create(p->tp_tree) : NULL;
+		if (!p->tp_content ||
+			!tp_scene_surface_bind(p->tp_content, ps->surface)) {
+			tp_scene_node_destroy(p->tp_tree);
+			free(p);
+			return;
+		}
+		tp_scene_node_set_enabled(p->tp_tree, false);
+	} else {
+		p->tree = wlr_scene_subsurface_tree_create(
+			relay->server->layer[TP_LAYER_OVERLAY], ps->surface);
+		if (!p->tree) {
+			free(p);
+			return;
+		}
+		wlr_scene_node_set_enabled(&p->tree->node, false);
 	}
-	wlr_scene_node_set_enabled(&p->tree->node, false);
 	p->commit.notify = on_popup_commit;
 	wl_signal_add(&ps->surface->events.commit, &p->commit);
 	p->destroy.notify = on_popup_destroy;

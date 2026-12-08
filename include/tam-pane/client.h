@@ -16,9 +16,12 @@ struct tp_server;
 struct tp_monitor;
 struct tp_decoration;
 struct tp_foreign_toplevel;
+struct tp_scene_node;
 struct wlr_ext_image_capture_source_v1;
+struct wlr_scene_rect;
 struct wlr_scene_tree;
 struct wlr_surface;
+struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
 struct wlr_xwayland_surface;
 
@@ -44,6 +47,10 @@ struct tp_client {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
 	struct wlr_scene_rect *border[4];
+	/* Populated instead of tree/content/border when TAM_PANE_NODES=tam. */
+	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *tp_content;
+	struct tp_scene_node *tp_border[4];
 	struct tp_rect content_geom;
 	tp_tags_t tags;
 	bool mapped;
@@ -77,6 +84,9 @@ struct tp_client {
 void tp_clients_init(struct tp_server *s);
 void tp_clients_finish(struct tp_server *s);
 
+/* Resolve a mapped/created client from xdg_surface->data (wlr or tam). */
+struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs);
+
 /* Client-kind accessors (work for both XDG and XWayland windows). */
 struct wlr_surface *tp_client_surface(const struct tp_client *c);
 const char *tp_client_app_id(const struct tp_client *c);
@@ -99,6 +109,14 @@ void tp_client_present_on(struct tp_client *c, struct tp_monitor *m);
 bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface);
 void tp_client_destroy_scene(struct tp_client *c);
 void tp_client_place(struct tp_client *c, struct tp_rect box);
+bool tp_client_has_scene(const struct tp_client *c);
+bool tp_client_scene_is_enabled(const struct tp_client *c);
+/* layer is an enum tp_layer from server.h. */
+bool tp_client_on_layer(const struct tp_client *c, int layer);
+bool tp_client_border_is_enabled(const struct tp_client *c, size_t edge);
+void tp_client_border_color(const struct tp_client *c, size_t edge, float out[4]);
+void tp_client_set_scene_enabled(struct tp_client *c, bool enabled);
+void tp_client_raise_scene(struct tp_client *c);
 
 #define TP_FLOAT_MIN_W 64
 #define TP_FLOAT_MIN_H 64

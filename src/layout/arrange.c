@@ -83,7 +83,7 @@ static void arrange_monitor(struct tp_monitor *m) {
 		struct tp_client *c;
 		wl_list_for_each(c, &s->clients, link) {
 			if (c->mon == m)
-				wlr_scene_node_set_enabled(&c->tree->node, false);
+				tp_client_set_scene_enabled(c, false);
 		}
 		return;
 	}
@@ -92,7 +92,7 @@ static void arrange_monitor(struct tp_monitor *m) {
 	wl_list_for_each(c, &s->clients, link) {
 		bool show = tp_client_visible_on(c, m);
 		if (c->mon == m)
-			wlr_scene_node_set_enabled(&c->tree->node, show);
+			tp_client_set_scene_enabled(c, show);
 		if (!show)
 			continue;
 		if (c->fullscreen)

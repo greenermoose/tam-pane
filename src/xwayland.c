@@ -14,6 +14,7 @@
 #include "tam-pane/foreign_toplevel.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/workspace.h"
@@ -30,6 +31,8 @@ struct tp_xwayland_unmanaged {
 	struct tp_server *server;
 	struct wlr_xwayland_surface *xsurface;
 	struct wlr_scene_tree *tree;
+	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *tp_content;
 	bool associated;
 	bool mapped;
 	struct wl_listener associate;
@@ -294,11 +297,26 @@ static void unmanaged_on_map(struct wl_listener *l, void *data) {
 	if (!xs || !xs->surface)
 		return;
 
-	u->tree = wlr_scene_subsurface_tree_create(s->layer[TP_LAYER_OVERLAY],
-											   xs->surface);
-	if (!u->tree)
-		return;
-	wlr_scene_node_set_position(&u->tree->node, xs->x, xs->y);
+	if (tp_scene_nodes_use_tam()) {
+		u->tp_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_OVERLAY],
+			TP_SCENE_ANCHOR_AFTER);
+		u->tp_content =
+			u->tp_tree ? tp_scene_surface_create(u->tp_tree) : NULL;
+		if (!u->tp_content ||
+			!tp_scene_surface_bind(u->tp_content, xs->surface)) {
+			tp_scene_node_destroy(u->tp_tree);
+			u->tp_tree = NULL;
+			u->tp_content = NULL;
+			return;
+		}
+		tp_scene_node_set_position(u->tp_tree, xs->x, xs->y, NULL, NULL);
+	} else {
+		u->tree = wlr_scene_subsurface_tree_create(s->layer[TP_LAYER_OVERLAY],
+			xs->surface);
+		if (!u->tree)
+			return;
+		wlr_scene_node_set_position(&u->tree->node, xs->x, xs->y);
+	}
 	u->mapped = true;
 
 	if (!s->locked && s->seat &&
@@ -315,7 +333,11 @@ static void unmanaged_on_unmap(struct wl_listener *l, void *data) {
 				   s->seat->keyboard_state.focused_surface ==
 					   u->xsurface->surface);
 	u->mapped = false;
-	if (u->tree) {
+	if (u->tp_tree) {
+		tp_scene_node_destroy(u->tp_tree);
+		u->tp_tree = NULL;
+		u->tp_content = NULL;
+	} else if (u->tree) {
 		wlr_scene_node_destroy(&u->tree->node);
 		u->tree = NULL;
 	}
@@ -356,13 +378,18 @@ static void unmanaged_on_request_configure(struct wl_listener *l, void *data) {
 	struct wlr_xwayland_surface_configure_event *ev = data;
 	wlr_xwayland_surface_configure(u->xsurface, ev->x, ev->y, ev->width,
 								   ev->height);
-	if (u->tree)
+	if (u->tp_tree)
+		tp_scene_node_set_position(u->tp_tree, ev->x, ev->y, NULL, NULL);
+	else if (u->tree)
 		wlr_scene_node_set_position(&u->tree->node, ev->x, ev->y);
 }
 
 static void unmanaged_on_set_geometry(struct wl_listener *l, void *data) {
 	struct tp_xwayland_unmanaged *u = wl_container_of(l, u, set_geometry);
-	if (u->tree)
+	if (u->tp_tree)
+		tp_scene_node_set_position(u->tp_tree, u->xsurface->x, u->xsurface->y,
+			NULL, NULL);
+	else if (u->tree)
 		wlr_scene_node_set_position(&u->tree->node, u->xsurface->x,
 									u->xsurface->y);
 }

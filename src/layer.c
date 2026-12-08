@@ -6,6 +6,7 @@
 #include "tam-pane/text_input.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
@@ -14,6 +15,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
+#include <wlr/util/edges.h>
 
 static enum tp_layer scene_layer_for(enum zwlr_layer_shell_v1_layer l) {
 	switch (l) {
@@ -120,10 +122,108 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	free(p);
 }
 
+static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
+	const struct wlr_box *full_area, struct wlr_box *usable_area,
+	struct wlr_box *out_box) {
+	struct wlr_layer_surface_v1_state *state = &layer_surface->current;
+	struct wlr_box bounds =
+		state->exclusive_zone == -1 ? *full_area : *usable_area;
+	struct wlr_box box = {
+		.width = (int)state->desired_width,
+		.height = (int)state->desired_height,
+	};
+	if (box.width == 0) {
+		box.x = bounds.x + state->margin.left;
+		box.width = bounds.width - (state->margin.left + state->margin.right);
+	} else if ((state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) &&
+			   (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)) {
+		box.x = bounds.x + bounds.width / 2 - box.width / 2;
+	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) {
+		box.x = bounds.x + state->margin.left;
+	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) {
+		box.x = bounds.x + bounds.width - box.width - state->margin.right;
+	} else {
+		box.x = bounds.x + bounds.width / 2 - box.width / 2;
+	}
+	if (box.height == 0) {
+		box.y = bounds.y + state->margin.top;
+		box.height = bounds.height - (state->margin.top + state->margin.bottom);
+	} else if ((state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) &&
+			   (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)) {
+		box.y = bounds.y + bounds.height / 2 - box.height / 2;
+	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) {
+		box.y = bounds.y + state->margin.top;
+	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) {
+		box.y = bounds.y + bounds.height - box.height - state->margin.bottom;
+	} else {
+		box.y = bounds.y + bounds.height / 2 - box.height / 2;
+	}
+	*out_box = box;
+	uint32_t pending_w = layer_surface->current.actual_width;
+	uint32_t pending_h = layer_surface->current.actual_height;
+	if (!wl_list_empty(&layer_surface->configure_list)) {
+		struct wlr_layer_surface_v1_configure *conf =
+			wl_container_of(layer_surface->configure_list.prev, conf, link);
+		pending_w = conf->width;
+		pending_h = conf->height;
+	}
+	bool configured = layer_surface->configured ||
+					  !wl_list_empty(&layer_surface->configure_list);
+	if (!configured || box.width != (int)pending_w ||
+		box.height != (int)pending_h)
+		wlr_layer_surface_v1_configure(layer_surface, (uint32_t)box.width,
+			(uint32_t)box.height);
+	if (layer_surface->surface->mapped && state->exclusive_zone > 0) {
+		enum wlr_edges edge =
+			wlr_layer_surface_v1_get_exclusive_edge(layer_surface);
+		int exclusive = state->exclusive_zone;
+		switch (edge) {
+		case WLR_EDGE_TOP:
+			usable_area->y += exclusive + state->margin.top;
+			usable_area->height -= exclusive + state->margin.top;
+			break;
+		case WLR_EDGE_BOTTOM:
+			usable_area->height -= exclusive + state->margin.bottom;
+			break;
+		case WLR_EDGE_LEFT:
+			usable_area->x += exclusive + state->margin.left;
+			usable_area->width -= exclusive + state->margin.left;
+			break;
+		case WLR_EDGE_RIGHT:
+			usable_area->width -= exclusive + state->margin.right;
+			break;
+		default:
+			break;
+		}
+		if (usable_area->width < 0)
+			usable_area->width = 0;
+		if (usable_area->height < 0)
+			usable_area->height = 0;
+	}
+}
+
+static int layer_tree_x(const struct tp_layer_surface *ls) {
+	if (ls->tp_tree) {
+		int lx = 0, ly = 0;
+		tp_scene_node_coords(ls->tp_tree, &lx, &ly);
+		return lx;
+	}
+	return ls->scene ? ls->scene->tree->node.x : 0;
+}
+
+static int layer_tree_y(const struct tp_layer_surface *ls) {
+	if (ls->tp_tree) {
+		int lx = 0, ly = 0;
+		tp_scene_node_coords(ls->tp_tree, &lx, &ly);
+		return ly;
+	}
+	return ls->scene ? ls->scene->tree->node.y : 0;
+}
+
 static void on_new_popup(struct wl_listener *l, void *data) {
 	struct tp_layer_surface *ls = wl_container_of(l, ls, new_popup);
 	struct wlr_xdg_popup *popup = data;
-	if (!ls->mon || !ls->popup_tree)
+	if (!ls->mon || (!ls->popup_tree && !ls->tp_popup_tree))
 		return;
 
 	struct tp_layer_popup *p = calloc(1, sizeof(*p));
@@ -131,14 +231,27 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 		return;
 	p->popup = popup;
 	p->server = ls->server;
-	popup->base->data = wlr_scene_xdg_surface_create(ls->popup_tree, popup->base);
-	if (!popup->base->data) {
-		free(p);
-		return;
+	if (ls->tp_popup_tree) {
+		struct tp_scene_node *tree = tp_scene_tree_create(ls->tp_popup_tree);
+		struct tp_scene_node *surface = tree ? tp_scene_surface_create(tree)
+											 : NULL;
+		if (!surface || !tp_scene_surface_bind_xdg(surface, popup->base)) {
+			tp_scene_node_destroy(tree);
+			free(p);
+			return;
+		}
+		popup->base->data = surface;
+	} else {
+		popup->base->data =
+			wlr_scene_xdg_surface_create(ls->popup_tree, popup->base);
+		if (!popup->base->data) {
+			free(p);
+			return;
+		}
 	}
 	p->constrain_box = (struct wlr_box){
-		.x = ls->mon->area.x - ls->scene->tree->node.x,
-		.y = ls->mon->area.y - ls->scene->tree->node.y,
+		.x = ls->mon->area.x - layer_tree_x(ls),
+		.y = ls->mon->area.y - layer_tree_y(ls),
 		.width = ls->mon->area.w,
 		.height = ls->mon->area.h,
 	};
@@ -168,7 +281,13 @@ static void arrange_pass(struct tp_monitor *m, enum zwlr_layer_shell_v1_layer l,
 		bool is_excl = ls->layer_surface->current.exclusive_zone > 0;
 		if (is_excl != exclusive)
 			continue;
-		wlr_scene_layer_surface_v1_configure(ls->scene, full, usable);
+		if (ls->tp_tree) {
+			struct wlr_box box;
+			layer_surface_box(ls->layer_surface, full, usable, &box);
+			tp_scene_node_set_position(ls->tp_tree, box.x, box.y, NULL, NULL);
+		} else if (ls->scene) {
+			wlr_scene_layer_surface_v1_configure(ls->scene, full, usable);
+		}
 	}
 }
 
@@ -188,8 +307,13 @@ void tp_layers_arrange(struct tp_monitor *m) {
 		uint32_t cur = ls->layer_surface->current.layer;
 		if (ls->layer != cur) {
 			ls->layer = cur;
-			wlr_scene_node_reparent(&ls->scene->tree->node,
-									s->layer[scene_layer_for(cur)]);
+			if (ls->tp_tree) {
+				tp_scene_node_reanchor(ls->tp_tree, s,
+					s->layer[scene_layer_for(cur)], TP_SCENE_ANCHOR_AFTER);
+			} else if (ls->scene) {
+				wlr_scene_node_reparent(&ls->scene->tree->node,
+					s->layer[scene_layer_for(cur)]);
+			}
 		}
 	}
 
@@ -201,10 +325,12 @@ void tp_layers_arrange(struct tp_monitor *m) {
 		arrange_pass(m, order[i], false, &full, &usable);
 
 	wl_list_for_each(ls, &m->layers, link) {
-		if (ls->popup_tree)
-			wlr_scene_node_set_position(&ls->popup_tree->node,
-										ls->scene->tree->node.x,
-										ls->scene->tree->node.y);
+		int x = layer_tree_x(ls);
+		int y = layer_tree_y(ls);
+		if (ls->tp_popup_tree)
+			tp_scene_node_set_position(ls->tp_popup_tree, x, y, NULL, NULL);
+		else if (ls->popup_tree)
+			wlr_scene_node_set_position(&ls->popup_tree->node, x, y);
 	}
 
 	m->usable = (struct tp_rect){usable.x, usable.y, usable.width, usable.height};
@@ -243,7 +369,9 @@ static void on_commit(struct wl_listener *l, void *data) {
 static void on_map(struct wl_listener *l, void *data) {
 	struct tp_layer_surface *ls = wl_container_of(l, ls, map);
 	ls->mapped = true;
-	if (ls->popup_tree)
+	if (ls->tp_popup_tree)
+		tp_scene_node_set_enabled(ls->tp_popup_tree, true);
+	else if (ls->popup_tree)
 		wlr_scene_node_set_enabled(&ls->popup_tree->node, true);
 	if (ls->mon) {
 		tp_layers_arrange(ls->mon);
@@ -263,7 +391,9 @@ static void on_unmap(struct wl_listener *l, void *data) {
 	struct tp_layer_surface *ls = wl_container_of(l, ls, unmap);
 	struct tp_server *s = ls->server;
 	ls->mapped = false;
-	if (ls->popup_tree)
+	if (ls->tp_popup_tree)
+		tp_scene_node_set_enabled(ls->tp_popup_tree, false);
+	else if (ls->popup_tree)
 		wlr_scene_node_set_enabled(&ls->popup_tree->node, false);
 	bool had_focus = s->focused_layer == ls;
 	if (had_focus)
@@ -292,7 +422,11 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	bool had_focus = s->focused_layer == ls;
 	if (had_focus)
 		s->focused_layer = NULL;
-	if (ls->popup_tree)
+	if (ls->tp_tree)
+		tp_scene_node_destroy(ls->tp_tree);
+	if (ls->tp_popup_tree)
+		tp_scene_node_destroy(ls->tp_popup_tree);
+	else if (ls->popup_tree)
 		wlr_scene_node_destroy(&ls->popup_tree->node);
 	free(ls);
 
@@ -331,18 +465,38 @@ static void on_new_layer_surface(struct wl_listener *l, void *data) {
 	ls->mon = m;
 	ls->layer_surface = layer_surface;
 	ls->layer = layer_surface->pending.layer;
-	ls->scene = wlr_scene_layer_surface_v1_create(
-		s->layer[scene_layer_for(ls->layer)], layer_surface);
-	if (!ls->scene) {
-		free(ls);
-		wlr_layer_surface_v1_destroy(layer_surface);
-		return;
+	if (tp_scene_nodes_use_tam()) {
+		ls->tp_tree = tp_scene_tree_anchor(s,
+			s->layer[scene_layer_for(ls->layer)], TP_SCENE_ANCHOR_AFTER);
+		ls->tp_content =
+			ls->tp_tree ? tp_scene_surface_create(ls->tp_tree) : NULL;
+		if (!ls->tp_content ||
+			!tp_scene_surface_bind(ls->tp_content, layer_surface->surface)) {
+			tp_scene_node_destroy(ls->tp_tree);
+			free(ls);
+			wlr_layer_surface_v1_destroy(layer_surface);
+			return;
+		}
+		/* Leave node data NULL so tp_client_at() never mistakes a layer
+		 * surface for a toplevel client. */
+		ls->tp_popup_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_OVERLAY],
+			TP_SCENE_ANCHOR_AFTER);
+		if (ls->tp_popup_tree)
+			tp_scene_node_set_enabled(ls->tp_popup_tree, false);
+	} else {
+		ls->scene = wlr_scene_layer_surface_v1_create(
+			s->layer[scene_layer_for(ls->layer)], layer_surface);
+		if (!ls->scene) {
+			free(ls);
+			wlr_layer_surface_v1_destroy(layer_surface);
+			return;
+		}
+		/* Leave ls->scene->tree->node.data NULL so tp_client_at() never
+		 * mistakes a layer surface for a toplevel client. */
+		ls->popup_tree = wlr_scene_tree_create(s->layer[TP_LAYER_OVERLAY]);
+		if (ls->popup_tree)
+			wlr_scene_node_set_enabled(&ls->popup_tree->node, false);
 	}
-	/* Leave ls->scene->tree->node.data NULL so tp_client_at() never mistakes
-	 * a layer surface for a toplevel client. */
-	ls->popup_tree = wlr_scene_tree_create(s->layer[TP_LAYER_OVERLAY]);
-	if (ls->popup_tree)
-		wlr_scene_node_set_enabled(&ls->popup_tree->node, false);
 	layer_surface->data = ls;
 	wl_list_insert(m->layers.prev, &ls->link);
 

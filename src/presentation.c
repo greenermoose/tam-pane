@@ -208,6 +208,8 @@ static void copy_node(struct presentation *p, struct wlr_scene_node *node,
 }
 
 static void sync_client(struct tp_client *c) {
+	if (!c->tree || c->tp_tree)
+		return; /* secondary copies wait for a surface-leaf copy op */
 	if (wl_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
 		return;
 	struct wlr_scene_node *sibling = &c->tree->node;
@@ -255,10 +257,12 @@ void tp_presentations_sync(struct tp_server *s) {
 void tp_presentation_place(struct tp_client *c, struct tp_monitor *m,
                            struct tp_rect box, bool visible) {
 	if (c->mon == m) {
-		wlr_scene_node_set_enabled(&c->tree->node, visible);
+		tp_client_set_scene_enabled(c, visible);
 		tp_client_place(c, box);
 		return;
 	}
+	if (!c->tree || c->tp_tree)
+		return; /* secondary copies wait for a surface-leaf copy op */
 	struct presentation *p = find(c, m);
 	if (!p && visible) {
 		p = calloc(1, sizeof(*p));

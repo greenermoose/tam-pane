@@ -1,0 +1,44 @@
+W106 P6 0.7.31 CLIENT CUTOVER ONTO THE SURFACE LEAF
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "P6 0.7.31: client cutover onto the surface leaf — Implement
+  the plan as specified."
+
+DONE
+
+  - Live surface bind in scene_node: commit sync rebuilds below/main/
+    above interiors, xdg geometry offset, popup tree position, hit
+    names wlr_surface and honors input_region.
+  - Dual-path under TAM_PANE_NODES=tam for xdg toplevels/popups,
+    borders, layer-shell (protocol configure without the scene
+    helper), lock live surfaces, XWayland unmanaged, and IM popups.
+  - Secondary presentation copies no-op when the primary tree is tam
+    (copy op deferred per arch/scene.md).
+  - test_scene_node extended (popup sibling, buffer surface field);
+    smoke check #17 log line updated; VERSION 0.7.31; P6, ROADMAP,
+    arch, WHATNOW updated.
+  - xdg_surface->data lookups go through tp_client_from_xdg_surface
+    (decoration, idle, activation); under tam the data is the surface
+    leaf, not a wlr_scene_tree.
+  - Toplevel ext-image-copy-capture is skipped under tam in
+    test_input_headless (capture/presentation copies wait for a later
+    leaf copy op). Output screencopy still checked.
+  - Default stays wlr. Full make test green, including
+    TAM_PANE_NODES=tam input (1256 checks).
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: hardware acceptance of TAM_PANE_NODES=tam, then default
+    flip, then retire the wlr node path. Surface-leaf copy op for
+    multi-output presentation and toplevel capture. pixman waits for
+    0.8.x.

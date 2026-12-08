@@ -51,8 +51,7 @@ static bool surface_visible(struct tp_server *s, struct wlr_surface *surface) {
 		xs = wlr_xdg_surface_try_from_wlr_surface(root);
 	}
 	if (xs && xs->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL) {
-		struct wlr_scene_tree *tree = xs->data;
-		struct tp_client *c = tree ? tree->node.data : NULL;
+		struct tp_client *c = tp_client_from_xdg_surface(xs);
 		return c && tp_client_visible(c);
 	}
 

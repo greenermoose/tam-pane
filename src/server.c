@@ -401,7 +401,7 @@ bool tp_server_init(struct tp_server *s) {
 	}
 	tam_log_info("scene: tam (render list)");
 	tam_log_info("nodes: %s", tp_scene_nodes_use_tam()
-		? "tam (freeze, lock background, overlay chrome)"
+		? "tam (freeze, lock, chrome, live clients)"
 		: "wlr");
 	for (int i = 0; i < TP_LAYER_COUNT; i++) {
 		s->layer[i] = wlr_scene_tree_create(&s->scene->tree);

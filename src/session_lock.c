@@ -34,6 +34,8 @@ struct tp_lock_surface {
 	struct tp_monitor *mon;
 	struct wlr_session_lock_surface_v1 *lock_surface;
 	struct wlr_scene_tree *tree;
+	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *tp_content;
 	struct wl_listener map;
 	struct wl_listener destroy;
 };
@@ -125,7 +127,9 @@ static void on_lock_surface_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&ls->map.link);
 	wl_list_remove(&ls->destroy.link);
 	wl_list_remove(&ls->link);
-	if (ls->tree)
+	if (ls->tp_tree)
+		tp_scene_node_destroy(ls->tp_tree);
+	else if (ls->tree)
 		wlr_scene_node_destroy(&ls->tree->node);
 	free(ls);
 
@@ -151,13 +155,28 @@ static void on_lock_new_surface(struct wl_listener *l, void *data) {
 	ls->server = s;
 	ls->mon = m;
 	ls->lock_surface = lsurf;
-	ls->tree = wlr_scene_subsurface_tree_create(s->layer[TP_LAYER_LOCK],
-												lsurf->surface);
-	if (!ls->tree) {
-		free(ls);
-		return;
+	if (tp_scene_nodes_use_tam()) {
+		ls->tp_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_LOCK],
+			TP_SCENE_ANCHOR_AFTER);
+		ls->tp_content =
+			ls->tp_tree ? tp_scene_surface_create(ls->tp_tree) : NULL;
+		if (!ls->tp_content ||
+			!tp_scene_surface_bind(ls->tp_content, lsurf->surface)) {
+			tp_scene_node_destroy(ls->tp_tree);
+			free(ls);
+			return;
+		}
+		tp_scene_node_set_position(ls->tp_tree, m->area.x, m->area.y, NULL,
+			NULL);
+	} else {
+		ls->tree = wlr_scene_subsurface_tree_create(s->layer[TP_LAYER_LOCK],
+			lsurf->surface);
+		if (!ls->tree) {
+			free(ls);
+			return;
+		}
+		wlr_scene_node_set_position(&ls->tree->node, m->area.x, m->area.y);
 	}
-	wlr_scene_node_set_position(&ls->tree->node, m->area.x, m->area.y);
 	wlr_session_lock_surface_v1_configure(lsurf, (uint32_t)m->area.w,
 										  (uint32_t)m->area.h);
 	wl_list_insert(&s->lock_surfaces, &ls->link);
@@ -303,7 +322,10 @@ void tp_session_lock_arrange(struct tp_server *s) {
 	wl_list_for_each(ls, &s->lock_surfaces, link) {
 		if (!ls->mon || !ls->lock_surface)
 			continue;
-		if (ls->tree)
+		if (ls->tp_tree)
+			tp_scene_node_set_position(ls->tp_tree, ls->mon->area.x,
+				ls->mon->area.y, NULL, NULL);
+		else if (ls->tree)
 			wlr_scene_node_set_position(&ls->tree->node, ls->mon->area.x,
 										ls->mon->area.y);
 		if (ls->mon->area.w > 0 && ls->mon->area.h > 0)

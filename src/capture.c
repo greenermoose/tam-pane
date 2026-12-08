@@ -66,8 +66,8 @@ static void on_new_toplevel_capture_request(struct wl_listener *l, void *data) {
 		return;
 
 	struct tp_client *c = req->toplevel_handle->data;
-	if (!c || !c->mapped || !c->tree)
-		return;
+	if (!c || !c->mapped || !c->tree || !c->content)
+		return; /* tam surface leaves wait for a later capture path */
 
 	if (!c->capture_source) {
 		c->capture_source =

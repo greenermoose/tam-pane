@@ -269,13 +269,21 @@ static void paint_entries(struct tp_scene_output_state *st,
 				continue;
 			}
 			struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
-			if (!buffer) {
-				if (track_own_damage)
-					tp_damage_ring_add_box(&st->damage, &dst);
-				continue;
+			struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+			struct wlr_texture *tex = NULL;
+			bool owned = false;
+			if (surf)
+				tex = wlr_surface_get_texture(surf);
+			if (!tex && buffer) {
+				struct wlr_client_buffer *client =
+					wlr_client_buffer_get(buffer);
+				if (client && client->texture)
+					tex = client->texture;
+				else {
+					tex = wlr_texture_from_buffer(renderer, buffer);
+					owned = tex != NULL;
+				}
 			}
-			struct wlr_texture *tex =
-				wlr_texture_from_buffer(renderer, buffer);
 			if (!tex) {
 				if (track_own_damage)
 					tp_damage_ring_add_box(&st->damage, &dst);
@@ -293,7 +301,10 @@ static void paint_entries(struct tp_scene_output_state *st,
 					.clip = damage,
 					.transform = transform,
 				});
-			wlr_texture_destroy(tex);
+			if (surf)
+				wlr_presentation_surface_textured_on_output(surf, output);
+			if (owned)
+				wlr_texture_destroy(tex);
 			continue;
 		}
 		struct wlr_scene_node *node = e->node;

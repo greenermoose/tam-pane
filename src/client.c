@@ -17,6 +17,7 @@
 #include "tam-pane/xwayland.h"
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <tam.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
@@ -43,10 +44,107 @@ static struct tp_client *popup_client(struct wlr_xdg_popup *popup) {
 			break;
 		popup = xs->popup;
 	}
-	if (!xs || xs->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL || !xs->data)
+	if (!xs || xs->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL)
 		return NULL;
+	return tp_client_from_xdg_surface(xs);
+}
+
+static enum tp_layer client_layer(const struct tp_client *c) {
+	if (c->fullscreen)
+		return TP_LAYER_FULLSCREEN;
+	if (c->floating)
+		return TP_LAYER_FLOAT;
+	return TP_LAYER_TILE;
+}
+
+struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs) {
+	if (!xs || !xs->data)
+		return NULL;
+	if (tp_scene_nodes_use_tam()) {
+		for (struct tp_scene_node *n = xs->data; n;
+			n = tp_scene_node_parent(n)) {
+			void *data = tp_scene_node_data(n);
+			if (data)
+				return data;
+		}
+		return NULL;
+	}
 	struct wlr_scene_tree *tree = xs->data;
 	return tree->node.data;
+}
+
+bool tp_client_has_scene(const struct tp_client *c) {
+	return c && (c->tp_tree || c->tree);
+}
+
+bool tp_client_scene_is_enabled(const struct tp_client *c) {
+	if (!c)
+		return false;
+	if (c->tp_tree)
+		return tp_scene_node_enabled(c->tp_tree);
+	return c->tree && c->tree->node.enabled;
+}
+
+bool tp_client_on_layer(const struct tp_client *c, int layer) {
+	if (!c || layer < 0 || layer >= TP_LAYER_COUNT)
+		return false;
+	if (c->tp_tree)
+		return tp_scene_node_slot_layer(c->tp_tree) == layer;
+	return c->tree && c->tree->node.parent == c->server->layer[layer];
+}
+
+bool tp_client_border_is_enabled(const struct tp_client *c, size_t edge) {
+	if (!c || edge >= 4)
+		return false;
+	if (c->tp_border[edge])
+		return tp_scene_node_enabled(c->tp_border[edge]);
+	return c->border[edge] && c->border[edge]->node.enabled;
+}
+
+void tp_client_border_color(const struct tp_client *c, size_t edge, float out[4]) {
+	if (!out)
+		return;
+	if (!c || edge >= 4) {
+		memset(out, 0, sizeof(float) * 4);
+		return;
+	}
+	if (c->tp_border[edge]) {
+		tp_scene_rect_color(c->tp_border[edge], out);
+		return;
+	}
+	if (c->border[edge]) {
+		memcpy(out, c->border[edge]->color, sizeof(float) * 4);
+		return;
+	}
+	memset(out, 0, sizeof(float) * 4);
+}
+
+void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
+	if (!c)
+		return;
+	if (c->tp_tree)
+		tp_scene_node_set_enabled(c->tp_tree, enabled);
+	else if (c->tree)
+		wlr_scene_node_set_enabled(&c->tree->node, enabled);
+}
+
+void tp_client_raise_scene(struct tp_client *c) {
+	if (!c)
+		return;
+	if (c->tp_tree)
+		tp_scene_node_raise_to_top(c->tp_tree);
+	else if (c->tree)
+		wlr_scene_node_raise_to_top(&c->tree->node);
+}
+
+static void client_reparent_layer(struct tp_client *c, enum tp_layer layer) {
+	if (c->tp_tree) {
+		tp_scene_node_reanchor(c->tp_tree, c->server, c->server->layer[layer],
+			TP_SCENE_ANCHOR_AFTER);
+		return;
+	}
+	if (c->tree)
+		wlr_scene_node_reparent(&c->tree->node, c->server->layer[layer]);
 }
 
 /* Keep a new popup on its window's monitor. The box is in the root
@@ -112,10 +210,30 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	if (!p)
 		return;
 	p->popup = popup;
-	popup->base->data = wlr_scene_xdg_surface_create(parent->data, popup->base);
-	if (!popup->base->data) {
-		free(p);
-		return;
+	if (tp_scene_nodes_use_tam()) {
+		struct tp_client *c = popup_client(popup);
+		if (!c || !c->tp_tree) {
+			free(p);
+			return;
+		}
+		struct tp_scene_node *tree = tp_scene_tree_create(c->tp_tree);
+		struct tp_scene_node *surface = tree ? tp_scene_surface_create(tree)
+											 : NULL;
+		if (!surface || !tp_scene_surface_bind_xdg(surface, popup->base)) {
+			tp_scene_node_destroy(tree);
+			free(p);
+			return;
+		}
+		tp_scene_node_set_data(tree, c);
+		tp_scene_node_set_data(surface, c);
+		popup->base->data = surface;
+	} else {
+		popup->base->data =
+			wlr_scene_xdg_surface_create(parent->data, popup->base);
+		if (!popup->base->data) {
+			free(p);
+			return;
+		}
 	}
 	p->commit.notify = popup_commit;
 	wl_signal_add(&popup->base->surface->events.commit, &p->commit);
@@ -160,11 +278,7 @@ static void center_float(struct tp_client *c) {
 static void apply_floating(struct tp_client *c) {
 	const uint32_t all = WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
 						 WLR_EDGE_RIGHT;
-	if (c->tree) {
-		wlr_scene_node_reparent(
-			&c->tree->node,
-			c->server->layer[c->floating ? TP_LAYER_FLOAT : TP_LAYER_TILE]);
-	}
+	client_reparent_layer(c, client_layer(c));
 	if (c->kind == TP_CLIENT_XDG && c->toplevel) {
 		wlr_xdg_toplevel_set_tiled(c->toplevel, c->floating ? 0 : all);
 		tp_decoration_update(c);
@@ -180,11 +294,7 @@ static void apply_fullscreen(struct tp_client *c, bool fullscreen) {
 	else if (c->toplevel)
 		wlr_xdg_toplevel_set_fullscreen(c->toplevel, fullscreen);
 	tp_foreign_toplevel_set_fullscreen(c, fullscreen);
-	enum tp_layer layer = fullscreen	? TP_LAYER_FULLSCREEN
-						  : c->floating ? TP_LAYER_FLOAT
-										: TP_LAYER_TILE;
-	if (c->tree)
-		wlr_scene_node_reparent(&c->tree->node, c->server->layer[layer]);
+	client_reparent_layer(c, client_layer(c));
 }
 
 void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
@@ -284,7 +394,7 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	tp_visuals_notify_client_close(s, c);
 	c->mapped = false;
 	tp_presentations_client_finish(c);
-	wlr_scene_node_set_enabled(&c->tree->node, false);
+	tp_client_set_scene_enabled(c, false);
 	c->fullscreen = false;
 	c->pinned = false;
 	c->scratchpad = false;
@@ -392,6 +502,28 @@ static void on_request_maximize(struct wl_listener *l, void *data) {
 
 bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 	wl_list_init(&c->presentations);
+	if (tp_scene_nodes_use_tam()) {
+		c->tp_tree = tp_scene_tree_anchor(c->server,
+			c->server->layer[TP_LAYER_TILE], TP_SCENE_ANCHOR_AFTER);
+		if (!c->tp_tree)
+			return false;
+		c->tp_content = tp_scene_surface_create(c->tp_tree);
+		if (!c->tp_content) {
+			tp_client_destroy_scene(c);
+			return false;
+		}
+		bool ok = surface
+			? tp_scene_surface_bind(c->tp_content, surface)
+			: tp_scene_surface_bind_xdg(c->tp_content, c->toplevel->base);
+		if (!ok) {
+			tp_client_destroy_scene(c);
+			return false;
+		}
+		tp_scene_node_set_data(c->tp_tree, c);
+		tp_scene_node_set_data(c->tp_content, c);
+		tp_scene_node_set_enabled(c->tp_tree, false);
+		return true;
+	}
 	c->tree = wlr_scene_tree_create(c->server->layer[TP_LAYER_TILE]);
 	if (!c->tree)
 		return false;
@@ -409,13 +541,19 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 
 void tp_client_destroy_scene(struct tp_client *c) {
 	tp_capture_client_finish(c);
-	if (c->tree) {
+	if (c->tp_tree) {
+		tp_presentations_client_finish(c);
+		tp_scene_node_destroy(c->tp_tree);
+	} else if (c->tree) {
 		tp_presentations_client_finish(c);
 		wlr_scene_node_destroy(&c->tree->node);
 	}
 	c->tree = c->content = NULL;
-	for (size_t i = 0; i < 4; i++)
+	c->tp_tree = c->tp_content = NULL;
+	for (size_t i = 0; i < 4; i++) {
 		c->border[i] = NULL;
+		c->tp_border[i] = NULL;
+	}
 }
 
 static void on_new_toplevel(struct wl_listener *l, void *data) {
@@ -435,7 +573,7 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 		free(c);
 		return;
 	}
-	toplevel->base->data = c->content;
+	toplevel->base->data = c->tp_content ? (void *)c->tp_content : (void *)c->content;
 	wl_list_init(&c->link);
 	wl_list_init(&c->flink);
 
@@ -529,7 +667,8 @@ static void update_border(struct tp_client *c, bool active) {
 	const float *col = active ? c->server->settings.border_color_focused
 							  : c->server->settings.border_color_unfocused;
 	int32_t b = client_border_width(c);
-	bool show = c->tree && b > 0 && tp_client_visible(c) && col[3] > 0.0f;
+	bool show = tp_client_has_scene(c) && b > 0 && tp_client_visible(c) &&
+				col[3] > 0.0f;
 	struct tp_rect edges[4] = {
 		{0, 0, c->geom.w, b}, {0, c->geom.h - b, c->geom.w, b},
 		{0, b, b, c->geom.h - 2 * b},
@@ -537,6 +676,24 @@ static void update_border(struct tp_client *c, bool active) {
 	};
 	for (size_t i = 0; i < 4; i++) {
 		struct tp_rect edge = edges[i];
+		if (c->tp_tree) {
+			if (show && !c->tp_border[i]) {
+				c->tp_border[i] =
+					tp_scene_rect_create(c->tp_tree, edge.w, edge.h, col);
+				if (c->tp_border[i])
+					tp_scene_node_lower_to_bottom(c->tp_border[i]);
+			}
+			if (!c->tp_border[i])
+				continue;
+			if (show) {
+				tp_scene_rect_set_color(c->tp_border[i], col);
+				tp_scene_rect_set_size(c->tp_border[i], edge.w, edge.h);
+				tp_scene_node_set_position(c->tp_border[i], edge.x, edge.y,
+					NULL, NULL);
+			}
+			tp_scene_node_set_enabled(c->tp_border[i], show);
+			continue;
+		}
 		if (show && !c->border[i]) {
 			c->border[i] = wlr_scene_rect_create(c->tree, edge.w, edge.h, col);
 			if (c->border[i])
@@ -602,7 +759,13 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 	bool resized = content.w != c->content_geom.w ||
 				   content.h != c->content_geom.h;
 	c->content_geom = content;
-	if (c->tree) {
+	if (c->tp_tree) {
+		tp_scene_node_set_position(c->tp_tree, box.x, box.y, NULL, NULL);
+		if (c->tp_content)
+			tp_scene_node_set_position(c->tp_content, border, border, NULL,
+				NULL);
+		update_border(c, c->server->focused_client == c && !c->server->locked);
+	} else if (c->tree) {
 		wlr_scene_node_set_position(&c->tree->node, box.x, box.y);
 		wlr_scene_node_set_position(&c->content->node, border, border);
 		update_border(c, c->server->focused_client == c && !c->server->locked);
@@ -706,8 +869,8 @@ void tp_client_set_pinned(struct tp_client *c, bool pinned) {
 	if (c->pinned == pinned)
 		return;
 	c->pinned = pinned;
-	if (pinned && c->tree)
-		wlr_scene_node_raise_to_top(&c->tree->node);
+	if (pinned)
+		tp_client_raise_scene(c);
 	tp_arrange_all(c->server);
 	tp_focus_refresh(c->server);
 	tp_events_emit_window(c->server, TP_EVENT_WINDOW_CHANGE, c,
@@ -749,9 +912,9 @@ void tp_client_center(struct tp_client *c) {
 }
 
 void tp_client_raise(struct tp_client *c) {
-	if (!c || !c->mapped || !c->tree)
+	if (!c || !c->mapped || !tp_client_has_scene(c))
 		return;
-	wlr_scene_node_raise_to_top(&c->tree->node);
+	tp_client_raise_scene(c);
 	tp_presentations_schedule(c->server);
 }
 
@@ -981,9 +1144,16 @@ static struct tp_client *client_from_wlr_node(struct wlr_scene_node *node,
 }
 
 /* A tam rect or buffer with no client data consumes the point. */
-static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out) {
+static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out,
+	struct wlr_surface **surface, double *sx, double *sy) {
 	if (!hit || !hit->node)
 		return false;
+	if (surface)
+		*surface = hit->surface;
+	if (sx)
+		*sx = hit->sx;
+	if (sy)
+		*sy = hit->sy;
 	for (struct tp_scene_node *n = hit->node; n; n = tp_scene_node_parent(n)) {
 		void *data = tp_scene_node_data(n);
 		if (data) {
@@ -1015,7 +1185,7 @@ struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
 		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_AFTER, x, y,
 				&hit)) {
 			struct tp_client *client = NULL;
-			if (tam_hit_client(&hit, &client))
+			if (tam_hit_client(&hit, &client, surface, sx, sy))
 				return client;
 		}
 		double lx, ly;
@@ -1026,7 +1196,7 @@ struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
 		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_BEFORE, x, y,
 				&hit)) {
 			struct tp_client *client = NULL;
-			if (tam_hit_client(&hit, &client))
+			if (tam_hit_client(&hit, &client, surface, sx, sy))
 				return client;
 		}
 	}

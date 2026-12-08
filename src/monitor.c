@@ -414,7 +414,7 @@ static void displace_monitor_clients(struct tp_server *s, struct tp_monitor *m,
 			tp_client_carry_float(c, usable, heir->usable);
 		tp_client_attach(c, heir, 0);
 		if (!heir)
-			wlr_scene_node_set_enabled(&c->tree->node, false);
+			tp_client_set_scene_enabled(c, false);
 	}
 }
 

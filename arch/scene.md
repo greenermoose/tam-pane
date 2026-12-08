@@ -25,10 +25,11 @@ popup may be reparented onto the overlay, which is what layer-shell
 popups already do. Subsurfaces stay inside the leaf, because the
 protocol fixes their order relative to the parent surface.
 
-After `0.7.30` the code does this much: `TAM_PANE_NODES=tam` uses our
-list for the freeze layer, the lock background, and overlay chrome
-(move outline, drop preview, chord overlay). Unset, empty, and `wlr`
-keep today's `wlr_scene` path. Live xdg, subsurface, and layer-surface
-trees are still `wlr_scene`. The client cutover is the next slice.
-Shadows stay in the visuals pass. Per-output copies stay in
-`src/presentation.c` until the surface leaf grows a copy operation.
+After `0.7.31` `TAM_PANE_NODES=tam` parents live xdg, subsurface, and
+layer-surface trees through the surface leaf, and still builds the
+freeze layer, the lock background, and overlay chrome on our list.
+Unset, empty, and `wlr` keep today's `wlr_scene` path. Hardware
+acceptance, the default flip, and retirement stay later. Shadows stay
+in the visuals pass. Per-output copies stay in `src/presentation.c`
+until the surface leaf grows a copy operation (under `tam` they are
+skipped for now).

@@ -3,10 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W105 (P6 0.7.30 scene nodes)
+Updated: 2026-12-08, with W106 (P6 0.7.31 client cutover)
 
 
 STATE
+
+  0.7.31 on dev (W106, P6 client cutover): under `TAM_PANE_NODES=tam`,
+  live xdg, subsurface, and layer-surface trees parent through the
+  surface leaf (arch/scene.md), with freeze, lock background, and
+  overlay chrome still on our list. Live bind syncs interiors on
+  commit; hits name the surface. Secondary presentation copies are
+  skipped on the tam path until a copy op lands. Default stays `wlr`.
+  Next: hardware acceptance, default flip, then retirement.
+  `pixman` waits for 0.8.x.
 
   0.7.30 on dev (W105, P6 scene nodes): a surface node is a leaf to
   its parent and a tree only to its own implementation
@@ -15,7 +24,6 @@ STATE
   background, and overlay chrome on our list. Live xdg, subsurface,
   and layer-surface trees stay `wlr_scene`. `test_scene_node` and
   `smoke-headless.sh` check #17 cover the list rules and the opt-in.
-  Next: client cutover onto the surface leaf. `pixman` waits for 0.8.x.
 
   0.7.29 on dev (W104, P6 nested wlr retirement):
   `TAM_PANE_NESTED=wlr` is rejected. Nested Wayland sessions always
@@ -563,11 +571,11 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     cut live xdg, subsurface, and layer-surface trees over to the
-     surface leaf (arch/scene.md). Freeze, lock background, and
-     overlay chrome already opt in through `TAM_PANE_NODES=tam`
-     (0.7.30). pixman waits for 0.8.x. Extension protocol XML stubs
-     for libtam-wire.a follow as needed for the 0.8.x cutover.
+     hardware-accept `TAM_PANE_NODES=tam`, flip the default, then
+     retire the `wlr` node path. Surface-leaf copy op for secondary
+     presentation copies. pixman waits for 0.8.x. Extension protocol
+     XML stubs for libtam-wire.a follow as needed for the 0.8.x
+     cutover.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

@@ -113,8 +113,7 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 	wl_list_remove(&c->flink);
 	wl_list_insert(&s->focus_stack, &c->flink);
 	tp_client_present_on(c, s->selmon);
-	if (c->tree)
-		wlr_scene_node_raise_to_top(&c->tree->node);
+	tp_client_raise_scene(c);
 	tp_presentations_schedule(s);
 	tp_client_set_activated(c, true);
 	tp_foreign_toplevel_set_activated(c, true);

@@ -13,6 +13,7 @@
 
 struct tp_monitor;
 struct tp_server;
+struct tp_scene_node;
 struct wlr_layer_surface_v1;
 struct wlr_scene_layer_surface_v1;
 struct wlr_scene_tree;
@@ -25,6 +26,10 @@ struct tp_layer_surface {
 	struct wlr_layer_surface_v1 *layer_surface;
 	struct wlr_scene_layer_surface_v1 *scene;
 	struct wlr_scene_tree *popup_tree;
+	/* Populated instead of scene/popup_tree when TAM_PANE_NODES=tam. */
+	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *tp_content;
+	struct tp_scene_node *tp_popup_tree;
 	bool mapped;
 	uint32_t layer; /* enum zwlr_layer_shell_v1_layer */
 	struct wl_listener map;

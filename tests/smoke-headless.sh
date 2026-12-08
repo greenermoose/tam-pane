@@ -736,7 +736,7 @@ rm -rf "$dir"
 if [ "$rc17a" -ne 0 ] &&
 	printf '%s\n' "$bogus_log" | grep -q "unknown TAM_PANE_NODES='bogus'" &&
 	[ "$socket" = yes ] && [ "$status" -eq 0 ] &&
-	printf '%s\n' "$tam_log" | grep -q "nodes: tam (freeze, lock background, overlay chrome)"; then
+	printf '%s\n' "$tam_log" | grep -q "nodes: tam (freeze, lock, chrome, live clients)"; then
 	report ok
 else
 	report bad "rc17a=$rc17a socket=$socket status=$status (expected bogus reject and tam boot)"

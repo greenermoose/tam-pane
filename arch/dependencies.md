@@ -52,9 +52,9 @@ any dependency change.
     `wlr_scene_output_build_state`), painting the existing `wlr_scene`
     tree with night-light output-state gamma, freeze snapshots
     (`tp_scene_render_to_swapchain`), and non-normal output transforms
-    (since `0.7.22`). `TAM_PANE_NODES=tam` (0.7.30) builds the freeze
-    layer, the lock background, and overlay chrome on our node list;
-    live client trees stay on `wlr_scene` (see `arch/scene.md`). Own headless
+    (since `0.7.22`). `TAM_PANE_NODES=tam` (0.7.31) builds freeze, lock
+    background, overlay chrome, and live client trees on our node list
+    (see `arch/scene.md`); unset/`wlr` keep `wlr_scene`. Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with
     `TAM_PANE_HEADLESS=wlr` rejected and zero `wlr_headless_*`

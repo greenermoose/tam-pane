@@ -25,7 +25,8 @@ choose_mode(const struct tp_decoration *d) {
 }
 
 void tp_decoration_update(struct tp_client *c) {
-	if (!c || !c->decoration || !c->decoration->wlr)
+	if (!c || !c->decoration || !c->decoration->wlr || !c->toplevel ||
+		!c->toplevel->base)
 		return;
 	if (!c->toplevel->base->initialized)
 		return;
@@ -65,9 +66,8 @@ static void on_new_decoration(struct wl_listener *l, void *data) {
 	if (!d)
 		return;
 	d->wlr = wlr;
-	if (wlr->toplevel && wlr->toplevel->base && wlr->toplevel->base->data) {
-		struct wlr_scene_tree *tree = wlr->toplevel->base->data;
-		d->client = tree->node.data;
+	if (wlr->toplevel && wlr->toplevel->base) {
+		d->client = tp_client_from_xdg_surface(wlr->toplevel->base);
 		if (d->client)
 			d->client->decoration = d;
 	}

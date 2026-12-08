@@ -23,12 +23,10 @@ static void on_request_activate(struct wl_listener *l, void *data) {
 	struct tp_client *c = NULL;
 	struct wlr_xdg_surface *xs =
 		wlr_xdg_surface_try_from_wlr_surface(ev->surface);
-	if (xs && xs->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL && xs->data) {
-		struct wlr_scene_tree *tree = xs->data;
-		c = tree->node.data;
-	} else {
+	if (xs && xs->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL)
+		c = tp_client_from_xdg_surface(xs);
+	else
 		c = tp_xwayland_client_from_surface(ev->surface);
-	}
 	if (!c || !c->mapped)
 		return;
 

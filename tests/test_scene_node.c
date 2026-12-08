@@ -133,6 +133,7 @@ static void test_surface_leaf(void) {
 	struct tp_scene_hit hit = {0};
 	CHECK(tp_scene_node_at(window, 0, 0, &hit));
 	CHECK(hit.node == main);
+	CHECK(hit.surface == NULL);
 	CHECK(hit.sx == 4.0 && hit.sy == 5.0);
 
 	struct tp_scene_box old = {0}, now = {0};
@@ -144,11 +145,55 @@ static void test_surface_leaf(void) {
 	tp_scene_node_destroy(scratch);
 }
 
+static void test_popup_sibling_and_hit_surface(void) {
+	const float color[4] = {0.2f, 0.2f, 0.2f, 1.0f};
+	struct tp_scene_node *window = tp_scene_tree_create(NULL);
+	struct tp_scene_node *surface = tp_scene_surface_create(window);
+	struct tp_scene_node *scratch = tp_scene_tree_create(NULL);
+	struct tp_scene_node *main = tp_scene_rect_create(scratch, 40, 40, color);
+	CHECK(tp_scene_surface_set_main(surface, main, -2, -3) == main);
+
+	struct tp_scene_node *popup_tree = tp_scene_tree_create(window);
+	struct tp_scene_node *popup_surface = tp_scene_surface_create(popup_tree);
+	struct tp_scene_node *popup_main =
+		tp_scene_rect_create(scratch, 10, 10, color);
+	CHECK(tp_scene_surface_set_main(popup_surface, popup_main, 0, 0) ==
+		popup_main);
+	tp_scene_node_set_position(popup_tree, 50, 0, NULL, NULL);
+
+	CHECK(tp_scene_node_child_count(window) == 2);
+	CHECK(tp_scene_node_child_at(window, 0) == surface);
+	CHECK(tp_scene_node_child_at(window, 1) == popup_tree);
+	CHECK(tp_scene_surface_interior_count(surface) == 1);
+
+	struct tp_scene_hit hit = {0};
+	CHECK(tp_scene_node_at(window, 50, 1, &hit));
+	CHECK(hit.node == popup_main);
+	CHECK(hit.surface == NULL);
+	CHECK(hit.sx == 0.0 && hit.sy == 1.0);
+
+	/* Buffer leaves carry an optional surface pointer for live bind. */
+	struct tp_scene_node *buf = tp_scene_buffer_create(scratch, NULL);
+	CHECK(buf != NULL);
+	tp_scene_buffer_set_dest_size(buf, 8, 8);
+	CHECK(tp_scene_node_surface(buf) == NULL);
+	tp_scene_buffer_set_surface(buf, NULL);
+	CHECK(tp_scene_surface_add_above(surface, buf) == buf);
+	CHECK(tp_scene_node_at(window, 0, 0, &hit));
+	CHECK(hit.node == buf);
+	CHECK(hit.surface == NULL);
+	CHECK(hit.sx == 0.0 && hit.sy == 0.0);
+
+	tp_scene_node_destroy(window);
+	tp_scene_node_destroy(scratch);
+}
+
 int main(void) {
 	test_env();
 	test_order();
 	test_hit_and_destroy();
 	test_surface_leaf();
+	test_popup_sibling_and_hit_surface();
 	unsetenv("TAM_PANE_NODES");
 	CHECK_DONE("test_scene_node");
 }

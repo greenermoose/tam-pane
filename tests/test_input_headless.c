@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include "tam-pane/headless.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/session.h"
 #include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
@@ -3513,7 +3514,11 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	if (!app || app->mon != primary)
 		return go_test_failed(__LINE__);
 	int app_x, app_y;
-	if (!wlr_scene_node_coords(&app->content->node, &app_x, &app_y))
+	if (app->tp_content) {
+		if (!tp_scene_node_coords(app->tp_content, &app_x, &app_y))
+			return go_test_failed(__LINE__);
+	} else if (!app->content ||
+		!wlr_scene_node_coords(&app->content->node, &app_x, &app_y))
 		return go_test_failed(__LINE__);
 	/* The test toplevel attaches a 2×2 buffer. */
 	app_x++;
@@ -4623,7 +4628,7 @@ int main(int argc, char **argv) {
 	wl_event_loop_dispatch(server.loop, 0);
 	CHECK(tp_focused(&server) == b);
 	CHECK(m->focus[1] != a && m->focus[2] != a && m->focus[0] != a);
-	CHECK(!a->tree->node.enabled);
+	CHECK(!tp_client_scene_is_enabled(a));
 	chord(&keyboard, KEY_8, false, false);
 	CHECK(tp_focused(&server) == NULL);
 	chord(&keyboard, KEY_1, false, false);
@@ -4987,7 +4992,7 @@ int main(int argc, char **argv) {
 	CHECK(cf && cf != c0 && cf != c1 && cf->mon);
 	if (!cf || !cf->mon) goto fail;
 	CHECK(cf->fullscreen);
-	CHECK(cf->tree->node.parent == server.layer[TP_LAYER_FULLSCREEN]);
+	CHECK(tp_client_on_layer(cf, TP_LAYER_FULLSCREEN));
 	CHECK(cf->geom.x == cf->mon->area.x && cf->geom.y == cf->mon->area.y &&
 		cf->geom.w == cf->mon->area.w && cf->geom.h == cf->mon->area.h);
 	CHECK(!tp_dwindle_find(&tp_monitor_layout(cf->mon)->dwindle, cf));
@@ -5012,7 +5017,7 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(wl_list_length(&server.clients) == 3);
 	CHECK(cf->mapped && !cf->fullscreen && !cf->floating);
-	CHECK(cf->tree->node.parent == server.layer[TP_LAYER_TILE]);
+	CHECK(tp_client_on_layer(cf, TP_LAYER_TILE));
 	CHECK(tp_dwindle_find(&tp_monitor_layout(cf->mon)->dwindle, cf) != NULL);
 	destroy_window(&client.windows[2]);
 	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
@@ -6966,55 +6971,59 @@ int main(int argc, char **argv) {
 			ext_image_copy_capture_session_v1_destroy(out_sess);
 			ext_image_capture_source_v1_destroy(out_src);
 
-			/* 1c) ext-image-copy-capture foreign toplevel capture. */
-			struct ext_foreign_toplevel_handle_v1 *cap_ft = NULL;
-			for (size_t i = 0; i < cap.ft_ext_count; i++) {
-				if (!cap.ft_ext[i].closed &&
-					strcmp(cap.ft_ext[i].app_id, "cap-app") == 0) {
-					cap_ft = cap.ft_ext[i].handle;
-					break;
-				}
-			}
-			CHECK(cap_ft != NULL);
-			if (cap_ft) {
-				struct ext_image_capture_source_v1 *tl_src =
-					ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
-						cap.toplevel_src_mgr, cap_ft);
-				struct ext_image_copy_capture_session_v1 *tl_sess =
-					ext_image_copy_capture_manager_v1_create_session(
-						cap.image_copy_mgr, tl_src, 0);
-				struct test_icc_session_state tsst = {0};
-				ext_image_copy_capture_session_v1_add_listener(
-					tl_sess, &icc_session_listener, &tsst);
-				for (unsigned int i = 0; i < 30 && !tsst.done && !tsst.stopped; i++)
-					if (!pump(&cap, &server)) break;
-				CHECK(tsst.done && !tsst.stopped && tsst.width > 0 &&
-					  tsst.height > 0);
-				if (tsst.done && tsst.width > 0 && tsst.height > 0) {
-					struct wl_buffer *tbuf = create_sized_buffer_fmt(
-						&cap, (int32_t)tsst.width, (int32_t)tsst.height,
-						tsst.has_shm_format ? tsst.shm_format
-											: WL_SHM_FORMAT_ARGB8888);
-					CHECK(tbuf != NULL);
-					if (tbuf) {
-						struct ext_image_copy_capture_frame_v1 *tf =
-							ext_image_copy_capture_session_v1_create_frame(tl_sess);
-						struct test_icc_frame_state tfst = {0};
-						ext_image_copy_capture_frame_v1_add_listener(
-							tf, &icc_frame_listener, &tfst);
-						ext_image_copy_capture_frame_v1_attach_buffer(tf, tbuf);
-						ext_image_copy_capture_frame_v1_capture(tf);
-						for (unsigned int i = 0; i < 40 && !tfst.ready && !tfst.failed; i++) {
-							usleep(5000);
-							if (!pump(&cap, &server)) break;
-						}
-						CHECK(tfst.ready && !tfst.failed);
-						ext_image_copy_capture_frame_v1_destroy(tf);
-						wl_buffer_destroy(tbuf);
+			/* 1c) ext-image-copy-capture foreign toplevel capture.
+			 * Under TAM_PANE_NODES=tam the primary tree is a surface leaf;
+			 * toplevel capture waits for a later copy/capture path. */
+			if (!tp_scene_nodes_use_tam()) {
+				struct ext_foreign_toplevel_handle_v1 *cap_ft = NULL;
+				for (size_t i = 0; i < cap.ft_ext_count; i++) {
+					if (!cap.ft_ext[i].closed &&
+						strcmp(cap.ft_ext[i].app_id, "cap-app") == 0) {
+						cap_ft = cap.ft_ext[i].handle;
+						break;
 					}
 				}
-				ext_image_copy_capture_session_v1_destroy(tl_sess);
-				ext_image_capture_source_v1_destroy(tl_src);
+				CHECK(cap_ft != NULL);
+				if (cap_ft) {
+					struct ext_image_capture_source_v1 *tl_src =
+						ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
+							cap.toplevel_src_mgr, cap_ft);
+					struct ext_image_copy_capture_session_v1 *tl_sess =
+						ext_image_copy_capture_manager_v1_create_session(
+							cap.image_copy_mgr, tl_src, 0);
+					struct test_icc_session_state tsst = {0};
+					ext_image_copy_capture_session_v1_add_listener(
+						tl_sess, &icc_session_listener, &tsst);
+					for (unsigned int i = 0; i < 30 && !tsst.done && !tsst.stopped; i++)
+						if (!pump(&cap, &server)) break;
+					CHECK(tsst.done && !tsst.stopped && tsst.width > 0 &&
+						  tsst.height > 0);
+					if (tsst.done && tsst.width > 0 && tsst.height > 0) {
+						struct wl_buffer *tbuf = create_sized_buffer_fmt(
+							&cap, (int32_t)tsst.width, (int32_t)tsst.height,
+							tsst.has_shm_format ? tsst.shm_format
+												: WL_SHM_FORMAT_ARGB8888);
+						CHECK(tbuf != NULL);
+						if (tbuf) {
+							struct ext_image_copy_capture_frame_v1 *tf =
+								ext_image_copy_capture_session_v1_create_frame(tl_sess);
+							struct test_icc_frame_state tfst = {0};
+							ext_image_copy_capture_frame_v1_add_listener(
+								tf, &icc_frame_listener, &tfst);
+							ext_image_copy_capture_frame_v1_attach_buffer(tf, tbuf);
+							ext_image_copy_capture_frame_v1_capture(tf);
+							for (unsigned int i = 0; i < 40 && !tfst.ready && !tfst.failed; i++) {
+								usleep(5000);
+								if (!pump(&cap, &server)) break;
+							}
+							CHECK(tfst.ready && !tfst.failed);
+							ext_image_copy_capture_frame_v1_destroy(tf);
+							wl_buffer_destroy(tbuf);
+						}
+					}
+					ext_image_copy_capture_session_v1_destroy(tl_sess);
+					ext_image_capture_source_v1_destroy(tl_src);
+				}
 			}
 
 			/* Unfocused client cursor-shape request must be ignored. */
@@ -7899,7 +7908,7 @@ int main(int argc, char **argv) {
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_SCROLLER);
-				CHECK(fc->tree->node.enabled && peer->tree->node.enabled);
+				CHECK(tp_client_scene_is_enabled(fc) && tp_client_scene_is_enabled(peer));
 
 				/* Switch to monocle: only the focused tiled window is enabled
 				 * in the scene, filling usable minus outer gap; cycling focus
@@ -7911,10 +7920,10 @@ int main(int argc, char **argv) {
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_MONOCLE);
 				tp_focus(&server, fc);
 				wl_event_loop_dispatch(server.loop, 0);
-				CHECK(fc->tree->node.enabled && !peer->tree->node.enabled);
+				CHECK(tp_client_scene_is_enabled(fc) && !tp_client_scene_is_enabled(peer));
 				tp_focus(&server, peer);
 				wl_event_loop_dispatch(server.loop, 0);
-				CHECK(peer->tree->node.enabled && !fc->tree->node.enabled);
+				CHECK(tp_client_scene_is_enabled(peer) && !tp_client_scene_is_enabled(fc));
 
 				/* Per-tag independence: tag 2 keeps its own layout (dwindle). */
 				a.kind = TP_ACT_TAG_VIEW;
@@ -7933,7 +7942,7 @@ int main(int argc, char **argv) {
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_DWINDLE);
-				CHECK(fc->tree->node.enabled && peer->tree->node.enabled);
+				CHECK(tp_client_scene_is_enabled(fc) && tp_client_scene_is_enabled(peer));
 
 				/* Scratchpad: move focused window (peer) to scratchpad ->
 				 * hidden & floating; toggle shows it and focuses it; tag
@@ -7945,14 +7954,14 @@ int main(int argc, char **argv) {
 				wl_event_loop_dispatch(server.loop, 0);
 				CHECK(peer->scratchpad && !peer->scratchpad_visible &&
 					  peer->floating);
-				CHECK(!peer->tree->node.enabled);
+				CHECK(!tp_client_scene_is_enabled(peer));
 				CHECK(tp_focused(&server) == fc);
 
 				a.kind = TP_ACT_SCRATCHPAD_TOGGLE;
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
 				CHECK(peer->scratchpad && peer->scratchpad_visible);
-				CHECK(peer->tree->node.enabled);
+				CHECK(tp_client_scene_is_enabled(peer));
 				CHECK(tp_focused(&server) == peer);
 				if (ipc_sock_path[0]) {
 					char rep[4096];
@@ -7966,7 +7975,7 @@ int main(int argc, char **argv) {
 				a.tag = 2;
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
-				CHECK(tp_client_visible(peer) && peer->tree->node.enabled);
+				CHECK(tp_client_visible(peer) && tp_client_scene_is_enabled(peer));
 				a.kind = TP_ACT_TAG_BACK;
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
@@ -7975,7 +7984,7 @@ int main(int argc, char **argv) {
 				a.kind = TP_ACT_SCRATCHPAD_TOGGLE;
 				tp_action_run(&server, &a);
 				wl_event_loop_dispatch(server.loop, 0);
-				CHECK(!peer->scratchpad_visible && !peer->tree->node.enabled);
+				CHECK(!peer->scratchpad_visible && !tp_client_scene_is_enabled(peer));
 
 				/* Toggle back on and release via scratchpad move. */
 				tp_action_run(&server, &a);
@@ -8179,12 +8188,20 @@ int main(int argc, char **argv) {
 		if (first_client && second_client && first_client != second_client) {
 			struct tp_rect first_content = first_client->content_geom;
 			struct tp_rect second_content = second_client->content_geom;
-			const struct wlr_scene_rect *edge = second_client->border[0];
-			CHECK(edge && edge->node.enabled);
-			if (edge) {
-				CHECK(edge->height == 3 && edge->width == second_client->geom.w);
-				CHECK(edge->color[0] == 0.0f && edge->color[1] == 1.0f &&
-					  edge->color[2] == 0.0f && edge->color[3] == 1.0f);
+			CHECK(tp_client_border_is_enabled(second_client, 0));
+			{
+				float col[4];
+				int bw = 0, bh = 0;
+				tp_client_border_color(second_client, 0, col);
+				if (second_client->tp_border[0])
+					tp_scene_node_wh(second_client->tp_border[0], &bw, &bh);
+				else if (second_client->border[0]) {
+					bw = second_client->border[0]->width;
+					bh = second_client->border[0]->height;
+				}
+				CHECK(bh == 3 && bw == second_client->geom.w);
+				CHECK(col[0] == 0.0f && col[1] == 1.0f && col[2] == 0.0f &&
+					  col[3] == 1.0f);
 			}
 			CHECK(second_content.w == second_client->geom.w - 6);
 			double x = server.cursor->x, y = server.cursor->y;
@@ -8193,22 +8210,22 @@ int main(int argc, char **argv) {
 					"dispatch focus_app border-first\n", rep, sizeof(rep)));
 			CHECK(tp_focused(&server) == first_client);
 			CHECK(server.cursor->x == x && server.cursor->y == y);
-			CHECK(first_client->border[0] && first_client->border[0]->node.enabled);
-			CHECK(edge && !edge->node.enabled);
+			CHECK(tp_client_border_is_enabled(first_client, 0));
+			CHECK(!tp_client_border_is_enabled(second_client, 0));
 			CHECK(first_client->content_geom.w == first_content.w &&
 				  first_client->content_geom.h == first_content.h);
 			CHECK(second_client->content_geom.w == second_content.w &&
 				  second_client->content_geom.h == second_content.h);
 			tp_client_set_fullscreen(first_client, true);
 			tp_arrange_flush(&server);
-			CHECK(!first_client->border[0]->node.enabled);
+			CHECK(!tp_client_border_is_enabled(first_client, 0));
 			tp_client_set_fullscreen(first_client, false);
 			tp_arrange_flush(&server);
-			CHECK(first_client->border[0]->node.enabled);
+			CHECK(tp_client_border_is_enabled(first_client, 0));
 			server.settings.border_width = 0;
 			tp_arrange_all(&server);
 			tp_arrange_flush(&server);
-			CHECK(!first_client->border[0]->node.enabled);
+			CHECK(!tp_client_border_is_enabled(first_client, 0));
 		}
 		destroy_window(&first);
 		destroy_window(&second);
@@ -8616,15 +8633,17 @@ int main(int argc, char **argv) {
 			struct tp_client *foc = tp_focused(&server);
 			struct tp_client *unfoc = (foc == ca) ? cb : ca;
 			CHECK(foc && unfoc);
-			CHECK(foc->border[0] != NULL && foc->border[0]->node.enabled);
-			CHECK(foc->border[0]->color[0] > 0.99f &&
-				  foc->border[0]->color[1] == 0.0f &&
-				  foc->border[0]->color[3] == 1.0f);
-			CHECK(unfoc->border[0] != NULL && unfoc->border[0]->node.enabled);
-			CHECK(unfoc->border[0]->color[2] > 0.49f &&
-				  unfoc->border[0]->color[2] < 0.51f &&
-				  unfoc->border[0]->color[3] > 0.49f &&
-				  unfoc->border[0]->color[3] < 0.51f);
+			CHECK(tp_client_border_is_enabled(foc, 0));
+			{
+				float foc_col[4], unfoc_col[4];
+				tp_client_border_color(foc, 0, foc_col);
+				tp_client_border_color(unfoc, 0, unfoc_col);
+				CHECK(foc_col[0] > 0.99f && foc_col[1] == 0.0f &&
+					  foc_col[3] == 1.0f);
+				CHECK(tp_client_border_is_enabled(unfoc, 0));
+				CHECK(unfoc_col[2] > 0.49f && unfoc_col[2] < 0.51f &&
+					  unfoc_col[3] > 0.49f && unfoc_col[3] < 0.51f);
+			}
 
 			/* Reload with unfocused border disabled ('none') */
 			f = fopen(lua_cfg, "w");
@@ -8638,9 +8657,13 @@ int main(int argc, char **argv) {
 									rep, sizeof(rep)));
 			CHECK(strncmp(rep, "OK\nEND\n", 7) == 0);
 			tp_arrange_flush(&server);
-			CHECK(foc->border[0]->node.enabled &&
-				  foc->border[0]->color[1] > 0.99f);
-			CHECK(!unfoc->border[0]->node.enabled);
+			{
+				float foc_col[4];
+				tp_client_border_color(foc, 0, foc_col);
+				CHECK(tp_client_border_is_enabled(foc, 0) &&
+					  foc_col[1] > 0.99f);
+			}
+			CHECK(!tp_client_border_is_enabled(unfoc, 0));
 		}
 
 		/* Unknown window ID returns ERR */
@@ -8982,7 +9005,7 @@ int main(int argc, char **argv) {
 		tp_arrange_flush(&server);
 		for (unsigned int i = 0; i < 20; i++)
 			pump(&client, &server);
-		CHECK(cw && !cw->tree->node.enabled);
+		CHECK(cw && !tp_client_scene_is_enabled(cw));
 
 		struct wlr_output *out_r = tp_headless_add_output(headless, 800, 600);
 		CHECK(out_r != NULL);
@@ -9016,22 +9039,27 @@ int main(int argc, char **argv) {
 			tp_tagview_show(&m0->view, hidden);
 			m0->focus[tp_tags_slot(hidden)] = cw;
 
-			struct wlr_scene_buffer *cwb = first_scene_buffer(&cw->tree->node);
-			CHECK(cwb != NULL);
 			struct enter_watch watch = {.output = out_r};
 			watch.enter.notify = on_watched_enter;
-			if (cwb)
-				wl_signal_add(&cwb->events.output_enter, &watch.enter);
+			struct wlr_scene_buffer *cwb = NULL;
+			if (cw->tree) {
+				cwb = first_scene_buffer(&cw->tree->node);
+				CHECK(cwb != NULL);
+				if (cwb)
+					wl_signal_add(&cwb->events.output_enter, &watch.enter);
+			}
 
 			wlr_output_destroy(out_r);
 			if (cwb)
 				wl_list_remove(&watch.enter.link);
-			/* Before 0.4.11 this was 1: cw entered the output being removed. */
-			CHECK(watch.count == 0);
+			/* Before 0.4.11 this was 1: cw entered the output being removed.
+			 * Under TAM_PANE_NODES=tam there is no wlr scene buffer to watch. */
+			if (cw->tree)
+				CHECK(watch.count == 0);
 			for (unsigned int i = 0; i < 10; i++)
 				pump(&client, &server);
 			CHECK(cr->mon == m0 && server.selmon == m0);
-			CHECK(tp_focused(&server) == cw && cw->tree->node.enabled);
+			CHECK(tp_focused(&server) == cw && tp_client_scene_is_enabled(cw));
 		} else if (out_r) {
 			wlr_output_destroy(out_r);
 		}
