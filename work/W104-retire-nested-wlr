@@ -1,0 +1,34 @@
+W104 P6 0.7.29 RETIRE NESTED WLR
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.29: Retire nested wlr path — Implement the plan as
+  specified."
+
+DONE
+
+  - TAM_PANE_NESTED=wlr is rejected. Nested Wayland sessions always use
+    tp_nested_backend_create. Remote-display/surface/add-output no
+    longer forward to wlr_wl_*; <wlr/backend/wayland.h> is gone from
+    src/backend/nested.c. tp_*_is_nested helpers are tam-only.
+  - test_nested_backend rejects wlr and WLR. smoke-headless check
+    #16 rejects wlr and bogus, then proves the default tam boot.
+    Makefile test gates zero wlr_wl_* symbols.
+  - VERSION 0.7.29; updated P6, ROADMAP, dependencies, WHATNOW.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: remaining scene-graph node construction / 0.8.x wire cutover.
+    pixman waits for 0.8.x.
+  - Extension protocol XML stubs for libtam-wire.a follow as needed
+    for the 0.8.x cutover.

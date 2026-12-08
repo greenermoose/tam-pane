@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Unit tests for src/backend/nested.c (P6 0.7.28). */
+/* Unit tests for src/backend/nested.c (P6 0.7.29). */
 #include "check.h"
 #include "tam-pane/nested.h"
 #include <stdio.h>
@@ -21,8 +21,11 @@ static void test_env_matrix(void) {
 	CHECK(tp_nested_env_use_tam());
 
 	setenv("TAM_PANE_NESTED", "wlr", 1);
-	use_tam = true;
-	CHECK(tp_nested_env_valid(&use_tam) && !use_tam);
+	CHECK(!tp_nested_env_valid(&use_tam));
+	CHECK(!tp_nested_env_use_tam());
+
+	setenv("TAM_PANE_NESTED", "WLR", 1);
+	CHECK(!tp_nested_env_valid(&use_tam));
 	CHECK(!tp_nested_env_use_tam());
 
 	setenv("TAM_PANE_NESTED", "tam", 1);
@@ -33,9 +36,6 @@ static void test_env_matrix(void) {
 	setenv("TAM_PANE_NESTED", "bogus", 1);
 	CHECK(!tp_nested_env_valid(&use_tam));
 	CHECK(!tp_nested_env_use_tam());
-
-	setenv("TAM_PANE_NESTED", "WLR", 1);
-	CHECK(!tp_nested_env_valid(&use_tam));
 
 	unsetenv("TAM_PANE_NESTED");
 }

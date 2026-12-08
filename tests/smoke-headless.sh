@@ -636,21 +636,29 @@ else
 	report bad "rc15a=$rc15a rc15b=$rc15b (expected non-zero and retirement/unknown TAM_PANE_HEADLESS diagnostics)"
 fi
 
-# 16. Invalid TAM_PANE_NESTED is rejected, and unset TAM_PANE_NESTED boots a
-# nested compositor under a headless host by default (P6 0.7.28).
+# 16. Retired/unknown TAM_PANE_NESTED is rejected, and unset TAM_PANE_NESTED
+# boots a nested compositor under a headless host (P6 0.7.29).
 name=nested-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NESTED \
 	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_NESTED=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	TAM_PANE_NESTED=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log1" 2>&1
 rc16a=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NESTED \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_NESTED=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc16b=$?
 log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
 rm -rf "$dir"
-if [ "$rc16a" -ne 0 ] \
-	&& printf '%s\n' "$log1" | grep -q "unknown TAM_PANE_NESTED='bogus'"; then
+if [ "$rc16a" -ne 0 ] && [ "$rc16b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_NESTED=wlr was retired" \
+	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_NESTED='bogus'"; then
 	hostdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-nested-host.XXXXXX") || exit 1
 	childdir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-nested-child.XXXXXX") || exit 1
 	chmod 700 "$hostdir" "$childdir"
@@ -694,8 +702,8 @@ if [ "$rc16a" -ne 0 ] \
 		report bad "host_socket=$host_socket child_socket=$child_socket (expected default nested: tam boot)"
 	fi
 else
-	log=$log1
-	report bad "rc16a=$rc16a (expected non-zero and unknown TAM_PANE_NESTED diagnostic)"
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc16a=$rc16a rc16b=$rc16b (expected non-zero and retirement/unknown TAM_PANE_NESTED diagnostics)"
 fi
 
 exit "$fail"

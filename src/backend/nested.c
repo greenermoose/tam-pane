@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Own nested Wayland test backend (P6 0.7.28): TAM_PANE_NESTED=wlr|tam (default tam). */
+/* Own nested Wayland test backend (P6 0.7.29): sole nested path (TAM_PANE_NESTED=wlr retired). */
 #include "tam-pane/nested.h"
 
 #include <drm_fourcc.h>
@@ -14,7 +14,6 @@
 #include <tam.h>
 #include <wayland-client.h>
 #include <wlr/backend/interface.h>
-#include <wlr/backend/wayland.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/interfaces/wlr_pointer.h>
@@ -150,11 +149,11 @@ bool tp_nested_env_valid(bool *out_use_tam) {
 	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
 	if (strcmp(choice, "wlr") == 0) {
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
+		tam_log_error("TAM_PANE_NESTED=wlr was retired in P6 0.7.29; "
+			"tam-pane owns the nested Wayland test backend");
+		return false;
 	}
-	tam_log_error("unknown TAM_PANE_NESTED='%s' (expected 'wlr' or 'tam')",
+	tam_log_error("unknown TAM_PANE_NESTED='%s' (expected 'tam')",
 		choice);
 	return false;
 }
@@ -171,8 +170,7 @@ bool tp_backend_is_tam_nested(const struct wlr_backend *backend) {
 }
 
 bool tp_backend_is_nested(const struct wlr_backend *backend) {
-	return tp_backend_is_tam_nested(backend) ||
-		(backend && wlr_backend_is_wl((struct wlr_backend *)backend));
+	return tp_backend_is_tam_nested(backend);
 }
 
 bool tp_output_is_tam_nested(const struct wlr_output *output) {
@@ -180,8 +178,7 @@ bool tp_output_is_tam_nested(const struct wlr_output *output) {
 }
 
 bool tp_output_is_nested(const struct wlr_output *output) {
-	return tp_output_is_tam_nested(output) ||
-		(output && wlr_output_is_wl((struct wlr_output *)output));
+	return tp_output_is_tam_nested(output);
 }
 
 bool tp_input_device_is_tam_nested(const struct wlr_input_device *device) {
@@ -204,8 +201,7 @@ bool tp_input_device_is_tam_nested(const struct wlr_input_device *device) {
 }
 
 bool tp_input_device_is_nested(const struct wlr_input_device *device) {
-	return tp_input_device_is_tam_nested(device) ||
-		(device && wlr_input_device_is_wl((struct wlr_input_device *)device));
+	return tp_input_device_is_tam_nested(device);
 }
 
 struct wl_display *tp_nested_backend_get_remote_display(
@@ -213,8 +209,6 @@ struct wl_display *tp_nested_backend_get_remote_display(
 	struct tp_nested_backend *tam = backend_from_wlr(backend);
 	if (tam)
 		return tam->remote_display;
-	if (backend && wlr_backend_is_wl(backend))
-		return wlr_wl_backend_get_remote_display(backend);
 	return NULL;
 }
 
@@ -222,8 +216,6 @@ struct wl_surface *tp_nested_output_get_surface(struct wlr_output *output) {
 	struct tp_nested_output *tam = output_from_wlr(output);
 	if (tam)
 		return tam->surface;
-	if (output && wlr_output_is_wl(output))
-		return wlr_wl_output_get_surface(output);
 	return NULL;
 }
 
@@ -796,8 +788,6 @@ struct wlr_output *tp_nested_add_output(struct wlr_backend *backend) {
 		struct tp_nested_output *output = add_output(tam);
 		return output ? &output->wlr : NULL;
 	}
-	if (wlr_backend_is_wl(backend))
-		return wlr_wl_output_create(backend);
 	tam_log_error("tp_nested_add_output: backend is not nested");
 	return NULL;
 }
