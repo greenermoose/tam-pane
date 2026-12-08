@@ -21,12 +21,12 @@ DONE
 
 FAILED
 
-  - Nothing in source. Live hover re-check awaits Fred's next login
-    on the installed 0.7.21 binary.
+  - Nothing.
 
 HANDOFF
 
-  - Fred: log out/in (plain 0.7.21, default tam). Hover a top-bar
-    applet; it should show. If not, sh scene-wlr.sh for escape.
+  - Verified on bosgame (boot d881cd60, 11:15:28 EST, 0.7.21
+    scene: tam, total=597.8ms): Fred confirmed top-bar hover
+    applets and Chromium menus work.
   - Next P6: gamma/capture/fallbacks, then retire plain
     wlr_scene_output_commit.

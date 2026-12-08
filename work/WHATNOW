@@ -8,11 +8,11 @@ Updated: 2026-12-08, with W96 (B18 scene paint order)
 
 STATE
 
-  0.7.21 on dev (W96, B18): `paint_entries` paints the collected scene
-  list forward (bottom-to-top). 0.7.19/0.7.20 painted reverse, so
-  overlay dock applets were covered by windows/wallpaper. Fred
-  reported missing top-bar hover applets after the 0.7.20 default
-  flip. `TAM_PANE_SCENE` default stays `tam`.
+  0.7.21 on dev (W96, B18 verified): `paint_entries` paints the
+  collected scene list forward (bottom-to-top). 0.7.19/0.7.20 painted
+  reverse, so overlay dock applets and Chromium menus were covered.
+  Verified on bosgame (boot `d881cd60`, `11:15:28` EST, `scene: tam`,
+  startup `total=597.8ms`). `TAM_PANE_SCENE` default stays `tam`.
 
   0.7.20 on dev (W95, P6 0.7.x scene default flip): hardware
   acceptance of `TAM_PANE_SCENE=tam` on `bosgame` (boot `d881cd60`,
