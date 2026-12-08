@@ -51,6 +51,9 @@ bool tp_pointer_init(struct tp_server *s);
 void tp_pointer_finish(struct tp_server *s);
 void tp_pointer_add(struct tp_server *s, struct wlr_input_device *dev);
 void tp_pointer_apply_settings(struct tp_server *s);
+/* Re-load the current cursor image at the current maximum output scale
+ * (P6 0.7.13). Called when outputs arrive, leave, or change scale. */
+void tp_pointer_refresh_cursor(struct tp_server *s);
 
 /* Re-send pointer focus after windows move under a still cursor. */
 void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec);

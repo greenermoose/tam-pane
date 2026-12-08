@@ -34,19 +34,46 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/edges.h>
 
-/* P6 0.7.12: cursor images come from tam-pane's own Xcursor loader.
- * A failed load keeps the current image (like wlroots on a missing
- * entry); only a bogus TAM_PANE_XCURSOR value fails the call. */
+/* P6 0.7.13: cursor images come from tam-pane's own Xcursor loader,
+ * sized for the maximum scale across enabled outputs. A failed load
+ * keeps the current image (like wlroots on a missing entry); only a
+ * bogus TAM_PANE_XCURSOR value fails the call. */
+static float max_output_scale(struct tp_server *s) {
+	float best = 1.0f;
+	struct tp_monitor *m;
+	wl_list_for_each(m, &s->monitors, link) {
+		if (m->disabled || !m->output)
+			continue;
+		if (m->output->scale > best)
+			best = m->output->scale;
+	}
+	return tp_xcursor_clamp_scale(best);
+}
+
 static bool set_cursor_named(struct tp_server *s, const char *name) {
 	if (!tp_xcursor_env_valid(NULL))
 		return false;
-	if (tp_xcursor_set_named(s->allocator, s->cursor,
+	if (tp_xcursor_set_named_with_scale(s->allocator, s->cursor,
 			tp_settings_cursor_theme(&s->settings),
-			s->settings.cursor_size, name) != 0) {
+			s->settings.cursor_size, name,
+			max_output_scale(s)) != 0) {
 		tam_log_warn("tam xcursor: cannot load '%s'; "
 			"keeping current cursor", name);
 	}
 	return true;
+}
+
+/* Re-load the current cursor image at the current maximum output scale.
+ * Called when outputs arrive, leave, or change scale; a no-op during a
+ * pointer grab so the grab cursor survives the reload. */
+void tp_pointer_refresh_cursor(struct tp_server *s) {
+	if (!s || !s->cursor)
+		return;
+	if (s->grab.mode != TP_GRAB_NONE)
+		return;
+	const char *name = s->cursor_shape_name ?
+		s->cursor_shape_name : "default";
+	(void)set_cursor_named(s, name);
 }
 
 static const char *resize_cursor_name(uint32_t edges) {

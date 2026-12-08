@@ -529,6 +529,8 @@ static void on_destroy(struct wl_listener *l, void *data) {
 		tp_arrange(heir);
 	tp_session_lock_arrange(s);
 	tp_output_mgmt_update(s);
+	/* Losing the highest-scale output drops back to a smaller cursor. */
+	tp_pointer_refresh_cursor(s);
 	tp_events_emit_monitor(s, TP_EVENT_MONITOR_REMOVE, mon_name, area, scale);
 	tp_focus_refresh(s);
 }
@@ -708,6 +710,8 @@ static void on_new_output(struct wl_listener *l, void *data) {
 				 m->area.w, m->area.h, m->area.x, m->area.y, output->scale);
 	tp_events_emit_monitor(s, TP_EVENT_MONITOR_ADD, output->name, m->area,
 						   output->scale);
+	/* A new output can raise the maximum scale the cursor is sized for. */
+	tp_pointer_refresh_cursor(s);
 }
 
 static void on_layout_change(struct wl_listener *l, void *data) {
@@ -946,6 +950,8 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale) {
 	update_area(m);
 	tp_arrange_all(s);
 	tp_output_mgmt_update(s);
+	/* A scale change re-sizes the cursor image. */
+	tp_pointer_refresh_cursor(s);
 	return true;
 }
 

@@ -3,10 +3,23 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W85 (0.7.12)
+Updated: 2026-12-08, with W86 (0.7.13)
 
 
 STATE
+
+  0.7.13 on dev (W86, P6 0.7.x cursor scale): per-output cursor
+  scale for the own Xcursor loader. Images load at the theme's best
+  match for `size * max-enabled-output-scale` (pure
+  `tp_xcursor_scaled_size`/`tp_xcursor_hotspot_logical` helpers in
+  `src/backend/xcursor.c`), upload with the logical hotspot and
+  buffer scale per the `wlr_cursor_set_buffer` contract, and reload
+  on output add/remove/scale change via `tp_pointer_refresh_cursor()`
+  (no-op during grabs). `tests/test_xcursor.c` 65 -> 88 checks,
+  ASan/UBSan clean, full `make test` green with zero new `NEEDED`
+  libs; the nested 1.25-scale run logs `loaded 'default' 30x30 ...
+  at scale 1.25`. Hardware check on mixed-scale outputs still open.
+  Next: scene-graph remainder and `libtam-wire.a` + XML scanner.
 
   0.7.9 on dev (W82, P6 0.7.x scene-graph-adjacent Slice 4
   experimental): own libc-only Xcursor theme loader
@@ -413,8 +426,8 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     scene graph (Xcursor loader experimental in 0.7.9; still to go:
-     surface/damage scene graph, per-output cursor scale, and pixman
+     scene graph (cursor loader done through per-output scale in
+     0.7.13; still to go: surface/damage scene graph and pixman
      removal), and libtam-wire.a + XML protocol scanner.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record

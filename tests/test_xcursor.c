@@ -2,6 +2,7 @@
 /* Hardware-free unit tests for src/backend/xcursor.c via tp_xcursor_ops. */
 #include "check.h"
 #include "tam-pane/xcursor.h"
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -563,6 +564,39 @@ static int dump_fixture(const char *path) {
 	return 0;
 }
 
+static void test_scale_helpers(void) {
+	/* Clamp keeps usable output scales, resets the rest to 1. */
+	CHECK(tp_xcursor_clamp_scale(1.0f) == 1.0f);
+	CHECK(tp_xcursor_clamp_scale(2.0f) == 2.0f);
+	CHECK(tp_xcursor_clamp_scale(1.5f) == 1.5f);
+	CHECK(tp_xcursor_clamp_scale(8.0f) == 8.0f);
+	CHECK(tp_xcursor_clamp_scale(0.0f) == 1.0f);
+	CHECK(tp_xcursor_clamp_scale(-2.0f) == 1.0f);
+	CHECK(tp_xcursor_clamp_scale(0.4f) == 1.0f);
+	CHECK(tp_xcursor_clamp_scale(9.0f) == 1.0f);
+	CHECK(tp_xcursor_clamp_scale(NAN) == 1.0f);
+
+	/* Scaled load size rounds the nominal size up by the scale. */
+	CHECK(tp_xcursor_scaled_size(24, 1.0f) == 24);
+	CHECK(tp_xcursor_scaled_size(24, 2.0f) == 48);
+	CHECK(tp_xcursor_scaled_size(24, 1.5f) == 36);
+	CHECK(tp_xcursor_scaled_size(24, 2.5f) == 60);
+	CHECK(tp_xcursor_scaled_size(24, 1.25f) == 30);
+	/* Size 0 means the 24 default, scaled like an explicit 24. */
+	CHECK(tp_xcursor_scaled_size(0, 2.0f) == 48);
+	/* Bogus scales fall back to the unscaled size. */
+	CHECK(tp_xcursor_scaled_size(24, 0.0f) == 24);
+	CHECK(tp_xcursor_scaled_size(24, 100.0f) == 24);
+
+	/* Logical hotspot is the pixel hotspot divided back down. */
+	CHECK(tp_xcursor_hotspot_logical(4, 1.0f) == 4);
+	CHECK(tp_xcursor_hotspot_logical(8, 2.0f) == 4);
+	CHECK(tp_xcursor_hotspot_logical(5, 2.0f) == 3);
+	CHECK(tp_xcursor_hotspot_logical(7, 1.5f) == 5);
+	CHECK(tp_xcursor_hotspot_logical(10, 0.0f) == 10);
+	CHECK(tp_xcursor_hotspot_logical(0, 2.0f) == 0);
+}
+
 int main(int argc, char **argv) {
 	if (argc == 3 && strcmp(argv[1], "--dump") == 0)
 		return dump_fixture(argv[2]);
@@ -570,6 +604,7 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "usage: test_xcursor [--dump FILE]\n");
 		return 1;
 	}
+	test_scale_helpers();
 	test_env_validation();
 	test_parse_single();
 	test_parse_size_selection();
