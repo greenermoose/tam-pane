@@ -194,8 +194,11 @@ static void paint_entries(struct tp_scene_output_state *st,
 	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
 	struct wlr_output *output, float scale, const pixman_region32_t *damage) {
 	struct wlr_scene_output *so = st->scene_output;
-	for (size_t i = st->entry_len; i > 0; i--) {
-		struct tp_scene_entry *e = &st->entries[i - 1];
+	/* collect_nodes appends bottom-to-top (wlroots rendering order). Paint
+	 * forward so overlay layer popups (dock applets) stay on top. Painting
+	 * reverse covered them under windows and wallpaper (B18). */
+	for (size_t i = 0; i < st->entry_len; i++) {
+		struct tp_scene_entry *e = &st->entries[i];
 		struct wlr_scene_node *node = e->node;
 		if (node->type == WLR_SCENE_NODE_RECT) {
 			struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);

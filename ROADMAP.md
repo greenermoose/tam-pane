@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.20` (branch `dev`)
+- **Current version:** `0.7.21` (branch `dev`)
 - **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -143,6 +143,7 @@ Fred decided these on 2026-11-17:
 | **0.7.18** | Retire `wlr_cursor` (rejected in env validation + `smoke-headless.sh` check #13; zero `wlr_cursor_*` symbols excluding `wlr_cursor_shape_*`) | Done (2026-12-08) |
 | **0.7.19** | Experimental scene present (`src/backend/scene*.c`) behind `TAM_PANE_SCENE=wlr\|tam` (default `wlr`) with damage ring, growable render list, and `test_scene_*` | Done (2026-12-08) |
 | **0.7.20** | Hardware acceptance of `TAM_PANE_SCENE=tam` on `bosgame` (`scene: tam`, startup 621.6ms) and default flip to `tam` | Done (2026-12-08) |
+| **0.7.21** | B18: paint scene list forward so overlay dock applets are not covered | Done (2026-12-08) |
 | **0.7.x** | Remaining scene graph (retire plain `wlr_scene_output_commit` after gamma/capture/fallbacks, headless/nested test backends; `pixman` stays until `0.8.x`) | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 

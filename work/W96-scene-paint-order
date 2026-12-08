@@ -1,0 +1,32 @@
+W96 B18 SCENE PAINT ORDER
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Oops, just discovered a bug. Are you ready for it?"
+  Fred: "Mouse over / hover is not showing applets from top bar."
+
+DONE
+
+  - Root cause: paint_entries iterated the bottom-to-top collect list
+    in reverse, so overlay dock applets painted under windows
+    (B18). Fixed to paint forward; comment documents the contract.
+  - Filed bugs/B18-scene-paint-covers-overlay-applets.md; index line
+    in README-bugs. test_scene_list stacking comment cites B18.
+  - VERSION 0.7.21; WHATNOW updated.
+
+FAILED
+
+  - Nothing in source. Live hover re-check awaits Fred's next login
+    on the installed 0.7.21 binary.
+
+HANDOFF
+
+  - Fred: log out/in (plain 0.7.21, default tam). Hover a top-bar
+    applet; it should show. If not, sh scene-wlr.sh for escape.
+  - Next P6: gamma/capture/fallbacks, then retire plain
+    wlr_scene_output_commit.

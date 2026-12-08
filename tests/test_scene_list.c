@@ -45,6 +45,9 @@ static void test_clip_and_skip(void) {
 }
 
 static void test_stacking_order(void) {
+	/* List order is bottom-to-top (wlroots rendering order). paint_entries
+	 * must paint forward so later entries (overlay applets) stay on top
+	 * (B18). */
 	struct tp_scene_list list;
 	tp_scene_list_init(&list);
 

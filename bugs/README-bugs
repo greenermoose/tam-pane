@@ -141,3 +141,6 @@ IN THIS REPOSITORY
     B17-pageflip-busy-after-another-outputs-modeset.md
                                       a page flip fails busy after
                                       another output's modeset
+    B18-scene-paint-covers-overlay-applets.md
+                                      tam scene present paints overlay
+                                      dock applets under windows
