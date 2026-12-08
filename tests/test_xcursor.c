@@ -473,6 +473,72 @@ static void test_lookup_env_theme(void) {
 	tp_xcursor_image_finish(&img);
 }
 
+static void fake_add_text(struct fake *f, const char *path,
+	const char *text) {
+	fake_add(f, path, (const uint8_t *)text, strlen(text));
+}
+
+static void test_lookup_inherits(void) {
+	struct fake f = {0};
+	struct tp_xcursor_ops ops_storage;
+	struct tp_xcursor_ops *ops;
+	f.dirs[0] = "/d";
+	f.dirs[1] = NULL;
+	ops = fake_ops_ptr(&f, &ops_storage);
+
+	/* t1 carries no cursor files and inherits t2. */
+	fake_add_text(&f, "/d/t1/index.theme",
+		"[Icon Theme]\nName=t1\nInherits=t2\n");
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 2, 2, 0, 0, 0x55);
+	fake_add_built(&f, "/d/t2/cursors/ptr");
+
+	struct tp_xcursor_image img = {0};
+	CHECK(tp_xcursor_load_named("t1", 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.pixels[0] == 0x55555555u);
+	tp_xcursor_image_finish(&img);
+
+	/* Direct hits win over inherited ones. */
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 3, 3, 0, 0, 0x66);
+	fake_add_built(&f, "/d/t1/cursors/ptr");
+	CHECK(tp_xcursor_load_named("t1", 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.width == 3);
+	tp_xcursor_image_finish(&img);
+
+	/* Inheritance cycles terminate without a hit. */
+	fake_add_text(&f, "/d/c1/index.theme",
+		"[Icon Theme]\nInherits=c2\n");
+	fake_add_text(&f, "/d/c2/index.theme",
+		"[Icon Theme]\nInherits=c1\n");
+	CHECK(tp_xcursor_load_named("c1", 24, "ptr", ops, &f, &img) == -1);
+
+	/* Comma lists with whitespace; first hit wins. */
+	fake_add_text(&f, "/d/m/index.theme",
+		"[Icon Theme]\nInherits = t9 , t2\n");
+	CHECK(tp_xcursor_load_named("m", 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.pixels[0] == 0x55555555u);
+	tp_xcursor_image_finish(&img);
+
+	/* Inherits outside [Icon Theme] is ignored. */
+	fake_add_text(&f, "/d/n/index.theme",
+		"[Other]\nInherits=t2\n");
+	CHECK(tp_xcursor_load_named("n", 24, "ptr", ops, &f, &img) == -1);
+
+	/* A hostile parent name from index.theme is skipped. */
+	fake_add_text(&f, "/d/h/index.theme",
+		"[Icon Theme]\nInherits=../t2,t2\n");
+	CHECK(tp_xcursor_load_named("h", 24, "ptr", ops, &f, &img) == 0);
+	CHECK(img.pixels[0] == 0x55555555u);
+	tp_xcursor_image_finish(&img);
+}
+
 /* Dump a minimal valid cursor file for the headless smoke run. */
 static int dump_fixture(const char *path) {
 	t_plan_reset();
@@ -510,5 +576,6 @@ int main(int argc, char **argv) {
 	test_parse_rejects();
 	test_lookup_theme();
 	test_lookup_env_theme();
+	test_lookup_inherits();
 	CHECK_DONE("test_xcursor");
 }

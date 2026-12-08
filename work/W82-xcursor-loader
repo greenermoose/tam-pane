@@ -53,3 +53,18 @@ Next
   `bosgame` and default flip to `tam`.
 - `0.7.11`: retire `wlr_xcursor_manager` (reject
   `TAM_PANE_XCURSOR=wlr`, assert zero `wlr_xcursor_*` symbols).
+
+Fix (same session, still `0.7.9` — the experimental slice is not yet
+hardware-accepted, so no new version): the first `bosgame` trial
+showed no cursor, `tam xcursor: cannot load 'default'` in the journal
+(boot `d881cd60`, ~21:30 EST). Root cause: `/usr/share/icons/default`
+is inherits-only (`index.theme` `Inherits=Adwaita`, no `cursors/`
+dir) and the loader did not follow inheritance — the exact
+limitation noted as open in the slice. Added `index.theme`
+`[Icon Theme]` `Inherits=` chain resolution (cycle-safe,
+depth-capped at 8, hostile names skipped, 4 KiB file cap) to
+`src/backend/xcursor.c`, 10 new unit checks (inherit, direct-wins,
+cycle, comma lists, wrong-section, hostile parent: 65 total,
+ASan/UBSan clean), and verified against the real filesystem
+(`default` and `grabbing` resolve to 24x24 via Adwaita). Full
+`make test` green again outside the sandbox (13/13 smoke).

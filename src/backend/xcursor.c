@@ -268,6 +268,155 @@ static int load_from_theme(const char *theme, const char *name,
 	return -1;
 }
 
+/* Inherits chains (`index.theme` `[Icon Theme]` `Inherits=`): the stock
+ * `default` theme carries no cursor files and delegates to Adwaita, so
+ * a loader without inheritance finds nothing on a stock desktop. */
+
+#define TP_XCUR_INHERIT_MAX 8
+#define TP_XCUR_THEME_FILE_MAX 4096
+
+/* Parse the Inherits value out of index.theme bytes. Writes comma- or
+ * colon-separated parent names into parents[][129], returns the count. */
+static size_t parse_inherits(const char *text, size_t len,
+	char parents[TP_XCUR_INHERIT_MAX][TP_XCUR_NAME_MAX + 1]) {
+	size_t n = 0;
+	if (!text || len == 0)
+		return 0;
+	/* Find the [Icon Theme] section. */
+	size_t sec = len;
+	const char icon_theme[] = "[Icon Theme]";
+	for (size_t i = 0; i + sizeof(icon_theme) - 1 <= len; i++) {
+		if (memcmp(text + i, icon_theme, sizeof(icon_theme) - 1) == 0) {
+			sec = i;
+			break;
+		}
+	}
+	if (sec == len)
+		return 0;
+	/* Skip the [Icon Theme] header line itself. */
+	size_t i = sec;
+	while (i < len && text[i] != '\n')
+		i++;
+	if (i < len)
+		i++;
+	for (; i < len && n < TP_XCUR_INHERIT_MAX;) {
+		size_t eol = i;
+		while (eol < len && text[eol] != '\n')
+			eol++;
+		size_t llen = eol - i;
+		while (llen > 0 && (text[i + llen - 1] == '\r' ||
+				text[i + llen - 1] == ' ' ||
+				text[i + llen - 1] == '\t'))
+			llen--;
+		size_t k = i;
+		while (k < i + llen && (text[k] == ' ' || text[k] == '\t'))
+			k++;
+		if (k < i + llen && text[k] == '[')
+			break; /* next section */
+		const char key[] = "Inherits";
+		if (llen >= sizeof(key) - 1 + 1 &&
+			memcmp(text + k, key, sizeof(key) - 1) == 0) {
+			k += sizeof(key) - 1;
+			while (k < i + llen && (text[k] == ' ' ||
+					text[k] == '\t'))
+				k++;
+			if (k < i + llen && text[k] == '=') {
+				k++;
+				while (k < i + llen) {
+					while (k < i + llen &&
+						(text[k] == ' ' ||
+							text[k] == '\t' ||
+							text[k] == ',' ||
+							text[k] == ':' ||
+							text[k] == ';'))
+						k++;
+					size_t start = k;
+					while (k < i + llen &&
+						text[k] != ',' &&
+						text[k] != ':' &&
+						text[k] != ';' &&
+						text[k] != ' ' &&
+						text[k] != '\t')
+						k++;
+					if (k > start &&
+						k - start <= TP_XCUR_NAME_MAX &&
+						n < TP_XCUR_INHERIT_MAX) {
+						memcpy(parents[n], text + start,
+							k - start);
+						parents[n][k - start] = '\0';
+						n++;
+					}
+				}
+				return n;
+			}
+		}
+		i = eol + 1;
+	}
+	return n;
+}
+
+/* Load the first index.theme found for theme across the search dirs. */
+static size_t load_inherits(const char *theme,
+	const struct tp_xcursor_ops *ops, void *ctx,
+	const char *const *dirs, size_t ndirs,
+	char parents[TP_XCUR_INHERIT_MAX][TP_XCUR_NAME_MAX + 1]) {
+	char path[4096];
+	for (size_t i = 0; i < ndirs; i++) {
+		if (!dirs[i] || !*dirs[i])
+			continue;
+		int n = snprintf(path, sizeof(path), "%s/%s/index.theme",
+			dirs[i], theme);
+		if (n <= 0 || (size_t)n >= sizeof(path))
+			continue;
+		size_t len = 0;
+		uint8_t *data = op_load_file(ops, ctx, path, &len);
+		if (!data)
+			continue;
+		size_t capped = len > TP_XCUR_THEME_FILE_MAX ?
+			TP_XCUR_THEME_FILE_MAX : len;
+		size_t got = parse_inherits((const char *)data, capped,
+			parents);
+		op_free_file(ops, ctx, data);
+		if (got > 0)
+			return got;
+		/* A theme dir without Inherits contributes no parents;
+		 * keep looking in later dirs for one that does. */
+	}
+	return 0;
+}
+
+/* Theme lookup with index.theme inheritance (cycle-safe, depth-capped). */
+static int load_chained(const char *theme, const char *name,
+	uint32_t want_size, const struct tp_xcursor_ops *ops, void *ctx,
+	const char *const *dirs, size_t ndirs,
+	char visited[TP_XCUR_INHERIT_MAX + 1][TP_XCUR_NAME_MAX + 1],
+	size_t nvisited, struct tp_xcursor_image *out) {
+	if (!theme || nvisited > TP_XCUR_INHERIT_MAX)
+		return -1;
+	for (size_t i = 0; i < nvisited; i++) {
+		if (strcmp(visited[i], theme) == 0)
+			return -1;
+	}
+	if (load_from_theme(theme, name, want_size, ops, ctx, dirs, ndirs,
+			out) == 0)
+		return 0;
+	if (nvisited >= TP_XCUR_INHERIT_MAX + 1)
+		return -1;
+	snprintf(visited[nvisited], sizeof(visited[nvisited]), "%s", theme);
+	nvisited++;
+	char parents[TP_XCUR_INHERIT_MAX][TP_XCUR_NAME_MAX + 1];
+	size_t nparents = load_inherits(theme, ops, ctx, dirs, ndirs,
+		parents);
+	for (size_t i = 0; i < nparents; i++) {
+		if (!name_ok(parents[i]))
+			continue;
+		if (load_chained(parents[i], name, want_size, ops, ctx,
+				dirs, ndirs, visited, nvisited, out) == 0)
+			return 0;
+	}
+	return -1;
+}
+
 int tp_xcursor_load_named(const char *theme, uint32_t size, const char *name,
 	const struct tp_xcursor_ops *ops, void *ops_ctx,
 	struct tp_xcursor_image *out) {
@@ -346,12 +495,16 @@ int tp_xcursor_load_named(const char *theme, uint32_t size, const char *name,
 		ndirs = ndefaults;
 	}
 
-	if (load_from_theme(theme, name, size, ops, ops_ctx, dirs, ndirs,
-			out) == 0)
+	char visited[TP_XCUR_INHERIT_MAX + 1][TP_XCUR_NAME_MAX + 1];
+	memset(visited, 0, sizeof(visited));
+	if (load_chained(theme, name, size, ops, ops_ctx, dirs, ndirs,
+			visited, 0, out) == 0)
 		return 0;
-	if (strcmp(theme, "default") != 0)
-		return load_from_theme("default", name, size, ops, ops_ctx,
-			dirs, ndirs, out);
+	if (strcmp(theme, "default") != 0) {
+		memset(visited, 0, sizeof(visited));
+		return load_chained("default", name, size, ops, ops_ctx,
+			dirs, ndirs, visited, 0, out);
+	}
 	return -1;
 }
 
