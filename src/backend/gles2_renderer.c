@@ -44,11 +44,11 @@ bool tp_renderer_env_valid(bool *out_use_tam) {
 	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
 	if (strcmp(choice, "wlr") == 0) {
-		if (out_use_tam)
-			*out_use_tam = false;
-		return true;
+		tam_log_error("TAM_PANE_RENDERER=wlr was retired in P6 0.7.8; "
+			"tam-pane uses explicit Mesa GLES2 renderer selection");
+		return false;
 	}
-	tam_log_error("unknown TAM_PANE_RENDERER='%s' (expected 'wlr' or 'tam')",
+	tam_log_error("unknown TAM_PANE_RENDERER='%s' (expected 'tam')",
 		choice);
 	return false;
 }
@@ -58,11 +58,8 @@ struct wlr_renderer *tp_renderer_create_with_ops(struct wlr_backend *backend,
 	if (!backend || !ops || !ops->get_drm_fd ||
 		!ops->gles2_create_with_drm_fd || !ops->autocreate)
 		return NULL;
-	bool use_tam = false;
-	if (!tp_renderer_env_valid(&use_tam))
+	if (!tp_renderer_env_valid(NULL))
 		return NULL;
-	if (!use_tam)
-		return ops->autocreate(ops_ctx, backend);
 	int drm_fd = ops->get_drm_fd(ops_ctx, backend);
 	if (drm_fd >= 0) {
 		struct wlr_renderer *r =

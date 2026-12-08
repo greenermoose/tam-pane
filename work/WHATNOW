@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W81 (0.7.7)
+Updated: 2026-12-08, with W81 (0.7.8)
 
 
 STATE
+
+  0.7.8 on dev (W81, P6 0.7.x Slice 3 complete): retired
+  TAM_PANE_RENDERER=wlr after the 0.7.7 live hardware acceptance of
+  explicit Mesa GLES2 selection. All DRM sessions unconditionally
+  select GLES2 from the backend DRM fd (wlr_renderer_autocreate kept
+  strictly for non-DRM headless/nested tests). Next: remaining P6
+  0.7.x slices (scene graph, and libtam-wire.a + XML protocol
+  scanner).
 
   0.7.7 on dev (W81, P6 0.7.x Slice 3 default-flipped): direct Mesa
   GLES2 renderer selection defaults to tam after live hardware
@@ -15,7 +23,7 @@ STATE
   61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45:
   renderer: tam gles2 (explicit, drm fd), all 3 displays, typing,
   Meta bindings, mouse/wheel, VT switch away/back, init=50.4ms,
-  total=584.9ms). Next: retire the wlr path (0.7.8).
+  total=584.9ms).
 
   0.7.6 on dev (W81, P6 0.7.x Slice 3 experimental): explicit Mesa
   GLES2 renderer selection behind TAM_PANE_RENDERER=wlr|tam (default
@@ -364,9 +372,7 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     hardware-verify the experimental Mesa GLES2 renderer
-     (TAM_PANE_RENDERER=tam live on bosgame, flip default, retire wlr),
-     then scene graph (replacing wlr_renderer internals, wlr_scene,
+     scene graph (replacing wlr_renderer internals, wlr_scene,
      wlr_damage_ring, wlr_cursor, and pixman), and libtam-wire.a +
      XML protocol scanner.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

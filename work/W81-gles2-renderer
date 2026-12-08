@@ -34,8 +34,15 @@ Verification
 - `readelf -d build/tam-pane` shows zero new `NEEDED` libraries.
 
 Next
-- P6 0.7.8 retires `TAM_PANE_RENDERER=wlr`. Then: scene graph, and
-  `libtam-wire.a` + XML protocol scanner.
+- Remaining P6 `0.7.x` slices: scene graph, and `libtam-wire.a` +
+  XML protocol scanner.
+
+- `0.7.8`: retired `TAM_PANE_RENDERER=wlr` (rejected with diagnostic
+  in `tp_renderer_env_valid()` and `smoke-headless.sh` check #11),
+  removed the `if (!use_tam)` branch so all DRM sessions use
+  explicit Mesa GLES2 selection, simplified `Makefile` `test` to a
+  single `test_visuals_gles2` run, and cleaned up `~/rend-on.sh` /
+  `~/rend-off.sh`.
 
 - `0.7.7`: verified live on `bosgame` (boot
   `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:52:27` EST, `tam-pane

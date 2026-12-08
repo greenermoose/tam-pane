@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.7` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.7` direct Mesa GLES2 renderer selection, default flipped to `tam` after live hardware acceptance; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.8` — `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -130,6 +130,7 @@ input or wire modules:
     - `0.7.5` (Done, 2026-12-07): retired `TAM_PANE_ALLOCATOR=wlr` (rejected with diagnostic in `tp_allocator_env_valid()` and `smoke-headless.sh` check #10); DRM and DMABUF sessions unconditionally use `tp_gbm_allocator_create()` (`wlr_allocator_autocreate` retained strictly for non-DMABUF pixman headless tests until `wlr_renderer` is replaced).
     - `0.7.6` (Done, 2026-12-08): added experimental direct Mesa GLES2 renderer selection behind `TAM_PANE_RENDERER=wlr|tam` (default `wlr`): `include/tam-pane/renderer.h` + `src/backend/gles2_renderer.c` with injectable `tp_egl_ops` seam, `tp_renderer_create()` wired into `src/server.c` startup and GPU-reset recovery, `tests/test_egl_renderer.c` (27 checks, ASan/UBSan clean), `smoke-headless.sh` check #11, and `TAM_PANE_RENDERER=tam` `test_visuals_gles2` verification. On DRM sessions `tam` builds `wlr_gles2_renderer_create_with_drm_fd` explicitly; non-DRM (headless/nested test) sessions keep `wlr_renderer_autocreate` until those backends are replaced.
     - `0.7.7` (Done, 2026-12-08): verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:52:27` EST, `tam-pane 0.7.6` SHA-256 `61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45`: `renderer: tam gles2 (explicit, drm fd)`, all 3 displays `HDMI-A-1`/`DP-1`/`DP-2`, typing, Meta bindings, mouse/wheel, VT switch away/back, `init=50.4ms`, `total=584.9ms`) and flipped default to `tam`.
+    - `0.7.8` (Done, 2026-12-08): retired `TAM_PANE_RENDERER=wlr` (rejected with diagnostic in `tp_renderer_env_valid()` and `smoke-headless.sh` check #11); DRM sessions unconditionally use explicit Mesa GLES2 selection (`wlr_renderer_autocreate` retained strictly for non-DRM headless/nested test backends until `wlr_scene`/protocols are replaced). Simplified `Makefile` `test` to a single `test_visuals_gles2` run and cleaned up `~/rend-on.sh` / `~/rend-off.sh`.
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus

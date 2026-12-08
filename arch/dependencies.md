@@ -50,9 +50,9 @@ any dependency change.
     rounded corners, rounded borders, and drop shadows), and direct Mesa
     GBM DMABUF buffer allocation (`src/backend/gbm_allocator.c`, sole
     DMABUF/DRM allocator since `0.7.5`) plus explicit Mesa GLES2
-    renderer selection (`src/backend/gles2_renderer.c`, experimental
-    behind `TAM_PANE_RENDERER=wlr|tam` since `0.7.6`) ahead of direct
-    EGL/GLES2 compositing later in 0.7.x.
+    renderer selection (`src/backend/gles2_renderer.c`, sole DRM
+    renderer path since `0.7.8`) ahead of direct EGL/GLES2 compositing
+    later in 0.7.x.
   - **Planned exit:** none; Mesa is part of the permanent goal.
 - **libinput** (direct since 0.6.0; sole DRM input backend since 0.6.2)
   - **Why:** physical input hardware (`src/backend/input_*.c`), replacing

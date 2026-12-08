@@ -15,14 +15,14 @@ struct tp_egl_ops {
 		struct wlr_backend *backend);
 };
 
-/* Validate TAM_PANE_RENDERER (unset/""/"wlr" -> wlr default; "tam" ->
- * explicit Mesa GLES2 selection). Returns false and logs on unknown values. */
+/* Validate TAM_PANE_RENDERER ("tam" or unset; rejects retired "wlr" and
+ * unknown values with a diagnostic). */
 bool tp_renderer_env_valid(bool *out_use_tam);
 
-/* Create a renderer: TAM_PANE_RENDERER=wlr (default) uses
- * wlr_renderer_autocreate; "tam" selects Mesa GLES2 explicitly from the
- * backend DRM fd, falling back to wlr_renderer_autocreate only for
- * non-DRM (headless/nested test) backends until they are replaced.
+/* Create a renderer with explicit Mesa GLES2 selection: on DRM sessions
+ * builds wlr_gles2_renderer_create_with_drm_fd from the backend DRM fd,
+ * falling back to wlr_renderer_autocreate only for non-DRM
+ * (headless/nested test) backends until they are replaced.
  * Returns NULL on error. */
 struct wlr_renderer *tp_renderer_create(struct wlr_backend *backend);
 

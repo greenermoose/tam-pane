@@ -566,7 +566,6 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
-	@TAM_PANE_RENDERER=tam sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
 install: build/tam-pane build/tam-pane-output
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane
