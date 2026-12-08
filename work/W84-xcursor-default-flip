@@ -1,0 +1,35 @@
+W84-xcursor-default-flip (2026-12-08, tam-pane 0.7.11)
+
+P6 0.7.11: the own Xcursor theme loader is the default on DRM
+sessions. Hardware acceptance on `bosgame` (boot `d881cd60`, ~21:50
+EST, `tam-pane 0.7.10` SHA-256
+`f75e7baf130dfec4f185456112c2898e094edb093b21384ff5a20c6480d438c8`):
+`tam xcursor: loaded 'default' 24x24 hotspot 3,1` in the journal,
+`tam-pane startup: total=594.2ms`, no errors; Fred confirmed typing,
+Meta bindings, mouse/wheel, and VT switch away/back.
+
+What changed
+- `src/backend/xcursor.c`: `tp_xcursor_env_valid()` defaults
+  unset/`""` to `tam`; `TAM_PANE_XCURSOR=wlr` stays accepted
+  (silently, no per-cursor-set log spam) until the `0.7.12`
+  retirement.
+- `tests/test_xcursor.c`: env matrix asserts the flipped default.
+- VERSION `0.7.11`. Updated `plans/P6-own-the-stack.md`,
+  `ROADMAP.md`, and `work/WHATNOW`.
+
+Verification
+- Full `make clean && make test` passed outside the sandbox:
+  `test_xcursor` 65 checks, symbol checks, `smoke-headless.sh`
+  13/13 (bogus still rejected; `tam` boots headless with the
+  fixture load), `test_input_headless`, `test_visuals_gles2`.
+- Zero new `NEEDED` libraries.
+
+Next
+- `0.7.12`: retire `wlr_xcursor_manager` (reject
+  `TAM_PANE_XCURSOR=wlr` in `tp_xcursor_env_valid()` and
+  `smoke-headless.sh`, remove the manager create/destroy and the
+  `wlr` dispatch branch, assert zero `wlr_xcursor_*` symbols via
+  `nm -u build/tam-pane` in `Makefile` `test`).
+- `/tmp/xcur-on.sh` is now redundant (tam is the default) and
+  `/tmp/xcur-off.sh` is rewritten as the escape hatch
+  (`TAM_PANE_XCURSOR=wlr`); both go away at the retirement.

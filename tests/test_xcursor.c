@@ -195,22 +195,23 @@ static struct tp_xcursor_ops *fake_ops_ptr(struct fake *f,
 /* ---- Tests ---- */
 
 static void test_env_validation(void) {
-	bool use_tam = true;
+	bool use_tam = false;
 
+	/* Since 0.7.11 the tam loader is the default. */
 	unsetenv("TAM_PANE_XCURSOR");
-	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+	CHECK(tp_xcursor_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_XCURSOR", "", 1);
-	use_tam = true;
-	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
-
-	setenv("TAM_PANE_XCURSOR", "wlr", 1);
-	use_tam = true;
-	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
+	use_tam = false;
+	CHECK(tp_xcursor_env_valid(&use_tam) && use_tam);
 
 	setenv("TAM_PANE_XCURSOR", "tam", 1);
 	use_tam = false;
 	CHECK(tp_xcursor_env_valid(&use_tam) && use_tam);
+
+	setenv("TAM_PANE_XCURSOR", "wlr", 1);
+	use_tam = true;
+	CHECK(tp_xcursor_env_valid(&use_tam) && !use_tam);
 
 	setenv("TAM_PANE_XCURSOR", "bogus", 1);
 	use_tam = true;

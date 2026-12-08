@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W83 (0.7.10)
+Updated: 2026-12-08, with W84 (0.7.11)
 
 
 STATE
@@ -31,8 +31,16 @@ STATE
   `make test` green outside the sandbox. Bumped to `0.7.10`
   per the every-change-bumps-VERSION rule; `0.7.11` is now the
   hardware acceptance + default flip, `0.7.12` the
-  `wlr_xcursor_manager` retirement. Next: re-trial of
-  `TAM_PANE_XCURSOR=tam` on `bosgame` (same `/tmp/xcur-on.sh`).
+  `wlr_xcursor_manager` retirement.
+
+  0.7.11 on dev (W84, default flip): hardware acceptance on
+  `bosgame` (boot `d881cd60`, ~21:50 EST, `0.7.10`
+  `f75e7baf…`): `tam xcursor: loaded 'default' 24x24`,
+  startup `total=594.2ms`, no errors; typing, Meta bindings,
+  mouse/wheel, and VT switch confirmed. Unset/`""` now means
+  `tam`; `TAM_PANE_XCURSOR=wlr` stays accepted (silently) until
+  the `0.7.12` retirement. Next login runs the tam loader by
+  default. Next: `0.7.12` retire `wlr_xcursor_manager`.
 
   0.7.8 on dev (W81, P6 0.7.x Slice 3 complete): retired
   TAM_PANE_RENDERER=wlr after the 0.7.7 live hardware acceptance of

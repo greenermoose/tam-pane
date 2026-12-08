@@ -44,13 +44,14 @@ void tp_xcursor_image_finish(struct tp_xcursor_image *img) {
 
 bool tp_xcursor_env_valid(bool *out_use_tam) {
 	if (out_use_tam)
-		*out_use_tam = false;
+		*out_use_tam = true;
 	const char *choice = getenv("TAM_PANE_XCURSOR");
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0)
+	if (!choice || !*choice || strcmp(choice, "tam") == 0)
 		return true;
-	if (strcmp(choice, "tam") == 0) {
+	if (strcmp(choice, "wlr") == 0) {
+		/* Still accepted until the 0.7.12 retirement. */
 		if (out_use_tam)
-			*out_use_tam = true;
+			*out_use_tam = false;
 		return true;
 	}
 	tam_log_error("unknown TAM_PANE_XCURSOR='%s' (expected 'wlr|tam')",
