@@ -2,6 +2,7 @@
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
 #include "tam-pane/spawn.h"
@@ -188,15 +189,22 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	if (!sc)
 		return NULL;
 
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	struct wlr_scene_output_state_options opts = {.swapchain = sc};
 	struct wlr_buffer *buf = NULL;
-	if (wlr_scene_output_build_state(m->scene_output, &state, &opts) &&
-		state.buffer) {
-		buf = wlr_buffer_lock(state.buffer);
+	if (s->scene_tam) {
+		/* Tam path: paint into the offscreen swapchain without rotating
+		 * the on-screen damage ring (intentional divergence from
+		 * wlr_scene_output_build_state's custom-swapchain side effect). */
+		buf = tp_scene_render_to_swapchain(m, sc);
+	} else {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		struct wlr_scene_output_state_options opts = {.swapchain = sc};
+		if (wlr_scene_output_build_state(m->scene_output, &state, &opts) &&
+			state.buffer) {
+			buf = wlr_buffer_lock(state.buffer);
+		}
+		wlr_output_state_finish(&state);
 	}
-	wlr_output_state_finish(&state);
 	wlr_swapchain_destroy(sc);
 	return buf;
 }

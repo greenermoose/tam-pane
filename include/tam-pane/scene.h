@@ -6,16 +6,20 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <wayland-server-protocol.h>
 
 struct tp_monitor;
 struct wlr_buffer;
 struct wlr_box;
 struct wlr_scene_output_state_options;
+struct wlr_swapchain;
 
-/* P6 0.7.20: own scene present behind TAM_PANE_SCENE=wlr|tam (default tam).
+/* P6 0.7.22: own scene present behind TAM_PANE_SCENE=wlr|tam (default tam).
  * The tam path owns a damage ring and paints the existing wlr_scene tree
- * through wlr_renderer; node construction stays on wlroots. Explicit
- * TAM_PANE_SCENE=wlr stays accepted until the later retirement. */
+ * through wlr_renderer; node construction stays on wlroots. Covers
+ * night-light output-state gamma, freeze snapshots, and non-normal
+ * output transforms. Explicit TAM_PANE_SCENE=wlr stays accepted until
+ * the later retirement. */
 
 #define TP_DAMAGE_RING_SLOTS 8
 
@@ -76,10 +80,24 @@ void tp_scene_list_init(struct tp_scene_list *list);
 void tp_scene_list_finish(struct tp_scene_list *list);
 void tp_scene_list_reset(struct tp_scene_list *list);
 /* Append clipped draw items for enabled synth nodes intersecting the
- * output box. Order is bottom-to-top (paint reverse). Grows capacity. */
+ * output box. Order is bottom-to-top (paint forward). Grows capacity. */
 bool tp_scene_list_build(struct tp_scene_list *list,
 	const struct tp_scene_synth *nodes, size_t nnodes,
 	const struct wlr_box *output_box);
+
+/* Logical→buffer helpers matching wlroots 0.20 scene math. */
+int tp_scene_scale_length(int length, int offset, float scale);
+void tp_scene_scale_box(struct wlr_box *box, float scale);
+void tp_scene_trans_size(int buf_width, int buf_height,
+	enum wl_output_transform transform, int *trans_width, int *trans_height);
+void tp_scene_logical_viewport(struct wlr_box *out, int so_x, int so_y,
+	int buf_width, int buf_height, float scale,
+	enum wl_output_transform transform);
+void tp_scene_output_local_to_buffer(struct wlr_box *box, float scale,
+	enum wl_output_transform transform, int trans_width, int trans_height);
+void tp_scene_layout_to_buffer_box(struct wlr_box *box, int so_x, int so_y,
+	float scale, enum wl_output_transform transform, int trans_width,
+	int trans_height);
 
 /* Validate TAM_PANE_SCENE (unset/""/"tam" -> tam; "wlr" -> wlr). */
 bool tp_scene_env_valid(bool *out_use_tam);
@@ -89,8 +107,16 @@ bool tp_scene_env_use_tam(void);
 
 /* Present one output with the tam path. Returns true when the frame was
  * handled (committed or intentionally skipped). Returns false to ask the
- * caller to fall back to wlr_scene_output_commit. */
+ * caller to fall back to wlr_scene_output_commit (unused timer /
+ * opts->color_transform only). Applies night-light via
+ * wlr_output_state_set_color_transform, not opts->color_transform. */
 bool tp_scene_commit_output(struct tp_monitor *m,
 	const struct wlr_scene_output_state_options *opts);
+
+/* Paint the monitor's scene into a custom swapchain buffer (freeze
+ * snapshot). Does not rotate the on-screen damage ring. Includes
+ * software cursors. Returns a locked buffer or NULL. */
+struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
+	struct wlr_swapchain *swapchain);
 
 #endif

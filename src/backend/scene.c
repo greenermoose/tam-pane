@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.20: scene present behind TAM_PANE_SCENE (default tam). */
+/* P6 0.7.22: scene present with gamma, freeze snapshot, and transforms. */
 #include "tam-pane/scene.h"
+#include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include <math.h>
@@ -8,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <wlr/render/color.h>
 #include <wlr/render/pass.h>
 #include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
@@ -36,28 +38,15 @@ struct tp_scene_output_state {
 	struct wl_listener destroy;
 };
 
+struct tp_scene_paint_ctx {
+	float scale;
+	enum wl_output_transform transform;
+	int so_x, so_y;
+	int trans_width, trans_height;
+};
+
 static struct wl_list scene_states = {&scene_states, &scene_states};
 static bool states_inited;
-
-bool tp_scene_env_valid(bool *out_use_tam) {
-	const char *choice = getenv("TAM_PANE_SCENE");
-	bool use_tam = !choice || !*choice || strcmp(choice, "tam") == 0;
-	if (out_use_tam)
-		*out_use_tam = use_tam;
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0 ||
-		strcmp(choice, "tam") == 0)
-		return true;
-	tam_log_error("unknown TAM_PANE_SCENE='%s' (expected 'wlr' or 'tam')",
-		choice);
-	return false;
-}
-
-bool tp_scene_env_use_tam(void) {
-	bool use_tam = false;
-	if (!tp_scene_env_valid(&use_tam))
-		return false;
-	return use_tam;
-}
 
 static void free_output_state(struct tp_scene_output_state *st) {
 	wl_list_remove(&st->link);
@@ -182,17 +171,10 @@ static struct wlr_texture *texture_for_buffer(struct wlr_renderer *renderer,
 	return tex;
 }
 
-static void logical_to_buffer_box(struct wlr_box *box, float scale,
-	int so_x, int so_y) {
-	box->x = (int)round((box->x - so_x) * scale);
-	box->y = (int)round((box->y - so_y) * scale);
-	box->width = (int)round(box->width * scale);
-	box->height = (int)round(box->height * scale);
-}
-
 static void paint_entries(struct tp_scene_output_state *st,
 	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
-	struct wlr_output *output, float scale, const pixman_region32_t *damage) {
+	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
+	const pixman_region32_t *damage, bool track_own_damage) {
 	struct wlr_scene_output *so = st->scene_output;
 	/* collect_nodes appends bottom-to-top (wlroots rendering order). Paint
 	 * forward so overlay layer popups (dock applets) stay on top. Painting
@@ -208,7 +190,9 @@ static void paint_entries(struct tp_scene_output_state *st,
 				.width = rect->width,
 				.height = rect->height,
 			};
-			logical_to_buffer_box(&dst, scale, so->x, so->y);
+			tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y,
+				ctx->scale, ctx->transform, ctx->trans_width,
+				ctx->trans_height);
 			wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
 				.box = dst,
 				.color = {
@@ -234,22 +218,28 @@ static void paint_entries(struct tp_scene_output_state *st,
 		bool owned = false;
 		struct wlr_texture *tex = texture_for_buffer(renderer, sb, &owned);
 		if (!tex) {
-			struct wlr_box dmg_box = {
-				.x = (int)round((e->lx - so->x) * scale),
-				.y = (int)round((e->ly - so->y) * scale),
-				.width = (int)round(w * scale),
-				.height = (int)round(h * scale),
-			};
-			tp_damage_ring_add_box(&st->damage, &dmg_box);
+			if (track_own_damage) {
+				struct wlr_box dmg_box = {
+					.x = e->lx,
+					.y = e->ly,
+					.width = w,
+					.height = h,
+				};
+				tp_scene_layout_to_buffer_box(&dmg_box, ctx->so_x, ctx->so_y,
+					ctx->scale, ctx->transform, ctx->trans_width,
+					ctx->trans_height);
+				tp_damage_ring_add_box(&st->damage, &dmg_box);
+			}
 			continue;
 		}
 
 		struct wlr_box dst = {.x = e->lx, .y = e->ly, .width = w, .height = h};
-		logical_to_buffer_box(&dst, scale, so->x, so->y);
+		tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y, ctx->scale,
+			ctx->transform, ctx->trans_width, ctx->trans_height);
 		float alpha = sb->opacity;
 		enum wl_output_transform transform =
 			wlr_output_transform_invert(sb->transform);
-		transform = wlr_output_transform_compose(transform, output->transform);
+		transform = wlr_output_transform_compose(transform, ctx->transform);
 		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
 			.texture = tex,
 			.src_box = sb->src_box,
@@ -269,24 +259,111 @@ static void paint_entries(struct tp_scene_output_state *st,
 	}
 }
 
+static void fill_paint_ctx(struct tp_scene_paint_ctx *ctx,
+	struct wlr_scene_output *so, struct wlr_output *output, int buf_w,
+	int buf_h) {
+	ctx->scale = output->scale > 0.0f ? output->scale : 1.0f;
+	ctx->transform = output->transform;
+	ctx->so_x = so->x;
+	ctx->so_y = so->y;
+	tp_scene_trans_size(buf_w, buf_h, ctx->transform, &ctx->trans_width,
+		&ctx->trans_height);
+}
+
+/* Paint scene into buf. rotate_damage: advance own + wlr rings (on-screen).
+ * Snapshot path passes false and paints the whole buffer. */
+static bool paint_to_buffer(struct tp_monitor *m,
+	struct tp_scene_output_state *st, struct wlr_buffer *buf,
+	bool rotate_damage, bool software_cursors, pixman_region32_t *out_damage) {
+	struct wlr_output *output = m->output;
+	struct tp_scene_paint_ctx ctx;
+	fill_paint_ctx(&ctx, m->scene_output, output, buf->width, buf->height);
+
+	struct wlr_box out_box;
+	tp_scene_logical_viewport(&out_box, ctx.so_x, ctx.so_y, buf->width,
+		buf->height, ctx.scale, ctx.transform);
+
+	st->entry_len = 0;
+	collect_nodes(st, &m->server->scene->tree.node, 0, 0, &out_box);
+
+	pixman_region32_t buffer_damage;
+	pixman_region32_init(&buffer_damage);
+	if (rotate_damage) {
+		tp_damage_ring_set_size(&st->damage, buf->width, buf->height);
+		tp_damage_ring_add(&st->damage, &m->scene_output->damage_ring.current);
+		tp_damage_ring_rotate(&st->damage, buf, &buffer_damage);
+		pixman_region32_t wlr_damage;
+		pixman_region32_init(&wlr_damage);
+		wlr_damage_ring_rotate_buffer(&m->scene_output->damage_ring, buf,
+			&wlr_damage);
+		pixman_region32_union(&buffer_damage, &buffer_damage, &wlr_damage);
+		pixman_region32_fini(&wlr_damage);
+		pixman_region32_intersect_rect(&buffer_damage, &buffer_damage, 0, 0,
+			(unsigned)buf->width, (unsigned)buf->height);
+	} else {
+		/* Freeze snapshot: whole buffer, do not advance on-screen rings. */
+		pixman_region32_union_rect(&buffer_damage, &buffer_damage, 0, 0,
+			(unsigned)buf->width, (unsigned)buf->height);
+	}
+
+	struct wlr_buffer_pass_options pass_opts = {0};
+	struct wlr_render_pass *pass =
+		wlr_renderer_begin_buffer_pass(m->server->renderer, buf, &pass_opts);
+	if (!pass) {
+		if (rotate_damage) {
+			tp_damage_ring_add_whole(&st->damage);
+			wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+		}
+		pixman_region32_fini(&buffer_damage);
+		return false;
+	}
+
+	wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+		.box = {.width = buf->width, .height = buf->height},
+		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
+		.clip = &buffer_damage,
+	});
+	paint_entries(st, pass, m->server->renderer, output, &ctx, &buffer_damage,
+		rotate_damage);
+	if (software_cursors)
+		wlr_output_add_software_cursors_to_render_pass(output, pass,
+			&buffer_damage);
+
+	if (!wlr_render_pass_submit(pass)) {
+		if (rotate_damage) {
+			tp_damage_ring_add_whole(&st->damage);
+			wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+		}
+		pixman_region32_fini(&buffer_damage);
+		return false;
+	}
+
+	if (out_damage)
+		pixman_region32_copy(out_damage, &buffer_damage);
+	pixman_region32_fini(&buffer_damage);
+	return true;
+}
+
 bool tp_scene_commit_output(struct tp_monitor *m,
 	const struct wlr_scene_output_state_options *opts) {
 	if (!m || !m->output || !m->scene_output || !m->server ||
 		!m->server->renderer)
 		return false;
 
+	/* Refuse unused scene opts: timer profiling and render-pass
+	 * opts->color_transform (not night-light output-state gamma). */
 	if (opts && (opts->timer || opts->color_transform || opts->swapchain))
 		return false;
 
 	struct wlr_output *output = m->output;
-	if (output->transform != WL_OUTPUT_TRANSFORM_NORMAL)
-		return false;
-
 	struct tp_scene_output_state *st = state_for(m->scene_output);
 	if (!st)
 		return false;
 
-	if (!output->needs_frame &&
+	struct tp_server *s = m->server;
+	bool applying_gamma = s && m->gamma_serial != s->gamma_serial;
+
+	if (!applying_gamma && !output->needs_frame &&
 		!pixman_region32_not_empty(&m->scene_output->damage_ring.current) &&
 		!pixman_region32_not_empty(&st->damage.current))
 		return true;
@@ -305,70 +382,40 @@ bool tp_scene_commit_output(struct tp_monitor *m,
 		return false;
 	}
 
-	float scale = output->scale > 0.0f ? output->scale : 1.0f;
-	tp_damage_ring_set_size(&st->damage, buf->width, buf->height);
-	tp_damage_ring_add(&st->damage, &m->scene_output->damage_ring.current);
-
-	int logical_w = (int)round(buf->width / scale);
-	int logical_h = (int)round(buf->height / scale);
-	struct wlr_box out_box = {
-		.x = m->scene_output->x,
-		.y = m->scene_output->y,
-		.width = logical_w,
-		.height = logical_h,
-	};
-
-	st->entry_len = 0;
-	collect_nodes(st, &m->server->scene->tree.node, 0, 0, &out_box);
-
 	pixman_region32_t buffer_damage;
 	pixman_region32_init(&buffer_damage);
-	tp_damage_ring_rotate(&st->damage, buf, &buffer_damage);
-	/* Also advance wlroots' ring so its current does not grow forever. */
-	pixman_region32_t wlr_damage;
-	pixman_region32_init(&wlr_damage);
-	wlr_damage_ring_rotate_buffer(&m->scene_output->damage_ring, buf,
-		&wlr_damage);
-	pixman_region32_union(&buffer_damage, &buffer_damage, &wlr_damage);
-	pixman_region32_fini(&wlr_damage);
-	pixman_region32_intersect_rect(&buffer_damage, &buffer_damage, 0, 0,
-		(unsigned)buf->width, (unsigned)buf->height);
-
-	struct wlr_buffer_pass_options pass_opts = {0};
-	struct wlr_render_pass *pass =
-		wlr_renderer_begin_buffer_pass(m->server->renderer, buf, &pass_opts);
-	if (!pass) {
-		tp_damage_ring_add_whole(&st->damage);
-		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
-		pixman_region32_fini(&buffer_damage);
+	if (!paint_to_buffer(m, st, buf, true, true, &buffer_damage)) {
 		wlr_buffer_unlock(buf);
 		wlr_output_state_finish(&state);
+		pixman_region32_fini(&buffer_damage);
 		return false;
 	}
 
-	wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
-		.box = {.width = buf->width, .height = buf->height},
-		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
-		.clip = &buffer_damage,
-	});
-	paint_entries(st, pass, m->server->renderer, output, scale,
-		&buffer_damage);
-	wlr_output_add_software_cursors_to_render_pass(output, pass,
-		&buffer_damage);
-
-	if (!wlr_render_pass_submit(pass)) {
-		tp_damage_ring_add_whole(&st->damage);
-		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
-		pixman_region32_fini(&buffer_damage);
-		wlr_buffer_unlock(buf);
-		wlr_output_state_finish(&state);
-		return false;
+	struct wlr_color_transform *gamma_tr = NULL;
+	if (applying_gamma) {
+		gamma_tr = tp_gamma_transform_for_output(s, output);
+		wlr_output_state_set_color_transform(&state, gamma_tr);
 	}
 
 	wlr_output_state_set_buffer(&state, buf);
 	if (pixman_region32_not_empty(&buffer_damage))
 		wlr_output_state_set_damage(&state, &buffer_damage);
 	bool ok = wlr_output_commit_state(output, &state);
+	if (!ok && applying_gamma) {
+		state.committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+		state.color_transform = NULL;
+		ok = wlr_output_commit_state(output, &state);
+		if (!s->gamma_fallback_warned) {
+			tam_log_warn("gamma: output %s rejected color transform; "
+				"committed without night-light LUT",
+				output->name ? output->name : "(unnamed)");
+			s->gamma_fallback_warned = true;
+		}
+	}
+	if (applying_gamma)
+		m->gamma_serial = s->gamma_serial;
+	if (gamma_tr)
+		wlr_color_transform_unref(gamma_tr);
 	if (!ok) {
 		tp_damage_ring_add_whole(&st->damage);
 		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
@@ -378,4 +425,27 @@ bool tp_scene_commit_output(struct tp_monitor *m,
 	wlr_buffer_unlock(buf);
 	wlr_output_state_finish(&state);
 	return ok;
+}
+
+struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
+	struct wlr_swapchain *swapchain) {
+	if (!m || !m->output || !m->scene_output || !m->server ||
+		!m->server->renderer || !swapchain)
+		return NULL;
+
+	struct tp_scene_output_state *st = state_for(m->scene_output);
+	if (!st)
+		return NULL;
+
+	struct wlr_buffer *buf = wlr_swapchain_acquire(swapchain);
+	if (!buf)
+		return NULL;
+
+	if (!paint_to_buffer(m, st, buf, false, true, NULL)) {
+		wlr_buffer_unlock(buf);
+		return NULL;
+	}
+
+	/* Caller owns the lock; acquire already locked once. */
+	return buf;
 }

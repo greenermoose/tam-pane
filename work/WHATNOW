@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W96 (B18 scene paint order)
+Updated: 2026-12-08, with W97 (P6 0.7.22 scene fallbacks)
 
 
 STATE
+
+  0.7.22 on dev (W97, P6 scene gamma/capture/transform): tam present
+  path applies night-light via `wlr_output_state_set_color_transform`
+  (not `opts->color_transform`); freeze uses
+  `tp_scene_render_to_swapchain` without rotating the on-screen damage
+  ring; logical→buffer helpers match wlroots so non-normal transforms
+  no longer fall back. `test_scene_transform` added. `TAM_PANE_SCENE=wlr`
+  still accepted. Next: retire plain `wlr_scene_output_commit`.
 
   0.7.21 on dev (W96, B18 verified): `paint_entries` paints the
   collected scene list forward (bottom-to-top). 0.7.19/0.7.20 painted
@@ -20,8 +28,7 @@ STATE
   `2beb1ea8421f21dbca7c48140ae87e01593f50e61dfb6b0cc0ffe31a8354d256`:
   `scene: tam (render list)`, startup `total=621.6ms`) and unset/`""`
   now mean `tam`. `TAM_PANE_SCENE=wlr` stays accepted until the later
-  retirement. Next: cover gamma/capture/fallbacks and retire plain
-  `wlr_scene_output_commit`.
+  retirement.
 
   0.7.19 on dev (W94, P6 0.7.x experimental scene present):
   `TAM_PANE_SCENE=wlr|tam` (default `wlr`). The `tam` path owns a
@@ -503,10 +510,10 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x scene slices:
-     cover gamma/capture/fallbacks and retire plain
-     wlr_scene_output_commit; then headless/nested test backends.
-     pixman waits for 0.8.x. Extension protocol XML stubs for
-     libtam-wire.a follow as needed for the 0.8.x cutover.
+     retire plain wlr_scene_output_commit / reject TAM_PANE_SCENE=wlr;
+     then headless/nested test backends. pixman waits for 0.8.x.
+     Extension protocol XML stubs for libtam-wire.a follow as needed
+     for the 0.8.x cutover.
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

@@ -1,0 +1,41 @@
+W97 P6 0.7.22 SCENE GAMMA/CAPTURE/TRANSFORM FALLBACKS
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer (Grok Build)
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.22: scene gamma/capture/transform fallbacks —
+  Implement the plan as specified."
+
+DONE
+
+  - Night-light: tp_scene_commit_output applies
+    wlr_output_state_set_color_transform when gamma_serial is dirty
+    (same output/CRTC path as visuals). monitor.c on_frame always
+    scene_commit; no more wlr_scene_output_build_state for gamma.
+    opts->color_transform remains refused (unused render-pass seam).
+  - Transforms: scene_transform.c helpers match wlroots 0.20
+    logical→buffer math (scale_length, invert-transform, viewport
+    via wlr_output_transform_coords). Removed NORMAL-only early
+    return. test_scene_transform covers NORMAL/90/180/fractional.
+  - Capture: when scene_tam, snapshot_monitor uses
+    tp_scene_render_to_swapchain (software cursors; whole-buffer
+    paint; does not rotate on-screen damage ring — intentional
+    divergence from wlroots custom-swapchain side effect).
+  - Shared paint_to_buffer for commit and freeze. scene_env.c split
+    so test_scene_env stays light.
+  - VERSION 0.7.22; P6, ROADMAP, dependencies, WHATNOW updated.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: retire plain wlr_scene_output_commit / reject
+    TAM_PANE_SCENE=wlr after this path has soaked. Headless/nested
+    backends and pixman wait for later 0.7.x / 0.8.x.
