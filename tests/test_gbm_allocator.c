@@ -24,6 +24,10 @@ struct fake_bo {
 	int fd[WLR_DMABUF_MAX_PLANES];
 	int legacy_fd;
 	bool destroyed;
+	uint8_t *map_mem;
+	bool mapped;
+	bool fail_map;
+	int unmap_calls;
 };
 
 struct fake_gbm {
@@ -160,6 +164,8 @@ static void mock_bo_destroy(void *ctx, struct gbm_bo *gbm_bo) {
 	if (f->device_alive)
 		f->bo_destroy_before_dev_destroy++;
 	bo->destroyed = true;
+	free(bo->map_mem);
+	bo->map_mem = NULL;
 }
 
 static int mock_bo_get_plane_count(void *ctx, struct gbm_bo *gbm_bo) {
@@ -211,6 +217,39 @@ static int mock_bo_get_fd(void *ctx, struct gbm_bo *gbm_bo) {
 	return fd;
 }
 
+static void *mock_bo_map(void *ctx, struct gbm_bo *gbm_bo, uint32_t x,
+	uint32_t y, uint32_t width, uint32_t height, uint32_t flags,
+	uint32_t *stride, void **map_data) {
+	(void)ctx;
+	(void)x;
+	(void)y;
+	(void)flags;
+	struct fake_bo *bo = (struct fake_bo *)gbm_bo;
+	if (bo->fail_map || bo->mapped)
+		return NULL;
+	if (width == 0 || height == 0 || width > 256 || height > 256)
+		return NULL;
+	if (!bo->map_mem) {
+		bo->map_mem = calloc((size_t)width * height, 4);
+		if (!bo->map_mem)
+			return NULL;
+	}
+	bo->mapped = true;
+	if (stride)
+		*stride = width * 4u;
+	if (map_data)
+		*map_data = bo->map_mem;
+	return bo->map_mem;
+}
+
+static void mock_bo_unmap(void *ctx, struct gbm_bo *gbm_bo, void *map_data) {
+	(void)ctx;
+	struct fake_bo *bo = (struct fake_bo *)gbm_bo;
+	(void)map_data;
+	bo->mapped = false;
+	bo->unmap_calls++;
+}
+
 static const struct tp_gbm_ops mock_ops = {
 	.dup_fd = mock_dup_fd,
 	.close_fd = mock_close_fd,
@@ -225,6 +264,8 @@ static const struct tp_gbm_ops mock_ops = {
 	.bo_get_offset = mock_bo_get_offset,
 	.bo_get_fd_for_plane = mock_bo_get_fd_for_plane,
 	.bo_get_fd = mock_bo_get_fd,
+	.bo_map = mock_bo_map,
+	.bo_unmap = mock_bo_unmap,
 };
 
 static void init_fake(struct fake_gbm *f) {
@@ -469,11 +510,77 @@ static void test_refcounted_lifetime_outlives_allocator(void) {
 	CHECK(f.open_fd_count == 0);
 }
 
+static void test_data_ptr_map(void) {
+	struct fake_gbm f;
+	init_fake(&f);
+	f.plane_count = 1;
+
+	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+		7, GBM_BO_USE_RENDERING, &mock_ops, &f);
+	CHECK(alloc != NULL);
+
+	struct wlr_drm_format fmt = {.format = DRM_FORMAT_ARGB8888};
+	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 16, 16, &fmt);
+	CHECK(b != NULL);
+
+	/* Write then read back across an unmap/remap pair. */
+	void *data = NULL;
+	uint32_t data_format = 0;
+	size_t data_stride = 0;
+	CHECK(wlr_buffer_begin_data_ptr_access(b,
+		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+		&data_stride));
+	CHECK(data != NULL);
+	CHECK(data_format == DRM_FORMAT_ARGB8888);
+	CHECK(data_stride == 16u * 4u);
+	memset(data, 0x5a, 16u * 16u * 4u);
+	wlr_buffer_end_data_ptr_access(b);
+
+	CHECK(wlr_buffer_begin_data_ptr_access(b,
+		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &data_format,
+		&data_stride));
+	CHECK(data != NULL);
+	CHECK(((uint8_t *)data)[0] == 0x5a);
+	CHECK(((uint8_t *)data)[16u * 16u * 4u - 1] == 0x5a);
+	wlr_buffer_end_data_ptr_access(b);
+
+	/* Flagless access is refused. (Pairing misuse — nested begin or
+	 * stray end — aborts in wlroots' own wrapper, so only the impl
+	 * guards it; see buffer_begin_data_ptr_access.) */
+	CHECK(!wlr_buffer_begin_data_ptr_access(b, 0, &data, &data_format,
+		&data_stride));
+
+	/* Driver map failure propagates and leaves no mapping behind. */
+	wlr_buffer_drop(b);
+	b = wlr_allocator_create_buffer(alloc, 16, 16, &fmt);
+	CHECK(b != NULL);
+	f.bos[f.bo_count - 1].fail_map = true;
+	CHECK(!wlr_buffer_begin_data_ptr_access(b,
+		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+		&data_stride));
+	wlr_buffer_drop(b);
+
+	/* Multi-plane buffers stay GPU-only. */
+	f.plane_count = 2;
+	f.allow_legacy_fd = false;
+	struct wlr_buffer *mp = wlr_allocator_create_buffer(alloc, 16, 16,
+		&fmt);
+	CHECK(mp != NULL);
+	CHECK(!wlr_buffer_begin_data_ptr_access(mp,
+		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+		&data_stride));
+	wlr_buffer_drop(mp);
+
+	wlr_allocator_destroy(alloc);
+	CHECK(f.open_fd_count == 0);
+}
+
 int main(void) {
 	test_env_validation();
 	test_explicit_modifiers_and_multiplane();
 	test_modifier_fallbacks();
 	test_fd_export_fallback_and_error_cleanup();
 	test_refcounted_lifetime_outlives_allocator();
+	test_data_ptr_map();
 	CHECK_DONE("test_gbm_allocator");
 }

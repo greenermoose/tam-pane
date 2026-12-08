@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/drm_format_set.h>
@@ -90,6 +91,18 @@ static int prod_bo_get_fd(void *ctx, struct gbm_bo *bo) {
 	return gbm_bo_get_fd(bo);
 }
 
+static void *prod_bo_map(void *ctx, struct gbm_bo *bo, uint32_t x,
+	uint32_t y, uint32_t width, uint32_t height, uint32_t flags,
+	uint32_t *stride, void **map_data) {
+	(void)ctx;
+	return gbm_bo_map(bo, x, y, width, height, flags, stride, map_data);
+}
+
+static void prod_bo_unmap(void *ctx, struct gbm_bo *bo, void *map_data) {
+	(void)ctx;
+	gbm_bo_unmap(bo, map_data);
+}
+
 static const struct tp_gbm_ops tp_gbm_prod_ops = {
 	.dup_fd = prod_dup_fd,
 	.close_fd = prod_close_fd,
@@ -104,6 +117,8 @@ static const struct tp_gbm_ops tp_gbm_prod_ops = {
 	.bo_get_offset = prod_bo_get_offset,
 	.bo_get_fd_for_plane = prod_bo_get_fd_for_plane,
 	.bo_get_fd = prod_bo_get_fd,
+	.bo_map = prod_bo_map,
+	.bo_unmap = prod_bo_unmap,
 };
 
 /* ---- Refcounted GBM device holder ---- */
@@ -139,9 +154,14 @@ struct tp_gbm_buffer {
 	struct tp_gbm_dev *dev;
 	struct gbm_bo *bo;
 	struct wlr_dmabuf_attributes attribs;
+	/* Outstanding CPU mapping (at most one; wlroots pairs begin/end). */
+	void *map_ptr;
+	void *map_data;
+	uint32_t map_stride;
 };
 
 static const struct wlr_buffer_impl tp_gbm_buffer_impl;
+static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf);
 
 static struct tp_gbm_buffer *buffer_from_wlr(struct wlr_buffer *wlr_buf) {
 	if (!wlr_buf || wlr_buf->impl != &tp_gbm_buffer_impl)
@@ -154,6 +174,7 @@ static void buffer_destroy(struct wlr_buffer *wlr_buf) {
 	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf)
 		return;
+	buffer_end_data_ptr_access(wlr_buf);
 	wlr_buffer_finish(&buf->base);
 	for (int i = 0; i < buf->attribs.n_planes && i < WLR_DMABUF_MAX_PLANES; ++i) {
 		if (buf->attribs.fd[i] >= 0) {
@@ -177,9 +198,64 @@ static bool buffer_get_dmabuf(struct wlr_buffer *wlr_buf,
 	return true;
 }
 
+static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
+	uint32_t flags, void **data, uint32_t *format, size_t *stride) {
+	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
+	if (!buf || !data || !format || !stride)
+		return false;
+	if (buf->map_ptr)
+		return false; /* no nested mappings */
+	if (!(flags & (WLR_BUFFER_DATA_PTR_ACCESS_READ |
+			WLR_BUFFER_DATA_PTR_ACCESS_WRITE)))
+		return false;
+	if (!buf->bo || !buf->dev || !buf->dev->ops.bo_map)
+		return false;
+	/* The CPU view is the single plane; multi-plane buffers stay
+	 * GPU-only. */
+	if (buf->attribs.n_planes != 1)
+		return false;
+	uint32_t transfer = 0;
+	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_READ)
+		transfer |= GBM_BO_TRANSFER_READ;
+	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE)
+		transfer |= GBM_BO_TRANSFER_WRITE;
+	uint32_t map_stride = 0;
+	void *map_data = NULL;
+	void *ptr = buf->dev->ops.bo_map(buf->dev->ops_ctx, buf->bo, 0, 0,
+		(uint32_t)wlr_buf->width, (uint32_t)wlr_buf->height,
+		transfer, &map_stride, &map_data);
+	if (!ptr || !map_data || map_stride == 0) {
+		if (ptr && map_data && buf->dev->ops.bo_unmap)
+			buf->dev->ops.bo_unmap(buf->dev->ops_ctx, buf->bo,
+				map_data);
+		return false;
+	}
+	buf->map_ptr = ptr;
+	buf->map_data = map_data;
+	buf->map_stride = map_stride;
+	*data = ptr;
+	*format = buf->attribs.format;
+	*stride = map_stride;
+	return true;
+}
+
+static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf) {
+	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
+	if (!buf || !buf->map_ptr)
+		return;
+	if (buf->bo && buf->dev && buf->dev->ops.bo_unmap)
+		buf->dev->ops.bo_unmap(buf->dev->ops_ctx, buf->bo,
+			buf->map_data);
+	buf->map_ptr = NULL;
+	buf->map_data = NULL;
+	buf->map_stride = 0;
+}
+
 static const struct wlr_buffer_impl tp_gbm_buffer_impl = {
 	.destroy = buffer_destroy,
 	.get_dmabuf = buffer_get_dmabuf,
+	.begin_data_ptr_access = buffer_begin_data_ptr_access,
+	.end_data_ptr_access = buffer_end_data_ptr_access,
 };
 
 /* ---- wlr_allocator backed by Mesa libgbm ---- */
@@ -357,7 +433,7 @@ struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
 		!ops->device_create || !ops->device_destroy || !ops->bo_create ||
 		!ops->bo_destroy || !ops->bo_get_plane_count || !ops->bo_get_modifier ||
 		!ops->bo_get_stride_for_plane || !ops->bo_get_offset ||
-		!ops->bo_get_fd_for_plane)
+		!ops->bo_get_fd_for_plane || !ops->bo_map || !ops->bo_unmap)
 		return NULL;
 
 	int dup_fd = ops->dup_fd(ops_ctx, drm_fd);

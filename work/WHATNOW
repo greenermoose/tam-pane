@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W82 (0.7.9)
+Updated: 2026-12-08, with W83 (0.7.10)
 
 
 STATE
@@ -13,16 +13,26 @@ STATE
   (`src/backend/xcursor.c`) behind `TAM_PANE_XCURSOR=wlr|tam`
   (default `wlr`): pure `tp_xcursor_parse`, theme lookup with
   `tp_xcursor_ops` seam, `set_cursor_named()` dispatch in
-  `src/input/pointer.c`, `tests/test_xcursor.c` (55 checks,
+  `src/input/pointer.c`, `tests/test_xcursor.c` (65 checks,
   ASan/UBSan clean, `--dump` fixture), `smoke-headless.sh`
   check #12, zero new `NEEDED` libs. Full `make test` passed
   outside the sandbox (13/13 smoke, `tam xcursor: loaded
-  'default'` in the log). Trial fix the same evening: follow
-  `index.theme` `Inherits=` (stock `default` inherits Adwaita;
-  verified `default`/`grabbing` resolve 24x24 on `bosgame`).
-  Next: re-trial of `TAM_PANE_XCURSOR=tam` on `bosgame`
-  (0.7.10, default flip), then `wlr_xcursor_manager`
-  retirement (0.7.11).
+  'default'` in the log). Trial fixes the same evening: follow
+  `index.theme` `Inherits=`, and split load vs upload diagnostics.
+
+  0.7.10 on dev (W83, trial root-cause fix): the re-trial still
+  showed no cursor with `cannot map cursor buffer (format 0x0)` —
+  our GBM buffers had no CPU mapping at all, so pixel uploads
+  failed on DRM (headless SHM had masked it). Implemented
+  `begin/end_data_ptr_access` via `gbm_bo_map`/`gbm_bo_unmap`
+  (single-plane, transfer flags, nested refused, unmap on
+  destroy), `bo_map`/`bo_unmap` in the `tp_gbm_ops` seam,
+  `test_gbm_allocator` 80 -> 96 checks, ASan/UBSan clean, full
+  `make test` green outside the sandbox. Bumped to `0.7.10`
+  per the every-change-bumps-VERSION rule; `0.7.11` is now the
+  hardware acceptance + default flip, `0.7.12` the
+  `wlr_xcursor_manager` retirement. Next: re-trial of
+  `TAM_PANE_XCURSOR=tam` on `bosgame` (same `/tmp/xcur-on.sh`).
 
   0.7.8 on dev (W81, P6 0.7.x Slice 3 complete): retired
   TAM_PANE_RENDERER=wlr after the 0.7.7 live hardware acceptance of

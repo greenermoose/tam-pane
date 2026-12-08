@@ -31,6 +31,10 @@ struct tp_gbm_ops {
 	uint32_t (*bo_get_offset)(void *ctx, struct gbm_bo *bo, int plane);
 	int (*bo_get_fd_for_plane)(void *ctx, struct gbm_bo *bo, int plane);
 	int (*bo_get_fd)(void *ctx, struct gbm_bo *bo);
+	void *(*bo_map)(void *ctx, struct gbm_bo *bo, uint32_t x,
+		uint32_t y, uint32_t width, uint32_t height, uint32_t flags,
+		uint32_t *stride, void **map_data);
+	void (*bo_unmap)(void *ctx, struct gbm_bo *bo, void *map_data);
 };
 
 /* Validate TAM_PANE_ALLOCATOR (unset/""/"tam" -> true; "wlr" retired in 0.7.5).

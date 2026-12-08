@@ -1,0 +1,45 @@
+W83-gbm-data-ptr (2026-12-08, tam-pane 0.7.10)
+
+P6 0.7.10: CPU mapping (`begin/end_data_ptr_access`) on the direct Mesa
+`libgbm` allocator's buffers, via `gbm_bo_map`/`gbm_bo_unmap`. Without
+it the 0.7.9 Xcursor upload failed on DRM hardware (`cannot map cursor
+buffer (format 0x0)` in the journal; pixel writes need a mapped CPU
+view), while the headless smoke test kept passing on SHM buffers and
+masked the gap.
+
+What changed
+- `include/tam-pane/allocator.h`: `bo_map`/`bo_unmap` join the
+  injectable `tp_gbm_ops` seam (now required in
+  `tp_gbm_allocator_create_with_ops`).
+- `src/backend/gbm_allocator.c`: `struct tp_gbm_buffer` carries one
+  outstanding mapping; `buffer_begin_data_ptr_access` maps the single
+  plane whole-buffer with matching transfer flags, refuses flagless,
+  nested, multi-plane, and failed maps (unmapping partial state), and
+  `buffer_end_data_ptr_access` unmaps (also on destroy, so a dropped
+  mapped buffer cannot leak the mapping).
+- `tests/test_gbm_allocator.c`: mock `bo_map`/`bo_unmap` (per-bo pixel
+  store, `fail_map` switch) and `test_data_ptr_map` (write/read
+  roundtrip, flagless and driver-failure refusal, multi-plane
+  GPU-only): 80 -> 96 checks.
+- VERSION `0.7.10`; renumbered the tail of P6 `0.7.x`: `0.7.11` is now
+  hardware acceptance of `TAM_PANE_XCURSOR=tam` plus the default flip,
+  `0.7.12` the `wlr_xcursor_manager` retirement. Updated
+  `plans/P6-own-the-stack.md`, `ROADMAP.md`, `arch/dependencies.md`
+  (unchanged: no new libraries), and `work/WHATNOW`.
+
+Verification
+- `test_gbm_allocator` 96 checks, 0 failed, including under
+  ASan+UBSan (LSan disabled: it cannot run in this sandbox).
+- Full `make clean && make test` passed outside the sandbox (socket
+  tests cannot bind inside it): all unit tests, symbol checks,
+  `smoke-headless.sh` 13/13 including `xcursor-tam`, and the
+  `test_visuals_gles2` headless run.
+- Note: wlroots' own `wlr_buffer_begin/end_data_ptr_access` wrappers
+  assert correct pairing, so misuse (nested begin, stray end) aborts
+  there and is only guarded, not unit-tested, at our impl level.
+
+Next
+- `0.7.11`: re-trial of `TAM_PANE_XCURSOR=tam` on `bosgame` (same
+  `/tmp/xcur-on.sh`, rebuilt binary) and default flip to `tam`.
+- `0.7.12`: retire `wlr_xcursor_manager` (reject
+  `TAM_PANE_XCURSOR=wlr`, assert zero `wlr_xcursor_*` symbols).
