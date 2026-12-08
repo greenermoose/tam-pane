@@ -1,0 +1,25 @@
+W90 LIBTAM-WIRE XML SCANNER (docs; VERSION stays 0.7.15)
+
+Date: 2026-12-08
+AI harness: Cursor 3.33.23
+AI model: Composer (Grok Build)
+Commits: (in this commit; docs only in tam-pane)
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane's plan P6."
+  Implementation landed in libtam 0.28.0 (see libtam/work/W48-wire-protocol-scanner).
+
+DONE
+
+  - Recorded libtam 0.28.0 XML protocol scanner completion in
+    plans/P6-own-the-stack.md, ROADMAP.md, work/WHATNOW, and
+    arch/dependencies.md. tam-pane VERSION unchanged at 0.7.15.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next P6 slice: remaining scene graph in tam-pane.

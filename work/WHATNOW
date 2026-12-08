@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W89 (libtam-wire.a core in libtam 0.27.0)
+Updated: 2026-12-08, with W90 (libtam-wire XML scanner in libtam 0.28.0)
 
 
 STATE
+
+  W90 (docs only; VERSION stays 0.7.15): P6 XML protocol scanner landed
+  in `libtam 0.28.0` (`tools/gen-wire-protocol`, checked-in
+  `tam_wire_protocol_gen.c` / `tam_wire_protocol.h` for all 23 core
+  `wayland.xml` interfaces, `test_wire_protocol` 231 checks +
+  `--check` drift gate). No `tam-pane` runtime change. Next P6 slice:
+  remaining scene graph (surface/damage over explicit GLES2;
+  `wlr_cursor`; pixman waits for `0.8.x`).
 
   W89 (docs only; VERSION stays 0.7.15): landed the P6 Wayland wire core
   as experimental libc-only `libtam-wire.a` in `libtam 0.27.0`
@@ -15,8 +23,7 @@ STATE
   checks + `test_wire_interop` 25 checks against real libwayland 1.26).
   Closed the P6 open point: `libtam` owns `libtam-wire.a` (`tam-atom`
   migrates later). Noted that `pixman` stays linked until `0.8.x`
-  because wlroots public headers embed `pixman_region32_t`. Next P6
-  slice: XML protocol scanner in `libtam`.
+  because wlroots public headers embed `pixman_region32_t`.
 
   0.7.14 on dev (W87, B16 fix): an output froze for good after a
   commit that needed no kernel call (same mode, scale only): the tam
@@ -453,10 +460,11 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x slices:
-     XML protocol scanner in libtam (generating tam_wire_interface stubs
-     for libtam-wire.a, whose core landed in libtam 0.27.0), and the
-     remaining scene graph (surface/damage over explicit GLES2; pixman
-     removal waits for 0.8.x).
+     remaining scene graph (surface/damage over explicit GLES2;
+     `wlr_cursor`; headless/nested test backends; pixman removal waits
+     for 0.8.x). Extension protocol XML stubs for libtam-wire.a follow
+     as needed for the 0.8.x cutover (`libtam` 0.28.0 already ships the
+     scanner + core wayland.xml tables).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

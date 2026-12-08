@@ -1,6 +1,6 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.15` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `libtam-wire.a` core landed in `libtam 0.27.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.15` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `libtam-wire.a` core in `libtam 0.27.0` and XML protocol scanner in `libtam 0.28.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
 and retired wlroots' DRM backend in `0.5.4`).
 
@@ -157,8 +157,15 @@ input or wire modules:
       verified under ASan/UBSan (`test_wire` 656 checks including zero
       steady-state heap allocations, `test_wire_cap` 658 checks,
       `test_wire_interop` 25 checks against real libwayland 1.26). No
-      `tam-pane` code change yet (`VERSION` stays `0.7.15`). Next: XML
-      protocol scanner generating `tam_wire_interface` tables.
+      `tam-pane` code change yet (`VERSION` stays `0.7.15`).
+    - `libtam 0.28.0` (Done, 2026-12-08): XML protocol scanner
+      (`tools/gen-wire-protocol`) generating checked-in
+      `tam_wire_interface` tables from pinned `protocols/wayland.xml`
+      (23 core interfaces, including regenerated wl_display /
+      wl_callback / wl_registry); `test_wire_protocol` 231 checks and
+      `make check-wire-protocol` drift gate. No `tam-pane` code change
+      (`VERSION` stays `0.7.15`). Next: remaining scene graph; extension
+      protocol XML stubs as needed for `0.8.x`.
     - Note on `pixman`: `pixman` cannot be unlinked until `0.8.x`
       because `wlroots`'s public headers and types embed
       `pixman_region32_t`.

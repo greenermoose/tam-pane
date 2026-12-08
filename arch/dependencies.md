@@ -71,8 +71,11 @@ any dependency change.
 ## Build-time only
 
 - **make, a C17 compiler, pkg-config.** Plain Make; no other build system.
-- **wayland-scanner** (from wayland) generates protocol headers.
-  - **Planned exit:** P6, 0.7.x, when our own scanner generates them.
+- **wayland-scanner** (from wayland) generates protocol headers for the
+  still-linked `libwayland-server` / `wlroots` path.
+  - **Planned exit:** P6 `0.8.x`, when `tam-pane` cuts protocols over to
+    `libtam-wire.a` stubs from `libtam`'s `tools/gen-wire-protocol`
+    (scanner + core `wayland.xml` tables landed in `libtam 0.28.0`).
 - **wayland-protocols** supplies the XML files.
   - **Planned exit:** none needed. Any file we need can be carried in
     `protocols/`, as layer-shell already is.
