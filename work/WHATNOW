@@ -634,11 +634,10 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     GLES2 visuals dual-path so `test_visuals_gles2` drops
-     `TAM_PANE_NODES=wlr`; then retire `TAM_PANE_NODES=wlr`
-     (reject, remove dual-path `wlr_scene` construction, `nm -u`
-     gate). pixman waits for 0.8.x. Extension protocol XML stubs
-     for libtam-wire.a follow as needed for the 0.8.x cutover.
+     retire `TAM_PANE_NODES=wlr` (0.7.44: reject, remove dual-path
+     `wlr_scene` construction, `nm -u` gate). pixman waits for 0.8.x.
+     Extension protocol XML stubs for libtam-wire.a follow as needed
+     for the 0.8.x cutover.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
