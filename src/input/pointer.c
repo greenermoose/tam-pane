@@ -285,7 +285,8 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 		tp_cursor_map_input_to_output(s->cursor, device, m->output);
 		/* Nested backends divide host-surface coordinates by the buffer size.
 		 * With a host viewport, normalize by its logical destination. */
-		if (m->host_viewport && m->host_scale > 0 &&
+		if (tp_nested_output_has_host_viewport(m->output) &&
+				m->host_scale > 0 &&
 				m->host_w > 0 && m->host_h > 0) {
 			x = x * m->output->width / m->host_w;
 			y = y * m->output->height / m->host_h;

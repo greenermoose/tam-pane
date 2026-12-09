@@ -14,12 +14,6 @@ struct tp_server;
 struct tp_client;
 struct tp_monitor_workspaces;
 struct wlr_output;
-struct wp_viewporter;
-struct wp_viewport;
-struct wp_fractional_scale_manager_v1;
-struct wp_fractional_scale_v1;
-struct wl_registry;
-struct wl_callback;
 
 struct tp_monitor {
 	struct wl_list link; /* tp_server.monitors */
@@ -43,13 +37,9 @@ struct tp_monitor {
 	double frame_commit_ms;
 	double commit_fail_logged_ms;
 	unsigned int commit_fail_count;
-	/* Nested Wayland output: native fractional scale on the host surface. */
-	struct wl_registry *host_reg;
-	struct wl_callback *host_sync;
-	struct wp_viewporter *host_viewporter;
-	struct wp_viewport *host_viewport;
-	struct wp_fractional_scale_manager_v1 *host_fsm;
-	struct wp_fractional_scale_v1 *host_fscale;
+	/* Nested Wayland output: native fractional scale on the host
+	 * surface. The wire objects live in the nested backend
+	 * (0.7.55); the monitor keeps only the negotiated values. */
 	float host_scale;
 	int32_t host_w, host_h;
 	struct tp_monitor_workspaces *workspaces;

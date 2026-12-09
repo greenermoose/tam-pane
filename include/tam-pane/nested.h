@@ -3,14 +3,18 @@
 #define TAM_PANE_NESTED_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
 
 /* P6 0.7.29: own nested Wayland test backend (sole path; TAM_PANE_NESTED=wlr
- * retired). SHM-only; matches the wlroots 0.20 Wayland-backend contract
- * enough for nested pointer/fractional-scale. */
+ * retired). Since 0.7.55 it speaks to the parent compositor over
+ * libtam-wire.a client mode (no libwayland-client); the host
+ * fractional-scale/viewporter negotiation lives inside the backend
+ * and is exposed through the host-scale accessors below. See
+ * arch/nested.md. */
 
 /* Validate TAM_PANE_NESTED. unset/""/"tam" -> tam; "wlr" rejected. */
 bool tp_nested_env_valid(bool *out_use_tam);
@@ -29,9 +33,26 @@ bool tp_output_is_nested(const struct wlr_output *output);
 bool tp_input_device_is_tam_nested(const struct wlr_input_device *device);
 bool tp_input_device_is_nested(const struct wlr_input_device *device);
 
-struct wl_display *tp_nested_backend_get_remote_display(
-	struct wlr_backend *backend);
-struct wl_surface *tp_nested_output_get_surface(struct wlr_output *output);
+/* Host fractional scale for a tam nested output (0 when the parent
+ * advertises none or the output is not nested). */
+float tp_nested_output_host_scale(struct wlr_output *output);
+
+/* True when a host wp_viewport exists for a tam nested output. */
+bool tp_nested_output_has_host_viewport(struct wlr_output *output);
+
+/* Called with each new preferred scale from the parent. The callback
+ * is cleared when the output is destroyed. */
+void tp_nested_output_set_host_scale_cb(struct wlr_output *output,
+	void (*cb)(void *data, struct wlr_output *output, float scale),
+	void *data);
+
+/* Start host viewporter/fractional-scale negotiation for an output
+ * (idempotent; completes whenever the parent globals are present). */
+void tp_nested_setup_host_scale(struct wlr_output *output);
+
+/* Set the host viewport destination; false when no viewport exists. */
+bool tp_nested_output_set_viewport_destination(struct wlr_output *output,
+	int32_t width, int32_t height);
 
 /* Add an output on a started tam nested backend. */
 struct wlr_output *tp_nested_add_output(struct wlr_backend *backend);

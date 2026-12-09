@@ -4,7 +4,6 @@
 #include "tam-pane/nested.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
-#include "fractional-scale-v1-client-protocol.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/focus.h"
@@ -22,7 +21,6 @@
 #include "tam-pane/visuals_math.h"
 #include "tam-pane/workspace.h"
 #include "tam-pane/presentation.h"
-#include "viewporter-client-protocol.h"
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -30,7 +28,6 @@
 #include <string.h>
 #include <tam.h>
 #include <time.h>
-#include <wayland-client-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
@@ -150,8 +147,8 @@ static void on_output_commit(struct wl_listener *l, void *data) {
 
 static void apply_nested_scale(struct tp_monitor *m, int32_t logical_w,
 							   int32_t logical_h, int32_t refresh) {
-	if (!m->host_viewport || m->host_scale <= 0.0f || logical_w <= 0 ||
-		logical_h <= 0)
+	if (!tp_nested_output_has_host_viewport(m->output) ||
+		m->host_scale <= 0.0f || logical_w <= 0 || logical_h <= 0)
 		return;
 	m->host_w = logical_w;
 	m->host_h = logical_h;
@@ -162,7 +159,8 @@ static void apply_nested_scale(struct tp_monitor *m, int32_t logical_w,
 	if (ph < 1)
 		ph = 1;
 
-	wp_viewport_set_destination(m->host_viewport, logical_w, logical_h);
+	tp_nested_output_set_viewport_destination(m->output, logical_w,
+		logical_h);
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_custom_mode(&state, pw, ph, refresh);
@@ -171,11 +169,10 @@ static void apply_nested_scale(struct tp_monitor *m, int32_t logical_w,
 	wlr_output_state_finish(&state);
 }
 
-static void on_preferred_scale(void *data,
-							   struct wp_fractional_scale_v1 *fscale,
-							   uint32_t scale120) {
+static void on_preferred_scale(void *data, struct wlr_output *output,
+	float scale) {
+	(void)output;
 	struct tp_monitor *m = data;
-	float scale = (float)scale120 / 120.0f;
 	if (!(scale >= 0.5f && scale <= 8.0f))
 		return;
 	m->host_scale = scale;
@@ -190,111 +187,30 @@ static void on_preferred_scale(void *data,
 	apply_nested_scale(m, lw, lh, 0);
 }
 
-static const struct wp_fractional_scale_v1_listener host_fscale_listener = {
-	.preferred_scale = on_preferred_scale,
-};
-
-static void on_host_global(void *data, struct wl_registry *reg, uint32_t name,
-						   const char *iface, uint32_t version) {
-	struct tp_monitor *m = data;
-	if (!strcmp(iface, wp_viewporter_interface.name) && !m->host_viewporter) {
-		m->host_viewporter =
-			wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
-	} else if (!strcmp(iface, wp_fractional_scale_manager_v1_interface.name) &&
-			   !m->host_fsm) {
-		m->host_fsm = wl_registry_bind(
-			reg, name, &wp_fractional_scale_manager_v1_interface, 1);
-	}
-}
-
-static void on_host_global_remove(void *data, struct wl_registry *reg,
-								  uint32_t name) {}
-
-static const struct wl_registry_listener host_registry_listener = {
-	.global = on_host_global,
-	.global_remove = on_host_global_remove,
-};
-
-static void on_host_sync_done(void *data, struct wl_callback *cb,
-							  uint32_t serial) {
-	(void)serial;
-	struct tp_monitor *m = data;
-	wl_callback_destroy(cb);
-	if (m->host_sync == cb)
-		m->host_sync = NULL;
-	if (m->host_reg) {
-		wl_registry_destroy(m->host_reg);
-		m->host_reg = NULL;
-	}
-	if (!m->output || !tp_output_is_nested(m->output))
-		return;
-	struct wl_surface *surface = tp_nested_output_get_surface(m->output);
-	if (!surface)
-		return;
-	if (m->host_viewporter && m->host_fsm) {
-		m->host_viewport =
-			wp_viewporter_get_viewport(m->host_viewporter, surface);
-		m->host_fscale = wp_fractional_scale_manager_v1_get_fractional_scale(
-			m->host_fsm, surface);
-		if (m->host_fscale)
-			wp_fractional_scale_v1_add_listener(m->host_fscale,
-												&host_fscale_listener, m);
-	}
-}
-
-static const struct wl_callback_listener host_sync_listener = {
-	.done = on_host_sync_done,
-};
-
 static void setup_nested_scale(struct tp_monitor *m) {
 	if (!tp_output_is_nested(m->output) || !tp_backend_is_nested(m->output->backend))
 		return;
-	struct wl_display *remote =
-		tp_nested_backend_get_remote_display(m->output->backend);
-	struct wl_surface *surface = tp_nested_output_get_surface(m->output);
-	if (!remote || !surface)
-		return;
-
-	/* Discover host globals asynchronously on the remote display queue
-	 * already dispatched by the nested backend (no blocking roundtrip). */
-	m->host_reg = wl_display_get_registry(remote);
-	if (!m->host_reg)
-		return;
-	wl_registry_add_listener(m->host_reg, &host_registry_listener, m);
-	m->host_sync = wl_display_sync(remote);
-	if (!m->host_sync) {
-		wl_registry_destroy(m->host_reg);
-		m->host_reg = NULL;
-		return;
-	}
-	wl_callback_add_listener(m->host_sync, &host_sync_listener, m);
+	/* The nested backend owns the wire objects and the registry
+	 * discovery (0.7.55); the monitor only consumes the scale. A
+	 * scale learned before this callback existed is adopted on the
+	 * next nested dispatch. */
+	tp_nested_output_set_host_scale_cb(m->output, on_preferred_scale, m);
+	tp_nested_setup_host_scale(m->output);
 }
 
 static void finish_nested_scale(struct tp_monitor *m) {
-	if (m->host_sync)
-		wl_callback_destroy(m->host_sync);
-	if (m->host_reg)
-		wl_registry_destroy(m->host_reg);
-	if (m->host_fscale)
-		wp_fractional_scale_v1_destroy(m->host_fscale);
-	if (m->host_viewport)
-		wp_viewport_destroy(m->host_viewport);
-	if (m->host_fsm)
-		wp_fractional_scale_manager_v1_destroy(m->host_fsm);
-	if (m->host_viewporter)
-		wp_viewporter_destroy(m->host_viewporter);
-	m->host_sync = NULL;
-	m->host_reg = NULL;
-	m->host_fscale = NULL;
-	m->host_viewport = NULL;
-	m->host_fsm = NULL;
-	m->host_viewporter = NULL;
+	if (m->output)
+		tp_nested_output_set_host_scale_cb(m->output, NULL, NULL);
+	m->host_scale = 0.0f;
+	m->host_w = 0;
+	m->host_h = 0;
 }
 
 static void on_request_state(struct wl_listener *l, void *data) {
 	struct tp_monitor *m = wl_container_of(l, m, request_state);
 	const struct wlr_output_event_request_state *ev = data;
-	if (m->host_viewport && (ev->state->committed & WLR_OUTPUT_STATE_MODE) &&
+	if (tp_nested_output_has_host_viewport(m->output) &&
+		(ev->state->committed & WLR_OUTPUT_STATE_MODE) &&
 		ev->state->mode_type == WLR_OUTPUT_STATE_MODE_CUSTOM) {
 		m->host_w = ev->state->custom_mode.width;
 		m->host_h = ev->state->custom_mode.height;
