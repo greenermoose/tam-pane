@@ -43,7 +43,6 @@ struct wlr_output_power_manager_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_ext_output_image_capture_source_manager_v1;
-struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
 struct wlr_xdg_output_manager_v1;
 struct wlr_output_manager_v1;
 struct wlr_gamma_control_manager_v1;
@@ -195,9 +194,6 @@ struct tp_server {
 	struct wlr_screencopy_manager_v1 *screencopy_mgr;
 	struct wlr_ext_image_copy_capture_manager_v1 *image_copy_capture_mgr;
 	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture_source_mgr;
-	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1
-		*toplevel_capture_source_mgr;
-	struct wl_listener new_toplevel_capture_request;
 
 	struct wlr_xdg_output_manager_v1 *xdg_output_mgr;
 	struct wlr_output_manager_v1 *output_mgr;

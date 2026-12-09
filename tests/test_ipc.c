@@ -557,11 +557,60 @@ static void test_parse_dispatch(void) {
 								 sizeof(err)));
 }
 
+/* B34: a too-long optional argument is an error, not "absent". */
+static void test_overlong_optional_args(void) {
+	struct tp_action act;
+	char mon[128], err[128];
+	char longtok[300];
+	memset(longtok, 'a', sizeof(longtok) - 1);
+	longtok[sizeof(longtok) - 1] = '\0';
+	static const char *const verbs[] = {
+		"close", "center", "raise", "pin", "float", "tag view 1",
+		"keyboard next",
+	};
+	char line[512];
+	for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+		snprintf(line, sizeof(line), "%s %s", verbs[i], longtok);
+		err[0] = '\0';
+		CHECK(!tp_ipc_parse_dispatch(line, &act, mon, sizeof(mon), err,
+			sizeof(err)));
+		CHECK(err[0] != '\0');
+	}
+	uint32_t mask = 0;
+	snprintf(line, sizeof(line), "window.focus %s", longtok);
+	CHECK(!tp_ipc_parse_subscribe(line, &mask, err, sizeof(err)));
+	/* Absent optional arguments still parse. */
+	CHECK(tp_ipc_parse_dispatch("close", &act, mon, sizeof(mon), err,
+		sizeof(err)));
+	CHECK(tp_ipc_parse_dispatch("pin", &act, mon, sizeof(mon), err,
+		sizeof(err)));
+}
+
+/* B35: capped fields cut at a UTF-8 boundary and still escape. */
+static void test_escape_capped(void) {
+	tam_str_t s = tam_str_new("");
+	s = tp_ipc_escape_append_capped(s, "abc\tdef", 4);
+	CHECK(strcmp(s, "abc\\t") == 0);
+	tam_str_clear(s);
+	/* "a" then U+00E9 (2 bytes): a cap of 2 must not split the char. */
+	s = tp_ipc_escape_append_capped(s, "a\xc3\xa9z", 2);
+	CHECK(strcmp(s, "a") == 0);
+	tam_str_clear(s);
+	s = tp_ipc_escape_append_capped(s, "a\xc3\xa9z", 3);
+	CHECK(strcmp(s, "a\xc3\xa9") == 0);
+	tam_str_clear(s);
+	s = tp_ipc_escape_append_capped(s, "short", 512);
+	CHECK(strcmp(s, "short") == 0);
+	tam_str_free(s);
+}
+
 int main(void) {
 	test_socket_path();
 	test_escape_append();
 	test_format_event();
 	test_parse_subscribe();
 	test_parse_dispatch();
+	test_overlong_optional_args();
+	test_escape_capped();
 	CHECK_DONE("test_ipc");
 }

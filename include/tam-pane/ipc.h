@@ -42,6 +42,11 @@ bool tp_ipc_socket_path(char *out, size_t out_size, const char *runtime_dir,
  * updated tam_str_t (or NULL on OOM). */
 tam_str_t tp_ipc_escape_append(tam_str_t s, const char *val);
 
+/* As tp_ipc_escape_append, with at most max bytes of val, cut at a UTF-8
+ * character boundary. Replies use it for client-set strings (B35). */
+tam_str_t tp_ipc_escape_append_capped(tam_str_t s, const char *val,
+	size_t max);
+
 /* Append a formatted "event\t<kind>\t...\n" line for ev to s. Returns the
  * updated tam_str_t (or NULL on OOM). */
 tam_str_t tp_ipc_format_event(tam_str_t s, const struct tp_event *ev);

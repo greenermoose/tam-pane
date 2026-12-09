@@ -96,7 +96,6 @@ static void on_renderer_lost_idle(void *data) {
 		wlr_compositor_set_renderer(s->compositor, s->renderer);
 
 	tp_capture_unfreeze(s);
-	tp_capture_reset_sources(s);
 
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) {
@@ -625,7 +624,6 @@ void tp_server_finish(struct tp_server *s) {
 	tp_xdg_activation_finish(s);
 	tp_output_mgmt_finish(s);
 	tp_capture_unfreeze(s);
-	tp_capture_finish(s);
 	tp_gamma_finish(s);
 	tp_output_power_finish(s);
 	tp_idle_finish(s);

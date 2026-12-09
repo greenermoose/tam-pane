@@ -15,6 +15,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 
 #include <tam_parse.h>
@@ -63,9 +64,19 @@ bool tp_ipc_socket_path(char *out, size_t out_size, const char *runtime_dir,
 }
 
 tam_str_t tp_ipc_escape_append(tam_str_t s, const char *val) {
+	return tp_ipc_escape_append_capped(s, val, SIZE_MAX);
+}
+
+tam_str_t tp_ipc_escape_append_capped(tam_str_t s, const char *val,
+	size_t max) {
 	if (!s || !val)
 		return s;
-	for (const unsigned char *p = (const unsigned char *)val; *p; p++) {
+	size_t n = strnlen(val, max);
+	if (val[n] != '\0') /* cut: back up to a UTF-8 lead byte */
+		while (n > 0 && ((unsigned char)val[n] & 0xC0) == 0x80)
+			n--;
+	const unsigned char *end = (const unsigned char *)val + n;
+	for (const unsigned char *p = (const unsigned char *)val; p < end; p++) {
 		switch (*p) {
 		case '\\':
 			s = tam_str_cat_len(s, "\\\\", 2);
@@ -220,6 +231,21 @@ static bool has_extra_tokens(const char *cursor) {
 	return p && *p != '\0';
 }
 
+/* An optional argument: 1 when read, 0 when none is left, -1 when one is
+ * there but too long for buf. Too long is an error, never "absent" (B34):
+ * "dispatch close <long id>" must not close the focused window. */
+static int opt_token(const char **cursor, char *buf, size_t buf_size) {
+	if (next_token(cursor, buf, buf_size))
+		return 1;
+	return has_extra_tokens(*cursor) ? -1 : 0;
+}
+
+static bool arg_too_long(char *err, size_t err_size) {
+	if (err && err_size > 0)
+		snprintf(err, err_size, "argument too long");
+	return false;
+}
+
 bool tp_ipc_parse_subscribe(const char *args, uint32_t *out_mask, char *err,
 							size_t err_size) {
 	if (!out_mask)
@@ -252,6 +278,8 @@ bool tp_ipc_parse_subscribe(const char *args, uint32_t *out_mask, char *err,
 		}
 		mask |= (1u << kind);
 	}
+	if (has_extra_tokens(p))
+		return arg_too_long(err, err_size);
 	if (mask == 0)
 		mask = all_subscribable_mask();
 	*out_mask = mask;
@@ -378,7 +406,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 	if (strcmp(verb, "close") == 0 || strcmp(verb, "center") == 0 ||
 		strcmp(verb, "raise") == 0) {
 		char tok[32];
-		if (next_token(&p, tok, sizeof(tok))) {
+		int got_tok = opt_token(&p, tok, sizeof(tok));
+		if (got_tok < 0)
+			return arg_too_long(err, err_size);
+		if (got_tok) {
 			if (!parse_window_id(tok, &out->target_id) || has_extra_tokens(p)) {
 				if (err && err_size > 0)
 					snprintf(err, err_size, "%s expects an optional 0xID", verb);
@@ -398,7 +429,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		out->kind = strcmp(verb, "pin") == 0 ? TP_ACT_PIN : TP_ACT_FLOAT_SET;
 		out->dir = -1; /* toggle by default */
 		char tok[32];
-		if (next_token(&p, tok, sizeof(tok))) {
+		int got_tok = opt_token(&p, tok, sizeof(tok));
+		if (got_tok < 0)
+			return arg_too_long(err, err_size);
+		if (got_tok) {
 			if (strcmp(tok, "on") == 0) {
 				out->dir = 1;
 			} else if (strcmp(tok, "off") == 0) {
@@ -420,7 +454,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 				return false;
 			}
 			char id_tok[32];
-			if (next_token(&p, id_tok, sizeof(id_tok))) {
+			int got_id_tok = opt_token(&p, id_tok, sizeof(id_tok));
+			if (got_id_tok < 0)
+				return arg_too_long(err, err_size);
+			if (got_id_tok) {
 				if (!parse_window_id(id_tok, &out->target_id) ||
 					has_extra_tokens(p)) {
 					if (err && err_size > 0)
@@ -445,7 +482,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 						 "resize_exact expects <w> <h> [0xID]");
 			return false;
 		}
-		if (next_token(&p, id_tok, sizeof(id_tok))) {
+		int got_id_tok = opt_token(&p, id_tok, sizeof(id_tok));
+		if (got_id_tok < 0)
+			return arg_too_long(err, err_size);
+		if (got_id_tok) {
 			if (!parse_window_id(id_tok, &out->target_id) ||
 				has_extra_tokens(p)) {
 				if (err && err_size > 0)
@@ -471,7 +511,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 				snprintf(err, err_size, "move_exact expects <x> <y> [0xID]");
 			return false;
 		}
-		if (next_token(&p, id_tok, sizeof(id_tok))) {
+		int got_id_tok = opt_token(&p, id_tok, sizeof(id_tok));
+		if (got_id_tok < 0)
+			return arg_too_long(err, err_size);
+		if (got_id_tok) {
 			if (!parse_window_id(id_tok, &out->target_id) ||
 				has_extra_tokens(p)) {
 				if (err && err_size > 0)
@@ -542,7 +585,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		}
 		out->kind = TP_ACT_RESIZE;
 		out->dir = (int)dir;
-		if (next_token(&p, step_tok, sizeof(step_tok))) {
+		int got_step_tok = opt_token(&p, step_tok, sizeof(step_tok));
+		if (got_step_tok < 0)
+			return arg_too_long(err, err_size);
+		if (got_step_tok) {
 			long step = 0;
 			if (!parse_positive_int(step_tok, 1, 4096, &step) ||
 				has_extra_tokens(p)) {
@@ -598,7 +644,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		if (out->kind == TP_ACT_TAG_VIEW ||
 			out->kind == TP_ACT_TAG_TOGGLE_VIEW) {
 			char target[128];
-			if (next_token(&p, target, sizeof(target))) {
+			int got_target = opt_token(&p, target, sizeof(target));
+			if (got_target < 0)
+				return arg_too_long(err, err_size);
+			if (got_target) {
 				if (has_extra_tokens(p)) {
 					if (err && err_size > 0)
 						snprintf(err, err_size,
@@ -866,7 +915,10 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 				snprintf(err, err_size, "keyboard expects 'next' [name]");
 			return false;
 		}
-		if (next_token(&p, kbd, sizeof(kbd))) {
+		int got_kbd = opt_token(&p, kbd, sizeof(kbd));
+		if (got_kbd < 0)
+			return arg_too_long(err, err_size);
+		if (got_kbd) {
 			if (has_extra_tokens(p)) {
 				if (err && err_size > 0)
 					snprintf(err, err_size, "keyboard next takes at most one name");

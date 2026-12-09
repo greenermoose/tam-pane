@@ -25,6 +25,14 @@ static bool set_power(struct tp_server *s, struct wlr_output *output,
 					 output->name ? output->name : "(unnamed)");
 		return true;
 	}
+	/* B31: power is not layout. A monitor the user disabled stays off;
+	 * lighting it would show a black screen outside the layout. */
+	const struct tp_monitor *m = output->data;
+	if (enable && m && m->output == output && m->disabled) {
+		tam_log_info("output-power: ignoring ON for disabled output %s",
+					 output->name ? output->name : "(unnamed)");
+		return false;
+	}
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, enable);

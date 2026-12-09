@@ -4,9 +4,8 @@
  *   - zwlr_screencopy_manager_v1
  *   - ext_image_copy_capture_manager_v1
  *   - ext_output_image_capture_source_manager_v1
- *   - ext_foreign_toplevel_image_capture_source_manager_v1
  *
- * All four globals are hidden from ordinary clients and granted only to
+ * All three globals are hidden from ordinary clients and granted only to
  * connections registered via tp_security_add_capture_client() (such as
  * tools or portal backends launched with tp_capture_launch*).
  */
@@ -17,18 +16,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct tp_client;
 struct tp_server;
 
 bool tp_capture_init(struct tp_server *s);
-void tp_capture_finish(struct tp_server *s);
-
-/* Detach any cached toplevel capture source when a client unmaps/destroys. */
-void tp_capture_client_finish(struct tp_client *c);
-
-/* Detach all cached toplevel capture sources on renderer loss so subsequent
- * requests recreate them against the new renderer and allocator. */
-void tp_capture_reset_sources(struct tp_server *s);
 
 /* Freeze/unfreeze all enabled outputs onto TP_LAYER_FREEZE (below OVERLAY). */
 bool tp_capture_freeze(struct tp_server *s);

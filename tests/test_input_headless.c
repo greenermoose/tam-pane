@@ -172,6 +172,7 @@ struct test_client {
 	uint32_t screencopy_mgr_name;
 	uint32_t output_mgr_name;
 	uint32_t pointer_enter_serial;
+	uint32_t keyboard_enter_serial;
 	uint32_t pointer_button_serial;
 	unsigned int unclassified_globals;
 	bool has_viewporter, has_fractional_scale, has_presentation;
@@ -259,6 +260,7 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 		uint32_t serial, struct wl_surface *surface, struct wl_array *keys) {
 	struct test_client *client = data;
 	client->keyboard_focus = surface;
+	client->keyboard_enter_serial = serial;
 	client->slash_on_enter = false;
 	client->caps_on_enter = false;
 	uint32_t *key;
@@ -7020,7 +7022,8 @@ int main(int argc, char **argv) {
 			CHECK(cap.has_screencopy && cap.screencopy_mgr != NULL);
 			CHECK(cap.has_image_copy && cap.image_copy_mgr != NULL);
 			CHECK(cap.has_output_capture_src && cap.output_src_mgr != NULL);
-			CHECK(cap.has_toplevel_capture_src && cap.toplevel_src_mgr != NULL);
+			/* B36: not offered until window capture exists. */
+			CHECK(!cap.has_toplevel_capture_src);
 			CHECK(cap.screencopy_mgr_name != 0 && cap.output != NULL);
 
 			/* Unauthorized direct client attempting to bind screencopy gets EPROTO. */
@@ -7412,10 +7415,32 @@ int main(int argc, char **argv) {
 					   wl_proxy_get_id((struct wl_proxy *)client.windows[1].surface)
 						   ? client.windows[1].surface
 						   : client.windows[0].surface);
+			/* B33: a token with no input event behind it does not move
+			 * focus. */
+			struct xdg_activation_token_v1 *bare =
+				xdg_activation_v1_get_activation_token(client.xdg_activation);
+			struct test_act_token_state bst = {0};
+			xdg_activation_token_v1_add_listener(bare, &act_token_listener,
+				&bst);
+			xdg_activation_token_v1_commit(bare);
+			for (unsigned int i = 0; i < 20 && !bst.done; i++)
+				if (!pump(&client, &server)) goto fail;
+			CHECK(bst.done && bst.token[0] != '\0');
+			xdg_activation_v1_activate(client.xdg_activation, bst.token,
+									   target_surf);
+			for (unsigned int i = 0; i < 5; i++)
+				if (!pump(&client, &server)) goto fail;
+			CHECK(tp_focused(&server) == c0);
+			xdg_activation_token_v1_destroy(bare);
+
+			/* A token from an input serial on the seat does. */
 			struct xdg_activation_token_v1 *tok =
 				xdg_activation_v1_get_activation_token(client.xdg_activation);
 			struct test_act_token_state ast = {0};
 			xdg_activation_token_v1_add_listener(tok, &act_token_listener, &ast);
+			CHECK(client.keyboard_enter_serial != 0);
+			xdg_activation_token_v1_set_serial(tok, client.keyboard_enter_serial,
+				client.seat);
 			xdg_activation_token_v1_commit(tok);
 			for (unsigned int i = 0; i < 20 && !ast.done; i++)
 				if (!pump(&client, &server)) goto fail;

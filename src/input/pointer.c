@@ -20,6 +20,7 @@
 #include "tam-pane/spawn.h"
 #include <linux/input-event-codes.h>
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -637,15 +638,22 @@ static void on_axis(struct wl_listener *l, void *data) {
 				return;
 		}
 	}
-	double delta = ev->delta * (double)s->settings.scroll_factor;
-	int32_t discrete = ev->delta_discrete;
+	/* B32: delta_discrete is value120, which wheel clients (GTK 4, Qt 6,
+	 * Firefox) use instead of delta, so scale both. Natural scroll flips
+	 * the values, so the physical direction hint flips too. */
+	double factor = (double)s->settings.scroll_factor;
+	double delta = ev->delta * factor;
+	int32_t discrete = (int32_t)lround((double)ev->delta_discrete * factor);
+	enum wl_pointer_axis_relative_direction dir = ev->relative_direction;
 	if (s->settings.natural_scroll) {
 		delta = -delta;
 		discrete = -discrete;
+		dir = dir == WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL
+			? WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED
+			: WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL;
 	}
 	wlr_seat_pointer_notify_axis(s->seat, ev->time_msec, ev->orientation,
-								 delta, discrete, ev->source,
-								 ev->relative_direction);
+								 delta, discrete, ev->source, dir);
 }
 
 static void on_frame(struct wl_listener *l, void *data) {

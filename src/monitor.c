@@ -938,6 +938,11 @@ static struct tp_monitor *deactivate_disabled_monitor(struct tp_server *s,
 	displace_monitor_clients(s, m, heir, m->output->name, area, usable);
 	if (s->selmon == m)
 		s->selmon = heir;
+	tp_layers_arrange(m);
+	if (s->focused_layer && s->focused_layer->mon == m) {
+		s->focused_layer = NULL;
+		tp_focus_refresh(s);
+	}
 	return heir;
 }
 

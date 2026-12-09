@@ -38,6 +38,7 @@ static bool rect_eq(struct tp_rect a, struct tp_rect b) {
 
 struct tp_layer_popup {
 	struct wlr_xdg_popup *popup;
+	struct wlr_xdg_popup *parent_popup; /* NULL for a first-level popup */
 	struct tp_server *server;
 	struct tp_scene_node *tp_tree;
 	struct wl_event_source *reject_idle;
@@ -45,6 +46,7 @@ struct tp_layer_popup {
 	struct wlr_box constrain_box;
 	struct wl_listener commit;
 	struct wl_listener reposition;
+	struct wl_listener new_popup;
 	struct wl_listener destroy;
 };
 
@@ -97,10 +99,13 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	struct tp_layer_popup *p = wl_container_of(l, p, destroy);
 	struct tp_server *s = p->server;
 	if (s->layer_popup == p->popup) {
-		s->layer_popup = NULL;
+		/* A closing submenu hands the keyboard back to its parent menu. */
+		s->layer_popup = p->parent_popup;
 		if (!s->locked && !s->stopping) {
 			struct wlr_surface *restore = NULL;
-			if (s->focused_layer && s->focused_layer->mapped)
+			if (p->parent_popup)
+				restore = p->parent_popup->base->surface;
+			else if (s->focused_layer && s->focused_layer->mapped)
 				restore = s->focused_layer->layer_surface->surface;
 			else if (s->focused_client && s->focused_client->mapped &&
 					 tp_client_visible(s->focused_client))
@@ -118,6 +123,7 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&p->map.link);
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->reposition.link);
+	wl_list_remove(&p->new_popup.link);
 	wl_list_remove(&p->destroy.link);
 	if (p->tp_tree) {
 		tp_scene_node_destroy(p->tp_tree);
@@ -222,18 +228,30 @@ static int layer_tree_y(const struct tp_layer_surface *ls) {
 	return ly;
 }
 
-static void on_new_popup(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, new_popup);
-	struct wlr_xdg_popup *popup = data;
-	if (!ls->mon || !ls->tp_popup_tree)
-		return;
+static void layer_popup_create(struct tp_server *s,
+	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
+	struct wlr_box constrain_box, struct wlr_xdg_popup *parent_popup);
 
+/* B29: a popup of a layer popup (a submenu in a dock or tray menu) goes
+ * under its parent popup's tree, with the same constraint box, which
+ * wlroots reads in the root layer surface's coordinates. */
+static void popup_new_popup(struct wl_listener *l, void *data) {
+	struct tp_layer_popup *p = wl_container_of(l, p, new_popup);
+	layer_popup_create(p->server, data, p->tp_tree, p->constrain_box,
+		p->popup);
+}
+
+static void layer_popup_create(struct tp_server *s,
+	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
+	struct wlr_box constrain_box, struct wlr_xdg_popup *parent_popup) {
 	struct tp_layer_popup *p = calloc(1, sizeof(*p));
 	if (!p)
 		return;
 	p->popup = popup;
-	p->server = ls->server;
-	struct tp_scene_node *tree = tp_scene_tree_create(ls->tp_popup_tree);
+	p->parent_popup = parent_popup;
+	p->server = s;
+	p->constrain_box = constrain_box;
+	struct tp_scene_node *tree = tp_scene_tree_create(parent_tree);
 	struct tp_scene_node *surface = tree ? tp_scene_surface_create(tree) : NULL;
 	if (!surface || !tp_scene_surface_bind_xdg(surface, popup->base)) {
 		tp_scene_node_destroy(tree);
@@ -242,12 +260,6 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	}
 	p->tp_tree = tree;
 	popup->base->data = surface;
-	p->constrain_box = (struct wlr_box){
-		.x = ls->mon->area.x - layer_tree_x(ls),
-		.y = ls->mon->area.y - layer_tree_y(ls),
-		.width = ls->mon->area.w,
-		.height = ls->mon->area.h,
-	};
 
 	p->map.notify = popup_map;
 	wl_signal_add(&popup->base->surface->events.map, &p->map);
@@ -255,8 +267,23 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	wl_signal_add(&popup->base->surface->events.commit, &p->commit);
 	p->reposition.notify = popup_reposition;
 	wl_signal_add(&popup->events.reposition, &p->reposition);
+	p->new_popup.notify = popup_new_popup;
+	wl_signal_add(&popup->base->events.new_popup, &p->new_popup);
 	p->destroy.notify = popup_destroy;
 	wl_signal_add(&popup->events.destroy, &p->destroy);
+}
+
+static void on_new_popup(struct wl_listener *l, void *data) {
+	struct tp_layer_surface *ls = wl_container_of(l, ls, new_popup);
+	if (!ls->mon || !ls->tp_popup_tree)
+		return;
+	struct wlr_box box = {
+		.x = ls->mon->area.x - layer_tree_x(ls),
+		.y = ls->mon->area.y - layer_tree_y(ls),
+		.width = ls->mon->area.w,
+		.height = ls->mon->area.h,
+	};
+	layer_popup_create(ls->server, data, ls->tp_popup_tree, box, NULL);
 }
 
 /* ---- arrangement ---- */
@@ -291,7 +318,20 @@ void tp_layers_arrange(struct tp_monitor *m) {
 	struct wlr_box full = {m->area.x, m->area.y, m->area.w, m->area.h};
 	struct wlr_box usable = full;
 
+	/* B30: a disabled monitor has no area. Hide its layer surfaces
+	 * instead of placing them at (margin) with a 0-size configure. */
 	struct tp_layer_surface *ls;
+	wl_list_for_each(ls, &m->layers, link) {
+		tp_scene_node_set_enabled(ls->tp_tree, !m->disabled);
+		if (ls->tp_popup_tree)
+			tp_scene_node_set_enabled(ls->tp_popup_tree,
+				!m->disabled && ls->mapped);
+	}
+	if (m->disabled) {
+		m->usable = (struct tp_rect){0};
+		return;
+	}
+
 	wl_list_for_each(ls, &m->layers, link) {
 		uint32_t cur = ls->layer_surface->current.layer;
 		if (ls->layer != cur) {

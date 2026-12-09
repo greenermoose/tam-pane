@@ -21,7 +21,6 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_output.h>
@@ -29,40 +28,6 @@
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
-
-void tp_capture_client_finish(struct tp_client *c) {
-	if (!c)
-		return;
-	if (c->capture_source_destroy.notify) {
-		wl_list_remove(&c->capture_source_destroy.link);
-		c->capture_source_destroy.notify = NULL;
-	}
-	c->capture_source = NULL;
-}
-
-void tp_capture_reset_sources(struct tp_server *s) {
-	if (!s)
-		return;
-	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
-		tp_capture_client_finish(c);
-	}
-}
-
-static void on_new_toplevel_capture_request(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_toplevel_capture_request);
-	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request *req =
-		data;
-	if (!req || !req->toplevel_handle || s->locked || s->stopping)
-		return;
-
-	struct tp_client *c = req->toplevel_handle->data;
-	/* wlr_ext_image_capture_source_v1_create_with_scene_node retired with
-	 * wlr_scene in 0.7.44; refuse until a tam-node capture source exists. */
-	if (!c || !c->mapped || !c->tp_tree)
-		return;
-	(void)req;
-}
 
 bool tp_capture_init(struct tp_server *s) {
 	s->screencopy_mgr = wlr_screencopy_manager_v1_create(s->display);
@@ -82,27 +47,10 @@ bool tp_capture_init(struct tp_server *s) {
 		tam_log_error("cannot create ext_output_image_capture_source_manager_v1");
 		return false;
 	}
-	s->toplevel_capture_source_mgr =
-		wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(
-			s->display, 1);
-	if (!s->toplevel_capture_source_mgr) {
-		tam_log_error(
-			"cannot create ext_foreign_toplevel_image_capture_source_manager_v1");
-		return false;
-	}
-	s->new_toplevel_capture_request.notify = on_new_toplevel_capture_request;
-	wl_signal_add(&s->toplevel_capture_source_mgr->events.new_request,
-				  &s->new_toplevel_capture_request);
+	/* B36: ext_foreign_toplevel_image_capture_source_manager_v1 is not
+	 * offered until a window capture source exists (roadmap 0.8.11);
+	 * advertising it made window capture fail silently. */
 	return true;
-}
-
-void tp_capture_finish(struct tp_server *s) {
-	if (!s)
-		return;
-	if (s->new_toplevel_capture_request.notify) {
-		wl_list_remove(&s->new_toplevel_capture_request.link);
-		s->new_toplevel_capture_request.notify = NULL;
-	}
 }
 
 void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {

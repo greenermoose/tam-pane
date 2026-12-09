@@ -315,6 +315,11 @@ void tp_session_lock_arrange(struct tp_server *s) {
 	wl_list_for_each(ls, &s->lock_surfaces, link) {
 		if (!ls->mon || !ls->lock_surface)
 			continue;
+		/* A disabled monitor has no area: hide, do not move to (0,0). */
+		if (ls->tp_tree)
+			tp_scene_node_set_enabled(ls->tp_tree, !ls->mon->disabled);
+		if (ls->mon->disabled)
+			continue;
 		if (ls->tp_tree)
 			tp_scene_node_set_position(ls->tp_tree, ls->mon->area.x,
 				ls->mon->area.y, NULL, NULL);

@@ -17,6 +17,16 @@ static void on_request_activate(struct wl_listener *l, void *data) {
 	struct wlr_xdg_activation_v1_request_activate_event *ev = data;
 	if (!s || s->locked || s->stopping || !ev || !ev->surface)
 		return;
+	/* B33: wlroots checks the serial only when the token names a seat, so a
+	 * seatless token is always "valid". Only a token made from a real
+	 * input event on our seat may move focus; others could steal focus
+	 * while the user types elsewhere. */
+	if (!ev->token || ev->token->seat != s->seat) {
+		tam_log_info("xdg-activation: ignoring token without an input "
+					 "event (app %s)",
+					 ev->token && ev->token->app_id ? ev->token->app_id : "?");
+		return;
+	}
 
 	struct wlr_xdg_surface *xs =
 		wlr_xdg_surface_try_from_wlr_surface(ev->surface);

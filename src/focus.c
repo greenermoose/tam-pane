@@ -19,6 +19,8 @@ static struct tp_layer_surface *
 exclusive_on_monitor(struct tp_server *s, struct tp_monitor *m,
 					 enum zwlr_layer_shell_v1_layer l) {
 	struct tp_layer_surface *ls;
+	if (m->disabled)
+		return NULL; /* hidden with its monitor (B30) */
 	wl_list_for_each(ls, &m->layers, link) {
 		if (!ls->mapped || ls->layer != (uint32_t)l ||
 			ls->layer_surface->current.keyboard_interactive !=

@@ -357,11 +357,18 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 		return;
 	p->popup = popup;
 	struct tp_client *c = popup_client(popup);
-	if (!c || !c->tp_tree) {
-		free(p);
+	if (!c || !c->tp_popups) {
+		free(p); /* layer-shell chains are handled in src/layer.c */
 		return;
 	}
-	struct tp_scene_node *tree = tp_scene_tree_create(c->tp_tree);
+	/* A nested popup goes under its parent popup's tree, since its
+	 * geometry is relative to that popup (wlroots scene_xdg_surface). */
+	struct tp_scene_node *parent_tree =
+		parent->role == WLR_XDG_SURFACE_ROLE_POPUP
+			? tp_scene_node_parent(parent->data)
+			: c->tp_popups;
+	struct tp_scene_node *tree =
+		parent_tree ? tp_scene_tree_create(parent_tree) : NULL;
 	struct tp_scene_node *surface = tree ? tp_scene_surface_create(tree) : NULL;
 	if (!surface || !tp_scene_surface_bind_xdg(surface, popup->base)) {
 		tp_scene_node_destroy(tree);
@@ -670,7 +677,8 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 	if (!c->tp_tree)
 		return false;
 	c->tp_content = tp_scene_surface_create(c->tp_tree);
-	if (!c->tp_content) {
+	c->tp_popups = tp_scene_tree_create(c->tp_tree);
+	if (!c->tp_content || !c->tp_popups) {
 		tp_client_destroy_scene(c);
 		return false;
 	}
@@ -683,17 +691,17 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 	}
 	tp_scene_node_set_data(c->tp_tree, c);
 	tp_scene_node_set_data(c->tp_content, c);
+	tp_scene_node_set_data(c->tp_popups, c);
 	tp_scene_node_set_enabled(c->tp_tree, false);
 	return true;
 }
 
 void tp_client_destroy_scene(struct tp_client *c) {
-	tp_capture_client_finish(c);
 	if (c->tp_tree) {
 		tp_presentations_client_finish(c);
 		tp_scene_node_destroy(c->tp_tree);
 	}
-	c->tp_tree = c->tp_content = c->tp_fill = NULL;
+	c->tp_tree = c->tp_content = c->tp_popups = c->tp_fill = NULL;
 	for (size_t i = 0; i < 4; i++)
 		c->tp_border[i] = NULL;
 }
@@ -873,6 +881,9 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		tp_scene_node_set_position(c->tp_tree, box.x, box.y, NULL, NULL);
 		if (c->tp_content)
 			tp_scene_node_set_position(c->tp_content, border, border, NULL,
+				NULL);
+		if (c->tp_popups)
+			tp_scene_node_set_position(c->tp_popups, border, border, NULL,
 				NULL);
 		update_border(c, c->server->focused_client == c && !c->server->locked);
 	}

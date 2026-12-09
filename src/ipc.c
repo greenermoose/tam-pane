@@ -172,6 +172,20 @@ static bool ipc_send_err(struct tp_ipc_client *c, const char *msg) {
 	return ok;
 }
 
+/* Queue a built reply and free it. A reply that could never fit the
+ * output cap gets an ERR instead of dropping the client (B35); a client
+ * that stops reading still hits the cap on pending data and is dropped. */
+static bool queue_reply(struct tp_ipc_client *c, tam_str_t reply) {
+	bool ok = tam_str_len(reply) > TP_IPC_MAX_OUTBUF
+		? ipc_send_err(c, "reply too large")
+		: ipc_client_queue(c, reply, tam_str_len(reply));
+	tam_str_free(reply);
+	return ok;
+}
+
+/* Titles and app IDs are client-controlled and unbounded (B35). */
+#define TP_IPC_MAX_FIELD 512
+
 /* ---- Reply builders ---- */
 
 static tam_str_t append_window_line(tam_str_t out, const struct tp_server *s,
@@ -197,9 +211,9 @@ static tam_str_t append_window_line(tam_str_t out, const struct tp_server *s,
 		c->floating ? 1 : 0, c->fullscreen ? 1 : 0, c->pinned ? 1 : 0,
 		c->scratchpad ? 1 : 0, 0, c->geom.x,
 		c->geom.y, c->geom.w, c->geom.h);
-	out = tp_ipc_escape_append(out, app_id);
+	out = tp_ipc_escape_append_capped(out, app_id, TP_IPC_MAX_FIELD);
 	out = tam_str_cat(out, "\ttitle=");
-	out = tp_ipc_escape_append(out, title);
+	out = tp_ipc_escape_append_capped(out, title, TP_IPC_MAX_FIELD);
 	return tam_str_cat_len(out, "\n", 1);
 }
 
@@ -633,9 +647,7 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			tam_str_t reply = build_desktop(s);
 			if (!reply)
 				return ipc_send_err(c, "out of memory");
-			bool ok = ipc_client_queue(c, reply, tam_str_len(reply));
-			tam_str_free(reply);
-			return ok;
+			return queue_reply(c, reply);
 		}
 		if (s->locked)
 			return ipc_send_err(c, "session is locked");
@@ -699,9 +711,7 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			reply = build_visuals(s);
 		if (!reply)
 			return ipc_send_err(c, "out of memory");
-		bool ok = ipc_client_queue(c, reply, tam_str_len(reply));
-		tam_str_free(reply);
-		return ok;
+		return queue_reply(c, reply);
 	}
 
 	if (strcmp(line, "pixel") == 0) {
@@ -732,9 +742,7 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			(unsigned)rgb[0], (unsigned)rgb[1], (unsigned)rgb[2]);
 		if (!reply)
 			return ipc_send_err(c, "out of memory");
-		bool ok = ipc_client_queue(c, reply, tam_str_len(reply));
-		tam_str_free(reply);
-		return ok;
+		return queue_reply(c, reply);
 	}
 
 	if (strcmp(line, "lock") == 0) {

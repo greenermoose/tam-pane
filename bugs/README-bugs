@@ -174,3 +174,27 @@ IN THIS REPOSITORY
     B28-cursor-surfaces-get-no-frame-callbacks.md
                                       client cursor surfaces get no frame
                                       callbacks or enter/leave
+    B29-layer-submenus-never-appear.md
+                                      submenus of dock and tray menus
+                                      never appear
+    B30-disabled-monitor-layers-stay-visible.md
+                                      layer surfaces on a disabled
+                                      monitor stay visible and focused
+    B31-power-on-lights-disabled-monitor.md
+                                      a power-on request lights a
+                                      disabled monitor
+    B32-scroll-factor-ignored-by-wheel-clients.md
+                                      scroll_factor and natural_scroll
+                                      wrong for wheel clients
+    B33-seatless-activation-token-takes-focus.md
+                                      any client can take focus with a
+                                      seatless activation token
+    B34-overlong-ipc-argument-acts-on-focus.md
+                                      a too-long IPC argument acts on the
+                                      focused window
+    B35-large-ipc-reply-disconnects-client.md
+                                      a large IPC reply disconnects the
+                                      client
+    B36-window-capture-global-does-nothing.md
+                                      the window-capture global is offered
+                                      but does nothing

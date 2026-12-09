@@ -18,7 +18,6 @@ struct tp_monitor;
 struct tp_decoration;
 struct tp_foreign_toplevel;
 struct tp_scene_node;
-struct wlr_ext_image_capture_source_v1;
 struct wlr_surface;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
@@ -37,6 +36,9 @@ struct tp_client {
 	struct wlr_xdg_toplevel *toplevel;
 	struct tp_scene_node *tp_tree;
 	struct tp_scene_node *tp_content;
+	/* Parent of first-level xdg popups, kept at the content origin (the
+	 * window geometry), as wlroots puts popups under the xdg surface. */
+	struct tp_scene_node *tp_popups;
 	struct tp_scene_node *tp_border[4];
 	struct tp_scene_node *tp_fill; /* empty content backdrop while app pending */
 	struct tp_rect content_geom;
@@ -64,8 +66,6 @@ struct tp_client {
 	struct wl_listener set_app_id;
 	struct tp_foreign_toplevel *foreign;
 	struct tp_decoration *decoration;
-	struct wlr_ext_image_capture_source_v1 *capture_source;
-	struct wl_listener capture_source_destroy;
 };
 
 void tp_clients_init(struct tp_server *s);
