@@ -55,8 +55,7 @@ STATE
   0.7.33 SHA-256 2b829dd0…5f2d: nodes: tam, total=584.7ms; Meta+digit
   clears sets including MSI) and unset/"" now mean `tam`. Explicit
   `TAM_PANE_NODES=wlr` stays until retirement. Desktop-selector moved
-  to tam in 0.7.41; GLES2 visuals still force `wlr` until the visuals
-  dual-path.
+  to tam in 0.7.41; GLES2 visuals dual-path landed in 0.7.43.
 
   0.7.33 on dev (W108, P6 tam-node disable/stack damage): under
   `TAM_PANE_NODES=tam`, disable damages the old union while the
