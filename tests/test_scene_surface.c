@@ -184,6 +184,10 @@ int main(void) {
 	wl_surface_destroy(cs);
 	wl_buffer_destroy(b1);
 	wl_buffer_destroy(b2);
+	wl_subcompositor_destroy(csub);
+	wl_compositor_destroy(ccomp);
+	wl_shm_destroy(cshm);
+	wl_registry_destroy(reg);
 	pump();
 	tp_scene_node_destroy(root);
 	wl_display_disconnect(cdpy);

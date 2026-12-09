@@ -295,26 +295,30 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 	after_motion(s, ev->time_msec);
 }
 
-static struct tp_scene_node *move_outline(struct tp_server *s,
-										  struct tp_rect box) {
+/* A 2-pixel green outline of box on the overlay layer, over an optional
+ * fill: the tiled-move outline and the drop preview. */
+static struct tp_scene_node *outline_tree(struct tp_server *s,
+	struct tp_rect box, const float *fill) {
+	static const float edge_color[4] = {0.25f, 0.85f, 0.42f, 0.90f};
+	const int32_t b = 2;
 	struct tp_scene_node *tree = tp_scene_tree_anchor(s, TP_LAYER_OVERLAY,
 		TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return NULL;
-	const float color[4] = {0.25f, 0.85f, 0.42f, 0.9f};
-	int32_t b = 2;
-	if (box.w < b || box.h < b)
-		return tree;
-	struct tp_rect edges[] = {
-		{0, 0, box.w, b}, {0, box.h - b, box.w, b},
-		{0, 0, b, box.h}, {box.w - b, 0, b, box.h},
-	};
-	for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
-		struct tp_rect edge = edges[i];
-		struct tp_scene_node *rect =
-			tp_scene_rect_create(tree, edge.w, edge.h, color);
-		if (rect)
-			tp_scene_node_set_position(rect, edge.x, edge.y, NULL, NULL);
+	if (fill && box.w > 0 && box.h > 0)
+		tp_scene_rect_create(tree, box.w, box.h, fill);
+	if (box.w >= b && box.h >= b) {
+		const struct tp_rect edges[] = {
+			{0, 0, box.w, b}, {0, box.h - b, box.w, b},
+			{0, 0, b, box.h}, {box.w - b, 0, b, box.h},
+		};
+		for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+			struct tp_scene_node *rect = tp_scene_rect_create(tree,
+				edges[i].w, edges[i].h, edge_color);
+			if (rect)
+				tp_scene_node_set_position(rect, edges[i].x, edges[i].y,
+					NULL, NULL);
+		}
 	}
 	tp_scene_node_set_position(tree, box.x, box.y, NULL, NULL);
 	return tree;
@@ -338,35 +342,6 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 			return c;
 	}
 	return NULL;
-}
-
-static struct tp_scene_node *drop_preview_tree(struct tp_server *s,
-												struct tp_rect box) {
-	struct tp_scene_node *tree = tp_scene_tree_anchor(s, TP_LAYER_OVERLAY,
-		TP_SCENE_ANCHOR_AFTER);
-	if (!tree)
-		return NULL;
-	const float fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};
-	const float border[4] = {0.25f, 0.85f, 0.42f, 0.90f};
-	int32_t b = 2;
-	if (box.w <= 0 || box.h <= 0)
-		return tree;
-	tp_scene_rect_create(tree, box.w, box.h, fill);
-	if (box.w >= b && box.h >= b) {
-		struct tp_rect edges[] = {
-			{0, 0, box.w, b}, {0, box.h - b, box.w, b},
-			{0, 0, b, box.h}, {box.w - b, 0, b, box.h},
-		};
-		for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
-			struct tp_rect edge = edges[i];
-			struct tp_scene_node *rect =
-				tp_scene_rect_create(tree, edge.w, edge.h, border);
-			if (rect)
-				tp_scene_node_set_position(rect, edge.x, edge.y, NULL, NULL);
-		}
-	}
-	tp_scene_node_set_position(tree, box.x, box.y, NULL, NULL);
-	return tree;
 }
 
 static void clear_drop_preview(struct tp_pointer_grab *g) {
@@ -412,7 +387,8 @@ static void update_drop_preview(struct tp_server *s) {
 		preview.h == g->drop_preview_box.h)
 		return;
 	clear_drop_preview(g);
-	g->drop_preview = drop_preview_tree(s, preview);
+	static const float preview_fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};
+	g->drop_preview = outline_tree(s, preview, preview_fill);
 	if (g->drop_preview) {
 		if (g->move_outline)
 			tp_scene_node_place_below(g->drop_preview, g->move_outline);
@@ -467,7 +443,7 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.start_y = s->cursor->y,
 			.start_geom = c->floating ? c->float_geom : c->geom,
 			.tiled = !c->floating,
-			.move_outline = c->floating ? NULL : move_outline(s, c->geom),
+			.move_outline = c->floating ? NULL : outline_tree(s, c->geom, NULL),
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
 		return true;

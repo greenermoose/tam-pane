@@ -38,6 +38,16 @@ override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
 LUA_CFLAGS = -O2 -g -std=c99 -Wall -Wextra -fvisibility=hidden \
 	-DLUA_USE_POSIX -DLUAI_PATTERNCHECK=tp_lua_pattern_check \
 	-ffile-prefix-map=$(CURDIR)=. -MMD -MP
+# SANITIZE=1 builds everything with ASan and UBSan (UBSan fatal). The
+# build/.sanitize stamp rebuilds every object when the setting changes.
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+SAN_FLAGS = -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+	-fno-omit-frame-pointer
+override CFLAGS += $(SAN_FLAGS)
+override LDFLAGS += $(SAN_FLAGS)
+LUA_CFLAGS += $(SAN_FLAGS)
+endif
 PKG_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PKGS))
 PKG_LIBS := $(shell $(PKG_CONFIG) --libs $(PKGS))
 XKB_CFLAGS := $(shell $(PKG_CONFIG) --cflags xkbcommon)
@@ -603,9 +613,21 @@ DEMO_BINS = build/playpen/demo-locker
 check-nested-input:
 	$(LUAJIT) tests/test_nested_input.lua
 
-test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless \
+# Test groups; `make test` runs all four in this order and is the gate.
+#   test-unit        unit tests (no Wayland socket)
+#   test-retirement  no retired wlr_* or dynamic lua_* symbols in tam-pane
+#   test-headless    headless smoke run and GLES2 visuals pixel proofs
+#   test-input       headless input suites (desktop selector, scales)
+TEST_BINS = $(TESTS) build/tam-pane build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
+
+test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
+	test-headless .WAIT test-input
+
+test-unit: check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
+
+test-retirement: build/tam-pane
 	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \
 		echo "ERROR: build/tam-pane exports dynamic lua_* symbols"; exit 1; \
 	fi
@@ -636,16 +658,29 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@if nm -u build/tam-pane | grep -Eq ' wlr_xwayland_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_xwayland_* symbols"; exit 1; \
 	fi
+
+test-headless: build/tam-pane build/tests/test_visuals_gles2 \
+	build/tests/smoke-xdg-client $(DEMO_BINS)
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
+	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44).
+	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+
+test-input: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
-	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44).
-	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
-	@sh tests/run-input-headless.sh build/tests/test_input_headless
+
+build/.sanitize: FORCE
+	@mkdir -p build
+	@echo '$(SANITIZE)' | cmp -s - $@ || echo '$(SANITIZE)' > $@
+
+$(CORE_OBJS) $(WM_OBJS) $(LUA_HOST_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+	$(TEST_BINS) build/tam-pane-output: build/.sanitize
+
+FORCE:
 
 install: build/tam-pane build/tam-pane-output
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane
@@ -658,6 +693,7 @@ uninstall:
 clean:
 	rm -rf build
 
-.PHONY: all test install uninstall clean
+.PHONY: all test test-unit test-retirement test-headless test-input \
+	install uninstall clean FORCE
 
 -include $(shell find build -name '*.d' 2>/dev/null)
