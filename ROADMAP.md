@@ -3,8 +3,8 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.47` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.47`–`0.8.15` mapped to `wlroots` exit)
+- **Current version:** `0.7.48` (branch `dev`)
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.48`–`0.8.15` mapped to `wlroots` exit)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -180,7 +180,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.7.45** | Stop per-motion Xcursor reload: live named-image short-circuit (invalidate on `wl_pointer.set_cursor`), named buffer cache, demote `tam xcursor: loaded` spam; `test_xcursor` cache coverage | Done (2026-12-09) |
 | **0.7.46** | Fix software mouse cursor damage/frame scheduling (`output->events.damage`/`needs_frame`/`commit` in `scene.c`), stop per-motion `wlr_output_cursor_set_buffer` texture thrash and hotspot double-scaling in `cursor.c`, fix `0.7.45` reload/GPU-reset cache bugs, codebase review bugfixes (B20–B24), and maintainability refactors | Done (2026-12-09) |
 | **0.7.47** | Review R3 (`reviews/R3-code-review-0.7.46.md`): fix B25–B36 (udev-monitor input hotplug, ghost device after VT switch, damage ring and GPU reset, client cursor frame callbacks, layer submenus, disabled-monitor layers and power, scroll value120, seatless activation, IPC argument and reply limits, window-capture global); damage only the client's surface damage on commit, cache KMS framebuffers per buffer and commit each flip once, skip unchanged setters, O(n) surface membership with no per-frame allocation; named test groups and `SANITIZE=1` | Done (2026-12-09) |
-| **0.7.48** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; retire `wlr_output_layout_*` (`nm -u`) | Planned |
+| **0.7.48** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; own `zxdg_output_manager_v1` (`src/xdg_output.c`) on the tp layout; retire `wlr_output_layout_*` (`nm -u`) | Done (2026-12-09) |
 | **0.7.49** | Own per-output cursor compositing in `src/backend/cursor.c` + `src/backend/scene.c`; retire `wlr_output_cursor_*` (`nm -u`) | Planned |
 | **0.7.50** | Replace remaining `wlr_damage_ring` (in `visuals.c`), `wlr_box_*`, `wlr_fbox_transform`, and `wlr_output_transform_*` with `tam-pane` geometry/damage helpers (`nm -u` zero checks) | Planned |
 | **0.7.51** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=wlr-gles2\|tam-egl` | Planned |

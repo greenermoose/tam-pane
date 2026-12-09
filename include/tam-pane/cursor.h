@@ -11,7 +11,7 @@ struct wlr_box;
 struct wlr_input_device;
 struct wlr_output;
 struct wlr_output_cursor;
-struct wlr_output_layout;
+struct tp_output_layout;
 struct wlr_surface;
 
 /* P6 0.7.18: tam-pane owns the pointer cursor. Call sites speak
@@ -37,14 +37,14 @@ struct tp_cursor {
 /* Injectable seams for hardware-free unit tests. A NULL ops pointer
  * selects production wlroots layout and output-cursor calls. */
 struct tp_cursor_ops {
-	void (*layout_closest_point)(void *ctx, struct wlr_output_layout *layout,
+	void (*layout_closest_point)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, double lx, double ly,
 		double *dest_lx, double *dest_ly);
-	bool (*layout_contains_point)(void *ctx, struct wlr_output_layout *layout,
+	bool (*layout_contains_point)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, int lx, int ly);
-	void (*layout_output_coords)(void *ctx, struct wlr_output_layout *layout,
+	void (*layout_output_coords)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, double *lx, double *ly);
-	void (*layout_get_box)(void *ctx, struct wlr_output_layout *layout,
+	void (*layout_get_box)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, struct wlr_box *dest_box);
 	struct wlr_output_cursor *(*output_cursor_create)(void *ctx,
 		struct wlr_output *output);
@@ -67,7 +67,7 @@ struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 void tp_cursor_destroy(struct tp_cursor *cur);
 
 void tp_cursor_attach_output_layout(struct tp_cursor *cur,
-	struct wlr_output_layout *layout);
+	struct tp_output_layout *layout);
 void tp_cursor_attach_input_device(struct tp_cursor *cur,
 	struct wlr_input_device *dev);
 void tp_cursor_map_input_to_output(struct tp_cursor *cur,

@@ -16,7 +16,7 @@
 #include <tam.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 
 struct tp_workspace_entry {
 	struct tp_monitor *mon;
@@ -131,7 +131,7 @@ static void apply_views(struct tp_server *s) {
 }
 
 static bool desktop_output_available(const struct tp_monitor *m) {
-	return !m->disabled && wlr_output_layout_get(m->server->output_layout, m->output);
+	return !m->disabled && tp_output_layout_get(m->server->output_layout, m->output);
 }
 
 void tp_desktop_update(struct tp_server *s) {

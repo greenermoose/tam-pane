@@ -9,7 +9,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/util/box.h>
 
@@ -50,7 +50,7 @@ struct tp_cursor_state {
 	struct tp_cursor *cursor;
 	const struct tp_cursor_ops *ops;
 	void *ops_ctx;
-	struct wlr_output_layout *layout;
+	struct tp_output_layout *layout;
 	struct wl_listener layout_add;
 	struct wl_listener layout_change;
 	struct wl_listener layout_destroy;
@@ -67,29 +67,29 @@ struct tp_cursor_state {
 static void present_on_outputs(struct tp_cursor *cur, bool force_image);
 static void tam_resync_outputs(struct tp_cursor *cur);
 
-static void prod_layout_closest_point(void *ctx, struct wlr_output_layout *layout,
+static void prod_layout_closest_point(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, double lx, double ly,
 	double *dest_lx, double *dest_ly) {
 	(void)ctx;
-	wlr_output_layout_closest_point(layout, reference, lx, ly, dest_lx, dest_ly);
+	tp_output_layout_closest_point(layout, reference, lx, ly, dest_lx, dest_ly);
 }
 
-static bool prod_layout_contains_point(void *ctx, struct wlr_output_layout *layout,
+static bool prod_layout_contains_point(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, int lx, int ly) {
 	(void)ctx;
-	return wlr_output_layout_contains_point(layout, reference, lx, ly);
+	return tp_output_layout_contains_point(layout, reference, lx, ly);
 }
 
-static void prod_layout_output_coords(void *ctx, struct wlr_output_layout *layout,
+static void prod_layout_output_coords(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, double *lx, double *ly) {
 	(void)ctx;
-	wlr_output_layout_output_coords(layout, reference, lx, ly);
+	tp_output_layout_output_coords(layout, reference, lx, ly);
 }
 
-static void prod_layout_get_box(void *ctx, struct wlr_output_layout *layout,
+static void prod_layout_get_box(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, struct wlr_box *dest_box) {
 	(void)ctx;
-	wlr_output_layout_get_box(layout, reference, dest_box);
+	tp_output_layout_get_box(layout, reference, dest_box);
 }
 
 static struct wlr_output_cursor *prod_output_cursor_create(void *ctx,
@@ -332,10 +332,10 @@ static void tam_resync_outputs(struct tp_cursor *cur) {
 		struct tp_cursor_output *o = &st->outputs[i];
 		if (!o->active)
 			continue;
-		if (!wlr_output_layout_get(st->layout, o->output))
+		if (!tp_output_layout_get(st->layout, o->output))
 			finish_output_slot(o);
 	}
-	struct wlr_output_layout_output *lout;
+	struct tp_output_layout_output *lout;
 	wl_list_for_each(lout, &st->layout->outputs, link)
 		(void)alloc_output_slot(cur, lout->output);
 	present_on_outputs(cur, true);
@@ -532,7 +532,7 @@ void tp_cursor_destroy(struct tp_cursor *cur) {
 }
 
 void tp_cursor_attach_output_layout(struct tp_cursor *cur,
-	struct wlr_output_layout *layout) {
+	struct tp_output_layout *layout) {
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;

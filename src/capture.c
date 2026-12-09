@@ -24,7 +24,7 @@
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
@@ -226,7 +226,7 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 	}
 
 	struct wlr_output *out =
-		wlr_output_layout_output_at(s->output_layout, (double)lx, (double)ly);
+		tp_output_layout_output_at(s->output_layout, (double)lx, (double)ly);
 	struct tp_monitor *m = out ? out->data : NULL;
 	if (!m || !m->output || !m->output->enabled) {
 		if (err && err_size > 0)

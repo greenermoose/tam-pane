@@ -20,7 +20,7 @@
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
@@ -139,7 +139,7 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	/* After abandon + layout_remove, node destroy damage must not reattach a
 	 * destroy listener onto the dying output (B12 / wlr_output_finish). */
 	if (monitor->server && monitor->server->output_layout &&
-		!wlr_output_layout_get(monitor->server->output_layout,
+		!tp_output_layout_get(monitor->server->output_layout,
 			monitor->output))
 		return NULL;
 	st = calloc(1, sizeof(*st));
@@ -467,7 +467,7 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 		if (!m->output || !m->output->enabled || m->disabled)
 			continue;
 		if (server->output_layout &&
-			!wlr_output_layout_get(server->output_layout, m->output))
+			!tp_output_layout_get(server->output_layout, m->output))
 			continue;
 		struct wlr_box box = {.x = x, .y = y, .width = w, .height = h};
 		float scale = m->output->scale > 0.0f ? m->output->scale : 1.0f;

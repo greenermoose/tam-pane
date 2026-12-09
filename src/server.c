@@ -52,7 +52,7 @@
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
@@ -403,7 +403,7 @@ bool tp_server_init(struct tp_server *s) {
 	tp_scene_node_set_damager(tp_scene_damage_layout_box);
 	tam_log_info("scene: tam (render list)");
 	tam_log_info("nodes: tam (freeze, lock, chrome, live clients)");
-	s->output_layout = wlr_output_layout_create(s->display);
+	s->output_layout = tp_output_layout_create(s->display);
 	if (!s->output_layout) {
 		tam_log_error("cannot create output layout");
 		return false;

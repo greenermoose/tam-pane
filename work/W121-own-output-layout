@@ -1,0 +1,74 @@
+W121 P6 0.7.48 OWN OUTPUT LAYOUT
+
+Date: 2026-12-09
+AI harness: Muse Code (Muse Spark)
+Task: plan 0.7.48 of tam-pane (own output layout, retire
+  wlr_output_layout_*), then `go`: implement it.
+
+GUIDANCE
+
+  Fred: do 0.7.48 of tam-pane (accepted plan: own output layout with
+  unit tests, retire wlr_output_layout_*).
+  Fred: You can use the local copy of wlroots at ~/Code/wlroots/
+
+DONE
+
+  - New tp_output_layout (include/tam-pane/output_layout.h,
+    src/backend/output_layout.c): create/destroy, get, output_at,
+    add/add_auto, remove, output_coords, contains_point, intersects,
+    closest_point, get_box, adjacent_output, with add/change/destroy
+    signals and per-entry destroy signals. Semantics mirror wlroots
+    0.20 types/wlr_output_layout.c read against ~/Code/wlroots:
+    wlr_addon entry lookup, auto outputs packed right of the
+    rightmost manual output, globals exposed only while the output
+    has a mode, scale/transform/mode commits reconfigure.
+  - New own zxdg_output_manager_v1 (include/tam-pane/xdg_output.h,
+    src/xdg_output.c), mirroring wlroots 0.20
+    types/wlr_xdg_output_v1.c onto tp layout events. This was not in
+    the accepted plan: output_mgmt.c fed the wlroots layout into
+    wlr_xdg_output_manager_v1_create, so retiring the layout type
+    required porting the manager too. Interim code: 0.8.3 replaces it
+    with libtam-wire.a. Server header generated from system
+    wayland-protocols XML; the client private-code object moved to
+    PROTO_SRCS (was duplicated in CLIENT_PROTO_SRCS).
+  - Retargeted callers: server, monitor (adjacent now takes enum
+    tp_dir directly), pointer, workspace, output_mgmt, text_input,
+    capture, scene, scene_node, cursor seam + attach, and the
+    test_cursor / test_xcursor fakes plus the test_input_headless
+    re-add call.
+  - New test_output_layout (55 checks: empty layout, add/move/auto
+    pack, coords, closest with reference filter, adjacency, box
+    intersection, entry destroy on remove and on output finish,
+    scale-2 effective resolution). One learned detail recorded in the
+    test: wlroots 0.20 wlr_box_closest_point rounds through wl_fixed,
+    so closest-point assertions use a 0.01 tolerance.
+  - Makefile: output_layout.c + xdg_output.c in WM_SRCS, protocol
+    header rule + PROTO_HEADERS/PROTO_SRCS entries, test build rule,
+    output_layout.o linked into the cursor/scene unit tests, and the
+    `wlr_output_layout_*` zero-symbol retirement gate.
+  - Tests: `make test-unit` green (incl. test_output_layout 55/55),
+    `make test-retirement` green (zero wlr_output_layout_*), and
+    `SANITIZE=1 make test-unit` green with
+    LSAN_OPTIONS=detect_leaks=0. `make test-headless` / `test-input`
+    cannot run in this sandbox: Unix socket creation is blocked
+    (verified with a bare python bind: Operation not permitted), and
+    LeakSanitizer aborts under the sandbox ptrace policy (fails in
+    the luajit check-nested-input runner itself, before any test
+    code). NEEDED list unchanged (no new libraries).
+  - VERSION 0.7.48; ROADMAP 0.7.48 row Done (+ manager note),
+    plans/P6-own-the-stack.md status + 0.7.48 bullet, WHATNOW STATE
+    (0.7.48) and NEXT (0.7.49 per-output cursor compositing).
+
+FAILED / OPEN
+
+  - Nothing failed. Two environment limits, both verified as sandbox
+    policy, not regressions: no Unix sockets (test-headless,
+    test-input), no LeakSanitizer (leak checker off under SANITIZE).
+
+NEXT
+
+  - 0.7.49: own per-output cursor compositing in cursor.c + scene.c;
+    retire wlr_output_cursor_*.
+  - Fred's 0.7.47 hardware checks (W120 NEXT) are still pending; this
+    slice was deliberately NOT installed to ~/.local/bin so it cannot
+    shadow the 0.7.47 binary Fred is testing. Install on his word.

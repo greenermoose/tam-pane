@@ -3,10 +3,23 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W120 (P6 0.7.47 R3 review fixes)
+Updated: 2026-12-09, with W121 (P6 0.7.48 own output layout)
 
 
 STATE
+
+  0.7.48 on dev (W121): own `tp_output_layout` (geometry,
+  auto-placement, closest-point, box intersection, change events;
+  mirrors wlroots 0.20 semantics against ~/Code/wlroots) with
+  `test_output_layout` (55 checks), and own `zxdg_output_manager_v1`
+  (`src/xdg_output.c`) on the tp layout — the manager held the last
+  `wlr_output_layout` reference. Zero `wlr_output_layout_*` symbols
+  (`nm -u` gate). `make test-unit`, `test-retirement`, and
+  `SANITIZE=1 make test-unit` green (leak checker off: LSan cannot run
+  under the sandbox ptrace policy); `test-headless`/`test-input` cannot
+  run in the sandbox (Unix sockets blocked). Not installed; Fred's
+  hardware checks for 0.7.47 (W120 NEXT) are still pending. Next: own
+  per-output cursor compositing (0.7.49).
 
   0.7.47 on dev (W120): review R3 fixes B25-B36 (udev-monitor hotplug,
   VT-switch ghost devices, damage-ring buffer lifetime, client cursor
@@ -650,9 +663,9 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     retire `wlr_output_layout_*` (0.7.45). pixman waits for 0.8.x.
-     Extension protocol XML stubs for libtam-wire.a follow as needed
-     for the 0.8.x cutover.
+     own per-output cursor compositing (0.7.49). pixman waits for
+     0.8.x. Extension protocol XML stubs for libtam-wire.a follow as
+     needed for the 0.8.x cutover.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

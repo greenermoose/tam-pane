@@ -31,7 +31,7 @@
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/edges.h>
 
@@ -279,7 +279,7 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 	double x = ev->x, y = ev->y;
 	if (tp_input_device_is_nested(device)) {
 		struct tp_monitor *m = tp_monitor_by_name(s, ev->pointer->output_name);
-		if (!m || !wlr_output_layout_get(s->output_layout, m->output))
+		if (!m || !tp_output_layout_get(s->output_layout, m->output))
 			return;
 
 		tp_cursor_map_input_to_output(s->cursor, device, m->output);

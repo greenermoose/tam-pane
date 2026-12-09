@@ -12,7 +12,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/addon.h>
@@ -1608,7 +1608,7 @@ static bool monitor_shows_box(const struct tp_server *server,
 	const struct tp_monitor *m = output ? output->data : NULL;
 	if (!m || m->output != output || m->server != server || m->disabled)
 		return false;
-	if (!wlr_output_layout_get(server->output_layout, m->output))
+	if (!tp_output_layout_get(server->output_layout, m->output))
 		return false;
 	const struct tp_rect *r = &m->area;
 	return w > 0 && h > 0 && r->w > 0 && r->h > 0 && x < r->x + r->w &&

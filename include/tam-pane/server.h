@@ -25,7 +25,7 @@ struct wlr_color_transform;
 struct wlr_compositor;
 struct tp_cursor;
 struct wlr_keyboard_group;
-struct wlr_output_layout;
+struct tp_output_layout;
 struct wlr_renderer;
 struct wlr_seat;
 struct wlr_security_context_manager_v1;
@@ -43,7 +43,7 @@ struct wlr_output_power_manager_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_ext_output_image_capture_source_manager_v1;
-struct wlr_xdg_output_manager_v1;
+struct tp_xdg_output_manager;
 struct wlr_output_manager_v1;
 struct wlr_gamma_control_manager_v1;
 struct wlr_cursor_shape_manager_v1;
@@ -125,7 +125,7 @@ struct tp_server {
 	struct wl_list scene_before[TP_LAYER_COUNT];
 	struct wl_list scene_after[TP_LAYER_COUNT];
 	bool layer_enabled[TP_LAYER_COUNT];
-	struct wlr_output_layout *output_layout;
+	struct tp_output_layout *output_layout;
 
 	struct wl_list monitors;	/* tp_monitor.link */
 	enum tp_desktop_mode desktop_mode;
@@ -195,7 +195,7 @@ struct tp_server {
 	struct wlr_ext_image_copy_capture_manager_v1 *image_copy_capture_mgr;
 	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture_source_mgr;
 
-	struct wlr_xdg_output_manager_v1 *xdg_output_mgr;
+	struct tp_xdg_output_manager *xdg_output_mgr;
 	struct wlr_output_manager_v1 *output_mgr;
 	struct wl_listener output_mgr_apply;
 	struct wl_listener output_mgr_test;

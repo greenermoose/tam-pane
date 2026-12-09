@@ -13,7 +13,7 @@
 #include <wlr/render/allocator.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/util/box.h>
 
 /* ---- Minimal Xcursor file builder ---- */
@@ -671,7 +671,7 @@ static void test_oc_destroy(void *ctx, struct wlr_output_cursor *cursor) {
 	(void)cursor;
 }
 
-static void test_layout_closest(void *ctx, struct wlr_output_layout *layout,
+static void test_layout_closest(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, double lx, double ly,
 	double *dest_lx, double *dest_ly) {
 	(void)ctx;
@@ -681,7 +681,7 @@ static void test_layout_closest(void *ctx, struct wlr_output_layout *layout,
 	*dest_ly = ly;
 }
 
-static bool test_layout_contains(void *ctx, struct wlr_output_layout *layout,
+static bool test_layout_contains(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, int lx, int ly) {
 	(void)ctx;
 	(void)layout;
@@ -692,7 +692,7 @@ static bool test_layout_contains(void *ctx, struct wlr_output_layout *layout,
 }
 
 static void test_layout_output_coords(void *ctx,
-	struct wlr_output_layout *layout, struct wlr_output *reference,
+	struct tp_output_layout *layout, struct wlr_output *reference,
 	double *lx, double *ly) {
 	(void)ctx;
 	(void)layout;
@@ -701,7 +701,7 @@ static void test_layout_output_coords(void *ctx,
 	(void)ly;
 }
 
-static void test_layout_get_box(void *ctx, struct wlr_output_layout *layout,
+static void test_layout_get_box(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, struct wlr_box *dest_box) {
 	(void)ctx;
 	(void)layout;

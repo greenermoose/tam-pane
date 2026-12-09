@@ -32,12 +32,12 @@
 #include <wayland-client-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/util/box.h>
 
 static void update_area(struct tp_monitor *m) {
 	struct wlr_box box;
-	wlr_output_layout_get_box(m->server->output_layout, m->output, &box);
+	tp_output_layout_get_box(m->server->output_layout, m->output, &box);
 	m->area = (struct tp_rect){box.x, box.y, box.width, box.height};
 	tp_layers_arrange(m);
 }
@@ -465,7 +465,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	 * wlr_output_finish aborts. Leave + drop listeners first, then remove
 	 * from the layout so nothing can re-enter. */
 	tp_scene_output_abandon(m);
-	wlr_output_layout_remove(s->output_layout, m->output);
+	tp_output_layout_remove(s->output_layout, m->output);
 
 	if (s->grab.client && s->grab.client->mon == m)
 		tp_pointer_cancel_grab(s, NULL);
@@ -640,10 +640,10 @@ static void on_new_output(struct wl_listener *l, void *data) {
 
 	if (output->enabled) {
 		if (has_rule && rule.has_pos && !rule.pos_auto) {
-			wlr_output_layout_add(s->output_layout, output, rule.pos_x,
+			tp_output_layout_add(s->output_layout, output, rule.pos_x,
 									   rule.pos_y);
 		} else {
-			wlr_output_layout_add_auto(s->output_layout, output);
+			tp_output_layout_add_auto(s->output_layout, output);
 		}
 		update_area(m);
 		setup_nested_scale(m);
@@ -717,7 +717,7 @@ void tp_monitors_finish(struct tp_server *s) {
 }
 
 struct tp_monitor *tp_monitor_at(struct tp_server *s, double x, double y) {
-	struct wlr_output *o = wlr_output_layout_output_at(s->output_layout, x, y);
+	struct wlr_output *o = tp_output_layout_output_at(s->output_layout, x, y);
 	return o ? o->data : NULL;
 }
 
@@ -754,27 +754,19 @@ struct tp_monitor *tp_monitor_in_dir(struct tp_server *s, struct tp_monitor *m,
 									 enum tp_dir dir) {
 	if (!m)
 		return NULL;
-	enum wlr_direction wdir;
 	switch (dir) {
 	case TP_DIR_LEFT:
-		wdir = WLR_DIRECTION_LEFT;
-		break;
 	case TP_DIR_RIGHT:
-		wdir = WLR_DIRECTION_RIGHT;
-		break;
 	case TP_DIR_UP:
-		wdir = WLR_DIRECTION_UP;
-		break;
 	case TP_DIR_DOWN:
-		wdir = WLR_DIRECTION_DOWN;
 		break;
 	default:
 		return NULL;
 	}
 	double cx = m->area.x + m->area.w / 2.0;
 	double cy = m->area.y + m->area.h / 2.0;
-	struct wlr_output *o = wlr_output_layout_adjacent_output(
-		s->output_layout, wdir, m->output, cx, cy);
+	struct wlr_output *o = tp_output_layout_adjacent_output(
+		s->output_layout, dir, m->output, cx, cy);
 	return o ? o->data : NULL;
 }
 
@@ -834,7 +826,7 @@ void tp_monitors_apply_config(struct tp_server *s) {
 			continue;
 		}
 		if (rule.has_pos && !rule.pos_auto) {
-			wlr_output_layout_add(s->output_layout, m->output, rule.pos_x,
+			tp_output_layout_add(s->output_layout, m->output, rule.pos_x,
 				rule.pos_y);
 		}
 		update_area(m);
@@ -998,7 +990,7 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 		}
 
 		struct tp_monitor *heir = deactivate_disabled_monitor(s, m);
-		wlr_output_layout_remove(s->output_layout, m->output);
+		tp_output_layout_remove(s->output_layout, m->output);
 		if (heir)
 			tp_arrange(heir);
 		tp_session_lock_arrange(s);
@@ -1029,10 +1021,10 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 
 	m->disabled = false;
 	if (has_rule && rule.has_pos && !rule.pos_auto) {
-		wlr_output_layout_add(s->output_layout, m->output, rule.pos_x,
+		tp_output_layout_add(s->output_layout, m->output, rule.pos_x,
 								   rule.pos_y);
 	} else {
-		wlr_output_layout_add_auto(s->output_layout, m->output);
+		tp_output_layout_add_auto(s->output_layout, m->output);
 	}
 	update_area(m);
 	if (!s->selmon || s->selmon->disabled)

@@ -10,7 +10,7 @@
 #include <wlr/types/wlr_input_method_v2.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_text_input_v3.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -148,7 +148,7 @@ static void update_popup_position(struct tp_im_popup *popup) {
 		}
 	}
 
-	struct wlr_output *out = wlr_output_layout_output_at(
+	struct wlr_output *out = tp_output_layout_output_at(
 		s->output_layout, cursor_rect.x, cursor_rect.y);
 	if (!out && s->selmon)
 		out = s->selmon->output;
@@ -156,7 +156,7 @@ static void update_popup_position(struct tp_im_popup *popup) {
 		return;
 
 	struct wlr_box output_box = {0};
-	wlr_output_layout_get_box(s->output_layout, out, &output_box);
+	tp_output_layout_get_box(s->output_layout, out, &output_box);
 
 	struct wlr_xdg_positioner_rules rules = {
 		.anchor_rect = cursor_rect,

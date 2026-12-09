@@ -11,9 +11,9 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_output_management_v1.h>
-#include <wlr/types/wlr_xdg_output_v1.h>
+#include "tam-pane/xdg_output.h"
 #include <wlr/util/box.h>
 
 void tp_output_mgmt_update(struct tp_server *s) {
@@ -34,7 +34,7 @@ void tp_output_mgmt_update(struct tp_server *s) {
 		if (!head)
 			continue;
 		struct wlr_box box;
-		wlr_output_layout_get_box(s->output_layout, m->output, &box);
+		tp_output_layout_get_box(s->output_layout, m->output, &box);
 		head->state.enabled = m->output->enabled;
 		if (!wlr_box_empty(&box)) {
 			head->state.x = box.x;
@@ -81,14 +81,14 @@ static void apply_or_test(struct tp_server *s,
 				continue;
 			struct tp_monitor *m = out->data;
 			if (head->state.enabled) {
-				wlr_output_layout_add(s->output_layout, out, head->state.x,
+				tp_output_layout_add(s->output_layout, out, head->state.x,
 					head->state.y);
 				if (m)
 					tp_monitor_output_management_state(s, m, true);
 			} else {
 				if (m)
 					tp_monitor_output_management_state(s, m, false);
-				wlr_output_layout_remove(s->output_layout, out);
+				tp_output_layout_remove(s->output_layout, out);
 			}
 		}
 		}
@@ -131,7 +131,7 @@ static void on_set_gamma(struct wl_listener *l, void *data) {
 
 bool tp_output_mgmt_init(struct tp_server *s) {
 	s->xdg_output_mgr =
-		wlr_xdg_output_manager_v1_create(s->display, s->output_layout);
+		tp_xdg_output_manager_create(s->display, s->output_layout);
 	if (!s->xdg_output_mgr) {
 		tam_log_error("cannot create zxdg_output_manager_v1");
 		return false;

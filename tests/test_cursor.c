@@ -6,7 +6,7 @@
 #include <string.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/util/box.h>
 
 struct fake {
@@ -20,7 +20,7 @@ struct fake {
 	double last_ox, last_oy;
 };
 
-static void fake_closest(void *ctx, struct wlr_output_layout *layout,
+static void fake_closest(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, double lx, double ly,
 	double *dest_lx, double *dest_ly) {
 	struct fake *f = ctx;
@@ -41,7 +41,7 @@ static void fake_closest(void *ctx, struct wlr_output_layout *layout,
 	*dest_ly = ly;
 }
 
-static bool fake_contains(void *ctx, struct wlr_output_layout *layout,
+static bool fake_contains(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, int lx, int ly) {
 	(void)ctx;
 	(void)layout;
@@ -51,7 +51,7 @@ static bool fake_contains(void *ctx, struct wlr_output_layout *layout,
 	return true;
 }
 
-static void fake_output_coords(void *ctx, struct wlr_output_layout *layout,
+static void fake_output_coords(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, double *lx, double *ly) {
 	(void)ctx;
 	(void)layout;
@@ -60,7 +60,7 @@ static void fake_output_coords(void *ctx, struct wlr_output_layout *layout,
 	(void)ly;
 }
 
-static void fake_get_box(void *ctx, struct wlr_output_layout *layout,
+static void fake_get_box(void *ctx, struct tp_output_layout *layout,
 	struct wlr_output *reference, struct wlr_box *dest_box) {
 	struct fake *f = ctx;
 	(void)layout;
@@ -246,7 +246,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	struct wl_display *dpy = wl_display_create();
 	CHECK(dpy != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
-	struct wlr_output_layout *layout = wlr_output_layout_create(dpy);
+	struct tp_output_layout *layout = tp_output_layout_create(dpy);
 	CHECK(layout != NULL);
 
 	struct wlr_backend backend = {0};
@@ -259,7 +259,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	wlr_output_init(&out, &backend, &dummy_output_impl, loop, &st);
 	wlr_output_state_finish(&st);
 
-	wlr_output_layout_add(layout, &out, 0, 0);
+	tp_output_layout_add(layout, &out, 0, 0);
 
 	struct tp_cursor *cur = tp_cursor_create_with_ops(&fake_ops, &f);
 	CHECK(cur != NULL);
@@ -290,7 +290,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 
 	tp_cursor_destroy(cur);
 	wlr_buffer_drop(buf);
-	wlr_output_layout_remove(layout, &out);
+	tp_output_layout_remove(layout, &out);
 	wlr_output_finish(&out);
 	wlr_backend_finish(&backend);
 	wl_display_destroy(dpy);

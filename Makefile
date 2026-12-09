@@ -86,11 +86,12 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
 	src/output_power.c \
-	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
+	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/xdg_output.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
-	src/backend/cursor.c 	src/backend/scene.c src/backend/scene_damage.c \
+	src/backend/cursor.c src/backend/output_layout.c \
+	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
@@ -110,17 +111,19 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_scene_list build/tests/test_scene_env \
 	build/tests/test_scene_node build/tests/test_scene_surface \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
-	build/tests/test_nested_backend
+	build/tests/test_nested_backend build/tests/test_output_layout
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
 	build/protocols/wlr-output-power-management-unstable-v1-protocol.h \
 	build/protocols/viewporter-client-protocol.h \
-	build/protocols/fractional-scale-v1-client-protocol.h
+	build/protocols/fractional-scale-v1-client-protocol.h \
+	build/protocols/xdg-output-unstable-v1-protocol.h
 PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
 	build/protocols/viewporter-protocol.c \
-	build/protocols/fractional-scale-v1-protocol.c
+	build/protocols/fractional-scale-v1-protocol.c \
+	build/protocols/xdg-output-unstable-v1-protocol.c
 PROTO_OBJS = $(PROTO_SRCS:.c=.o)
 CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/viewporter-client-protocol.h \
@@ -167,7 +170,6 @@ CLIENT_PROTO_SRCS = \
 	build/protocols/wlr-gamma-control-unstable-v1-protocol.c \
 	build/protocols/cursor-shape-v1-protocol.c \
 	build/protocols/tablet-v2-protocol.c \
-	build/protocols/xdg-output-unstable-v1-protocol.c \
 	build/protocols/text-input-unstable-v3-protocol.c \
 	build/protocols/input-method-unstable-v2-protocol.c \
 	build/protocols/xdg-activation-v1-protocol.c \
@@ -248,6 +250,10 @@ build/protocols/fractional-scale-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/stag
 build/protocols/fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
+
+build/protocols/xdg-output-unstable-v1-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/xdg-output/xdg-output-unstable-v1.xml
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) server-header $< $@
 
 build/protocols/security-context-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/security-context/security-context-v1.xml
 	@mkdir -p $(@D)
@@ -500,16 +506,19 @@ build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 		build/backend/gles2_renderer.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_xcursor: tests/test_xcursor.c \
-	build/backend/xcursor.o build/backend/cursor.o $(LIBTAM)
+	build/backend/xcursor.o build/backend/cursor.o \
+	build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/xcursor.o build/backend/cursor.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/xcursor.o build/backend/cursor.o \
+		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_cursor: tests/test_cursor.c \
-	build/backend/cursor.o $(LIBTAM)
+	build/backend/cursor.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/cursor.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/cursor.o build/backend/output_layout.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_damage: tests/test_scene_damage.c \
 	build/backend/scene_damage.o $(LIBTAM)
@@ -531,16 +540,18 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_node: tests/test_scene_node.c \
-	build/backend/scene_node.o $(LIBTAM)
+	build/backend/scene_node.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/scene_node.o build/backend/output_layout.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_surface: tests/test_scene_surface.c \
-	build/backend/scene_node.o $(LIBTAM)
+	build/backend/scene_node.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/scene_node.o build/backend/output_layout.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_transform: tests/test_scene_transform.c \
 	build/backend/scene_transform.o $(LIBTAM)
@@ -561,6 +572,12 @@ build/tests/test_nested_backend: tests/test_nested_backend.c \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/nested.o build/protocols/xdg-shell-protocol.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_output_layout: tests/test_output_layout.c \
+	build/backend/output_layout.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
@@ -657,6 +674,9 @@ test-retirement: build/tam-pane
 	fi
 	@if nm -u build/tam-pane | grep -Eq ' wlr_xwayland_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_xwayland_* symbols"; exit 1; \
+	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_output_layout_'; then \
+		echo "ERROR: build/tam-pane still references retired wlr_output_layout_* symbols"; exit 1; \
 	fi
 
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \

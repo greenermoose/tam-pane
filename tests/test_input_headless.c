@@ -47,7 +47,7 @@
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
+#include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include "security-context-v1-client-protocol.h"
@@ -4250,7 +4250,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(tp_output_power_set(s, third, false));
 	CHECK(tp_desktop_count(s) == 3);
 	CHECK(tp_output_power_set(s, third, true));
-	CHECK(wlr_output_layout_add(s->output_layout, third, -960, 0));
+	CHECK(tp_output_layout_add(s->output_layout, third, -960, 0));
 	CHECK(tp_desktop_output(s, 0) == right);
 	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(4));
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(5));
