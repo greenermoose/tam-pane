@@ -10,7 +10,6 @@
 #include "tam-pane/server.h"
 #include <limits.h>
 #include <stdlib.h>
-#include <wlr/types/wlr_scene.h>
 
 static bool is_tiled(const struct tp_client *c, const struct tp_monitor *m) {
 	return tp_client_visible_on(c, m) && !c->floating && !c->fullscreen &&

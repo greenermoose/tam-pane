@@ -3,17 +3,23 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W118 (P6 0.7.43 GLES2 visuals on tam nodes)
+Updated: 2026-12-08, with W119 (P6 0.7.44 retire wlr_scene)
 
 
 STATE
 
+  0.7.44 on dev (W119): `TAM_PANE_NODES=wlr` rejected; dual-path
+  `wlr_scene` construction gone; layers are slot lists; present
+  collects/paints anchored `tp_scene_node` leaves; gamma via
+  `wlr_gamma_control_v1_apply`; `nm -u` gate for zero `wlr_scene_*`;
+  output teardown abandons surface membership before destroy (B12).
+  Next: retire `wlr_output_layout_*` (0.7.45). Hardware day for this
+  slice pending. B19 still open. `pixman` waits for 0.8.x.
+
   0.7.43 on dev (W118): GLES2 visuals paint primary `tp_tree` clients
   (shadow, blur, rounded clip, border); live buffers carry viewport
-  `source_box`; subsurface tree shares `-geometry`; presentation copies
-  keep cropped leaves; `test_visuals_gles2` on `tam` and `wlr`. Next:
-  retire `TAM_PANE_NODES=wlr` / `wlr_scene` (0.7.44). Hardware day for
-  this slice pending. B19 still open. `pixman` waits for 0.8.x.
+  `source_box`; subsurface tree shares `-geometry`; presentation
+  copies keep cropped leaves; `test_visuals_gles2` on `tam` and `wlr`.
 
   0.7.42 on dev (W117): opt-in XWayland retired — no `XWAYLAND=1`, no
   `xwayland_shell_v1`, no `xcb`/`xcb-icccm`, clients are xdg-only; IPC
@@ -634,8 +640,7 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     retire `TAM_PANE_NODES=wlr` (0.7.44: reject, remove dual-path
-     `wlr_scene` construction, `nm -u` gate). pixman waits for 0.8.x.
+     retire `wlr_output_layout_*` (0.7.45). pixman waits for 0.8.x.
      Extension protocol XML stubs for libtam-wire.a follow as needed
      for the 0.8.x cutover.
   1b. B19: Chromium/Cursor small-then-correct-size first paint

@@ -31,7 +31,6 @@
 #include <wlr/render/egl.h>
 #include <wlr/render/gles2.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
 
 struct pixel_capture {
 	struct tp_server *server;
@@ -290,8 +289,11 @@ int main(void) {
 
 	/* Add a solid white background rect so shadow and corner clipping are clear. */
 	float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-	struct wlr_scene_rect *bg =
-		wlr_scene_rect_create(s.layer[TP_LAYER_BACKGROUND], 640, 480, white);
+	struct tp_scene_node *bg_root =
+		tp_scene_tree_anchor(&s, TP_LAYER_BACKGROUND, TP_SCENE_ANCHOR_BEFORE);
+	CHECK(bg_root != NULL);
+	struct tp_scene_node *bg =
+		tp_scene_rect_create(bg_root, 640, 480, white);
 	CHECK(bg != NULL);
 
 	/* Connect a Wayland client and map a bright red floating window. */
@@ -322,16 +324,8 @@ int main(void) {
 	CHECK(!wl_list_empty(&s.clients));
 	struct tp_client *c = wl_container_of(s.clients.next, c, link);
 	CHECK(c->mapped);
-	/* 0.7.43: default/tam nodes use tp_tree; explicit wlr keeps legacy trees. */
-	if (tp_scene_nodes_use_tam()) {
-		CHECK(c->tp_tree != NULL);
-		CHECK(c->tp_content != NULL);
-		CHECK(c->tree == NULL);
-	} else {
-		CHECK(c->tree != NULL);
-		CHECK(c->content != NULL);
-		CHECK(c->tp_tree == NULL);
-	}
+	CHECK(c->tp_tree != NULL);
+	CHECK(c->tp_content != NULL);
 
 	/* 2. Enable P5 visuals: rounded corners + green border + drop shadow. */
 	s.settings.border_width = 4;
@@ -380,8 +374,8 @@ int main(void) {
 	get_px(&cap, 200, 266, px);
 	CHECK(px[0] < 220 && px[1] < 220 && px[2] < 220);
 
-	/* Live tam buffers carry viewport source_box (wlroots surface_reconfigure). */
-	if (tp_scene_nodes_use_tam() && c->tp_content) {
+	/* Live buffers carry viewport source_box (wlroots surface_reconfigure). */
+	{
 		bool saw_src = false;
 		size_t ni = tp_scene_surface_interior_count(c->tp_content);
 		for (size_t i = 0; i < ni; i++) {
@@ -432,12 +426,15 @@ int main(void) {
 	/* 6. Dual-Kawase blur behind a semi-transparent window across a red/blue seam. */
 	float red_bg[4] = {1.0f, 0.0f, 0.0f, 1.0f};
 	float blue_bg[4] = {0.0f, 0.0f, 1.0f, 1.0f};
-	struct wlr_scene_rect *bg_left =
-		wlr_scene_rect_create(s.layer[TP_LAYER_BACKGROUND], 200, 480, red_bg);
-	struct wlr_scene_rect *bg_right =
-		wlr_scene_rect_create(s.layer[TP_LAYER_BACKGROUND], 440, 480, blue_bg);
+	struct tp_scene_node *blur_root =
+		tp_scene_tree_anchor(&s, TP_LAYER_BACKGROUND, TP_SCENE_ANCHOR_BEFORE);
+	CHECK(blur_root != NULL);
+	struct tp_scene_node *bg_left =
+		tp_scene_rect_create(blur_root, 200, 480, red_bg);
+	struct tp_scene_node *bg_right =
+		tp_scene_rect_create(blur_root, 440, 480, blue_bg);
 	CHECK(bg_left && bg_right);
-	wlr_scene_node_set_position(&bg_right->node, 200, 0);
+	tp_scene_node_set_position(bg_right, 200, 0, NULL, NULL);
 
 	/* 50% alpha dark grey window straddling x=200. */
 	struct wl_buffer *trans_buf =

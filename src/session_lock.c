@@ -23,7 +23,6 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -33,7 +32,6 @@ struct tp_lock_surface {
 	struct tp_server *server;
 	struct tp_monitor *mon;
 	struct wlr_session_lock_surface_v1 *lock_surface;
-	struct wlr_scene_tree *tree;
 	struct tp_scene_node *tp_tree;
 	struct tp_scene_node *tp_content;
 	struct wl_listener map;
@@ -41,14 +39,12 @@ struct tp_lock_surface {
 };
 
 static void set_non_lock_layers_enabled(struct tp_server *s, bool enabled) {
-	for (int i = 0; i < TP_LAYER_LOCK; i++) {
-		if (s->layer[i])
-			wlr_scene_node_set_enabled(&s->layer[i]->node, enabled);
-	}
+	for (int i = 0; i < TP_LAYER_LOCK; i++)
+		s->layer_enabled[i] = enabled;
 }
 
 static void rebuild_bg_covers(struct tp_server *s) {
-	if (!s || !s->layer[TP_LAYER_LOCK])
+	if (!s)
 		return;
 	if (s->lock_bg_tree) {
 		tp_scene_node_destroy(s->lock_bg_tree);
@@ -57,7 +53,7 @@ static void rebuild_bg_covers(struct tp_server *s) {
 	if (!s->locked)
 		return;
 
-	s->lock_bg_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_LOCK],
+	s->lock_bg_tree = tp_scene_tree_anchor(s, TP_LAYER_LOCK,
 		TP_SCENE_ANCHOR_BEFORE);
 	if (!s->lock_bg_tree)
 		return;
@@ -129,8 +125,6 @@ static void on_lock_surface_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&ls->link);
 	if (ls->tp_tree)
 		tp_scene_node_destroy(ls->tp_tree);
-	else if (ls->tree)
-		wlr_scene_node_destroy(&ls->tree->node);
 	free(ls);
 
 	if (s->stopping)
@@ -155,28 +149,17 @@ static void on_lock_new_surface(struct wl_listener *l, void *data) {
 	ls->server = s;
 	ls->mon = m;
 	ls->lock_surface = lsurf;
-	if (tp_scene_nodes_use_tam()) {
-		ls->tp_tree = tp_scene_tree_anchor(s, s->layer[TP_LAYER_LOCK],
-			TP_SCENE_ANCHOR_AFTER);
-		ls->tp_content =
-			ls->tp_tree ? tp_scene_surface_create(ls->tp_tree) : NULL;
-		if (!ls->tp_content ||
-			!tp_scene_surface_bind(ls->tp_content, lsurf->surface)) {
-			tp_scene_node_destroy(ls->tp_tree);
-			free(ls);
-			return;
-		}
-		tp_scene_node_set_position(ls->tp_tree, m->area.x, m->area.y, NULL,
-			NULL);
-	} else {
-		ls->tree = wlr_scene_subsurface_tree_create(s->layer[TP_LAYER_LOCK],
-			lsurf->surface);
-		if (!ls->tree) {
-			free(ls);
-			return;
-		}
-		wlr_scene_node_set_position(&ls->tree->node, m->area.x, m->area.y);
+	ls->tp_tree = tp_scene_tree_anchor(s, TP_LAYER_LOCK,
+		TP_SCENE_ANCHOR_AFTER);
+	ls->tp_content =
+		ls->tp_tree ? tp_scene_surface_create(ls->tp_tree) : NULL;
+	if (!ls->tp_content ||
+		!tp_scene_surface_bind(ls->tp_content, lsurf->surface)) {
+		tp_scene_node_destroy(ls->tp_tree);
+		free(ls);
+		return;
 	}
+	tp_scene_node_set_position(ls->tp_tree, m->area.x, m->area.y, NULL, NULL);
 	wlr_session_lock_surface_v1_configure(lsurf, (uint32_t)m->area.w,
 										  (uint32_t)m->area.h);
 	wl_list_insert(&s->lock_surfaces, &ls->link);
@@ -325,9 +308,6 @@ void tp_session_lock_arrange(struct tp_server *s) {
 		if (ls->tp_tree)
 			tp_scene_node_set_position(ls->tp_tree, ls->mon->area.x,
 				ls->mon->area.y, NULL, NULL);
-		else if (ls->tree)
-			wlr_scene_node_set_position(&ls->tree->node, ls->mon->area.x,
-										ls->mon->area.y);
 		if (ls->mon->area.w > 0 && ls->mon->area.h > 0)
 			wlr_session_lock_surface_v1_configure(
 				ls->lock_surface, (uint32_t)ls->mon->area.w,

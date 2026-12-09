@@ -13,7 +13,6 @@
 #include "tam-pane/server_events.h"
 #include "tam-pane/text_input.h"
 #include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
 static struct tp_layer_surface *

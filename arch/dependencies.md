@@ -48,20 +48,17 @@ any dependency change.
     zero `wlr_cursor_*` symbols excluding `wlr_cursor_shape_*`), still
     presented through per-output `wlr_output_cursor`. Scene present is
     unconditional in `src/backend/scene*.c` since P6 `0.7.23`
-    (`TAM_PANE_SCENE=wlr` retired; zero `wlr_scene_output_commit` /
-    `wlr_scene_output_build_state`), painting the existing `wlr_scene`
-    tree with night-light output-state gamma, freeze snapshots
+    (`TAM_PANE_SCENE=wlr` retired), painting anchored `tp_scene_node`
+    leaves with night-light / client gamma, freeze snapshots
     (`tp_scene_render_to_swapchain`), and non-normal output transforms
-    (since `0.7.22`). `TAM_PANE_NODES=tam` (0.7.31) builds freeze, lock
-    background, overlay chrome, and live client trees on our node list
-    (see `arch/scene.md`); from `0.7.32` those leaves also get
+    (since `0.7.22`). Node construction is sole-path `tp_scene_node`
+    since `0.7.44` (`TAM_PANE_NODES=wlr` rejected; zero `wlr_scene_*`
+    symbols; see `arch/scene.md`). From `0.7.32` leaves get
     `wl_surface` enter/leave, preferred scale, and frame-done;
     `0.7.33` damages old unions on disable and stack reorder;
-    default `tam` since `0.7.34` (`TAM_PANE_NODES=wlr` still accepted);
-    from `0.7.41` secondary-output presentation copies use the surface-leaf
-    copy op (desktop-selector on tam); from `0.7.43` GLES2 visuals paint
-    primary `tp_tree` clients with the same effects path (`TAM_PANE_NODES=wlr`
-    kept until retirement).
+    default `tam` since `0.7.34`; from `0.7.41` secondary-output
+    presentation copies use the surface-leaf copy op; from `0.7.43`
+    GLES2 visuals paint primary `tp_tree` clients.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

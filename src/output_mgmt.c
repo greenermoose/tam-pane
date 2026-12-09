@@ -3,6 +3,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/layout/arrange.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/server.h"
 #include "tam-pane/session_lock.h"
 #include <stdlib.h>
@@ -12,7 +13,6 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_output_management_v1.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/box.h>
 
@@ -81,15 +81,8 @@ static void apply_or_test(struct tp_server *s,
 				continue;
 			struct tp_monitor *m = out->data;
 			if (head->state.enabled) {
-				bool was_in_layout =
-					wlr_output_layout_get(s->output_layout, out) != NULL;
-				struct wlr_output_layout_output *lo = wlr_output_layout_add(
-					s->output_layout, out, head->state.x, head->state.y);
-				if (m && !m->scene_output)
-					m->scene_output = wlr_scene_output_create(s->scene, out);
-				if (!was_in_layout && m && m->scene_output && lo)
-					wlr_scene_output_layout_add_output(s->scene_layout, lo,
-													   m->scene_output);
+				wlr_output_layout_add(s->output_layout, out, head->state.x,
+					head->state.y);
 				if (m)
 					tp_monitor_output_management_state(s, m, true);
 			} else {
@@ -128,6 +121,14 @@ static void on_test(struct wl_listener *l, void *data) {
 	apply_or_test(s, data, true);
 }
 
+static void on_set_gamma(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, gamma_set);
+	struct wlr_gamma_control_manager_v1_set_gamma_event *event = data;
+	struct tp_monitor *m = event && event->output ? event->output->data : NULL;
+	if (m)
+		tp_scene_damage_output(m);
+}
+
 bool tp_output_mgmt_init(struct tp_server *s) {
 	s->xdg_output_mgr =
 		wlr_xdg_output_manager_v1_create(s->display, s->output_layout);
@@ -151,7 +152,8 @@ bool tp_output_mgmt_init(struct tp_server *s) {
 		tam_log_error("cannot create zwlr_gamma_control_manager_v1");
 		return false;
 	}
-	wlr_scene_set_gamma_control_manager_v1(s->scene, s->gamma_mgr);
+	s->gamma_set.notify = on_set_gamma;
+	wl_signal_add(&s->gamma_mgr->events.set_gamma, &s->gamma_set);
 	return true;
 }
 
@@ -165,5 +167,9 @@ void tp_output_mgmt_finish(struct tp_server *s) {
 	if (s->output_mgr_test.notify) {
 		wl_list_remove(&s->output_mgr_test.link);
 		s->output_mgr_test.notify = NULL;
+	}
+	if (s->gamma_set.notify) {
+		wl_list_remove(&s->gamma_set.link);
+		s->gamma_set.notify = NULL;
 	}
 }

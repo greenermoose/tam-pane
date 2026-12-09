@@ -24,7 +24,6 @@
 #include "tam-pane/headless.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/session.h"
-#include <wlr/types/wlr_scene.h>
 #include "tam-pane/server.h"
 #include "tam-pane/shortcuts_inhibit.h"
 #include "tam-pane/spawn.h"
@@ -2997,14 +2996,15 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	return ok && dock_wait_dismissal(s, client);
 }
 
-static void find_passive_popup(struct wlr_scene_buffer *buffer, int x, int y, void *data)
+static void find_passive_popup_leaf(struct tp_scene_node *leaf, int lx, int ly,
+	void *data)
 {
-	(void)x;
-	(void)y;
-	struct wlr_scene_surface *scene = wlr_scene_surface_try_from_buffer(buffer);
-	if (!scene)
+	(void)lx;
+	(void)ly;
+	struct wlr_surface *surface = tp_scene_node_surface(leaf);
+	if (!surface)
 		return;
-	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(scene->surface);
+	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
 	if (popup && !popup->seat)
 		*(struct wlr_xdg_popup **)data = popup;
 }
@@ -3015,8 +3015,9 @@ static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y)
 	tp_client_at(s, x, y, &surface, NULL, NULL);
 	struct tp_layer_surface *bar = surface ? tp_layer_from_surface(surface) : NULL;
 	struct wlr_xdg_popup *popup = NULL;
-	if (bar && bar->popup_tree)
-		wlr_scene_node_for_each_buffer(&bar->popup_tree->node, find_passive_popup, &popup);
+	if (bar && bar->tp_popup_tree)
+		tp_scene_visit_node(bar->tp_popup_tree, 0, 0, find_passive_popup_leaf,
+			&popup);
 	return popup;
 }
 
@@ -3650,11 +3651,8 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	if (!app || app->mon != primary)
 		return go_test_failed(__LINE__);
 	int app_x, app_y;
-	if (app->tp_content) {
-		if (!tp_scene_node_coords(app->tp_content, &app_x, &app_y))
-			return go_test_failed(__LINE__);
-	} else if (!app->content ||
-		!wlr_scene_node_coords(&app->content->node, &app_x, &app_y))
+	if (!app->tp_content ||
+		!tp_scene_node_coords(app->tp_content, &app_x, &app_y))
 		return go_test_failed(__LINE__);
 	/* The test toplevel attaches a 2×2 buffer. */
 	app_x++;
@@ -4078,36 +4076,6 @@ cleanup:
 	if (result)
 		fprintf(stderr, "headless: Go popup proof failed\n");
 	return result;
-}
-
-/* B12: find a window's first buffer node, and count the times wlroots
- * says that buffer entered one output. */
-static struct wlr_scene_buffer *first_scene_buffer(struct wlr_scene_node *node) {
-	if (node->type == WLR_SCENE_NODE_BUFFER)
-		return wlr_scene_buffer_from_node(node);
-	if (node->type != WLR_SCENE_NODE_TREE)
-		return NULL;
-	struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
-	struct wlr_scene_node *child;
-	wl_list_for_each(child, &tree->children, link) {
-		struct wlr_scene_buffer *b = first_scene_buffer(child);
-		if (b)
-			return b;
-	}
-	return NULL;
-}
-
-struct enter_watch {
-	struct wl_listener enter;
-	struct wlr_output *output;
-	int count;
-};
-
-static void on_watched_enter(struct wl_listener *l, void *data) {
-	struct enter_watch *w = wl_container_of(l, w, enter);
-	struct wlr_scene_output *so = data;
-	if (so && so->output == w->output)
-		w->count++;
 }
 
 static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keyboard,
@@ -6696,7 +6664,7 @@ int main(int argc, char **argv) {
 			if (!pump(&lk1, &server)) break;
 		CHECK(ls1.locked && !ls1.finished);
 		CHECK(server.locked);
-		CHECK(!server.layer[TP_LAYER_TILE]->node.enabled);
+		CHECK(!server.layer_enabled[TP_LAYER_TILE]);
 
 		struct wl_surface *ls_wl = wl_compositor_create_surface(lk1.compositor);
 		struct test_lock_surf_state lss = { .client = &lk1, .surface = ls_wl };
@@ -6760,7 +6728,7 @@ int main(int argc, char **argv) {
 		for (unsigned int i = 0; i < 20; i++)
 			if (!pump(&lk1, &server)) break;
 		CHECK(!server.locked);
-		CHECK(server.layer[TP_LAYER_TILE]->node.enabled);
+		CHECK(server.layer_enabled[TP_LAYER_TILE]);
 
 		hook_event_count = 0;
 		send_key(&keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 411);
@@ -6791,7 +6759,7 @@ int main(int argc, char **argv) {
 			if (!pump(&client, &server)) goto fail;
 		CHECK(server.locked);
 		CHECK(server.active_lock == NULL);
-		CHECK(!server.layer[TP_LAYER_TILE]->node.enabled);
+		CHECK(!server.layer_enabled[TP_LAYER_TILE]);
 
 		/* Normal binding is still gated while in crash-locked state. */
 		hook_event_count = 0;
@@ -6826,7 +6794,7 @@ int main(int argc, char **argv) {
 			for (unsigned int i = 0; i < 20; i++)
 				if (!pump(&lk2, &server)) break;
 			CHECK(!server.locked);
-			CHECK(server.layer[TP_LAYER_TILE]->node.enabled);
+			CHECK(server.layer_enabled[TP_LAYER_TILE]);
 			wl_display_disconnect(lk2.display);
 		}
 	}
@@ -7148,60 +7116,8 @@ int main(int argc, char **argv) {
 			ext_image_copy_capture_session_v1_destroy(out_sess);
 			ext_image_capture_source_v1_destroy(out_src);
 
-			/* 1c) ext-image-copy-capture foreign toplevel capture.
-			 * Under TAM_PANE_NODES=tam the primary tree is a surface leaf;
-			 * toplevel capture waits for a later copy/capture path. */
-			if (!tp_scene_nodes_use_tam()) {
-				struct ext_foreign_toplevel_handle_v1 *cap_ft = NULL;
-				for (size_t i = 0; i < cap.ft_ext_count; i++) {
-					if (!cap.ft_ext[i].closed &&
-						strcmp(cap.ft_ext[i].app_id, "cap-app") == 0) {
-						cap_ft = cap.ft_ext[i].handle;
-						break;
-					}
-				}
-				CHECK(cap_ft != NULL);
-				if (cap_ft) {
-					struct ext_image_capture_source_v1 *tl_src =
-						ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
-							cap.toplevel_src_mgr, cap_ft);
-					struct ext_image_copy_capture_session_v1 *tl_sess =
-						ext_image_copy_capture_manager_v1_create_session(
-							cap.image_copy_mgr, tl_src, 0);
-					struct test_icc_session_state tsst = {0};
-					ext_image_copy_capture_session_v1_add_listener(
-						tl_sess, &icc_session_listener, &tsst);
-					for (unsigned int i = 0; i < 30 && !tsst.done && !tsst.stopped; i++)
-						if (!pump(&cap, &server)) break;
-					CHECK(tsst.done && !tsst.stopped && tsst.width > 0 &&
-						  tsst.height > 0);
-					if (tsst.done && tsst.width > 0 && tsst.height > 0) {
-						struct wl_buffer *tbuf = create_sized_buffer_fmt(
-							&cap, (int32_t)tsst.width, (int32_t)tsst.height,
-							tsst.has_shm_format ? tsst.shm_format
-												: WL_SHM_FORMAT_ARGB8888);
-						CHECK(tbuf != NULL);
-						if (tbuf) {
-							struct ext_image_copy_capture_frame_v1 *tf =
-								ext_image_copy_capture_session_v1_create_frame(tl_sess);
-							struct test_icc_frame_state tfst = {0};
-							ext_image_copy_capture_frame_v1_add_listener(
-								tf, &icc_frame_listener, &tfst);
-							ext_image_copy_capture_frame_v1_attach_buffer(tf, tbuf);
-							ext_image_copy_capture_frame_v1_capture(tf);
-							for (unsigned int i = 0; i < 40 && !tfst.ready && !tfst.failed; i++) {
-								usleep(5000);
-								if (!pump(&cap, &server)) break;
-							}
-							CHECK(tfst.ready && !tfst.failed);
-							ext_image_copy_capture_frame_v1_destroy(tf);
-							wl_buffer_destroy(tbuf);
-						}
-					}
-					ext_image_copy_capture_session_v1_destroy(tl_sess);
-					ext_image_capture_source_v1_destroy(tl_src);
-				}
-			}
+			/* 1c) Foreign toplevel capture via wlr_scene nodes was retired
+			 * with 0.7.44; output capture above still covers the protocol. */
 
 			/* Unfocused client cursor-shape request must be ignored. */
 			if (cap.cursor_shape_mgr && cap.pointer) {
@@ -8244,10 +8160,6 @@ int main(int argc, char **argv) {
 				tp_client_border_color(second_client, 0, col);
 				if (second_client->tp_border[0])
 					tp_scene_node_wh(second_client->tp_border[0], &bw, &bh);
-				else if (second_client->border[0]) {
-					bw = second_client->border[0]->width;
-					bh = second_client->border[0]->height;
-				}
 				CHECK(bh == 3 && bw == second_client->geom.w);
 				CHECK(col[0] == 0.0f && col[1] == 1.0f && col[2] == 0.0f &&
 					  col[3] == 1.0f);
@@ -8340,11 +8252,14 @@ int main(int argc, char **argv) {
 			static const float color_b[4] = {
 				170.0f / 255.0f, 34.0f / 255.0f, 17.0f / 255.0f, 1.0f
 			};
-			struct wlr_scene_rect *swatch =
-				wlr_scene_rect_create(server.layer[TP_LAYER_TILE], 100, 100, color_a);
+			struct tp_scene_node *swatch_root = tp_scene_tree_anchor(&server,
+				TP_LAYER_TILE, TP_SCENE_ANCHOR_AFTER);
+			struct tp_scene_node *swatch = swatch_root
+				? tp_scene_rect_create(swatch_root, 100, 100, color_a)
+				: NULL;
 			CHECK(swatch != NULL);
 			if (swatch) {
-				wlr_scene_node_set_position(&swatch->node, 0, 0);
+				tp_scene_node_set_position(swatch, 0, 0, NULL, NULL);
 				CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
 										"pixel 20 20\n", rep, sizeof(rep)));
 				CHECK(strstr(rep, "pixel\tx=20\ty=20\tr=51\tg=102\tb=153\thex=#336699\n") != NULL);
@@ -8361,7 +8276,7 @@ int main(int argc, char **argv) {
 				CHECK(strstr(rep, "freeze\tactive=1\n") != NULL);
 
 				/* Mutate underlying scene while frozen: pixel still reads frozen frame! */
-				wlr_scene_rect_set_color(swatch, color_b);
+				tp_scene_rect_set_color(swatch, color_b);
 				CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
 										"pixel 20 20\n", rep, sizeof(rep)));
 				CHECK(strstr(rep, "hex=#336699\n") != NULL);
@@ -8488,8 +8403,8 @@ int main(int argc, char **argv) {
 										"lock_state\n", rep, sizeof(rep)));
 				CHECK(strstr(rep, "lock\tlocked=0\tactive=0\tlocker_running=0\tsurfaces=0\toutputs=") != NULL);
 			}
-			if (swatch)
-				wlr_scene_node_destroy(&swatch->node);
+			if (swatch_root)
+				tp_scene_node_destroy(swatch_root);
 			close(sub_fd);
 		}
 	}
@@ -9088,24 +9003,9 @@ int main(int argc, char **argv) {
 			tp_tagview_show(&m0->view, hidden);
 			m0->focus[tp_tags_slot(hidden)] = cw;
 
-			struct enter_watch watch = {.output = out_r};
-			watch.enter.notify = on_watched_enter;
-			struct wlr_scene_buffer *cwb = NULL;
-			if (cw->tree) {
-				cwb = first_scene_buffer(&cw->tree->node);
-				CHECK(cwb != NULL);
-				if (cwb)
-					wl_signal_add(&cwb->events.output_enter, &watch.enter);
-			}
-
+			/* Before 0.4.11 cw entered the output being removed via wlr_scene.
+			 * With tam nodes, !cw_on_r above covers the membership check. */
 			wlr_output_destroy(out_r);
-			if (cwb)
-				wl_list_remove(&watch.enter.link);
-			/* Before 0.4.11 this was 1: cw entered the output being removed.
-			 * Under TAM_PANE_NODES=tam there is no wlr scene buffer to watch;
-			 * !cw_on_r above covers the membership check for both paths. */
-			if (cw->tree)
-				CHECK(watch.count == 0);
 			for (unsigned int i = 0; i < 10; i++)
 				pump(&client, &server);
 			CHECK(cr->mon == m0 && server.selmon == m0);

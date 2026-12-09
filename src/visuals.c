@@ -13,6 +13,7 @@
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals_math.h"
 #include "visuals_internal.h"
@@ -32,9 +33,8 @@
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_damage_ring.h>
+#include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
 
 struct tp_clip_box {
@@ -542,54 +542,6 @@ static void restore_frame_state(const struct tp_frame_ctx *fc) {
 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-static bool scene_buffer_is_transparent(struct wlr_scene_buffer *sb, int dw,
-										int dh) {
-	if (!sb || dw <= 0 || dh <= 0)
-		return false;
-	if (sb->opacity < 0.999f)
-		return true;
-	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(sb);
-	const pixman_region32_t *opaque =
-		(ss && ss->surface) ? &ss->surface->opaque_region : &sb->opaque_region;
-	pixman_box32_t box = {0, 0, dw, dh};
-	return pixman_region32_contains_rectangle((pixman_region32_t *)opaque,
-											  &box) != PIXMAN_REGION_IN;
-}
-
-static bool tree_has_transparent_buffer(struct wlr_scene_node *node) {
-	if (!node || !node->enabled)
-		return false;
-	if (node->type == WLR_SCENE_NODE_TREE) {
-		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
-		struct wlr_scene_node *child;
-		wl_list_for_each(child, &tree->children, link) {
-			if (tree_has_transparent_buffer(child))
-				return true;
-		}
-		return false;
-	}
-	if (node->type == WLR_SCENE_NODE_BUFFER) {
-		struct wlr_scene_buffer *sb = wlr_scene_buffer_from_node(node);
-		struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(sb);
-		if (ss && ss->surface &&
-			wlr_xdg_popup_try_from_wlr_surface(ss->surface))
-			return false;
-		int dw = sb->dst_width;
-		int dh = sb->dst_height;
-		if (dw <= 0 || dh <= 0) {
-			if (ss && ss->surface) {
-				dw = ss->surface->current.width;
-				dh = ss->surface->current.height;
-			} else if (sb->buffer) {
-				dw = sb->buffer->width;
-				dh = sb->buffer->height;
-			}
-		}
-		return scene_buffer_is_transparent(sb, dw, dh);
-	}
-	return false;
-}
-
 static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 	int dh) {
 	if (!leaf || dw <= 0 || dh <= 0)
@@ -930,181 +882,7 @@ static void xform_logical_rect(const struct tp_node_xform *xf, bool is_popup,
 	*oh = lh * sy;
 }
 
-static void draw_scene_buffer(const struct tp_frame_ctx *fc,
-							  struct wlr_scene_buffer *sb, int lx, int ly,
-							  const struct tp_clip_box *clip,
-							  const struct tp_node_xform *xf,
-							  bool blur_backdrop) {
-	if (!sb)
-		return;
-	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(sb);
-	struct wlr_texture *tex = NULL;
-	bool owned_tex = false;
-	if (ss && ss->surface) {
-		tex = wlr_surface_get_texture(ss->surface);
-	} else if (sb->buffer) {
-		tex = wlr_texture_from_buffer(fc->s->renderer, sb->buffer);
-		owned_tex = true;
-		/* wlr_texture_from_buffer restores EGL context; rebind our FBO/state. */
-		restore_frame_state(fc);
-	}
-	if (!tex || !wlr_texture_is_gles2(tex)) {
-		if (owned_tex && tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-
-	int dw = sb->dst_width;
-	int dh = sb->dst_height;
-	if (dw <= 0 || dh <= 0) {
-		if (ss && ss->surface) {
-			dw = ss->surface->current.width;
-			dh = ss->surface->current.height;
-		} else if (sb->buffer) {
-			dw = sb->buffer->width;
-			dh = sb->buffer->height;
-		}
-	}
-	if (dw <= 0 || dh <= 0) {
-		if (owned_tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-
-	bool is_popup =
-		ss && ss->surface && wlr_xdg_popup_try_from_wlr_surface(ss->surface);
-	double dlx = lx, dly = ly, dlw = dw, dlh = dh;
-	xform_logical_rect(xf, is_popup, lx, ly, dw, dh, &dlx, &dly, &dlw, &dlh);
-	float alpha = sb->opacity * ((xf && xf->enabled) ? xf->alpha : 1.0f);
-	if (alpha <= 0.001f) {
-		if (owned_tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-
-	float x0, y0, x1, y1;
-	logical_rect_to_fb(fc, dlx, dly, dlw, dlh, &x0, &y0, &x1, &y1);
-	if (!fb_rect_visible(fc, x0, y0, x1, y1)) {
-		if (owned_tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-
-	if (blur_backdrop && !is_popup && scene_buffer_is_transparent(sb, dw, dh)) {
-		apply_backdrop_blur(fc, x0, y0, x1, y1, clip);
-	}
-
-	struct wlr_gles2_texture_attribs attribs;
-	wlr_gles2_texture_get_attribs(tex, &attribs);
-
-	const struct tp_tex_prog *p = NULL;
-	if (attribs.target == GL_TEXTURE_2D)
-		p = &fc->v->tex_2d;
-	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES &&
-			 fc->v->ext_oes_supported)
-		p = &fc->v->tex_ext;
-	if (!p || !p->id) {
-		if (owned_tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-
-	float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
-	if (sb->src_box.width > 0.0 && sb->src_box.height > 0.0 &&
-		tex->width > 0 && tex->height > 0) {
-		u0 = (float)(sb->src_box.x / (double)tex->width);
-		v0 = (float)(sb->src_box.y / (double)tex->height);
-		u1 = (float)((sb->src_box.x + sb->src_box.width) / (double)tex->width);
-		v1 = (float)((sb->src_box.y + sb->src_box.height) / (double)tex->height);
-	}
-
-	GLfloat pos[8];
-	quad_ndc(fc, x0, y0, x1, y1, pos);
-	GLfloat uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
-
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(attribs.target, attribs.tex);
-	GLint filter = (sb->filter_mode == WLR_SCALE_FILTER_NEAREST) ? GL_NEAREST
-																 : GL_LINEAR;
-	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, filter);
-	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, filter);
-
-	glUseProgram(p->id);
-	glUniform1i(p->u_tex, 0);
-	glUniform1f(p->u_alpha, alpha);
-	bool apply_clip = clip && clip->enabled && clip->radius > 0.0f;
-	if (apply_clip && is_popup)
-		apply_clip = false;
-	if (apply_clip) {
-		glUniform1f(p->u_clip_enabled, 1.0f);
-		glUniform2f(p->u_clip_center, clip->cx, clip->cy);
-		glUniform2f(p->u_clip_half, clip->hw, clip->hh);
-		glUniform1f(p->u_clip_radius, clip->radius);
-	} else {
-		glUniform1f(p->u_clip_enabled, 0.0f);
-	}
-
-	glVertexAttribPointer((GLuint)p->a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
-	glEnableVertexAttribArray((GLuint)p->a_pos);
-	glVertexAttribPointer((GLuint)p->a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
-	glEnableVertexAttribArray((GLuint)p->a_uv);
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	glDisableVertexAttribArray((GLuint)p->a_uv);
-	glDisableVertexAttribArray((GLuint)p->a_pos);
-	glBindTexture(attribs.target, 0);
-
-	if (owned_tex)
-		wlr_texture_destroy(tex);
-}
-
 /* ---- Scene traversal ---- */
-
-static void render_node_tree(const struct tp_frame_ctx *fc,
-							 struct wlr_scene_node *node, int parent_x,
-							 int parent_y, const struct tp_clip_box *clip,
-							 const struct tp_node_xform *xf, bool skip_rects,
-							 bool blur_backdrop) {
-	if (!node || !node->enabled)
-		return;
-	int nx = parent_x + node->x;
-	int ny = parent_y + node->y;
-
-	switch (node->type) {
-	case WLR_SCENE_NODE_TREE: {
-		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
-		struct wlr_scene_node *child;
-		wl_list_for_each(child, &tree->children, link) {
-			render_node_tree(fc, child, nx, ny, clip, xf, skip_rects,
-							 blur_backdrop);
-		}
-		break;
-	}
-	case WLR_SCENE_NODE_RECT: {
-		if (skip_rects)
-			break;
-		struct wlr_scene_rect *r = wlr_scene_rect_from_node(node);
-		double dlx = nx, dly = ny, dlw = r->width, dlh = r->height;
-		xform_logical_rect(xf, false, nx, ny, r->width, r->height, &dlx, &dly,
-						   &dlw, &dlh);
-		float a = (xf && xf->enabled) ? xf->alpha : 1.0f;
-		float col[4] = {
-			r->color[0] * a,
-			r->color[1] * a,
-			r->color[2] * a,
-			r->color[3] * a,
-		};
-		float x0, y0, x1, y1;
-		logical_rect_to_fb(fc, dlx, dly, dlw, dlh, &x0, &y0, &x1, &y1);
-		draw_solid_rect(fc, x0, y0, x1, y1, col);
-		break;
-	}
-	case WLR_SCENE_NODE_BUFFER: {
-		struct wlr_scene_buffer *sb = wlr_scene_buffer_from_node(node);
-		draw_scene_buffer(fc, sb, nx, ny, clip, xf, blur_backdrop);
-		break;
-	}
-	}
-}
 
 static void draw_close_ghost(const struct tp_frame_ctx *fc,
 							 const struct tp_close_ghost *g) {
@@ -1463,98 +1241,6 @@ static void render_tp_client_tree(const struct tp_frame_ctx *fc,
 	}
 }
 
-static void render_client_tree(const struct tp_frame_ctx *fc,
-							   struct tp_client *c) {
-	if (!c)
-		return;
-	if (c->tp_tree) {
-		render_tp_client_tree(fc, c);
-		return;
-	}
-	if (!c->tree || !c->tree->node.enabled)
-		return;
-	if (c->fullscreen) {
-		render_node_tree(fc, &c->tree->node, 0, 0, NULL, NULL, false, false);
-		return;
-	}
-
-	const struct tp_settings *cfg = &fc->s->settings;
-	bool active = (fc->s->focused_client == c && !fc->s->locked);
-
-	struct tp_anim_transform tr = {0};
-	tp_visuals_anim_client_transform(fc->s, fc->v, c, fc->now_ms, &tr);
-	struct tp_rect geom = tr.active ? tr.geom : c->geom;
-	float alpha = tr.active ? tr.alpha : 1.0f;
-	if (alpha <= 0.001f)
-		return;
-
-	float outer_r =
-		tp_visuals_clamp_radius(cfg->corner_radius, geom.w, geom.h);
-	int32_t border_w = c->content_geom.x - c->geom.x;
-	if (border_w < 0)
-		border_w = 0;
-	struct tp_rect content_geom =
-		tr.active ? tp_rect_inset(geom, border_w) : c->content_geom;
-
-	/* 1. Drop shadow behind the window. */
-	const float *base_scol =
-		active ? cfg->shadow_color : cfg->shadow_inactive_color;
-	float scol[4] = {
-		base_scol[0] * alpha,
-		base_scol[1] * alpha,
-		base_scol[2] * alpha,
-		base_scol[3] * alpha,
-	};
-	draw_shadow(fc, geom, outer_r, scol);
-
-	/* 2. Backdrop blur (only for transparent windows) + client content. */
-	struct tp_clip_box clip = {0};
-	float inner_r = tp_visuals_inner_radius(outer_r, border_w);
-	float cx0 = 0.0f, cy0 = 0.0f, cx1 = 0.0f, cy1 = 0.0f;
-	if (content_geom.w > 0 && content_geom.h > 0) {
-		logical_rect_to_fb(fc, content_geom.x, content_geom.y, content_geom.w,
-						   content_geom.h, &cx0, &cy0, &cx1, &cy1);
-		if (inner_r > 0.0f) {
-			clip.enabled = true;
-			clip.cx = 0.5f * (cx0 + cx1);
-			clip.cy = 0.5f * (cy0 + cy1);
-			clip.hw = 0.5f * (cx1 - cx0);
-			clip.hh = 0.5f * (cy1 - cy0);
-			clip.radius = inner_r * fc->scale;
-		}
-	}
-	struct tp_node_xform xf = {
-		.enabled = tr.active,
-		.src = c->content_geom,
-		.dst = content_geom,
-		.alpha = alpha,
-	};
-	if (c->content) {
-		if (tp_visuals_blur_active(cfg) && content_geom.w > 0 &&
-			content_geom.h > 0 && fb_rect_visible(fc, cx0, cy0, cx1, cy1) &&
-			tree_has_transparent_buffer(&c->content->node)) {
-			apply_backdrop_blur(fc, cx0, cy0, cx1, cy1,
-								clip.enabled ? &clip : NULL);
-		}
-		render_node_tree(fc, &c->content->node, c->tree->node.x,
-						 c->tree->node.y, clip.enabled ? &clip : NULL,
-						 tr.active ? &xf : NULL, false, false);
-	}
-
-	/* 3. Rounded (or sharp) border ring on top of content edges. */
-	const float *base_bcol =
-		active ? cfg->border_color_focused : cfg->border_color_unfocused;
-	if (border_w > 0 && base_bcol[3] > 0.0f) {
-		float bcol[4] = {
-			base_bcol[0] * alpha,
-			base_bcol[1] * alpha,
-			base_bcol[2] * alpha,
-			base_bcol[3] * alpha,
-		};
-		draw_rounded_border(fc, geom, border_w, outer_r, bcol);
-	}
-}
-
 struct tp_anchor_paint {
 	const struct tp_frame_ctx *fc;
 	int layer_idx;
@@ -1580,8 +1266,6 @@ static void render_anchored_root(struct tp_scene_node *root, int lx, int ly,
 
 static void render_anchored(const struct tp_frame_ctx *fc, int layer,
 	enum tp_scene_anchor anchor, bool effects_layer, bool blur_panels) {
-	if (!tp_scene_nodes_use_tam())
-		return;
 	struct tp_anchor_paint ctx = {
 		.fc = fc,
 		.layer_idx = layer,
@@ -1601,8 +1285,7 @@ static void draw_layer_ghosts(const struct tp_frame_ctx *fc, int layer_idx) {
 }
 
 static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
-	struct wlr_scene_tree *layer = fc->s->layer[layer_idx];
-	if (!layer || !layer->node.enabled)
+	if (!fc->s->layer_enabled[layer_idx])
 		return;
 	bool effects_layer =
 		(layer_idx == TP_LAYER_TILE || layer_idx == TP_LAYER_FLOAT);
@@ -1613,29 +1296,8 @@ static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 		 layer_idx == TP_LAYER_OVERLAY);
 
 	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_BEFORE, false, false);
-	if (!effects_layer) {
-		render_node_tree(fc, &layer->node, 0, 0, NULL, NULL, false,
-						 blur_panel_layer);
-		render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER, false,
-			blur_panel_layer);
-		return;
-	}
-	struct wlr_scene_node *child;
-	wl_list_for_each(child, &layer->children, link) {
-		if (!child->enabled)
-			continue;
-		struct tp_client *client =
-			child->type == WLR_SCENE_NODE_TREE ? child->data : NULL;
-		if (client && client->tree && child == &client->tree->node) {
-			render_client_tree(fc, client);
-		} else {
-			render_node_tree(fc, child, layer->node.x, layer->node.y, NULL,
-							 NULL, false, false);
-		}
-	}
-	/* Tam clients sit on AFTER anchors; paint them before close ghosts so
-	 * ghosts stack above live windows (same relative order as wlr). */
-	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER, true, false);
+	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER, effects_layer,
+		blur_panel_layer);
 	draw_layer_ghosts(fc, layer_idx);
 }
 
@@ -1696,12 +1358,8 @@ void tp_visuals_damage_all(struct tp_server *s) {
 	if (!s)
 		return;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
-		if (m->scene_output)
-			wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
-		if (m->output && m->output->enabled)
-			wlr_output_schedule_frame(m->output);
-	}
+	wl_list_for_each(m, &s->monitors, link)
+		tp_scene_damage_output(m);
 }
 
 bool tp_visuals_needs_render(const struct tp_server *s) {
@@ -1758,13 +1416,16 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 
 	uint64_t now_ms = tp_visuals_now_ms();
 	bool anim_on_m = tp_visuals_anim_has_active_on_monitor(v, m);
+	struct tp_damage_ring *ring = tp_scene_output_damage_ring(m);
+	if (!ring)
+		return false;
 
 	/* Idle desktop: draw no frames when the output has no pending damage. */
 	if (!m->output->needs_frame && !anim_on_m)
 		return true;
 
-	if (anim_on_m && m->scene_output)
-		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+	if (anim_on_m)
+		tp_damage_ring_add_whole(ring);
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
@@ -1790,17 +1451,15 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	pixman_region32_init(&buffer_damage);
 	pixman_region32_init(&output_damage);
 
-	bool have_ring = (m->scene_output != NULL);
 	struct tp_rect render_damage = fb_bounds;
 	bool need_draw = true;
 
-	if (have_ring) {
-		pixman_region32_copy(&output_damage,
-							 &m->scene_output->damage_ring.current);
+	{
+		tp_damage_ring_set_size(ring, buf->width, buf->height);
+		pixman_region32_copy(&output_damage, &ring->current);
 		pixman_region32_intersect_rect(&output_damage, &output_damage, 0, 0,
 									   buf->width, buf->height);
-		wlr_damage_ring_rotate_buffer(&m->scene_output->damage_ring, buf,
-									  &buffer_damage);
+		tp_damage_ring_rotate(ring, buf, &buffer_damage);
 		pixman_region32_intersect_rect(&buffer_damage, &buffer_damage, 0, 0,
 									   buf->width, buf->height);
 		if (!pixman_region32_not_empty(&buffer_damage)) {
@@ -1829,16 +1488,12 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 													oexp.x + oexp.w,
 													oexp.y + oexp.h});
 		}
-	} else {
-		pixman_region32_union_rect(&output_damage, &output_damage, 0, 0,
-								   buf->width, buf->height);
 	}
 
 	if (need_draw) {
 		struct tp_egl_saved saved;
 		if (!tp_visuals_egl_enter(s, &saved)) {
-			if (have_ring)
-				wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+			tp_damage_ring_add_whole(ring);
 			pixman_region32_fini(&buffer_damage);
 			pixman_region32_fini(&output_damage);
 			wlr_buffer_unlock(buf);
@@ -1848,8 +1503,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 
 		if (!tp_visuals_ensure_gl_ready(s, v)) {
 			tp_visuals_egl_leave(s, &saved);
-			if (have_ring)
-				wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+			tp_damage_ring_add_whole(ring);
 			pixman_region32_fini(&buffer_damage);
 			pixman_region32_fini(&output_damage);
 			wlr_buffer_unlock(buf);
@@ -1863,8 +1517,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		GLuint fbo = wlr_gles2_renderer_get_buffer_fbo(s->renderer, buf);
 		if (!fbo) {
 			tp_visuals_egl_leave(s, &saved);
-			if (have_ring)
-				wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+			tp_damage_ring_add_whole(ring);
 			pixman_region32_fini(&buffer_damage);
 			pixman_region32_fini(&output_damage);
 			wlr_buffer_unlock(buf);
@@ -1881,7 +1534,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			.fb_h = buf->height,
 			.scale = scale,
 			.damage = render_damage,
-			.has_damage = have_ring,
+			.has_damage = true,
 			.now_ms = now_ms,
 		};
 
@@ -1912,8 +1565,14 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	struct wlr_color_transform *gamma_tr = NULL;
-	bool applying_gamma = (m->gamma_serial != s->gamma_serial);
-	if (applying_gamma) {
+	struct wlr_gamma_control_v1 *client_gamma =
+		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
+			m->output) : NULL;
+	bool applying_gamma =
+		!client_gamma && m->gamma_serial != s->gamma_serial;
+	if (client_gamma) {
+		wlr_gamma_control_v1_apply(client_gamma, &state);
+	} else if (applying_gamma) {
 		gamma_tr = tp_gamma_transform_for_output(s, m->output);
 		wlr_output_state_set_color_transform(&state, gamma_tr);
 	}
@@ -1930,8 +1589,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		m->gamma_serial = s->gamma_serial;
 	if (gamma_tr)
 		wlr_color_transform_unref(gamma_tr);
-	if (!ok && have_ring)
-		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+	if (!ok)
+		tp_damage_ring_add_whole(ring);
 
 	pixman_region32_fini(&buffer_damage);
 	pixman_region32_fini(&output_damage);

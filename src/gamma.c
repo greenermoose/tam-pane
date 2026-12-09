@@ -4,24 +4,20 @@
  */
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include <stdlib.h>
 #include <tam.h>
 #include <wlr/render/color.h>
-#include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
 
 static void schedule_all_outputs(struct tp_server *s) {
 	if (!s || s->stopping)
 		return;
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) {
-		if (m->scene_output)
-			wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
-		if (m->output && m->output->enabled)
-			wlr_output_schedule_frame(m->output);
+		tp_scene_damage_output(m);
 	}
 }
 

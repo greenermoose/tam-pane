@@ -27,9 +27,6 @@ struct tp_cursor;
 struct wlr_keyboard_group;
 struct wlr_output_layout;
 struct wlr_renderer;
-struct wlr_scene;
-struct wlr_scene_output_layout;
-struct wlr_scene_tree;
 struct wlr_seat;
 struct wlr_security_context_manager_v1;
 struct tp_session;
@@ -125,14 +122,11 @@ struct tp_server {
 	uint32_t renderer_recoveries;
 	struct tp_visuals *visuals;
 
-	struct wlr_scene *scene;
-	struct wlr_scene_tree *layer[TP_LAYER_COUNT];
-	/* Tam nodes beside each layer's wlroots children. before is underneath,
-	 * after is on top. Empty unless TAM_PANE_NODES=tam. */
+	/* Sole scene path. Each layer has a below/above root list. */
 	struct wl_list scene_before[TP_LAYER_COUNT];
 	struct wl_list scene_after[TP_LAYER_COUNT];
+	bool layer_enabled[TP_LAYER_COUNT];
 	struct wlr_output_layout *output_layout;
-	struct wlr_scene_output_layout *scene_layout;
 
 	struct wl_list monitors;	/* tp_monitor.link */
 	enum tp_desktop_mode desktop_mode;
@@ -211,6 +205,7 @@ struct tp_server {
 	struct wl_listener output_mgr_test;
 	bool output_mgmt_applying;
 	struct wlr_gamma_control_manager_v1 *gamma_mgr;
+	struct wl_listener gamma_set;
 	uint32_t gamma_temp;
 	uint64_t gamma_serial;
 	struct wlr_color_transform *gamma_transform;

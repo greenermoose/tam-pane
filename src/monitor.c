@@ -33,7 +33,6 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
 static void update_area(struct tp_monitor *m) {
@@ -61,9 +60,8 @@ static const char *monitor_name(const struct tp_monitor *m) {
 	return m->output && m->output->name ? m->output->name : "(unnamed)";
 }
 
-static void scene_commit(struct tp_monitor *m,
-						 const struct wlr_scene_output_state_options *opts) {
-	if (tp_scene_commit_output(m, opts))
+static void scene_commit(struct tp_monitor *m) {
+	if (tp_scene_commit_output(m))
 		return;
 	m->commit_fail_count++;
 	double t = now_ms();
@@ -88,12 +86,10 @@ static void on_frame(struct wl_listener *l, void *data) {
 		/* Night-light gamma is applied inside tp_scene_commit_output via
 		 * wlr_output_state_set_color_transform (output/CRTC path), not
 		 * opts->color_transform. */
-		scene_commit(m, NULL);
+		scene_commit(m);
 		tp_visuals_note_plain_frame(s);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
-	wlr_scene_output_send_frame_done(m->scene_output, &now);
-	/* Tam live surfaces sit outside wlr_scene; deliver frame-done here. */
 	tp_scene_nodes_send_frame_done(m->output, &now);
 	tp_client_frame_done_pending(m, &now);
 	double took = now_ms() - started;
@@ -460,17 +456,14 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	struct tp_rect usable = m->usable;
 	float scale = m->output->scale;
 
-	/* Take the output out of the scene before anything below moves or
-	 * shows a window (B12). Moving this monitor's windows can arrange
-	 * another monitor at once, and while this output's scene output
-	 * exists, a window shown over its area is sent wl_surface.enter for
-	 * it. That adds a listener to the output during its own destroy
-	 * signal; the listener can outlive the scene output, and
-	 * wlr_output_finish then aborts. Destroying the scene output first
-	 * sends leave for everything on it, and nothing can enter it later.
-	 * dwl's cleanupmon does the same. */
-	wlr_scene_output_destroy(m->scene_output);
-	m->scene_output = NULL;
+	/* Take the output out of scene membership before anything below moves
+	 * or shows a window (B12). While surfaces still list this output,
+	 * arranging another monitor can send wl_surface.enter for it during its
+	 * own destroy signal; the new listener then outlives the emit and
+	 * wlr_output_finish aborts. Leave + drop listeners first, then remove
+	 * from the layout so nothing can re-enter. */
+	tp_scene_output_abandon(m);
+	wlr_output_layout_remove(s->output_layout, m->output);
 
 	if (s->grab.client && s->grab.client->mon == m)
 		tp_pointer_cancel_grab(s, NULL);
@@ -488,8 +481,6 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&m->present.link);
 	wl_list_remove(&m->destroy.link);
 	wl_list_remove(&m->link);
-	/* Out of the layout too, so nothing placed below lands on it. */
-	wlr_output_layout_remove(s->output_layout, m->output);
 	bool parked = park_monitor(m, mon_name);
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_clear(&m->layouts[i]);
@@ -644,18 +635,13 @@ static void on_new_output(struct wl_listener *l, void *data) {
 	wl_signal_add(&output->events.destroy, &m->destroy);
 	wl_list_insert(s->monitors.prev, &m->link);
 
-	m->scene_output = wlr_scene_output_create(s->scene, output);
 	if (output->enabled) {
-		struct wlr_output_layout_output *lo = NULL;
 		if (has_rule && rule.has_pos && !rule.pos_auto) {
-			lo = wlr_output_layout_add(s->output_layout, output, rule.pos_x,
+			wlr_output_layout_add(s->output_layout, output, rule.pos_x,
 									   rule.pos_y);
 		} else {
-			lo = wlr_output_layout_add_auto(s->output_layout, output);
+			wlr_output_layout_add_auto(s->output_layout, output);
 		}
-		if (m->scene_output && lo)
-			wlr_scene_output_layout_add_output(s->scene_layout, lo,
-											   m->scene_output);
 		update_area(m);
 		setup_nested_scale(m);
 		tp_workspace_monitor_init(m);
@@ -845,13 +831,8 @@ void tp_monitors_apply_config(struct tp_server *s) {
 			continue;
 		}
 		if (rule.has_pos && !rule.pos_auto) {
-			bool was_in =
-				wlr_output_layout_get(s->output_layout, m->output) != NULL;
-			struct wlr_output_layout_output *lo = wlr_output_layout_add(
-				s->output_layout, m->output, rule.pos_x, rule.pos_y);
-			if (!was_in && m->scene_output && lo)
-				wlr_scene_output_layout_add_output(s->scene_layout, lo,
-												   m->scene_output);
+			wlr_output_layout_add(s->output_layout, m->output, rule.pos_x,
+				rule.pos_y);
 		}
 		update_area(m);
 	}
@@ -1040,18 +1021,12 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 	}
 
 	m->disabled = false;
-	struct wlr_output_layout_output *lo = NULL;
 	if (has_rule && rule.has_pos && !rule.pos_auto) {
-		lo = wlr_output_layout_add(s->output_layout, m->output, rule.pos_x,
+		wlr_output_layout_add(s->output_layout, m->output, rule.pos_x,
 								   rule.pos_y);
 	} else {
-		lo = wlr_output_layout_add_auto(s->output_layout, m->output);
+		wlr_output_layout_add_auto(s->output_layout, m->output);
 	}
-	if (!m->scene_output)
-		m->scene_output = wlr_scene_output_create(s->scene, m->output);
-	if (m->scene_output && lo)
-		wlr_scene_output_layout_add_output(s->scene_layout, lo,
-										   m->scene_output);
 	update_area(m);
 	if (!s->selmon || s->selmon->disabled)
 		s->selmon = m;

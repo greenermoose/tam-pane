@@ -19,8 +19,6 @@ struct tp_decoration;
 struct tp_foreign_toplevel;
 struct tp_scene_node;
 struct wlr_ext_image_capture_source_v1;
-struct wlr_scene_rect;
-struct wlr_scene_tree;
 struct wlr_surface;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
@@ -37,15 +35,10 @@ struct tp_client {
 	 * origin; valid while home_output is set. */
 	struct tp_rect home_float_geom;
 	struct wlr_xdg_toplevel *toplevel;
-	struct wlr_scene_tree *tree;
-	struct wlr_scene_tree *content;
-	struct wlr_scene_rect *border[4];
-	struct wlr_scene_rect *fill; /* empty content backdrop while app pending */
-	/* Populated instead of tree/content/border when TAM_PANE_NODES=tam. */
 	struct tp_scene_node *tp_tree;
 	struct tp_scene_node *tp_content;
 	struct tp_scene_node *tp_border[4];
-	struct tp_scene_node *tp_fill;
+	struct tp_scene_node *tp_fill; /* empty content backdrop while app pending */
 	struct tp_rect content_geom;
 	/* Non-zero while waiting for the client to ack a size configure before
 	 * app content is shown. Chrome (border + empty fill) may show sooner. */

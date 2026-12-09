@@ -31,7 +31,6 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/util/edges.h>
 
 /* P6 0.7.13: cursor images come from tam-pane's own Xcursor loader,
@@ -276,8 +275,8 @@ static void on_motion_absolute(struct wl_listener *l, void *data) {
 
 static struct tp_scene_node *move_outline(struct tp_server *s,
 										  struct tp_rect box) {
-	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
-		s->layer[TP_LAYER_OVERLAY], TP_SCENE_ANCHOR_AFTER);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s, TP_LAYER_OVERLAY,
+		TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return NULL;
 	const float color[4] = {0.25f, 0.85f, 0.42f, 0.9f};
@@ -321,8 +320,8 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 
 static struct tp_scene_node *drop_preview_tree(struct tp_server *s,
 												struct tp_rect box) {
-	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
-		s->layer[TP_LAYER_OVERLAY], TP_SCENE_ANCHOR_AFTER);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s, TP_LAYER_OVERLAY,
+		TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return NULL;
 	const float fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};

@@ -54,7 +54,6 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -308,6 +307,8 @@ bool tp_server_init(struct tp_server *s) {
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
 	tp_scene_slots_init(s);
+	for (int i = 0; i < TP_LAYER_COUNT; i++)
+		s->layer_enabled[i] = true;
 	wl_list_init(&s->clients);
 	wl_list_init(&s->presentations);
 	wl_list_init(&s->focus_stack);
@@ -393,33 +394,13 @@ bool tp_server_init(struct tp_server *s) {
 	if (!tp_scene_nodes_env_valid(NULL))
 		return false;
 	tp_scene_node_set_damager(tp_scene_damage_layout_box);
-	s->scene = wlr_scene_create();
-	if (!s->scene) {
-		tam_log_error("cannot create scene graph");
-		return false;
-	}
 	tam_log_info("scene: tam (render list)");
-	tam_log_info("nodes: %s", tp_scene_nodes_use_tam()
-		? "tam (freeze, lock, chrome, live clients)"
-		: "wlr");
-	for (int i = 0; i < TP_LAYER_COUNT; i++) {
-		s->layer[i] = wlr_scene_tree_create(&s->scene->tree);
-		if (!s->layer[i]) {
-			tam_log_error("cannot create scene layer %d", i);
-			return false;
-		}
-	}
+	tam_log_info("nodes: tam (freeze, lock, chrome, live clients)");
 	s->output_layout = wlr_output_layout_create(s->display);
 	if (!s->output_layout) {
 		tam_log_error("cannot create output layout");
 		return false;
 	}
-	s->scene_layout = wlr_scene_attach_output_layout(s->scene, s->output_layout);
-	if (!s->scene_layout) {
-		tam_log_error("cannot attach output layout to scene");
-		return false;
-	}
-
 	s->xdg_shell = wlr_xdg_shell_create(s->display, 6);
 	s->layer_shell = wlr_layer_shell_v1_create(s->display, 4);
 	if (!s->xdg_shell || !s->layer_shell) {
@@ -655,11 +636,9 @@ void tp_server_finish(struct tp_server *s) {
 		wl_event_source_remove(s->sighup);
 
 	/* Globals (shell, seat, layout, compositor) go with the display; the
-	 * scene, allocator and renderer outlive everything that used them. */
+	 * allocator and renderer outlive everything that used them. */
 	wl_display_destroy(s->display);
 	s->display = NULL;
-	if (s->scene)
-		wlr_scene_node_destroy(&s->scene->tree.node);
 	if (s->renderer_lost.notify) {
 		wl_list_remove(&s->renderer_lost.link);
 		s->renderer_lost.notify = NULL;

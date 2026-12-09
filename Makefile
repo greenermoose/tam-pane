@@ -618,8 +618,8 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@if nm -u build/tam-pane | grep ' wlr_cursor_' | grep -qv ' wlr_cursor_shape_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_cursor_* symbols"; exit 1; \
 	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_scene_output_commit| wlr_scene_output_build_state'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_scene_output_{commit,build_state}"; exit 1; \
+	@if nm -u build/tam-pane | grep -Eq ' wlr_scene_'; then \
+		echo "ERROR: build/tam-pane still references retired wlr_scene_* symbols"; exit 1; \
 	fi
 	@if nm -u build/tam-pane | grep -Eq ' wlr_headless_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_headless_* symbols"; exit 1; \
@@ -637,10 +637,9 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
-	@# GLES2 visuals pixel proofs on both node backends (0.7.43 dual-path).
-	@TAM_PANE_NODES=tam sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
-	@TAM_PANE_NODES=wlr sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
-	@TAM_PANE_NODES=tam sh tests/run-input-headless.sh build/tests/test_input_headless
+	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44).
+	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+	@sh tests/run-input-headless.sh build/tests/test_input_headless
 
 install: build/tam-pane build/tam-pane-output
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane

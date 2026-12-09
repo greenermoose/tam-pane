@@ -14,7 +14,6 @@ struct tp_server;
 struct tp_client;
 struct tp_monitor_workspaces;
 struct wlr_output;
-struct wlr_scene_output;
 struct wp_viewporter;
 struct wp_viewport;
 struct wp_fractional_scale_manager_v1;
@@ -26,7 +25,6 @@ struct tp_monitor {
 	struct wl_list link; /* tp_server.monitors */
 	struct tp_server *server;
 	struct wlr_output *output;
-	struct wlr_scene_output *scene_output;
 	struct tp_rect area;   /* the whole output, layout coordinates */
 	struct tp_rect usable; /* area minus panels' exclusive zones */
 	struct wl_list layers; /* tp_layer_surface.link */

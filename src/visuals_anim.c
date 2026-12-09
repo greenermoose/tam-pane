@@ -6,6 +6,7 @@
  */
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals_math.h"
 #include "visuals_internal.h"
@@ -19,9 +20,7 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_scene.h>
 
 static const char *POWER_SUPPLY_DIR = "/sys/class/power_supply";
 
@@ -64,8 +63,9 @@ bool tp_visuals_anim_is_active(const struct tp_server *s, struct tp_visuals *v,
 static void schedule_monitor_anim_frame(struct tp_monitor *m) {
 	if (!m)
 		return;
-	if (m->scene_output)
-		wlr_damage_ring_add_whole(&m->scene_output->damage_ring);
+	struct tp_damage_ring *ring = tp_scene_output_damage_ring(m);
+	if (ring)
+		tp_damage_ring_add_whole(ring);
 	if (m->output && m->output->enabled)
 		wlr_output_schedule_frame(m->output);
 }

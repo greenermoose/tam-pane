@@ -4,7 +4,6 @@
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 

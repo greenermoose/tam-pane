@@ -12,15 +12,11 @@ struct tp_monitor;
 struct tp_server;
 struct wlr_buffer;
 struct wlr_box;
-struct wlr_scene_output_state_options;
 struct wlr_swapchain;
 
-/* P6 0.7.30: own scene present (TAM_PANE_SCENE=wlr retired). The tam path
- * owns a damage ring and paints through wlr_renderer. Node construction
- * stays on wlroots unless TAM_PANE_NODES=tam, which builds the freeze
- * layer, the lock background, and overlay chrome on our list. Covers
- * night-light output-state gamma, freeze snapshots, and non-normal
- * output transforms. */
+/* P6 0.7.44: sole scene present and node path. Each monitor owns one damage
+ * ring and paints the compositor's layer-anchored nodes through wlr_renderer.
+ * Covers client gamma controls, night light, freeze snapshots, and transforms. */
 
 #define TP_DAMAGE_RING_SLOTS 8
 
@@ -106,13 +102,8 @@ bool tp_scene_env_valid(bool *out_use_tam);
 /* True when TAM_PANE_SCENE selects the tam present path. */
 bool tp_scene_env_use_tam(void);
 
-/* Present one output with the tam path. Returns true when the frame was
- * handled (committed or intentionally skipped). Returns false on unused
- * opts (timer / opts->color_transform / opts->swapchain) or paint/commit
- * failure. Applies night-light via wlr_output_state_set_color_transform,
- * not opts->color_transform. */
-bool tp_scene_commit_output(struct tp_monitor *m,
-	const struct wlr_scene_output_state_options *opts);
+/* Present one output. True means committed or intentionally skipped. */
+bool tp_scene_commit_output(struct tp_monitor *m);
 
 /* Paint the monitor's scene into a custom swapchain buffer (freeze
  * snapshot). Does not rotate the on-screen damage ring. Includes
@@ -120,8 +111,13 @@ bool tp_scene_commit_output(struct tp_monitor *m,
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	struct wlr_swapchain *swapchain);
 
-/* Layout-space damage for tam-owned nodes. Adds the box to the tam and
- * wlroots damage rings of every output it touches, and schedules a frame. */
+/* The monitor's sole scene damage ring, created lazily. */
+struct tp_damage_ring *tp_scene_output_damage_ring(struct tp_monitor *m);
+/* Drop present-state listeners for a monitor whose output is dying (B12). */
+void tp_scene_output_abandon(struct tp_monitor *m);
+/* Damage the whole output and schedule a frame. */
+void tp_scene_damage_output(struct tp_monitor *m);
+/* Layout-space damage for compositor-owned nodes. */
 void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 	int w, int h);
 

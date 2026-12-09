@@ -706,21 +706,29 @@ else
 	report bad "rc16a=$rc16a rc16b=$rc16b (expected non-zero and retirement/unknown TAM_PANE_NESTED diagnostics)"
 fi
 
-# 17. TAM_PANE_NODES: bogus is rejected; unset default boots tam (P6 0.7.34).
-# Explicit wlr stays accepted until retirement.
+# 17. Retired TAM_PANE_NODES=wlr and invalid values are rejected, and an
+# unset default boots tam nodes (P6 0.7.44).
 name=nodes-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
 env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NODES \
 	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 	XDG_CONFIG_HOME="$dir/config" \
-	TAM_PANE_NODES=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
-	"$bin" >"$dir/log-bogus" 2>&1
+	TAM_PANE_NODES=wlr WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
 rc17a=$?
-bogus_log=$(cat "$dir/log-bogus")
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NODES \
+	XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_NODES=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc17b=$?
+log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
 rm -rf "$dir"
-if [ "$rc17a" -ne 0 ] &&
-	printf '%s\n' "$bogus_log" | grep -q "unknown TAM_PANE_NODES='bogus'"; then
+if [ "$rc17a" -ne 0 ] && [ "$rc17b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_NODES=wlr was retired" \
+	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_NODES='bogus'"; then
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
 	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_NODES \
@@ -745,8 +753,8 @@ if [ "$rc17a" -ne 0 ] &&
 		report bad "socket=$socket status=$status (expected default nodes: tam headless boot)"
 	fi
 else
-	log=$bogus_log
-	report bad "rc17a=$rc17a (expected bogus reject)"
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc17a=$rc17a rc17b=$rc17b (expected non-zero and retirement/unknown TAM_PANE_NODES diagnostics)"
 fi
 
 exit "$fail"

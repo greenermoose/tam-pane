@@ -2,10 +2,9 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.43. A surface node is a leaf to its parent and a tree only to its
- * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
- * compositor trees: unset, "", and "tam" use this list; "wlr" keeps wlroots
- * until retirement. Under tam: freeze, lock, chrome, live clients;
+/* P6 0.7.44. A surface node is a leaf to its parent and a tree only to its
+ * own implementation (arch/scene.md). This is the compositor's sole node
+ * path: freeze, lock, chrome, and live clients;
  * wl_surface enter/leave, preferred scale, and frame-done (synced on
  * enable/move/bind, not only on first present); disable and stack reorder
  * damage the old union while the chain is still enabled; secondary-output
@@ -25,7 +24,6 @@ struct tp_scene_node;
 struct tp_server;
 struct wlr_buffer;
 struct wlr_output;
-struct wlr_scene_tree;
 struct wlr_surface;
 struct wlr_xdg_surface;
 
@@ -41,7 +39,7 @@ enum tp_snode_kind {
 	TP_SNODE_SURFACE,
 };
 
-/* Where a layer-rooted node sits relative to that layer's wlroots children. */
+/* Which list a layer-rooted node occupies. */
 enum tp_scene_anchor {
 	TP_SCENE_ANCHOR_BEFORE = 1,
 	TP_SCENE_ANCHOR_AFTER,
@@ -70,22 +68,21 @@ typedef void (*tp_scene_root_fn)(struct tp_scene_node *root, int lx, int ly,
 typedef void (*tp_scene_damage_fn)(struct tp_server *server, int x, int y,
 	int w, int h);
 
-/* unset/""/"tam" -> tam; "wlr" -> wlr until retirement; else rejected. */
+/* unset/""/"tam" -> tam; retired "wlr" and unknown values are rejected. */
 bool tp_scene_nodes_env_valid(bool *out_use_tam);
-bool tp_scene_nodes_use_tam(void);
 
 void tp_scene_slots_init(struct tp_server *server);
 void tp_scene_node_set_damager(tp_scene_damage_fn fn);
 
 struct tp_scene_node *tp_scene_tree_create(struct tp_scene_node *parent);
 struct tp_scene_node *tp_scene_tree_anchor(struct tp_server *server,
-	struct wlr_scene_tree *layer, enum tp_scene_anchor anchor);
+	int layer, enum tp_scene_anchor anchor);
 struct tp_scene_node *tp_scene_rect_create(struct tp_scene_node *parent,
 	int width, int height, const float color[4]);
 struct tp_scene_node *tp_scene_buffer_create(struct tp_scene_node *parent,
 	struct wlr_buffer *buffer);
 struct tp_scene_node *tp_scene_buffer_anchor(struct tp_server *server,
-	struct wlr_scene_tree *layer, enum tp_scene_anchor anchor,
+	int layer, enum tp_scene_anchor anchor,
 	struct wlr_buffer *buffer);
 
 /* The surface is one child of parent. Its interior is not part of that count. */
@@ -123,7 +120,7 @@ bool tp_scene_node_reparent(struct tp_scene_node *node,
 	struct tp_scene_node *new_parent);
 /* Move a slotted root between layer anchors. */
 bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server,
-	struct wlr_scene_tree *layer, enum tp_scene_anchor anchor);
+	int layer, enum tp_scene_anchor anchor);
 
 void tp_scene_buffer_set_buffer(struct tp_scene_node *node,
 	struct wlr_buffer *buffer);
@@ -194,13 +191,16 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
 bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 	struct tp_scene_hit *hit);
 
-/* Sync output membership for tam-painted surfaces on one output. visible
+/* Sync output membership for painted surfaces on one output. visible
  * are the surfaces collected for this output this frame (may be empty).
  * Matches wlroots scene-surface enter/leave and preferred-scale policy.
  * Enable/move/bind also sync immediately so preferred scale arrives before
  * the client's first buffer (Chromium). */
 void tp_scene_surface_outputs_sync(struct wlr_output *output,
 	struct wlr_surface *const *visible, size_t n_visible);
+/* Before an output is destroyed: leave every tracked surface and drop
+ * destroy listeners so nothing can enter it during teardown (B12). */
+void tp_scene_surface_outputs_abandon(struct wlr_output *output);
 
 /* Send wl_surface.frame done for tam-tracked surfaces whose pacing output
  * is this output (highest-refresh active member). */

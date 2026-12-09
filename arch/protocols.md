@@ -79,7 +79,7 @@ classification here and in `src/security.c` in the same commit.
 | `ext_output_image_capture_source_manager_v1` | privileged | Output capture-source companion; granted only to `tp.capture` connections |
 | `ext_foreign_toplevel_image_capture_source_manager_v1` | privileged | Foreign-toplevel capture-source companion; granted only to `tp.capture` connections (refused while locked) |
 | `zwlr_output_manager_v1` | privileged | Runtime monitor layout, mode, scale, and transform configuration |
-| `zwlr_gamma_control_manager_v1` | privileged | Night light / per-output gamma ramps (wired through `wlr_scene`) |
+| `zwlr_gamma_control_manager_v1` | privileged | Night light / per-output gamma ramps (applied in present via `wlr_gamma_control_v1_apply`) |
 | `zwlr_data_control_manager_v1` | privileged | Unfocused clipboard and primary-selection access (`wl-clipboard`) |
 | `ext_data_control_manager_v1` | privileged | Standard replacement clipboard protocol |
 | `zwp_input_method_manager_v2` | privileged | Input method daemon (`fcitx5`); deactivated and keyboard grabs bypassed while locked |

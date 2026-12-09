@@ -1,0 +1,37 @@
+W119 P6 0.7.44 RETIRE WLR_SCENE
+
+Date: 2026-12-08
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: Do 0.7.44 of tam-pane. I got ahead of myself!
+  Plan: reject TAM_PANE_NODES=wlr, remove dual-path wlr_scene
+  construction and scaffolding, nm -u gate for zero wlr_scene_*.
+
+DONE
+
+  - Env rejects wlr; unset/""/tam accepted; use_tam helper removed.
+  - Dual paths gone in client/layer/lock/text_input/presentation/
+    scene_node/visuals; anchors take TP_LAYER_* index.
+  - Dropped s->scene / scene_layout / wlr layer trees and
+    m->scene_output; paint/damage use m->area + tp_damage_ring.
+  - Present collects BEFORE/AFTER anchors; gamma via
+    wlr_gamma_control_v1 get_control/apply; frame_done on tam nodes.
+  - Output destroy abandons surface membership before layout_remove
+    (B12 wlr_output_finish assert during make test teardown).
+  - Tests: scene_node, smoke #17, visuals_gles2, input_headless;
+    Makefile nm -u wlr_scene_ gate. make test green.
+  - VERSION 0.7.44; ROADMAP / P6 / arch / WHATNOW updated.
+
+NEXT
+
+  0.7.45: retire wlr_output_layout_*.
+
+FAILED
+
+  Nothing. Hardware working-day trial not run this session.
+
+Transcript: Retained privately by the author.

@@ -9,7 +9,6 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/workspace.h"
 #include <tam.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 

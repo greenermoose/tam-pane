@@ -9,31 +9,23 @@
 #include <stdlib.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
 
-/* The primary scene tree configures the client. Other outputs have a scene
- * tree of their own which reads the same live surfaces, including subsurfaces,
- * decorations and popups. A scene surface retains wlroots' buffer lifecycle
- * and explicit synchronization handling on each output. Under
- * TAM_PANE_NODES=tam the secondary tree is a slotted tp_scene_node that
- * mirrors rects and buffers from the primary (surface-leaf copy). */
+/* Secondary outputs use slotted trees that mirror the primary tree's rects
+ * and buffers (surface-leaf copies). */
 struct presentation {
 	struct wl_list link, client_link;
 	struct tp_client *client;
 	struct tp_monitor *monitor;
 	struct tp_rect box;
-	struct wlr_scene_tree *tree;
 	struct tp_scene_node *tp_tree;
 	struct wl_list copies;
 };
 
 struct scene_copy {
 	struct wl_list link;
-	struct wlr_scene_node *wlr_source, *wlr_node;
 	struct tp_scene_node *tp_source, *tp_node;
-	struct wl_listener wlr_destroy;
 	struct tp_scene_listener tp_destroy;
 	double input_x, input_y, input_w, input_h;
 	bool seen;
@@ -51,21 +43,11 @@ static struct presentation *find(const struct tp_client *c,
 
 static void free_copy(struct scene_copy *copy) {
 	wl_list_remove(&copy->link);
-	if (copy->wlr_destroy.link.prev)
-		wl_list_remove(&copy->wlr_destroy.link);
 	if (copy->tp_destroy.link.prev)
 		wl_list_remove(&copy->tp_destroy.link);
-	if (copy->wlr_node)
-		wlr_scene_node_destroy(copy->wlr_node);
 	if (copy->tp_node)
 		tp_scene_node_destroy(copy->tp_node);
 	free(copy);
-}
-
-static void wlr_source_destroyed(struct wl_listener *listener, void *data) {
-	(void)data;
-	struct scene_copy *copy = wl_container_of(listener, copy, wlr_destroy);
-	free_copy(copy);
 }
 
 static void tp_source_destroyed(struct tp_scene_listener *listener,
@@ -81,22 +63,9 @@ static void free_presentation(struct presentation *p) {
 		free_copy(copy);
 	wl_list_remove(&p->client_link);
 	wl_list_remove(&p->link);
-	if (p->tree)
-		wlr_scene_node_destroy(&p->tree->node);
 	if (p->tp_tree)
 		tp_scene_node_destroy(p->tp_tree);
 	free(p);
-}
-
-static bool wlr_accepts_input(struct wlr_scene_buffer *buffer, double *x,
-	double *y) {
-	struct scene_copy *copy = buffer->node.data;
-	if (buffer->dst_width < 1 || buffer->dst_height < 1)
-		return false;
-	struct wlr_scene_buffer *source = wlr_scene_buffer_from_node(copy->wlr_source);
-	*x = copy->input_x + *x * copy->input_w / buffer->dst_width;
-	*y = copy->input_y + *y * copy->input_h / buffer->dst_height;
-	return !source->point_accepts_input || source->point_accepts_input(source, x, y);
 }
 
 static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
@@ -112,46 +81,6 @@ static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
 		return true;
 	return pixman_region32_contains_point(&surf->input_region, (int)*x,
 		(int)*y, NULL);
-}
-
-static struct scene_copy *ensure_wlr_copy(struct presentation *p,
-	struct wlr_scene_node *source) {
-	struct scene_copy *copy;
-	wl_list_for_each(copy, &p->copies, link) {
-		if (copy->wlr_source == source)
-			return copy;
-	}
-	copy = calloc(1, sizeof(*copy));
-	if (!copy)
-		return NULL;
-	if (source->type == WLR_SCENE_NODE_RECT) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(source);
-		struct wlr_scene_rect *new = wlr_scene_rect_create(p->tree, 1, 1,
-			rect->color);
-		if (new)
-			copy->wlr_node = &new->node;
-	} else {
-		struct wlr_scene_surface *original =
-			wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(source));
-		if (original) {
-			struct wlr_scene_surface *new =
-				wlr_scene_surface_create(p->tree, original->surface);
-			if (new) {
-				copy->wlr_node = &new->buffer->node;
-				copy->wlr_node->data = copy;
-				new->buffer->point_accepts_input = wlr_accepts_input;
-			}
-		}
-	}
-	if (!copy->wlr_node) {
-		free(copy);
-		return NULL;
-	}
-	copy->wlr_source = source;
-	copy->wlr_destroy.notify = wlr_source_destroyed;
-	wl_signal_add(&source->events.destroy, &copy->wlr_destroy);
-	wl_list_insert(&p->copies, &copy->link);
-	return copy;
 }
 
 static struct scene_copy *ensure_tp_copy(struct presentation *p,
@@ -188,101 +117,6 @@ static struct scene_copy *ensure_tp_copy(struct presentation *p,
 	tp_scene_node_add_destroy_listener(source, &copy->tp_destroy);
 	wl_list_insert(&p->copies, &copy->link);
 	return copy;
-}
-
-static void copy_wlr_node(struct presentation *p, struct wlr_scene_node *node,
-	int x, int y, double sx, double sy, struct wlr_scene_node **previous) {
-	if (!node->enabled)
-		return;
-	x += node->x;
-	y += node->y;
-	if (node->type == WLR_SCENE_NODE_TREE) {
-		struct wlr_scene_node *child;
-		wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link)
-			copy_wlr_node(p, child, x, y, sx, sy, previous);
-		return;
-	}
-
-	struct wlr_scene_buffer *source = NULL;
-	int width, height;
-	if (node->type == WLR_SCENE_NODE_RECT) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
-		width = rect->width;
-		height = rect->height;
-	} else {
-		source = wlr_scene_buffer_from_node(node);
-		if (!source->buffer)
-			return;
-		width = source->dst_width;
-		height = source->dst_height;
-		if (width <= 0 || height <= 0) {
-			width = source->buffer->width;
-			height = source->buffer->height;
-			if (source->transform & 1) {
-				width = source->buffer->height;
-				height = source->buffer->width;
-			}
-		}
-	}
-	int left = p->box.x + lround(x * sx);
-	int top = p->box.y + lround(y * sy);
-	struct wlr_box full = { left, top, p->box.x + lround((x + width) * sx) - left,
-		p->box.y + lround((y + height) * sy) - top };
-	struct tp_rect area = p->monitor->area;
-	struct wlr_box screen = { area.x, area.y, area.w, area.h };
-	struct wlr_box visible;
-	if (!wlr_box_intersection(&visible, &full, &screen))
-		return;
-	struct scene_copy *copy = ensure_wlr_copy(p, node);
-	if (!copy)
-		return;
-	copy->seen = true;
-	wlr_scene_node_set_position(copy->wlr_node, visible.x - p->box.x,
-		visible.y - p->box.y);
-	if (*previous) {
-		if (copy->wlr_node->link.prev != &(*previous)->link)
-			wlr_scene_node_place_above(copy->wlr_node, *previous);
-	} else if (copy->wlr_node->link.prev != &p->tree->children) {
-		wlr_scene_node_lower_to_bottom(copy->wlr_node);
-	}
-	*previous = copy->wlr_node;
-	if (!source) {
-		struct wlr_scene_rect *dst = wlr_scene_rect_from_node(copy->wlr_node);
-		wlr_scene_rect_set_size(dst, visible.width, visible.height);
-		wlr_scene_rect_set_color(dst, wlr_scene_rect_from_node(node)->color);
-		return;
-	}
-
-	double x_fraction = (double)(visible.x - full.x) / full.width;
-	double y_fraction = (double)(visible.y - full.y) / full.height;
-	double w_fraction = (double)visible.width / full.width;
-	double h_fraction = (double)visible.height / full.height;
-	copy->input_x = x_fraction * width;
-	copy->input_y = y_fraction * height;
-	copy->input_w = w_fraction * width;
-	copy->input_h = h_fraction * height;
-
-	struct wlr_fbox src = source->src_box;
-	if (src.width <= 0 || src.height <= 0)
-		src = (struct wlr_fbox){0, 0, source->buffer->width, source->buffer->height};
-	struct wlr_fbox fraction = { x_fraction, y_fraction, w_fraction, h_fraction };
-	wlr_fbox_transform(&fraction, &fraction,
-		wlr_output_transform_invert(source->transform), 1, 1);
-	src.x += src.width * fraction.x;
-	src.y += src.height * fraction.y;
-	src.width *= fraction.width;
-	src.height *= fraction.height;
-	struct wlr_scene_buffer *dst = wlr_scene_buffer_from_node(copy->wlr_node);
-	wlr_scene_buffer_set_source_box(dst, &src);
-	wlr_scene_buffer_set_dest_size(dst, visible.width, visible.height);
-	wlr_scene_buffer_set_transform(dst, source->transform);
-	wlr_scene_buffer_set_opacity(dst, source->opacity);
-	if (pixman_region32_not_empty(&dst->opaque_region)) {
-		pixman_region32_t empty;
-		pixman_region32_init(&empty);
-		wlr_scene_buffer_set_opaque_region(dst, &empty);
-		pixman_region32_fini(&empty);
-	}
 }
 
 static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
@@ -392,40 +226,7 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	tp_scene_buffer_set_opacity(copy->tp_node, tp_scene_node_opacity(node));
 }
 
-static void sync_wlr_client(struct tp_client *c) {
-	if (wl_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
-		return;
-	struct wlr_scene_node *sibling = &c->tree->node;
-	struct presentation *p;
-	wl_list_for_each(p, &c->presentations, client_link) {
-		if (!p->tree || !p->tree->node.enabled)
-			continue;
-		if (p->tree->node.parent != sibling->parent)
-			wlr_scene_node_reparent(&p->tree->node, sibling->parent);
-		if (p->tree->node.link.prev != &sibling->link)
-			wlr_scene_node_place_above(&p->tree->node, sibling);
-		sibling = &p->tree->node;
-		if (c->floating && !c->fullscreen) {
-			p->box = tp_presentation_float_box(c, p->monitor);
-			wlr_scene_node_set_position(&p->tree->node, p->box.x, p->box.y);
-		}
-		struct scene_copy *copy;
-		wl_list_for_each(copy, &p->copies, link)
-			copy->seen = false;
-		double sx = (double)p->box.w / c->geom.w;
-		double sy = (double)p->box.h / c->geom.h;
-		struct wlr_scene_node *node, *previous = NULL;
-		wl_list_for_each(node, &c->tree->children, link)
-			copy_wlr_node(p, node, 0, 0, sx, sy, &previous);
-		struct scene_copy *next;
-		wl_list_for_each_safe(copy, next, &p->copies, link) {
-			if (!copy->seen)
-				free_copy(copy);
-		}
-	}
-}
-
-static void sync_tp_client(struct tp_client *c) {
+static void sync_client(struct tp_client *c) {
 	if (wl_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
 		return;
 	struct tp_scene_node *sibling = c->tp_tree;
@@ -435,8 +236,8 @@ static void sync_tp_client(struct tp_client *c) {
 		if (!p->tp_tree || !tp_scene_node_enabled(p->tp_tree))
 			continue;
 		if (layer >= 0 && tp_scene_node_slot_layer(p->tp_tree) != layer)
-			tp_scene_node_reanchor(p->tp_tree, c->server,
-				c->server->layer[layer], TP_SCENE_ANCHOR_AFTER);
+			tp_scene_node_reanchor(p->tp_tree, c->server, layer,
+				TP_SCENE_ANCHOR_AFTER);
 		tp_scene_node_place_above(p->tp_tree, sibling);
 		sibling = p->tp_tree;
 		if (c->floating && !c->fullscreen) {
@@ -462,13 +263,6 @@ static void sync_tp_client(struct tp_client *c) {
 	}
 }
 
-static void sync_client(struct tp_client *c) {
-	if (c->tp_tree)
-		sync_tp_client(c);
-	else if (c->tree)
-		sync_wlr_client(c);
-}
-
 void tp_presentations_sync(struct tp_server *s) {
 	if (s->presentations_idle) {
 		wl_event_source_remove(s->presentations_idle);
@@ -490,34 +284,25 @@ void tp_presentation_place(struct tp_client *c, struct tp_monitor *m,
 		tp_client_set_scene_enabled(c, visible);
 		return;
 	}
-	if (!c->tree && !c->tp_tree)
+	if (!c->tp_tree)
 		return;
 	struct presentation *p = find(c, m);
 	if (!p && visible) {
 		p = calloc(1, sizeof(*p));
 		if (!p)
 			return;
-		if (c->tp_tree) {
-			int layer = tp_scene_node_slot_layer(c->tp_tree);
-			if (layer < 0) {
-				free(p);
-				return;
-			}
-			p->tp_tree = tp_scene_tree_anchor(c->server,
-				c->server->layer[layer], TP_SCENE_ANCHOR_AFTER);
-			if (!p->tp_tree) {
-				free(p);
-				return;
-			}
-			tp_scene_node_set_data(p->tp_tree, c);
-		} else {
-			p->tree = wlr_scene_tree_create(c->tree->node.parent);
-			if (!p->tree) {
-				free(p);
-				return;
-			}
-			p->tree->node.data = c;
+		int layer = tp_scene_node_slot_layer(c->tp_tree);
+		if (layer < 0) {
+			free(p);
+			return;
 		}
+		p->tp_tree = tp_scene_tree_anchor(c->server, layer,
+			TP_SCENE_ANCHOR_AFTER);
+		if (!p->tp_tree) {
+			free(p);
+			return;
+		}
+		tp_scene_node_set_data(p->tp_tree, c);
 		p->client = c;
 		p->monitor = m;
 		wl_list_init(&p->copies);
@@ -529,9 +314,6 @@ void tp_presentation_place(struct tp_client *c, struct tp_monitor *m,
 		if (p->tp_tree) {
 			tp_scene_node_set_position(p->tp_tree, box.x, box.y, NULL, NULL);
 			tp_scene_node_set_enabled(p->tp_tree, visible);
-		} else if (p->tree) {
-			wlr_scene_node_set_position(&p->tree->node, box.x, box.y);
-			wlr_scene_node_set_enabled(&p->tree->node, visible);
 		}
 	}
 }

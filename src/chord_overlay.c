@@ -10,7 +10,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/types/wlr_scene.h>
 
 struct tp_chord_overlay {
 	struct tp_scene_node *scene_buf;
@@ -113,12 +112,12 @@ static void draw_text(uint32_t *px, int bw, int bh, int x, int y, int max_chars,
 }
 
 bool tp_chord_overlay_init(struct tp_server *s) {
-	if (!s || !s->layer[TP_LAYER_OVERLAY])
+	if (!s)
 		return false;
 	struct tp_chord_overlay *ov = calloc(1, sizeof(*ov));
 	if (!ov)
 		return false;
-	ov->scene_buf = tp_scene_buffer_anchor(s, s->layer[TP_LAYER_OVERLAY],
+	ov->scene_buf = tp_scene_buffer_anchor(s, TP_LAYER_OVERLAY,
 		TP_SCENE_ANCHOR_AFTER, NULL);
 	if (!ov->scene_buf) {
 		free(ov);

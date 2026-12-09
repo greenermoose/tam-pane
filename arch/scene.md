@@ -26,25 +26,27 @@ popup may be reparented onto the overlay, which is what layer-shell
 popups already do. Subsurfaces stay inside the leaf, because the
 protocol fixes their order relative to the parent surface.
 
-After `0.7.31` `TAM_PANE_NODES=tam` parents live xdg, subsurface, and
-layer-surface trees through the surface leaf, and still builds the
-freeze layer, the lock background, and overlay chrome on our list.
-From `0.7.32`, on-screen present syncs `wl_surface` enter/leave,
-preferred scale, and frame-done for those leaves (wlroots
+After `0.7.31` live xdg, subsurface, and layer-surface trees parent
+through the surface leaf, with freeze, lock background, and overlay
+chrome on our list. From `0.7.32`, on-screen present syncs `wl_surface`
+enter/leave, preferred scale, and frame-done for those leaves (wlroots
 scene-surface duties). `0.7.33` fixes disable and stack-reorder
 damage so Set Mode tag switches clear the old desktop. From `0.7.34`,
-unset/`""` default to `tam`; explicit `wlr` stays until retirement.
-`0.7.35` also syncs enter and preferred scale on enable, move, and
-surface bind — before the first present. `0.7.36`–`0.7.38` show a new
-window's chrome (border + empty fill) at the tiled size immediately,
-and only enable app content after the size configure is acked — empty
-correctly sized frame first, never a small-then-expand app paint.
-Shadows stay in the visuals pass. From `0.7.41`, per-output presentation
-copies in `src/presentation.c` mirror the primary tam tree (rects and
-surface-leaf interiors) onto a slotted secondary tree with source-box
-crop and input projection; desktop-selector runs on the default tam path.
-From `0.7.43`, the GLES2 visuals pass visits anchored roots: a primary
-`tp_tree` gets shadow, blur, rounded clip, and border; live buffers carry
-viewport `source_box` from `wlr_surface_get_buffer_source_box`; the whole
-subsurface tree (below/main/above) shares the `-geometry` origin; presentation
-copies keep their cropped leaves without re-running window effects.
+unset/`""` default to `tam`. `0.7.35` also syncs enter and preferred
+scale on enable, move, and surface bind — before the first present.
+`0.7.36`–`0.7.38` show a new window's chrome (border + empty fill) at
+the tiled size immediately, and only enable app content after the size
+configure is acked — empty correctly sized frame first, never a
+small-then-expand app paint. Shadows stay in the visuals pass. From
+`0.7.41`, per-output presentation copies in `src/presentation.c` mirror
+the primary tam tree (rects and surface-leaf interiors) onto a slotted
+secondary tree with source-box crop and input projection;
+desktop-selector runs on the default tam path. From `0.7.43`, the GLES2
+visuals pass visits anchored roots: a primary `tp_tree` gets shadow,
+blur, rounded clip, and border; live buffers carry viewport `source_box`
+from `wlr_surface_get_buffer_source_box`; the whole subsurface tree
+(below/main/above) shares the `-geometry` origin; presentation copies
+keep their cropped leaves without re-running window effects. From
+`0.7.44`, `TAM_PANE_NODES=wlr` and all `wlr_scene_*` dual paths are
+retired; layers are slot lists only, present collects anchored leaves,
+and output teardown abandons surface membership before destroy (B12).

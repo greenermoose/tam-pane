@@ -26,18 +26,9 @@
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
-
-static void on_client_capture_source_destroy(struct wl_listener *l,
-											 void *data) {
-	struct tp_client *c = wl_container_of(l, c, capture_source_destroy);
-	wl_list_remove(&c->capture_source_destroy.link);
-	c->capture_source_destroy.notify = NULL;
-	c->capture_source = NULL;
-}
 
 void tp_capture_client_finish(struct tp_client *c) {
 	if (!c)
@@ -66,24 +57,11 @@ static void on_new_toplevel_capture_request(struct wl_listener *l, void *data) {
 		return;
 
 	struct tp_client *c = req->toplevel_handle->data;
-	if (!c || !c->mapped || !c->tree || !c->content)
-		return; /* tam surface leaves wait for a later capture path */
-
-	if (!c->capture_source) {
-		c->capture_source =
-			wlr_ext_image_capture_source_v1_create_with_scene_node(
-				&c->content->node, s->loop, s->allocator, s->renderer);
-		if (!c->capture_source) {
-			tam_log_warn("capture: cannot create toplevel capture source");
-			return;
-		}
-		c->capture_source_destroy.notify = on_client_capture_source_destroy;
-		wl_signal_add(&c->capture_source->events.destroy,
-					  &c->capture_source_destroy);
-	}
-
-	wlr_ext_foreign_toplevel_image_capture_source_manager_v1_request_accept(
-		req, c->capture_source);
+	/* wlr_ext_image_capture_source_v1_create_with_scene_node retired with
+	 * wlr_scene in 0.7.44; refuse until a tam-node capture source exists. */
+	if (!c || !c->mapped || !c->tp_tree)
+		return;
+	(void)req;
 }
 
 bool tp_capture_init(struct tp_server *s) {
@@ -162,8 +140,8 @@ void tp_capture_launch(struct tp_server *s, const char *cmd) {
  * Caller must call wlr_buffer_unlock() on the returned buffer. */
 static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 										   struct tp_monitor *m) {
-	if (!s || !m || !m->output || !m->scene_output || !m->output->enabled ||
-		!s->allocator || !s->renderer)
+	if (!s || !m || !m->output || !m->output->enabled || !s->allocator ||
+		!s->renderer)
 		return NULL;
 	int w = m->output->width;
 	int h = m->output->height;
@@ -219,13 +197,13 @@ static bool extract_pixel_from_word(uint32_t fmt, uint32_t word,
 }
 
 bool tp_capture_freeze(struct tp_server *s) {
-	if (!s || s->locked || s->stopping || !s->layer[TP_LAYER_FREEZE])
+	if (!s || s->locked || s->stopping)
 		return false;
 
 	tp_capture_unfreeze(s);
 
-	struct tp_scene_node *tree = tp_scene_tree_anchor(s,
-		s->layer[TP_LAYER_FREEZE], TP_SCENE_ANCHOR_AFTER);
+	struct tp_scene_node *tree = tp_scene_tree_anchor(s, TP_LAYER_FREEZE,
+		TP_SCENE_ANCHOR_AFTER);
 	if (!tree)
 		return false;
 
