@@ -540,14 +540,93 @@ int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale) {
 	return (int32_t)v;
 }
 
+/* ---- Named buffer cache (P6 0.7.45) ---- */
+
+#define TP_XCUR_CACHE_MAX 8
+#define TP_XCUR_THEME_MAX 64
+
+struct tp_xcursor_cache_ent {
+	bool used;
+	char theme[TP_XCUR_THEME_MAX];
+	char name[TP_XCUR_NAME_MAX];
+	uint32_t want_size;
+	float scale;
+	struct wlr_buffer *buf;
+	int32_t hx;
+	int32_t hy;
+};
+
+static struct tp_xcursor_cache_ent xcursor_cache[TP_XCUR_CACHE_MAX];
+static unsigned xcursor_cache_next;
+
+static const char *theme_key(const char *theme) {
+	return (theme && theme[0]) ? theme : "default";
+}
+
+static void cache_ent_clear(struct tp_xcursor_cache_ent *e) {
+	if (!e)
+		return;
+	if (e->buf) {
+		wlr_buffer_unlock(e->buf);
+		e->buf = NULL;
+	}
+	*e = (struct tp_xcursor_cache_ent){0};
+}
+
+void tp_xcursor_cache_clear(void) {
+	for (unsigned i = 0; i < TP_XCUR_CACHE_MAX; i++)
+		cache_ent_clear(&xcursor_cache[i]);
+	xcursor_cache_next = 0;
+}
+
+static struct tp_xcursor_cache_ent *cache_find(const char *theme,
+	const char *name, uint32_t want_size, float scale) {
+	const char *tk = theme_key(theme);
+	for (unsigned i = 0; i < TP_XCUR_CACHE_MAX; i++) {
+		struct tp_xcursor_cache_ent *e = &xcursor_cache[i];
+		if (!e->used || !e->buf)
+			continue;
+		if (e->want_size != want_size || e->scale != scale)
+			continue;
+		if (strcmp(e->theme, tk) != 0 || strcmp(e->name, name) != 0)
+			continue;
+		return e;
+	}
+	return NULL;
+}
+
+static void cache_store(const char *theme, const char *name,
+	uint32_t want_size, float scale, struct wlr_buffer *buf,
+	int32_t hx, int32_t hy) {
+	if (!buf || !name || !name[0])
+		return;
+	struct wlr_buffer *held = wlr_buffer_lock(buf);
+	if (!held)
+		return;
+	struct tp_xcursor_cache_ent *e = &xcursor_cache[xcursor_cache_next];
+	xcursor_cache_next = (xcursor_cache_next + 1u) % TP_XCUR_CACHE_MAX;
+	cache_ent_clear(e);
+	snprintf(e->theme, sizeof(e->theme), "%s", theme_key(theme));
+	snprintf(e->name, sizeof(e->name), "%s", name);
+	e->want_size = want_size;
+	e->scale = scale;
+	e->buf = held;
+	e->hx = hx;
+	e->hy = hy;
+	e->used = true;
+}
+
 /* ---- Upload onto tp_cursor via the compositor allocator ---- */
 
-static int upload_image(struct wlr_allocator *alloc,
-	struct tp_cursor *cursor, const struct tp_xcursor_image *img,
-	float scale) {
-	if (!alloc || !cursor || !img || !img->pixels || img->width == 0 ||
+/* Create and fill a cursor buffer; on success out_hx and out_hy are the
+ * logical hotspots and out_scale is the clamped scale. Caller owns one
+ * reference (drop when done); the cursor locks its own. */
+static struct wlr_buffer *upload_image(struct wlr_allocator *alloc,
+	const struct tp_xcursor_image *img, float scale,
+	int32_t *out_hx, int32_t *out_hy, float *out_scale) {
+	if (!alloc || !img || !img->pixels || img->width == 0 ||
 		img->height == 0)
-		return -1;
+		return NULL;
 	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
 	struct wlr_drm_format fmt = {
 		.format = DRM_FORMAT_ARGB8888,
@@ -560,7 +639,7 @@ static int upload_image(struct wlr_allocator *alloc,
 	if (!buf) {
 		tam_log_error("tam xcursor: cannot allocate %ux%u "
 			"ARGB8888 cursor buffer", img->width, img->height);
-		return -1;
+		return NULL;
 	}
 	void *map = NULL;
 	uint32_t map_format = 0;
@@ -572,7 +651,7 @@ static int upload_image(struct wlr_allocator *alloc,
 		tam_log_error("tam xcursor: cannot map cursor buffer "
 			"(format 0x%x)", map_format);
 		wlr_buffer_drop(buf);
-		return -1;
+		return NULL;
 	}
 	const uint8_t *src = (const uint8_t *)img->pixels;
 	uint8_t *dst = map;
@@ -584,11 +663,13 @@ static int upload_image(struct wlr_allocator *alloc,
 	 * cursor downscales it on lower-scale outputs. The hotspot is
 	 * logical, so it is divided back down by the same scale. */
 	float s = tp_xcursor_clamp_scale(scale);
-	tp_cursor_set_buffer(cursor, buf,
-		tp_xcursor_hotspot_logical(img->xhot, s),
-		tp_xcursor_hotspot_logical(img->yhot, s), s);
-	wlr_buffer_drop(buf); /* the cursor holds its own lock */
-	return 0;
+	if (out_hx)
+		*out_hx = tp_xcursor_hotspot_logical(img->xhot, s);
+	if (out_hy)
+		*out_hy = tp_xcursor_hotspot_logical(img->yhot, s);
+	if (out_scale)
+		*out_scale = s;
+	return buf;
 }
 
 int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
@@ -597,7 +678,17 @@ int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
 	void *ops_ctx) {
 	if (!alloc || !cursor)
 		return -1;
-	uint32_t want = tp_xcursor_scaled_size(size, scale);
+	if (!name || !name[0])
+		name = "default";
+	float s = tp_xcursor_clamp_scale(scale);
+	uint32_t want = tp_xcursor_scaled_size(size, s);
+	struct tp_xcursor_cache_ent *hit = cache_find(theme, name, want, s);
+	if (hit) {
+		tp_cursor_set_buffer(cursor, hit->buf, hit->hx, hit->hy, hit->scale);
+		tam_log_debug("tam xcursor: cache hit '%s' at scale %.2f",
+			name, (double)s);
+		return 0;
+	}
 	struct tp_xcursor_image img = {0};
 	if (tp_xcursor_load_named(theme, want, name, ops, ops_ctx,
 			&img) != 0) {
@@ -605,15 +696,22 @@ int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
 			"(size %u)", name, theme ? theme : "(default)", want);
 		return -1;
 	}
-	int rc = upload_image(alloc, cursor, &img, scale);
-	if (rc == 0) {
-		tam_log_info("tam xcursor: loaded '%s' %ux%u hotspot %u,%u "
-			"at scale %.2f", name, img.width, img.height,
-			img.xhot, img.yhot,
-			(double)tp_xcursor_clamp_scale(scale));
+	int32_t hx = 0, hy = 0;
+	float applied = s;
+	struct wlr_buffer *buf = upload_image(alloc, &img, s, &hx, &hy,
+		&applied);
+	if (!buf) {
+		tp_xcursor_image_finish(&img);
+		return -1;
 	}
+	tp_cursor_set_buffer(cursor, buf, hx, hy, applied);
+	cache_store(theme, name, want, applied, buf, hx, hy);
+	tam_log_debug("tam xcursor: loaded '%s' %ux%u hotspot %u,%u "
+		"at scale %.2f", name, img.width, img.height,
+		img.xhot, img.yhot, (double)applied);
+	wlr_buffer_drop(buf); /* cursor + cache each hold a lock */
 	tp_xcursor_image_finish(&img);
-	return rc;
+	return 0;
 }
 
 int tp_xcursor_set_named_with_scale(struct wlr_allocator *alloc,

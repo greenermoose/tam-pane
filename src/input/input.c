@@ -90,9 +90,13 @@ static void on_request_cursor(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, request_cursor);
 	struct wlr_seat_pointer_request_set_cursor_event *ev = data;
 	/* Only the client under the pointer may set its image. */
-	if (ev->seat_client == s->seat->pointer_state.focused_client)
+	if (ev->seat_client == s->seat->pointer_state.focused_client) {
 		tp_cursor_set_surface(s->cursor, ev->surface, ev->hotspot_x,
 							  ev->hotspot_y);
+		/* Named theme short-circuit must not skip restoring default
+		 * after a client surface cursor (P6 0.7.45). */
+		tp_pointer_invalidate_named_cursor(s);
+	}
 }
 
 static void on_request_set_selection(struct wl_listener *l, void *data) {

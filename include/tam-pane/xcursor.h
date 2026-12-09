@@ -13,7 +13,9 @@ struct tp_cursor;
  * files with libc only (no libXcursor link), replacing the retired
  * wlr_xcursor_manager lookup; pixels are uploaded through the
  * compositor allocator into tp_cursor (P6 0.7.16). Cursor loads happen
- * on theme/config change and on output scale changes, never per frame.
+ * on theme/config change, shape change, and output scale changes —
+ * never per motion frame (P6 0.7.45: named buffer cache + pointer
+ * live-image short-circuit).
  */
 
 /* One decoded Xcursor image: width*height ARGB pixels, caller-owned. */
@@ -72,6 +74,8 @@ int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale);
  * allocator. The image loaded is the theme's best match for
  * size*scale, and the buffer scale plus logical hotspot follow the
  * tp_cursor_set_buffer contract (one buffer, scaled on all outputs).
+ * Successful uploads are cached by theme/name/size/scale so shape
+ * flips reuse the buffer without re-reading the theme (P6 0.7.45).
  * The ops variants are for tests; the plain variants use production
  * file and environment access. Returns 0 on success, -1 on failure. */
 int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
@@ -89,5 +93,9 @@ int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
 int tp_xcursor_set_named(struct wlr_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name);
+
+/* Drop every cached named cursor buffer (P6 0.7.45). Tests call this
+ * between cases; production rarely needs it. */
+void tp_xcursor_cache_clear(void);
 
 #endif

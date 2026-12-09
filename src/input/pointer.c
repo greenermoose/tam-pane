@@ -21,6 +21,7 @@
 #include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <tam.h>
 #include <time.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
@@ -52,13 +53,25 @@ static float max_output_scale(struct tp_server *s) {
 static bool set_cursor_named(struct tp_server *s, const char *name) {
 	if (!tp_xcursor_env_valid(NULL))
 		return false;
+	if (!name)
+		name = "default";
+	float scale = max_output_scale(s);
+	/* P6 0.7.45: empty-desktop motion used to reload+upload every
+	 * event. Skip when this named image is already on the cursor. */
+	if (s->cursor_named_live && s->cursor_named_live_name &&
+		strcmp(s->cursor_named_live_name, name) == 0 &&
+		s->cursor_named_live_scale == scale)
+		return true;
 	if (tp_xcursor_set_named_with_scale(s->allocator, s->cursor,
 			tp_settings_cursor_theme(&s->settings),
-			s->settings.cursor_size, name,
-			max_output_scale(s)) != 0) {
+			s->settings.cursor_size, name, scale) != 0) {
 		tam_log_warn("tam xcursor: cannot load '%s'; "
 			"keeping current cursor", name);
+		return true;
 	}
+	s->cursor_named_live = true;
+	s->cursor_named_live_name = name;
+	s->cursor_named_live_scale = scale;
 	return true;
 }
 
@@ -73,6 +86,14 @@ void tp_pointer_refresh_cursor(struct tp_server *s) {
 	const char *name = s->cursor_shape_name ?
 		s->cursor_shape_name : "default";
 	(void)set_cursor_named(s, name);
+}
+
+void tp_pointer_invalidate_named_cursor(struct tp_server *s) {
+	if (!s)
+		return;
+	s->cursor_named_live = false;
+	s->cursor_named_live_name = NULL;
+	s->cursor_named_live_scale = 0.0f;
 }
 
 static const char *resize_cursor_name(uint32_t edges) {

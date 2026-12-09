@@ -1,12 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Hardware-free unit tests for src/backend/xcursor.c via tp_xcursor_ops. */
 #include "check.h"
+#include "tam-pane/cursor.h"
 #include "tam-pane/xcursor.h"
+#include <drm/drm_fourcc.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/render/allocator.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/util/box.h>
 
 /* ---- Minimal Xcursor file builder ---- */
 
@@ -564,6 +572,217 @@ static int dump_fixture(const char *path) {
 	return 0;
 }
 
+/* ---- Fake allocator + cursor for set_named cache tests (P6 0.7.45) ---- */
+
+struct test_pixel_buf {
+	struct wlr_buffer base;
+	uint32_t *pixels;
+	size_t stride;
+};
+
+static void test_pixel_buf_destroy(struct wlr_buffer *wlr_buf) {
+	struct test_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+	free(pb->pixels);
+	free(pb);
+}
+
+static bool test_pixel_buf_begin(struct wlr_buffer *wlr_buf, uint32_t flags,
+	void **data, uint32_t *format, size_t *stride) {
+	(void)flags;
+	struct test_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+	*data = pb->pixels;
+	*format = DRM_FORMAT_ARGB8888;
+	*stride = pb->stride;
+	return true;
+}
+
+static void test_pixel_buf_end(struct wlr_buffer *wlr_buf) {
+	(void)wlr_buf;
+}
+
+static const struct wlr_buffer_impl test_pixel_buf_impl = {
+	.destroy = test_pixel_buf_destroy,
+	.begin_data_ptr_access = test_pixel_buf_begin,
+	.end_data_ptr_access = test_pixel_buf_end,
+};
+
+struct test_alloc {
+	struct wlr_allocator base;
+	int create_calls;
+};
+
+static struct wlr_buffer *test_alloc_create_buffer(struct wlr_allocator *alloc,
+	int width, int height, const struct wlr_drm_format *format) {
+	struct test_alloc *ta = wl_container_of(alloc, ta, base);
+	(void)format;
+	if (width <= 0 || height <= 0)
+		return NULL;
+	struct test_pixel_buf *pb = calloc(1, sizeof(*pb));
+	if (!pb)
+		return NULL;
+	pb->stride = (size_t)width * 4;
+	pb->pixels = calloc((size_t)width * (size_t)height, sizeof(uint32_t));
+	if (!pb->pixels) {
+		free(pb);
+		return NULL;
+	}
+	wlr_buffer_init(&pb->base, &test_pixel_buf_impl, width, height);
+	ta->create_calls++;
+	return &pb->base;
+}
+
+static void test_alloc_destroy(struct wlr_allocator *alloc) {
+	(void)alloc;
+}
+
+static const struct wlr_allocator_interface test_alloc_impl = {
+	.create_buffer = test_alloc_create_buffer,
+	.destroy = test_alloc_destroy,
+};
+
+static struct wlr_output_cursor *test_oc_create(void *ctx,
+	struct wlr_output *output) {
+	(void)ctx;
+	(void)output;
+	return (struct wlr_output_cursor *)0x1;
+}
+
+static bool test_oc_set_buffer(void *ctx, struct wlr_output_cursor *cursor,
+	struct wlr_buffer *buffer, int32_t hotspot_x, int32_t hotspot_y) {
+	(void)ctx;
+	(void)cursor;
+	(void)buffer;
+	(void)hotspot_x;
+	(void)hotspot_y;
+	return true;
+}
+
+static bool test_oc_move(void *ctx, struct wlr_output_cursor *cursor,
+	double x, double y) {
+	(void)ctx;
+	(void)cursor;
+	(void)x;
+	(void)y;
+	return true;
+}
+
+static void test_oc_destroy(void *ctx, struct wlr_output_cursor *cursor) {
+	(void)ctx;
+	(void)cursor;
+}
+
+static void test_layout_closest(void *ctx, struct wlr_output_layout *layout,
+	struct wlr_output *reference, double lx, double ly,
+	double *dest_lx, double *dest_ly) {
+	(void)ctx;
+	(void)layout;
+	(void)reference;
+	*dest_lx = lx;
+	*dest_ly = ly;
+}
+
+static bool test_layout_contains(void *ctx, struct wlr_output_layout *layout,
+	struct wlr_output *reference, int lx, int ly) {
+	(void)ctx;
+	(void)layout;
+	(void)reference;
+	(void)lx;
+	(void)ly;
+	return true;
+}
+
+static void test_layout_output_coords(void *ctx,
+	struct wlr_output_layout *layout, struct wlr_output *reference,
+	double *lx, double *ly) {
+	(void)ctx;
+	(void)layout;
+	(void)reference;
+	(void)lx;
+	(void)ly;
+}
+
+static void test_layout_get_box(void *ctx, struct wlr_output_layout *layout,
+	struct wlr_output *reference, struct wlr_box *dest_box) {
+	(void)ctx;
+	(void)layout;
+	(void)reference;
+	*dest_box = (struct wlr_box){.x = 0, .y = 0, .width = 1920, .height = 1080};
+}
+
+static const struct tp_cursor_ops test_cursor_ops = {
+	.layout_closest_point = test_layout_closest,
+	.layout_contains_point = test_layout_contains,
+	.layout_output_coords = test_layout_output_coords,
+	.layout_get_box = test_layout_get_box,
+	.output_cursor_create = test_oc_create,
+	.output_cursor_set_buffer = test_oc_set_buffer,
+	.output_cursor_move = test_oc_move,
+	.output_cursor_destroy = test_oc_destroy,
+};
+
+static void test_named_buffer_cache(void) {
+	tp_xcursor_cache_clear();
+
+	struct fake f = {0};
+	f.dirs[0] = "/t";
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 4, 4, 1, 1, 0x11);
+	fake_add_built(&f, "/t/t1/cursors/ptr");
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 4, 4, 2, 2, 0x22);
+	fake_add_built(&f, "/t/t1/cursors/hand");
+
+	struct tp_xcursor_ops ops_storage;
+	struct tp_xcursor_ops *ops = fake_ops_ptr(&f, &ops_storage);
+
+	struct test_alloc ta;
+	memset(&ta, 0, sizeof(ta));
+	wlr_allocator_init(&ta.base, &test_alloc_impl, WLR_BUFFER_CAP_DATA_PTR);
+
+	struct tp_cursor *cur = tp_cursor_create_with_ops(&test_cursor_ops, NULL);
+	CHECK(cur != NULL);
+
+	/* First set: theme load + buffer create. */
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"ptr", 1.0f, ops, &f) == 0);
+	CHECK(f.load_calls == 1);
+	CHECK(ta.create_calls == 1);
+
+	/* Same name+scale: cache hit — no load, no create. */
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"ptr", 1.0f, ops, &f) == 0);
+	CHECK(f.load_calls == 1);
+	CHECK(ta.create_calls == 1);
+
+	/* Different name: miss — load + create again. */
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"hand", 1.0f, ops, &f) == 0);
+	CHECK(f.load_calls == 2);
+	CHECK(ta.create_calls == 2);
+
+	/* Scale change: miss. */
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"ptr", 2.0f, ops, &f) == 0);
+	CHECK(f.load_calls == 3);
+	CHECK(ta.create_calls == 3);
+
+	/* Prior ptr@1.0 still cached. */
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"ptr", 1.0f, ops, &f) == 0);
+	CHECK(f.load_calls == 3);
+	CHECK(ta.create_calls == 3);
+
+	tp_cursor_destroy(cur);
+	tp_xcursor_cache_clear();
+	wlr_allocator_destroy(&ta.base);
+}
+
 static void test_scale_helpers(void) {
 	/* Clamp keeps usable output scales, resets the rest to 1. */
 	CHECK(tp_xcursor_clamp_scale(1.0f) == 1.0f);
@@ -614,5 +833,6 @@ int main(int argc, char **argv) {
 	test_lookup_theme();
 	test_lookup_env_theme();
 	test_lookup_inherits();
+	test_named_buffer_cache();
 	CHECK_DONE("test_xcursor");
 }

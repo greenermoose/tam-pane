@@ -250,6 +250,12 @@ struct tp_server {
 	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
 	struct wl_listener request_cursor_shape;
 	const char *cursor_shape_name;
+	/* P6 0.7.45: last successfully applied named theme image. Cleared
+	 * when a client sets a surface cursor so empty-desktop motion can
+	 * restore the theme without skipping the upload. */
+	bool cursor_named_live;
+	const char *cursor_named_live_name;
+	float cursor_named_live_scale;
 	struct wl_listener cursor_motion;
 	struct wl_listener cursor_motion_absolute;
 	struct wl_listener cursor_button;
