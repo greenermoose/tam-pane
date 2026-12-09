@@ -165,8 +165,10 @@ static void client_set_content_node(struct tp_client *c, bool enabled) {
 
 static void update_fill(struct tp_client *c, bool show) {
 	int32_t border = client_border_width(c);
-	/* Neutral empty pane; sits under the app surface. */
-	const float col[4] = {0.12f, 0.12f, 0.12f, 1.0f};
+	const float *col = c->server->settings.window_fill_color;
+	/* Alpha 0 ('none') hides the empty pane. */
+	if (col[3] <= 0.0f)
+		show = false;
 	int w = c->content_geom.w;
 	int h = c->content_geom.h;
 	if (w < 1 || h < 1)

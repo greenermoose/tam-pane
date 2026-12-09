@@ -1,0 +1,27 @@
+W114 P6 0.7.39 WINDOW FILL COLOR
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "May fill setting themeable. Dark grey is good default if
+  theme has no setting."
+
+DONE
+
+  - `window_fill_color` in tp.config (same '#RRGGBB[AA]' / 'none'
+    syntax as border colors).
+  - Default {0.12, 0.12, 0.12, 1} when unset.
+  - VERSION 0.7.39; installed plain ~/.local/bin/tam-pane.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Optional in init.lua:
+    tp.config({ window_fill_color = '#1a1a2e' })

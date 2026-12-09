@@ -60,6 +60,7 @@ void tp_settings_defaults(struct tp_settings *s) {
 		.gap_outer = 8,
 		.border_color_focused = {0.0f, 1.0f, 0.0f, 1.0f},
 		.border_color_unfocused = {0.0f, 0.0f, 0.0f, 0.0f},
+		.window_fill_color = {0.12f, 0.12f, 0.12f, 1.0f},
 		.corner_radius = 0,
 		.shadow_enabled = false,
 		.shadow_radius = 16,

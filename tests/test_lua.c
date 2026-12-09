@@ -1723,12 +1723,16 @@ static void test_controls_and_borders_0_2_17(void) {
 	CHECK(base.border_color_focused[1] == 1.0f &&
 		  base.border_color_focused[3] == 1.0f);
 	CHECK(base.border_color_unfocused[3] == 0.0f);
+	CHECK(base.window_fill_color[0] > 0.11f &&
+		  base.window_fill_color[0] < 0.13f &&
+		  base.window_fill_color[3] == 1.0f);
 
 	const char *cfg =
 		"tp.config({\n"
 		"  border_width = 3,\n"
 		"  border_color_focused = '#ff8000',\n"
 		"  border_color_unfocused = '#4080c080',\n"
+		"  window_fill_color = '#1a1a2e',\n"
 		"})\n"
 		"tp.bind('Meta+Shift+1', tp.dsp.monitor('disable', 'eDP-1'))\n"
 		"tp.bind('Meta+Shift+2', tp.dsp.monitor('enable', 'eDP-1'))\n"
@@ -1752,6 +1756,11 @@ static void test_controls_and_borders_0_2_17(void) {
 		  out.border_color_unfocused[3] < 0.51f);
 	CHECK(out.border_color_unfocused[2] > 0.36f &&
 		  out.border_color_unfocused[2] < 0.39f);
+	CHECK(out.window_fill_color[0] > 0.09f &&
+		  out.window_fill_color[0] < 0.11f &&
+		  out.window_fill_color[2] > 0.17f &&
+		  out.window_fill_color[2] < 0.19f &&
+		  out.window_fill_color[3] == 1.0f);
 
 	action_count = 0;
 	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_1, false));

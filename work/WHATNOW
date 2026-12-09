@@ -3,16 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W113 (P6 0.7.38 chrome-first show)
+Updated: 2026-12-08, with W114 (P6 0.7.39 window_fill_color)
 
 
 STATE
 
+  0.7.39 on dev (W114, themeable window fill): `window_fill_color` in
+  `tp.config` (same color syntax as borders); default dark grey when
+  unset. Built on 0.7.38 chrome-first show. Next: retire the wlr node
+  path; surface-leaf copy op. `pixman` waits for 0.8.x.
+
   0.7.38 on dev (W113, P6 chrome-first show): border + empty fill at
   tile size as soon as the window is placed; app content after size
-  configure ack. Prefer empty correct chrome over small-then-expand.
-  Grep journal for `show:`. Next: retire the wlr node path;
-  surface-leaf copy op. `pixman` waits for 0.8.x.
+  configure ack.
 
   0.7.37 on dev (W112, P6 show-order journal logs): INFO `show: #N`
   lines for first-show order and WARN on size mismatch.

@@ -31,6 +31,9 @@ struct tp_settings {
 	int32_t border_width;
 	float border_color_focused[4];   /* premultiplied RGBA; alpha 0 = disabled */
 	float border_color_unfocused[4]; /* premultiplied RGBA; alpha 0 = disabled */
+	/* Empty-content fill while a new window waits for its app buffer
+	 * (chrome-first show). Default dark grey when unset. */
+	float window_fill_color[4];
 	int32_t corner_radius;           /* 0..64 logical px; 0 = sharp (plain scene) */
 	bool shadow_enabled;             /* false = off (plain scene) */
 	int32_t shadow_radius;           /* 0..128 logical px */

@@ -403,6 +403,14 @@ static int l_tp_config(lua_State *L) {
 				return luaL_error(
 					L, "tp.config.border_color_unfocused: expected '#RRGGBB[AA]', "
 					   "'0xRRGGBB[AA]', or 'none'");
+		} else if (strcmp(key, "window_fill_color") == 0) {
+			if (lua_type(L, -1) != LUA_TSTRING)
+				return luaL_error(L, "tp.config.window_fill_color: expected string");
+			if (!tp_settings_parse_color(lua_tostring(L, -1),
+										 s->window_fill_color))
+				return luaL_error(
+					L, "tp.config.window_fill_color: expected '#RRGGBB[AA]', "
+					   "'0xRRGGBB[AA]', or 'none'");
 		} else if (strcmp(key, "corner_radius") == 0) {
 			s->corner_radius = check_int_range(L, -1, key, 0, 64);
 		} else if (strcmp(key, "shadow_enabled") == 0) {
