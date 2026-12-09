@@ -412,9 +412,9 @@ else
 	report bad "rc10a=$rc10a rc10b=$rc10b (expected non-zero and retirement/unknown TAM_PANE_ALLOCATOR diagnostic)"
 fi
 
-# 11. Retired TAM_PANE_RENDERER=wlr and invalid values are rejected (P6 0.7.8),
-# and the flipped default (unset TAM_PANE_RENDERER) boots headless on the
-# direct renderer (P6 0.7.51 opt-in, 0.7.52 default).
+# 11. Retired TAM_PANE_RENDERER=wlr (P6 0.7.8) and =tam (P6 0.7.54) and
+# invalid values are rejected, and the default (unset TAM_PANE_RENDERER)
+# boots headless on the direct renderer (0.7.51 opt-in, 0.7.52 default).
 name=retired-wlr-renderer-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
@@ -428,11 +428,18 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_
 	TAM_PANE_RENDERER=bogus WLR_BACKENDS=headless WLR_RENDERER=pixman \
 	"$bin" >"$dir/log2" 2>&1
 rc11b=$?
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	TAM_PANE_RENDERER=tam WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	"$bin" >"$dir/log3" 2>&1
+rc11c=$?
 log1=$(cat "$dir/log1")
 log2=$(cat "$dir/log2")
+log3=$(cat "$dir/log3")
 rm -rf "$dir"
-if [ "$rc11a" -ne 0 ] && [ "$rc11b" -ne 0 ] \
+if [ "$rc11a" -ne 0 ] && [ "$rc11b" -ne 0 ] && [ "$rc11c" -ne 0 ] \
 	&& printf '%s\n' "$log1" | grep -q "TAM_PANE_RENDERER=wlr was retired" \
+	&& printf '%s\n' "$log3" | grep -q "TAM_PANE_RENDERER=tam was retired" \
 	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_RENDERER='bogus'"; then
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
@@ -458,7 +465,7 @@ if [ "$rc11a" -ne 0 ] && [ "$rc11b" -ne 0 ] \
 		report bad "socket=$socket status=$status (expected tam-egl headless boot)"
 	fi
 else
-	report bad "rc11a=$rc11a rc11b=$rc11b (expected non-zero and retirement/unknown TAM_PANE_RENDERER diagnostic)"
+	report bad "rc11a=$rc11a rc11b=$rc11b rc11c=$rc11c (expected non-zero and retirement/unknown TAM_PANE_RENDERER diagnostic)"
 fi
 
 # 12. Retired TAM_PANE_XCURSOR=wlr and invalid values are rejected, and a

@@ -16,8 +16,6 @@
 #include <string.h>
 #include <tam.h>
 #include <unistd.h>
-#include <wlr/render/egl.h>
-#include <wlr/render/gles2.h>
 #include <wlr/render/pass.h>
 #include <wlr/types/wlr_buffer.h>
 
@@ -611,119 +609,71 @@ fail_no_gl:
 	return NULL;
 }
 
-/* ---- Shared accessors (wlroots fallback included) ---- */
+/* ---- Shared accessors (our renderer only; wlroots fallback retired in 0.7.54) ---- */
 
 bool tp_renderer_is_gl2(struct wlr_renderer *renderer) {
-	if (!renderer) {
-		return false;
-	}
-	return tp_renderer_is_ours(renderer) || wlr_renderer_is_gles2(renderer);
+	return tp_renderer_is_ours(renderer);
 }
 
 bool tp_texture_is_gl2(struct wlr_texture *texture) {
-	if (!texture) {
-		return false;
-	}
-	return texture->impl == tp_texture_impl() ||
-		wlr_texture_is_gles2(texture);
+	return tp_texture_is_ours(texture);
 }
 
 EGLDisplay tp_renderer_egl_display(struct wlr_renderer *renderer) {
-	if (tp_renderer_is_ours(renderer)) {
-		struct tp_egl_renderer *r = tp_get_renderer(renderer);
-		return r ? r->egl->display : EGL_NO_DISPLAY;
-	}
-	if (renderer && wlr_renderer_is_gles2(renderer)) {
-		struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
-		return egl ? wlr_egl_get_display(egl) : EGL_NO_DISPLAY;
-	}
-	return EGL_NO_DISPLAY;
+	if (!tp_renderer_is_ours(renderer))
+		return EGL_NO_DISPLAY;
+	struct tp_egl_renderer *r = tp_get_renderer(renderer);
+	return r ? r->egl->display : EGL_NO_DISPLAY;
 }
 
 EGLContext tp_renderer_egl_context(struct wlr_renderer *renderer) {
-	if (tp_renderer_is_ours(renderer)) {
-		struct tp_egl_renderer *r = tp_get_renderer(renderer);
-		return r ? r->egl->context : EGL_NO_CONTEXT;
-	}
-	if (renderer && wlr_renderer_is_gles2(renderer)) {
-		struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
-		return egl ? wlr_egl_get_context(egl) : EGL_NO_CONTEXT;
-	}
-	return EGL_NO_CONTEXT;
+	if (!tp_renderer_is_ours(renderer))
+		return EGL_NO_CONTEXT;
+	struct tp_egl_renderer *r = tp_get_renderer(renderer);
+	return r ? r->egl->context : EGL_NO_CONTEXT;
 }
 
 bool tp_renderer_check_ext(struct wlr_renderer *renderer, const char *ext) {
-	if (tp_renderer_is_ours(renderer)) {
-		struct tp_egl_renderer *r = tp_get_renderer(renderer);
-		return r && check_gl_ext(r->exts_str, ext);
-	}
-	if (renderer && wlr_renderer_is_gles2(renderer)) {
-		return wlr_gles2_renderer_check_ext(renderer, ext);
-	}
-	return false;
+	if (!tp_renderer_is_ours(renderer))
+		return false;
+	struct tp_egl_renderer *r = tp_get_renderer(renderer);
+	return r && check_gl_ext(r->exts_str, ext);
 }
 
 bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
 		GLuint *tex, bool *has_alpha) {
-	if (tp_texture_is_ours(texture)) {
-		struct tp_egl_texture *t = tp_get_texture(texture);
-		if (!t) {
-			return false;
-		}
-		/* A borrowed texture whose buffer died had its GL id
-		 * deleted and zeroed; never report it. */
-		if (t->dmabuf_borrowed && t->tex == 0) {
-			return false;
-		}
-		if (target) {
-			*target = t->target;
-		}
-		if (tex) {
-			*tex = t->tex;
-		}
-		if (has_alpha) {
-			*has_alpha = t->has_alpha;
-		}
-		return true;
-	}
-	if (tp_texture_is_gl2(texture)) {
-		struct wlr_gles2_texture_attribs attribs;
-		wlr_gles2_texture_get_attribs(texture, &attribs);
-		if (target) {
-			*target = attribs.target;
-		}
-		if (tex) {
-			*tex = attribs.tex;
-		}
-		if (has_alpha) {
-			*has_alpha = attribs.has_alpha;
-		}
-		return true;
-	}
-	return false;
+	if (!tp_texture_is_ours(texture))
+		return false;
+	struct tp_egl_texture *t = tp_get_texture(texture);
+	if (!t)
+		return false;
+	/* A borrowed texture whose buffer died had its GL id
+	 * deleted and zeroed; never report it. */
+	if (t->dmabuf_borrowed && t->tex == 0)
+		return false;
+	if (target)
+		*target = t->target;
+	if (tex)
+		*tex = t->tex;
+	if (has_alpha)
+		*has_alpha = t->has_alpha;
+	return true;
 }
 
 GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
 		struct wlr_buffer *buffer) {
-	if (!renderer || !buffer) {
+	if (!renderer || !buffer || !tp_renderer_is_ours(renderer))
 		return 0;
-	}
-	if (tp_renderer_is_ours(renderer)) {
-		struct tp_egl_renderer *r = tp_get_renderer(renderer);
-		struct tp_saved_ctx prev;
-		if (!tp_egl_make_current(r->egl, &prev)) {
-			return 0;
-		}
-		struct tp_egl_buffer *tb = tp_buffer_get_or_create(r, buffer);
-		GLuint fbo = tb ? tp_buffer_get_fbo(tb) : 0;
-		tp_egl_restore_context(&prev);
-		return fbo;
-	}
-	if (wlr_renderer_is_gles2(renderer)) {
-		return wlr_gles2_renderer_get_buffer_fbo(renderer, buffer);
-	}
-	return 0;
+	struct tp_egl_renderer *r = tp_get_renderer(renderer);
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(r->egl, &prev))
+		return 0;
+	struct tp_egl_buffer *tb = tp_buffer_get_or_create(r, buffer);
+	GLuint fbo = tb ? tp_buffer_get_fbo(tb) : 0;
+	tp_egl_restore_context(&prev);
+	return fbo;
 }
+
 
 bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
 		struct wlr_buffer *buffer) {
