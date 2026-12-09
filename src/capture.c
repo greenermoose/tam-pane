@@ -26,8 +26,6 @@
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_screencopy_v1.h>
-#include <wlr/util/box.h>
-#include <wlr/util/transform.h>
 
 bool tp_capture_init(struct tp_server *s) {
 	s->screencopy_mgr = wlr_screencopy_manager_v1_create(s->display);
@@ -174,7 +172,7 @@ bool tp_capture_freeze(struct tp_server *s) {
 		tp_scene_node_set_position(sb, m->area.x, m->area.y, NULL, NULL);
 		tp_scene_buffer_set_dest_size(sb, m->area.w, m->area.h);
 		tp_scene_buffer_set_transform(sb,
-			wlr_output_transform_invert(m->output->transform));
+			tp_transform_invert(m->output->transform));
 		count++;
 	}
 
@@ -264,10 +262,10 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 	if (sy >= eff_h)
 		sy = eff_h - 1;
 
-	struct wlr_box src = {.x = sx, .y = sy, .width = 1, .height = 1};
-	struct wlr_box phys;
-	wlr_box_transform(&phys, &src,
-					  wlr_output_transform_invert(m->output->transform),
+	struct tp_rect src = {.x = sx, .y = sy, .w = 1, .h = 1};
+	struct tp_rect phys;
+	tp_rect_transform(&phys, &src,
+					  tp_transform_invert(m->output->transform),
 					  eff_w, eff_h);
 	int px = phys.x;
 	int py = phys.y;

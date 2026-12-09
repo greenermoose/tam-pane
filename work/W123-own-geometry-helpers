@@ -1,0 +1,76 @@
+W123 P6 0.7.50 OWN GEOMETRY/TRANSFORM HELPERS
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: plan 0.7.50 of tam-pane (replace wlr_damage_ring, wlr_box_*,
+  wlr_fbox_transform, wlr_output_transform_* with tam-pane helpers),
+  then `go`: implement it.
+
+GUIDANCE
+
+  Fred: do 0.7.50 of tam-pane (accepted plan: own tp_rect/tp_frect and
+  output-transform helpers, retire the four wlr families, nm -u gate).
+
+DONE
+
+  - Own helpers in include/tam-pane/geom.h (header-inline, wlroots
+    0.20 util/box.c + util/transform.c semantics reimplemented in
+    tam-pane shape; UPSTREAM.md row and COPYRIGHT wlroots MIT notice
+    added): tp_rect_empty/tp_frect_empty (NULL counts empty),
+    tp_rect_intersection (zeroed dest + false on empty/disjoint),
+    tp_rect_closest_point (1/256 inside far edges, NaN on empty),
+    tp_rect_transform/tp_frect_transform (all eight cases),
+    tp_transform_invert/compose/coords, tp_transformed_size. Only
+    operations tam-pane calls were carried over; wlroots bounds,
+    contains-box/intersects/equal were not.
+  - test_geom (71 checks): hand-computed expectations for all eight
+    transforms in a 200x100 area, inverse round-trips, invert/compose
+    algebra over all 8 values, intersection/contains/closest edge
+    cases. One test expectation of mine was wrong (FLIPPED_270 x);
+    the implementation matched wlroots and the test was fixed.
+  - Migration (commit 2): every call site and the scene.h, cursor.h,
+    output_layout.h, scene_node.h APIs now speak tp_rect/tp_frect
+    (.w/.h fields). wlr_box/wlr_fbox survive only in boundary
+    compound literals: xdg geometry (client.c), popup unconstrain
+    (client.c, layer.c), cursor-rectangle and positioner rules
+    (text_input.c), buffer source box (scene_node.c), and
+    wlr_render_*_options dst/src/box (cursor.c, scene.c).
+    wlr_output_transformed_resolution callers use tp_transformed_size
+    on output->width/height/transform. Unused <wlr/util/box.h> and
+    <wlr/util/transform.h> includes dropped from ten files.
+  - Damage ring: tp_damage_ring (src/backend/scene_damage.c) was
+    already sole-path; dropped the stray
+    <wlr/types/wlr_damage_ring.h> include in scene.c and retargeted
+    tp_damage_ring_add_box to tp_rect. visuals.c already painted
+    through tp_damage_ring.
+  - Makefile: wlr_damage_ring_/wlr_box_/wlr_fbox_/wlr_output_transform_
+    zero-symbol gate in test-retirement. nm -u verified clean.
+  - Tests (outside sandbox where sockets are needed): make test-unit
+    green (22 suites incl. test_geom 71, test_scene_transform 13,
+    test_output_layout 55), make test-retirement green,
+    SANITIZE=1 make test-unit green (LSan off under sandbox),
+    make test-headless green (test_visuals_gles2 78 checks),
+    make test-input green (1266 + desktop-selector 107 + nested
+    pointer at 1.0/1.25). NEEDED list unchanged.
+  - VERSION 0.7.50; ROADMAP 0.7.50 row Done; P6 status + 0.7.50
+    bullet; arch/dependencies.md geom.h note; WHATNOW STATE (0.7.50)
+    and NEXT (0.7.51).
+
+FAILED / OPEN
+
+  - Nothing failed. Two self-caught items: a wrong FLIPPED_270
+    expectation in test_geom (fixed test, helpers matched wlroots);
+    capture.c maybe-uninitialized warnings from the inline transform
+    switch (fixed by zeroing dest x/y before the switch; no valid
+    input changes behavior).
+  - Not installed to ~/.local/bin: Fred's 0.7.47 hardware checks
+    (W120 NEXT) are still pending against the installed binary, as
+    in W122. Install on his word.
+
+NEXT
+
+  - 0.7.51: experimental direct Mesa EGL/GLES2 renderer
+    (src/backend/egl_renderer.c behind the transition shim) +
+    software SHM renderer/allocator, behind
+    TAM_PANE_RENDERER=wlr-gles2|tam-egl.
+  - Fred's 0.7.47 hardware checks (W120 NEXT) are still pending.

@@ -169,6 +169,8 @@ static inline void tp_rect_transform(struct tp_rect *dest,
 		dest->w = src.h;
 		dest->h = src.w;
 	}
+	dest->x = 0;
+	dest->y = 0;
 	switch (transform) {
 	case WL_OUTPUT_TRANSFORM_NORMAL:
 		dest->x = src.x;
@@ -220,6 +222,8 @@ static inline void tp_frect_transform(struct tp_frect *dest,
 		dest->w = src.h;
 		dest->h = src.w;
 	}
+	dest->x = 0;
+	dest->y = 0;
 	switch (transform) {
 	case WL_OUTPUT_TRANSFORM_NORMAL:
 		dest->x = src.x;

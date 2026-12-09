@@ -13,7 +13,6 @@ static bool dbl_eq(double a, double b) {
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
-#include <wlr/util/box.h>
 
 static bool dummy_backend_start(struct wlr_backend *b) {
 	(void)b;
@@ -110,9 +109,9 @@ static void test_empty_layout(void) {
 	struct tp_output_layout *layout = tp_output_layout_create(dpy);
 	CHECK(layout != NULL);
 
-	struct wlr_box box = { .x = 9, .y = 9, .width = 9, .height = 9 };
+	struct tp_rect box = { .x = 9, .y = 9, .w = 9, .h = 9 };
 	tp_output_layout_get_box(layout, NULL, &box);
-	CHECK(box.x == 0 && box.y == 0 && box.width == 0 && box.height == 0);
+	CHECK(box.x == 0 && box.y == 0 && box.w == 0 && box.h == 0);
 
 	CHECK(tp_output_layout_output_at(layout, 10, 10) == NULL);
 	CHECK(!tp_output_layout_contains_point(layout, NULL, 10, 10));
@@ -121,7 +120,7 @@ static void test_empty_layout(void) {
 	tp_output_layout_closest_point(layout, NULL, 5, 6, &dx, &dy);
 	CHECK(dx == 5 && dy == 6);
 
-	struct wlr_box target = { .x = 0, .y = 0, .width = 10, .height = 10 };
+	struct tp_rect target = { .x = 0, .y = 0, .w = 10, .h = 10 };
 	CHECK(!tp_output_layout_intersects(layout, NULL, &target));
 
 	/* NULL reference and NULL output are safe no-ops. */
@@ -153,10 +152,10 @@ static void test_add_and_auto(void) {
 	CHECK(tp_output_layout_get(layout, &out1) != NULL);
 	CHECK(tp_output_layout_get(layout, &out2) == NULL);
 
-	struct wlr_box box = {0};
+	struct tp_rect box = {0};
 	tp_output_layout_get_box(layout, &out1, &box);
-	CHECK(box.x == 0 && box.y == 0 && box.width == 1920 &&
-		box.height == 1080);
+	CHECK(box.x == 0 && box.y == 0 && box.w == 1920 &&
+		box.h == 1080);
 
 	CHECK(tp_output_layout_output_at(layout, 100, 100) == &out1);
 	CHECK(tp_output_layout_output_at(layout, 2000, 100) == NULL);
@@ -167,11 +166,11 @@ static void test_add_and_auto(void) {
 	CHECK(tp_output_layout_add_auto(layout, &out2) != NULL);
 	CHECK(c.adds == 2);
 	tp_output_layout_get_box(layout, &out2, &box);
-	CHECK(box.x == 1920 && box.y == 0 && box.width == 1280 &&
-		box.height == 720);
+	CHECK(box.x == 1920 && box.y == 0 && box.w == 1280 &&
+		box.h == 720);
 	tp_output_layout_get_box(layout, NULL, &box);
-	CHECK(box.x == 0 && box.y == 0 && box.width == 3200 &&
-		box.height == 1080);
+	CHECK(box.x == 0 && box.y == 0 && box.w == 3200 &&
+		box.h == 1080);
 	CHECK(tp_output_layout_output_at(layout, 2000, 100) == &out2);
 
 	/* Re-adding moves without a second add event. The auto output
@@ -181,15 +180,15 @@ static void test_add_and_auto(void) {
 	tp_output_layout_get_box(layout, &out1, &box);
 	CHECK(box.x == 100 && box.y == 200);
 	tp_output_layout_get_box(layout, &out2, &box);
-	CHECK(box.x == 2020 && box.y == 200 && box.width == 1280 &&
-		box.height == 720);
+	CHECK(box.x == 2020 && box.y == 200 && box.w == 1280 &&
+		box.h == 720);
 
 	/* Output coordinates are layout minus the entry origin. */
 	double lx = 2100, ly = 300;
 	tp_output_layout_output_coords(layout, &out2, &lx, &ly);
 	CHECK(lx == 80 && ly == 100);
 
-	/* Closest point across the whole layout (wlr_box_closest_point
+	/* Closest point across the whole layout (tp_rect_closest_point
 	 * rounds through wl_fixed, so compare with tolerance). */
 	double cx = -1, cy = -1;
 	tp_output_layout_closest_point(layout, NULL, 5000, 5000, &cx, &cy);
@@ -210,8 +209,8 @@ static void test_add_and_auto(void) {
 		&out2, 2660, 560) == &out1);
 
 	/* Box intersection. */
-	struct wlr_box hit = { .x = 3000, .y = 300, .width = 100, .height = 100 };
-	struct wlr_box miss = { .x = 5000, .y = 5000, .width = 10, .height = 10 };
+	struct tp_rect hit = { .x = 3000, .y = 300, .w = 100, .h = 100 };
+	struct tp_rect miss = { .x = 5000, .y = 5000, .w = 10, .h = 10 };
 	CHECK(tp_output_layout_intersects(layout, NULL, &hit));
 	CHECK(!tp_output_layout_intersects(layout, NULL, &miss));
 	CHECK(tp_output_layout_intersects(layout, &out2, &hit));
@@ -229,7 +228,7 @@ static void test_add_and_auto(void) {
 	CHECK(tp_output_layout_get(layout, &out2) == NULL);
 	CHECK(tp_output_layout_output_at(layout, 2000, 100) == NULL);
 	tp_output_layout_get_box(layout, NULL, &box);
-	CHECK(box.width == 1920 && box.height == 1080);
+	CHECK(box.w == 1920 && box.h == 1080);
 
 	/* Removing again is a no-op. */
 	tp_output_layout_remove(layout, &out2);
@@ -262,10 +261,10 @@ static void test_scale_and_destroy(void) {
 	make_output(&backend, loop, &out, 1920, 1080, 2.0f);
 
 	CHECK(tp_output_layout_add(layout, &out, 10, 20) != NULL);
-	struct wlr_box box = {0};
+	struct tp_rect box = {0};
 	tp_output_layout_get_box(layout, &out, &box);
-	CHECK(box.x == 10 && box.y == 20 && box.width == 960 &&
-		box.height == 540);
+	CHECK(box.x == 10 && box.y == 20 && box.w == 960 &&
+		box.h == 540);
 	CHECK(tp_output_layout_output_at(layout, 500, 300) == &out);
 	CHECK(tp_output_layout_output_at(layout, 1000, 300) == NULL);
 

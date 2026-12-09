@@ -133,7 +133,7 @@ static void update_popup_position(struct tp_im_popup *popup) {
 	if (popup->tp_tree)
 		tp_scene_node_set_enabled(popup->tp_tree, true);
 
-	struct wlr_box cursor_rect = {0};
+	struct tp_rect cursor_rect = {0};
 	struct wlr_xdg_surface *xs =
 		wlr_xdg_surface_try_from_wlr_surface(relay->focused_surface);
 	if ((ti->wlr->current.features &
@@ -142,7 +142,11 @@ static void update_popup_position(struct tp_im_popup *popup) {
 		int lx = 0, ly = 0;
 		bool ok = tp_scene_node_coords(xs->data, &lx, &ly);
 		if (ok) {
-			cursor_rect = ti->wlr->current.cursor_rectangle;
+			cursor_rect = (struct tp_rect){
+				.x = ti->wlr->current.cursor_rectangle.x,
+				.y = ti->wlr->current.cursor_rectangle.y,
+				.w = ti->wlr->current.cursor_rectangle.width,
+				.h = ti->wlr->current.cursor_rectangle.height};
 			cursor_rect.x += lx - xs->geometry.x;
 			cursor_rect.y += ly - xs->geometry.y;
 		}
@@ -155,11 +159,12 @@ static void update_popup_position(struct tp_im_popup *popup) {
 	if (!out)
 		return;
 
-	struct wlr_box output_box = {0};
+	struct tp_rect output_box = {0};
 	tp_output_layout_get_box(s->output_layout, out, &output_box);
 
 	struct wlr_xdg_positioner_rules rules = {
-		.anchor_rect = cursor_rect,
+		.anchor_rect = {.x = cursor_rect.x, .y = cursor_rect.y,
+			.width = cursor_rect.w, .height = cursor_rect.h},
 		.anchor = XDG_POSITIONER_ANCHOR_BOTTOM_LEFT,
 		.gravity = XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT,
 		.size = {
@@ -169,9 +174,17 @@ static void update_popup_position(struct tp_im_popup *popup) {
 		.constraint_adjustment = XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y |
 								 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X,
 	};
-	struct wlr_box popup_box = {0};
-	wlr_xdg_positioner_rules_get_geometry(&rules, &popup_box);
-	wlr_xdg_positioner_rules_unconstrain_box(&rules, &output_box, &popup_box);
+	struct tp_rect popup_box = {0};
+	struct wlr_box popup_wb = {0};
+	wlr_xdg_positioner_rules_get_geometry(&rules, &popup_wb);
+	popup_box = (struct tp_rect){.x = popup_wb.x, .y = popup_wb.y,
+		.w = popup_wb.width, .h = popup_wb.height};
+	wlr_xdg_positioner_rules_unconstrain_box(&rules,
+		&(struct wlr_box){.x = output_box.x, .y = output_box.y,
+			.width = output_box.w, .height = output_box.h},
+		&popup_wb);
+	popup_box = (struct tp_rect){.x = popup_wb.x, .y = popup_wb.y,
+		.w = popup_wb.width, .h = popup_wb.height};
 
 	if (popup->tp_tree) {
 		tp_scene_node_set_position(popup->tp_tree, popup_box.x, popup_box.y,
@@ -179,13 +192,15 @@ static void update_popup_position(struct tp_im_popup *popup) {
 		tp_scene_node_raise_to_top(popup->tp_tree);
 	}
 
-	struct wlr_box rel = {
+	struct tp_rect rel = {
 		.x = cursor_rect.x - popup_box.x,
 		.y = cursor_rect.y - popup_box.y,
-		.width = cursor_rect.width,
-		.height = cursor_rect.height,
+		.w = cursor_rect.w,
+		.h = cursor_rect.h,
 	};
-	wlr_input_popup_surface_v2_send_text_input_rectangle(popup->wlr, &rel);
+	wlr_input_popup_surface_v2_send_text_input_rectangle(popup->wlr,
+		&(struct wlr_box){.x = rel.x, .y = rel.y,
+			.width = rel.w, .height = rel.h});
 }
 
 static void update_popups(struct tp_text_input_relay *relay) {

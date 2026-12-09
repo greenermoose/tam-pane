@@ -14,7 +14,6 @@
 #include <tam.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/addon.h>
-#include <wlr/util/box.h>
 
 static const struct wlr_addon_interface tp_layout_addon_impl;
 
@@ -79,11 +78,11 @@ void tp_output_layout_destroy(struct tp_output_layout *layout) {
 }
 
 static void layout_output_box(struct tp_output_layout_output *pub,
-		struct wlr_box *box) {
+		struct tp_rect *box) {
 	box->x = pub->x;
 	box->y = pub->y;
 	wlr_output_effective_resolution(pub->output,
-		&box->width, &box->height);
+		&box->w, &box->h);
 }
 
 /*
@@ -95,13 +94,13 @@ static void layout_reconfigure(struct tp_output_layout *layout) {
 	int max_x_y = INT_MIN;
 
 	struct tp_output_layout_output *pub;
-	struct wlr_box box;
+	struct tp_rect box;
 	wl_list_for_each(pub, &layout->outputs, link) {
 		if (pub->auto_configured)
 			continue;
 		layout_output_box(pub, &box);
-		if (box.x + box.width > max_x) {
-			max_x = box.x + box.width;
+		if (box.x + box.w > max_x) {
+			max_x = box.x + box.w;
 			max_x_y = box.y;
 		}
 	}
@@ -117,7 +116,7 @@ static void layout_reconfigure(struct tp_output_layout *layout) {
 		layout_output_box(pub, &box);
 		pub->x = max_x;
 		pub->y = max_x_y;
-		max_x += box.width;
+		max_x += box.w;
 	}
 
 	wl_signal_emit_mutable(&layout->events.change, NULL);
@@ -239,27 +238,27 @@ bool tp_output_layout_contains_point(struct tp_output_layout *layout,
 			tp_output_layout_get(layout, reference);
 		if (!pub)
 			return false;
-		struct wlr_box box;
+		struct tp_rect box;
 		layout_output_box(pub, &box);
-		return wlr_box_contains_point(&box, lx, ly);
+		return tp_rect_contains(box, lx, ly);
 	}
 	return !!tp_output_layout_output_at(layout, lx, ly);
 }
 
-static bool boxes_overlap(const struct wlr_box *a,
-		const struct wlr_box *b) {
-	if (wlr_box_empty(a) || wlr_box_empty(b))
+static bool boxes_overlap(const struct tp_rect *a,
+		const struct tp_rect *b) {
+	if (tp_rect_empty(a) || tp_rect_empty(b))
 		return false;
-	return a->x < b->x + b->width && b->x < a->x + a->width &&
-		a->y < b->y + b->height && b->y < a->y + a->height;
+	return a->x < b->x + b->w && b->x < a->x + a->w &&
+		a->y < b->y + b->h && b->y < a->y + a->h;
 }
 
 bool tp_output_layout_intersects(struct tp_output_layout *layout,
-		struct wlr_output *reference, const struct wlr_box *target_lbox) {
+		struct wlr_output *reference, const struct tp_rect *target_lbox) {
 	if (!reference) {
 		struct tp_output_layout_output *pub;
 		wl_list_for_each(pub, &layout->outputs, link) {
-			struct wlr_box box;
+			struct tp_rect box;
 			layout_output_box(pub, &box);
 			if (boxes_overlap(&box, target_lbox))
 				return true;
@@ -270,7 +269,7 @@ bool tp_output_layout_intersects(struct tp_output_layout *layout,
 		tp_output_layout_get(layout, reference);
 	if (!pub)
 		return false;
-	struct wlr_box box;
+	struct tp_rect box;
 	layout_output_box(pub, &box);
 	return boxes_overlap(&box, target_lbox);
 }
@@ -279,9 +278,9 @@ struct wlr_output *tp_output_layout_output_at(
 		struct tp_output_layout *layout, double lx, double ly) {
 	struct tp_output_layout_output *pub;
 	wl_list_for_each(pub, &layout->outputs, link) {
-		struct wlr_box box;
+		struct tp_rect box;
 		layout_output_box(pub, &box);
-		if (wlr_box_contains_point(&box, lx, ly))
+		if (tp_rect_contains(box, lx, ly))
 			return pub->output;
 	}
 	return NULL;
@@ -319,9 +318,9 @@ void tp_output_layout_closest_point(struct tp_output_layout *layout,
 			continue;
 
 		double ox, oy, dist;
-		struct wlr_box box;
+		struct tp_rect box;
 		layout_output_box(pub, &box);
-		wlr_box_closest_point(&box, lx, ly, &ox, &oy);
+		tp_rect_closest_point(&box, lx, ly, &ox, &oy);
 
 		dist = (lx - ox) * (lx - ox) + (ly - oy) * (ly - oy);
 		if (!isfinite(dist))
@@ -341,8 +340,8 @@ void tp_output_layout_closest_point(struct tp_output_layout *layout,
 }
 
 void tp_output_layout_get_box(struct tp_output_layout *layout,
-		struct wlr_output *reference, struct wlr_box *dest_box) {
-	*dest_box = (struct wlr_box){0};
+		struct wlr_output *reference, struct tp_rect *dest_box) {
+	*dest_box = (struct tp_rect){0};
 
 	struct tp_output_layout_output *pub;
 	if (reference) {
@@ -353,21 +352,21 @@ void tp_output_layout_get_box(struct tp_output_layout *layout,
 		int min_x = INT_MAX, min_y = INT_MAX;
 		int max_x = INT_MIN, max_y = INT_MIN;
 		wl_list_for_each(pub, &layout->outputs, link) {
-			struct wlr_box box;
+			struct tp_rect box;
 			layout_output_box(pub, &box);
 			if (box.x < min_x)
 				min_x = box.x;
 			if (box.y < min_y)
 				min_y = box.y;
-			if (box.x + box.width > max_x)
-				max_x = box.x + box.width;
-			if (box.y + box.height > max_y)
-				max_y = box.y + box.height;
+			if (box.x + box.w > max_x)
+				max_x = box.x + box.w;
+			if (box.y + box.h > max_y)
+				max_y = box.y + box.h;
 		}
 		dest_box->x = min_x;
 		dest_box->y = min_y;
-		dest_box->width = max_x - min_x;
-		dest_box->height = max_y - min_y;
+		dest_box->w = max_x - min_x;
+		dest_box->h = max_y - min_y;
 	}
 }
 
@@ -377,9 +376,9 @@ struct wlr_output *tp_output_layout_adjacent_output(
 	if (!layout || !reference)
 		return NULL;
 
-	struct wlr_box ref_box;
+	struct tp_rect ref_box;
 	tp_output_layout_get_box(layout, reference, &ref_box);
-	if (wlr_box_empty(&ref_box))
+	if (tp_rect_empty(&ref_box))
 		return NULL;
 
 	double min_distance = DBL_MAX;
@@ -389,18 +388,18 @@ struct wlr_output *tp_output_layout_adjacent_output(
 		if (pub->output == reference)
 			continue;
 
-		struct wlr_box box;
+		struct tp_rect box;
 		layout_output_box(pub, &box);
 
 		bool match = false;
 		if (dir == TP_DIR_LEFT)
-			match = box.x + box.width <= ref_box.x || match;
+			match = box.x + box.w <= ref_box.x || match;
 		if (dir == TP_DIR_RIGHT)
-			match = box.x >= ref_box.x + ref_box.width || match;
+			match = box.x >= ref_box.x + ref_box.w || match;
 		if (dir == TP_DIR_UP)
-			match = box.y + box.height <= ref_box.y || match;
+			match = box.y + box.h <= ref_box.y || match;
 		if (dir == TP_DIR_DOWN)
-			match = box.y >= ref_box.y + ref_box.height || match;
+			match = box.y >= ref_box.y + ref_box.h || match;
 		if (!match)
 			continue;
 

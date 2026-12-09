@@ -686,6 +686,9 @@ test-retirement: build/tam-pane
 	@if nm -u build/tam-pane | grep -Eq ' wlr_output_cursor_| wlr_output_add_software_cursors'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_output_cursor_* symbols"; exit 1; \
 	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_damage_ring_| wlr_box_| wlr_fbox_| wlr_output_transform_'; then \
+		echo "ERROR: build/tam-pane still references retired wlr_damage_ring/wlr_box/wlr_fbox/wlr_output_transform symbols"; exit 1; \
+	fi
 
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)

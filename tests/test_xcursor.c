@@ -16,7 +16,6 @@
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
-#include <wlr/util/box.h>
 
 /* ---- Minimal Xcursor file builder ---- */
 
@@ -659,7 +658,7 @@ static void test_texture_destroy(void *ctx, struct wlr_texture *texture) {
 
 static bool test_add_texture(void *ctx, struct wlr_render_pass *pass,
 	struct wlr_output *output, struct wlr_texture *texture,
-	const struct wlr_box *dst_box, const pixman_region32_t *clip) {
+	const struct tp_rect *dst_box, const pixman_region32_t *clip) {
 	(void)ctx;
 	(void)pass;
 	(void)output;
@@ -670,7 +669,7 @@ static bool test_add_texture(void *ctx, struct wlr_render_pass *pass,
 }
 
 static bool test_damage_output(void *ctx, struct wlr_output *output,
-	const struct wlr_box *box) {
+	const struct tp_rect *box) {
 	(void)ctx;
 	(void)output;
 	(void)box;
@@ -714,11 +713,11 @@ static void test_layout_output_coords(void *ctx,
 }
 
 static void test_layout_get_box(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, struct wlr_box *dest_box) {
+	struct wlr_output *reference, struct tp_rect *dest_box) {
 	(void)ctx;
 	(void)layout;
 	(void)reference;
-	*dest_box = (struct wlr_box){.x = 0, .y = 0, .width = 1920, .height = 1080};
+	*dest_box = (struct tp_rect){.x = 0, .y = 0, .w = 1920, .h = 1080};
 }
 
 static const struct tp_cursor_ops test_cursor_ops = {

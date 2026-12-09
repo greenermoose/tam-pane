@@ -18,13 +18,10 @@
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_presentation_time.h>
-#include <wlr/util/box.h>
-#include <wlr/util/transform.h>
 
 struct tp_scene_entry {
 	struct tp_scene_node *tp;
@@ -78,20 +75,21 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 	if (!output || !ev || !ev->damage)
 		return;
 	int width = 0, height = 0;
-	wlr_output_transformed_resolution(output, &width, &height);
+	tp_transformed_size(output->width, output->height,
+			output->transform, &width, &height);
 	enum wl_output_transform inv =
-		wlr_output_transform_invert(output->transform);
+		tp_transform_invert(output->transform);
 	int nrects = 0;
 	pixman_box32_t *rects =
 		pixman_region32_rectangles((pixman_region32_t *)ev->damage, &nrects);
 	for (int i = 0; i < nrects; i++) {
-		struct wlr_box box = {
+		struct tp_rect box = {
 			.x = rects[i].x1,
 			.y = rects[i].y1,
-			.width = rects[i].x2 - rects[i].x1,
-			.height = rects[i].y2 - rects[i].y1,
+			.w = rects[i].x2 - rects[i].x1,
+			.h = rects[i].y2 - rects[i].y1,
 		};
-		wlr_box_transform(&box, &box, inv, width, height);
+		tp_rect_transform(&box, &box, inv, width, height);
 		tp_damage_ring_add_box(&st->damage, &box);
 	}
 	wlr_output_schedule_frame(output);
@@ -180,7 +178,7 @@ static bool ensure_entries(struct tp_scene_output_state *st, size_t need) {
 
 struct tp_scene_collect_tp {
 	struct tp_scene_output_state *st;
-	const struct wlr_box *box;
+	const struct tp_rect *box;
 	int base_x, base_y;
 };
 
@@ -193,9 +191,9 @@ static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
 	tp_scene_node_wh(leaf, &w, &h);
 	if (w <= 0 || h <= 0)
 		return;
-	struct wlr_box node_box = {.x = lx, .y = ly, .width = w, .height = h};
-	struct wlr_box hit;
-	if (!wlr_box_intersection(&hit, &node_box, c->box))
+	struct tp_rect node_box = {.x = lx, .y = ly, .w = w, .h = h};
+	struct tp_rect hit;
+	if (!tp_rect_intersection(&hit, &node_box, c->box))
 		return;
 	if (!ensure_entries(c->st, c->st->entry_len + 1))
 		return;
@@ -208,7 +206,7 @@ static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
 
 static void collect_anchored(struct tp_scene_output_state *st,
 	struct tp_server *server, int layer, enum tp_scene_anchor anchor,
-	const struct wlr_box *box) {
+	const struct tp_rect *box) {
 	struct tp_scene_collect_tp ctx = {
 		.st = st,
 		.box = box,
@@ -229,8 +227,8 @@ static void paint_entries(struct tp_scene_output_state *st,
 		tp_scene_node_wh(e->tp, &w, &h);
 		if (w <= 0 || h <= 0)
 			continue;
-		struct wlr_box dst = {
-			.x = e->lx, .y = e->ly, .width = w, .height = h,
+		struct tp_rect dst = {
+			.x = e->lx, .y = e->ly, .w = w, .h = h,
 		};
 		tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y, ctx->scale,
 			ctx->transform, ctx->trans_width, ctx->trans_height);
@@ -238,7 +236,8 @@ static void paint_entries(struct tp_scene_output_state *st,
 			float color[4];
 			tp_scene_rect_color(e->tp, color);
 			wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
-				.box = dst,
+				.box = {.x = dst.x, .y = dst.y,
+					.width = dst.w, .height = dst.h},
 				.color = {
 					.r = color[0],
 					.g = color[1],
@@ -270,15 +269,17 @@ static void paint_entries(struct tp_scene_output_state *st,
 			continue;
 		}
 		float alpha = tp_scene_node_opacity(e->tp);
-		enum wl_output_transform transform = wlr_output_transform_invert(
+		enum wl_output_transform transform = tp_transform_invert(
 			tp_scene_node_transform(e->tp));
-		transform = wlr_output_transform_compose(transform, ctx->transform);
-		struct wlr_fbox src_box;
+		transform = tp_transform_compose(transform, ctx->transform);
+		struct tp_frect src_box;
 		tp_scene_buffer_source_box(e->tp, &src_box);
 		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
 			.texture = tex,
-			.src_box = src_box,
-			.dst_box = dst,
+			.src_box = {.x = src_box.x, .y = src_box.y,
+				.width = src_box.w, .height = src_box.h},
+			.dst_box = {.x = dst.x, .y = dst.y,
+				.width = dst.w, .height = dst.h},
 			.alpha = alpha < 1.0f ? &alpha : NULL,
 			.clip = damage,
 			.transform = transform,
@@ -310,7 +311,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	struct tp_scene_paint_ctx ctx;
 	fill_paint_ctx(&ctx, m, buf->width, buf->height);
 
-	struct wlr_box out_box;
+	struct tp_rect out_box;
 	tp_scene_logical_viewport(&out_box, ctx.so_x, ctx.so_y, buf->width,
 		buf->height, ctx.scale, ctx.transform);
 
@@ -470,7 +471,7 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 		if (server->output_layout &&
 			!tp_output_layout_get(server->output_layout, m->output))
 			continue;
-		struct wlr_box box = {.x = x, .y = y, .width = w, .height = h};
+		struct tp_rect box = {.x = x, .y = y, .w = w, .h = h};
 		float scale = m->output->scale > 0.0f ? m->output->scale : 1.0f;
 		int trans_w = 0, trans_h = 0;
 		tp_scene_trans_size(m->output->width, m->output->height,
@@ -478,7 +479,7 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 		tp_scene_layout_to_buffer_box(&box, m->area.x, m->area.y, scale,
 			m->output->transform, trans_w,
 			trans_h);
-		if (box.width <= 0 || box.height <= 0)
+		if (box.w <= 0 || box.h <= 0)
 			continue;
 		struct tp_scene_output_state *st = state_for(m);
 		if (st)

@@ -383,9 +383,9 @@ int main(void) {
 				tp_scene_surface_interior_at(c->tp_content, i);
 			if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 				continue;
-			struct wlr_fbox src = {0};
+			struct tp_frect src = {0};
 			tp_scene_buffer_source_box(leaf, &src);
-			if (src.width > 0.0 && src.height > 0.0) {
+			if (src.w > 0.0 && src.h > 0.0) {
 				saw_src = true;
 				break;
 			}

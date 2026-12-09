@@ -1041,14 +1041,14 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	}
 
 	float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
-	struct wlr_fbox src_box;
+	struct tp_frect src_box;
 	tp_scene_buffer_source_box(leaf, &src_box);
-	if (src_box.width > 0.0 && src_box.height > 0.0 && tex->width > 0 &&
+	if (src_box.w > 0.0 && src_box.h > 0.0 && tex->width > 0 &&
 		tex->height > 0) {
 		u0 = (float)(src_box.x / (double)tex->width);
 		v0 = (float)(src_box.y / (double)tex->height);
-		u1 = (float)((src_box.x + src_box.width) / (double)tex->width);
-		v1 = (float)((src_box.y + src_box.height) / (double)tex->height);
+		u1 = (float)((src_box.x + src_box.w) / (double)tex->width);
+		v1 = (float)((src_box.y + src_box.h) / (double)tex->height);
 	}
 
 	GLfloat pos[8];

@@ -58,7 +58,11 @@ any dependency change.
     `0.7.33` damages old unions on disable and stack reorder;
     default `tam` since `0.7.34`; from `0.7.41` secondary-output
     presentation copies use the surface-leaf copy op; from `0.7.43`
-    GLES2 visuals paint primary `tp_tree` clients.
+    GLES2 visuals paint primary `tp_tree` clients. Own rectangle and
+    output-transform helpers (`include/tam-pane/geom.h`, P6 `0.7.50`)
+    replace the last `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`
+    symbols (zero gated in `Makefile` `test-retirement`); the own
+    `tp_damage_ring` (`src/backend/scene_damage.c`) is sole-path.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

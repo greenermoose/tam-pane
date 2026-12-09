@@ -7,8 +7,9 @@
 #include <stdint.h>
 #include <wayland-server-core.h>
 
+#include "tam-pane/geom.h"
+
 struct wlr_buffer;
-struct wlr_box;
 struct wlr_input_device;
 struct wlr_output;
 struct wlr_render_pass;
@@ -50,7 +51,7 @@ struct tp_cursor_ops {
 	void (*layout_output_coords)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, double *lx, double *ly);
 	void (*layout_get_box)(void *ctx, struct tp_output_layout *layout,
-		struct wlr_output *reference, struct wlr_box *dest_box);
+		struct wlr_output *reference, struct tp_rect *dest_box);
 	/* Materialise the applied image as a texture (owned unless the
 	 * buffer already carries one). NULL means nothing to paint. */
 	struct wlr_texture *(*texture_from_buffer)(void *ctx,
@@ -59,11 +60,11 @@ struct tp_cursor_ops {
 	void (*texture_destroy)(void *ctx, struct wlr_texture *texture);
 	bool (*add_texture_to_pass)(void *ctx,
 		struct wlr_render_pass *pass, struct wlr_output *output,
-		struct wlr_texture *texture, const struct wlr_box *dst_box,
+		struct wlr_texture *texture, const struct tp_rect *dst_box,
 		const pixman_region32_t *clip);
 	/* Damage one cursor box (scaled space) on output. */
 	bool (*damage_output)(void *ctx, struct wlr_output *output,
-		const struct wlr_box *box);
+		const struct tp_rect *box);
 	bool (*schedule_output_frame)(void *ctx, struct wlr_output *output);
 };
 
@@ -113,6 +114,6 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
  * for tests and the caller. The cursor damages the output's damage
  * signal itself through the ops seam; this reports the current box. */
 bool tp_cursor_output_box(struct tp_cursor *cur, struct wlr_output *output,
-	struct wlr_box *dst_box);
+	struct tp_rect *dst_box);
 
 #endif

@@ -12,8 +12,9 @@
 struct tp_monitor;
 struct tp_server;
 struct wlr_buffer;
-struct wlr_box;
 struct wlr_swapchain;
+
+#include "tam-pane/geom.h"
 
 /* P6 0.7.44: sole scene present and node path. Each monitor owns one damage
  * ring and paints the compositor's layer-anchored nodes through wlr_renderer.
@@ -43,7 +44,7 @@ void tp_damage_ring_set_size(struct tp_damage_ring *ring, int width,
 void tp_damage_ring_add(struct tp_damage_ring *ring,
 	const pixman_region32_t *damage);
 void tp_damage_ring_add_box(struct tp_damage_ring *ring,
-	const struct wlr_box *box);
+	const struct tp_rect *box);
 void tp_damage_ring_add_whole(struct tp_damage_ring *ring);
 /* Union current with the slot for buffer into *damage, then rotate. */
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
@@ -84,19 +85,19 @@ void tp_scene_list_reset(struct tp_scene_list *list);
  * output box. Order is bottom-to-top (paint forward). Grows capacity. */
 bool tp_scene_list_build(struct tp_scene_list *list,
 	const struct tp_scene_synth *nodes, size_t nnodes,
-	const struct wlr_box *output_box);
+	const struct tp_rect *output_box);
 
 /* Logical→buffer helpers matching wlroots 0.20 scene math. */
 int tp_scene_scale_length(int length, int offset, float scale);
-void tp_scene_scale_box(struct wlr_box *box, float scale);
+void tp_scene_scale_box(struct tp_rect *box, float scale);
 void tp_scene_trans_size(int buf_width, int buf_height,
 	enum wl_output_transform transform, int *trans_width, int *trans_height);
-void tp_scene_logical_viewport(struct wlr_box *out, int so_x, int so_y,
+void tp_scene_logical_viewport(struct tp_rect *out, int so_x, int so_y,
 	int buf_width, int buf_height, float scale,
 	enum wl_output_transform transform);
-void tp_scene_output_local_to_buffer(struct wlr_box *box, float scale,
+void tp_scene_output_local_to_buffer(struct tp_rect *box, float scale,
 	enum wl_output_transform transform, int trans_width, int trans_height);
-void tp_scene_layout_to_buffer_box(struct wlr_box *box, int so_x, int so_y,
+void tp_scene_layout_to_buffer_box(struct tp_rect *box, int so_x, int so_y,
 	float scale, enum wl_output_transform transform, int trans_width,
 	int trans_height);
 

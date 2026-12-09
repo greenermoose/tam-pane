@@ -2202,11 +2202,14 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 		fprintf(stderr, "Overflow: no focused popup (mapped %d)\n", popup != NULL);
 		return false;
 	}
-	struct wlr_box geometry = popup->current.geometry;
-	if (geometry.x < 0 || geometry.x + geometry.width > narrow->area.w ||
-	    (bottom ? geometry.y != -geometry.height : geometry.y != 34)) {
+	struct tp_rect geometry = {.x = popup->current.geometry.x,
+		.y = popup->current.geometry.y,
+		.w = popup->current.geometry.width,
+		.h = popup->current.geometry.height};
+	if (geometry.x < 0 || geometry.x + geometry.w > narrow->area.w ||
+	    (bottom ? geometry.y != -geometry.h : geometry.y != 34)) {
 		fprintf(stderr, "Overflow: popup geometry %d,%d %dx%d\n",
-			geometry.x, geometry.y, geometry.width, geometry.height);
+			geometry.x, geometry.y, geometry.w, geometry.h);
 		return false;
 	}
 	/* Focus runs from Go through the final pin, including offscreen rows. */
@@ -3027,10 +3030,13 @@ static bool version_popup_fits(struct wlr_xdg_popup *popup, struct tp_monitor *m
 {
 	if (!popup)
 		return false;
-	struct wlr_box box = popup->current.geometry;
-	return box.x >= 0 && box.x + box.width <= m->area.w &&
-		(bottom ? box.y == -box.height : box.y == 34) &&
-		box.height + 34 <= m->area.h &&
+	struct tp_rect box = {.x = popup->current.geometry.x,
+		.y = popup->current.geometry.y,
+		.w = popup->current.geometry.width,
+		.h = popup->current.geometry.height};
+	return box.x >= 0 && box.x + box.w <= m->area.w &&
+		(bottom ? box.y == -box.h : box.y == 34) &&
+		box.h + 34 <= m->area.h &&
 		pixman_region32_not_empty(&popup->base->surface->input_region);
 }
 
@@ -3071,9 +3077,9 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	struct wlr_xdg_popup *popup = dock_hover_panel(s, client, pointer,
 		x, y, inside, 220);
 	if (!version_popup_fits(popup, m, bottom) || !dock_popup_focused(s, popup)) {
-		struct wlr_box box = popup ? popup->current.geometry : (struct wlr_box){0};
+		struct tp_rect box = popup ? (struct tp_rect){.x = popup->current.geometry.x, .y = popup->current.geometry.y, .w = popup->current.geometry.width, .h = popup->current.geometry.height} : (struct tp_rect){0};
 		fprintf(stderr, "dock version: hover popup %d at %d,%d %dx%d, grab %d, focus %d\n",
-			popup != NULL, box.x, box.y, box.width, box.height, s->layer_popup != NULL,
+			popup != NULL, box.x, box.y, box.w, box.h, s->layer_popup != NULL,
 			client->keyboard_focus == client->windows[0].surface);
 		return false;
 	}
@@ -3258,9 +3264,12 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 		emit_button(s, pointer, gestures[i], WL_POINTER_BUTTON_STATE_RELEASED, 232);
 		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface)
 			return false;
-		struct wlr_box geometry = popup->current.geometry;
-		if (geometry.x < 0 || geometry.x + geometry.width > m->area.w ||
-		    (bottom ? geometry.y != -geometry.height : geometry.y != 34))
+		struct tp_rect geometry = {.x = popup->current.geometry.x,
+			.y = popup->current.geometry.y,
+			.w = popup->current.geometry.width,
+			.h = popup->current.geometry.height};
+		if (geometry.x < 0 || geometry.x + geometry.w > m->area.w ||
+		    (bottom ? geometry.y != -geometry.h : geometry.y != 34))
 			return false;
 		if (i == 0) {
 			uint32_t seq = popup->base->surface->current.seq;
@@ -3386,11 +3395,14 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 			fprintf(stderr, "dock weather: forecast popup not focused (%d)\n", popup != NULL);
 			return false;
 		}
-		struct wlr_box bounds = popup->current.geometry;
-		if (bounds.x < 0 || bounds.x + bounds.width > m->area.w ||
-		    (bottom ? bounds.y != -bounds.height : bounds.y != 34)) {
+		struct tp_rect bounds = {.x = popup->current.geometry.x,
+			.y = popup->current.geometry.y,
+			.w = popup->current.geometry.width,
+			.h = popup->current.geometry.height};
+		if (bounds.x < 0 || bounds.x + bounds.w > m->area.w ||
+		    (bottom ? bounds.y != -bounds.h : bounds.y != 34)) {
 			fprintf(stderr, "dock weather: forecast bounds %d,%d %dx%d\n",
-				bounds.x, bounds.y, bounds.width, bounds.height);
+				bounds.x, bounds.y, bounds.w, bounds.h);
 			return false;
 		}
 		if (trial == 0) {
@@ -3518,11 +3530,14 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 			fprintf(stderr, "dock tides: panel not focused (%d)\n", popup != NULL);
 			return false;
 		}
-		struct wlr_box bounds = popup->current.geometry;
-		if (bounds.x < 0 || bounds.x + bounds.width > m->area.w ||
-		    (bottom ? bounds.y != -bounds.height : bounds.y != 34)) {
+		struct tp_rect bounds = {.x = popup->current.geometry.x,
+			.y = popup->current.geometry.y,
+			.w = popup->current.geometry.width,
+			.h = popup->current.geometry.height};
+		if (bounds.x < 0 || bounds.x + bounds.w > m->area.w ||
+		    (bottom ? bounds.y != -bounds.h : bounds.y != 34)) {
 			fprintf(stderr, "dock tides: panel bounds %d,%d %dx%d\n",
-				bounds.x, bounds.y, bounds.width, bounds.height);
+				bounds.x, bounds.y, bounds.w, bounds.h);
 			return false;
 		}
 		if (trial == 0) {
@@ -3884,10 +3899,13 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 					popup && s->seat->keyboard_state.focused_surface == popup->base->surface);
 				goto cleanup;
 			}
-			struct wlr_box box = popup->current.geometry;
-			if (box.x < 0 || box.x + box.width > m->area.w ||
-			    (bottom ? box.y != -box.height : box.y != 34) ||
-			    box.height + 34 > m->area.h)
+			struct tp_rect box = {.x = popup->current.geometry.x,
+				.y = popup->current.geometry.y,
+				.w = popup->current.geometry.width,
+				.h = popup->current.geometry.height};
+			if (box.x < 0 || box.x + box.w > m->area.w ||
+			    (bottom ? box.y != -box.h : box.y != 34) ||
+			    box.h + 34 > m->area.h)
 				goto cleanup;
 			switch (trial) {
 			case 0: {
@@ -3902,7 +3920,7 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				}
 				uint32_t seq = popup->base->surface->current.seq;
 				dock_press(s, pointer, m->area.x + box.x + 20,
-					(bottom ? m->area.y + m->area.h - 34 - box.height :
+					(bottom ? m->area.y + m->area.h - 34 - box.h :
 					 m->area.y + 34) + 24, BTN_LEFT);
 				emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
 				if (!dock_redrawn(s, &client, popup, x, popup_y, seq))

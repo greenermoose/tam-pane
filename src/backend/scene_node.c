@@ -40,7 +40,7 @@ struct tp_scene_node {
 	float color[4];
 	float opacity;
 	enum wl_output_transform transform;
-	struct wlr_fbox src_box;
+	struct tp_frect src_box;
 	tp_scene_point_accepts_fn point_accepts;
 	struct wlr_buffer *buffer;
 	bool buffer_locked;
@@ -722,12 +722,12 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 }
 
 void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
-	const struct wlr_fbox *box) {
+	const struct tp_frect *box) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return;
-	if (!box || box->width <= 0 || box->height <= 0) {
-		bool had_box = node->src_box.width > 0 || node->src_box.height > 0;
-		node->src_box = (struct wlr_fbox){0};
+	if (!box || box->w <= 0 || box->h <= 0) {
+		bool had_box = node->src_box.w > 0 || node->src_box.h > 0;
+		node->src_box = (struct tp_frect){0};
 		if (had_box) {
 			struct tp_scene_box bounds;
 			if (tp_scene_node_bounds(node, &bounds))
@@ -744,11 +744,11 @@ void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
 }
 
 void tp_scene_buffer_source_box(const struct tp_scene_node *node,
-	struct wlr_fbox *out) {
+	struct tp_frect *out) {
 	if (!out)
 		return;
 	if (!node || node->kind != TP_SNODE_BUFFER)
-		*out = (struct wlr_fbox){0};
+		*out = (struct tp_frect){0};
 	else
 		*out = node->src_box;
 }
@@ -1006,8 +1006,10 @@ static void sync_buffer_from_surface(struct tp_scene_node *buf,
 		surface && surface->buffer ? &surface->buffer->base : NULL;
 	tp_scene_buffer_set_buffer(buf, buffer);
 	if (surface) {
-		struct wlr_fbox src_box;
-		wlr_surface_get_buffer_source_box(surface, &src_box);
+		struct wlr_fbox wb;
+		wlr_surface_get_buffer_source_box(surface, &wb);
+		struct tp_frect src_box = {.x = wb.x, .y = wb.y,
+			.w = wb.width, .h = wb.height};
 		tp_scene_buffer_set_source_box(buf, &src_box);
 		tp_scene_buffer_set_dest_size(buf, surface->current.width,
 			surface->current.height);
@@ -1208,8 +1210,10 @@ static bool surface_bind_update(struct tp_surface_bind *bind,
 			continue;
 		}
 		own_buffer(node, buffer);
-		struct wlr_fbox src_box;
-		wlr_surface_get_buffer_source_box(committed, &src_box);
+		struct wlr_fbox wb;
+		wlr_surface_get_buffer_source_box(committed, &wb);
+		struct tp_frect src_box = {.x = wb.x, .y = wb.y,
+			.w = wb.width, .h = wb.height};
 		if (memcmp(&node->src_box, &src_box, sizeof(src_box)) != 0) {
 			node->src_box = src_box;
 			struct tp_scene_box bounds;

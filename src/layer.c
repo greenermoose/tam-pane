@@ -43,7 +43,7 @@ struct tp_layer_popup {
 	struct tp_scene_node *tp_tree;
 	struct wl_event_source *reject_idle;
 	struct wl_listener map;
-	struct wlr_box constrain_box;
+	struct tp_rect constrain_box;
 	struct wl_listener commit;
 	struct wl_listener reposition;
 	struct wl_listener new_popup;
@@ -63,7 +63,11 @@ static void popup_commit(struct wl_listener *l, void *data) {
 			p->reject_idle = wl_event_loop_add_idle(p->server->loop, popup_reject, p);
 			return;
 		}
-		wlr_xdg_popup_unconstrain_from_box(p->popup, &p->constrain_box);
+		wlr_xdg_popup_unconstrain_from_box(p->popup,
+			&(struct wlr_box){.x = p->constrain_box.x,
+				.y = p->constrain_box.y,
+				.width = p->constrain_box.w,
+				.height = p->constrain_box.h});
 		wlr_xdg_surface_schedule_configure(p->popup->base);
 	}
 }
@@ -72,7 +76,11 @@ static void popup_commit(struct wl_listener *l, void *data) {
  * unconstrain them first, as on the first commit (B7). */
 static void popup_reposition(struct wl_listener *l, void *data) {
 	struct tp_layer_popup *p = wl_container_of(l, p, reposition);
-	wlr_xdg_popup_unconstrain_from_box(p->popup, &p->constrain_box);
+	wlr_xdg_popup_unconstrain_from_box(p->popup,
+			&(struct wlr_box){.x = p->constrain_box.x,
+				.y = p->constrain_box.y,
+				.width = p->constrain_box.w,
+				.height = p->constrain_box.h});
 }
 
 static void popup_map(struct wl_listener *l, void *data) {
@@ -133,45 +141,45 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 }
 
 static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
-	const struct wlr_box *full_area, struct wlr_box *usable_area,
-	struct wlr_box *out_box) {
+	const struct tp_rect *full_area, struct tp_rect *usable_area,
+	struct tp_rect *out_box) {
 	struct wlr_layer_surface_v1_state *state = &layer_surface->current;
-	struct wlr_box bounds =
+	struct tp_rect bounds =
 		state->exclusive_zone == -1 ? *full_area : *usable_area;
-	struct wlr_box box = {
-		.width = (int)state->desired_width,
-		.height = (int)state->desired_height,
+	struct tp_rect box = {
+		.w = (int)state->desired_width,
+		.h = (int)state->desired_height,
 	};
-	if (box.width == 0) {
+	if (box.w == 0) {
 		box.x = bounds.x + state->margin.left;
-		box.width = bounds.width - (state->margin.left + state->margin.right);
+		box.w = bounds.w - (state->margin.left + state->margin.right);
 	} else if ((state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) &&
 			   (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT)) {
-		box.x = bounds.x + bounds.width / 2 - box.width / 2;
+		box.x = bounds.x + bounds.w / 2 - box.w / 2;
 	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT) {
 		box.x = bounds.x + state->margin.left;
 	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) {
-		box.x = bounds.x + bounds.width - box.width - state->margin.right;
+		box.x = bounds.x + bounds.w - box.w - state->margin.right;
 	} else {
-		box.x = bounds.x + bounds.width / 2 - box.width / 2;
+		box.x = bounds.x + bounds.w / 2 - box.w / 2;
 	}
-	if (box.height == 0) {
+	if (box.h == 0) {
 		box.y = bounds.y + state->margin.top;
-		box.height = bounds.height - (state->margin.top + state->margin.bottom);
+		box.h = bounds.h - (state->margin.top + state->margin.bottom);
 	} else if ((state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) &&
 			   (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM)) {
-		box.y = bounds.y + bounds.height / 2 - box.height / 2;
+		box.y = bounds.y + bounds.h / 2 - box.h / 2;
 	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP) {
 		box.y = bounds.y + state->margin.top;
 	} else if (state->anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM) {
-		box.y = bounds.y + bounds.height - box.height - state->margin.bottom;
+		box.y = bounds.y + bounds.h - box.h - state->margin.bottom;
 	} else {
-		box.y = bounds.y + bounds.height / 2 - box.height / 2;
+		box.y = bounds.y + bounds.h / 2 - box.h / 2;
 	}
-	if (box.width < 0)
-		box.width = 0;
-	if (box.height < 0)
-		box.height = 0;
+	if (box.w < 0)
+		box.w = 0;
+	if (box.h < 0)
+		box.h = 0;
 	*out_box = box;
 	uint32_t pending_w = layer_surface->current.actual_width;
 	uint32_t pending_h = layer_surface->current.actual_height;
@@ -183,10 +191,10 @@ static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
 	}
 	bool configured = layer_surface->configured ||
 					  !wl_list_empty(&layer_surface->configure_list);
-	if (!configured || box.width != (int)pending_w ||
-		box.height != (int)pending_h)
-		wlr_layer_surface_v1_configure(layer_surface, (uint32_t)box.width,
-			(uint32_t)box.height);
+	if (!configured || box.w != (int)pending_w ||
+		box.h != (int)pending_h)
+		wlr_layer_surface_v1_configure(layer_surface, (uint32_t)box.w,
+			(uint32_t)box.h);
 	if (layer_surface->surface->mapped && state->exclusive_zone > 0) {
 		enum wlr_edges edge =
 			wlr_layer_surface_v1_get_exclusive_edge(layer_surface);
@@ -194,25 +202,25 @@ static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
 		switch (edge) {
 		case WLR_EDGE_TOP:
 			usable_area->y += exclusive + state->margin.top;
-			usable_area->height -= exclusive + state->margin.top;
+			usable_area->h -= exclusive + state->margin.top;
 			break;
 		case WLR_EDGE_BOTTOM:
-			usable_area->height -= exclusive + state->margin.bottom;
+			usable_area->h -= exclusive + state->margin.bottom;
 			break;
 		case WLR_EDGE_LEFT:
 			usable_area->x += exclusive + state->margin.left;
-			usable_area->width -= exclusive + state->margin.left;
+			usable_area->w -= exclusive + state->margin.left;
 			break;
 		case WLR_EDGE_RIGHT:
-			usable_area->width -= exclusive + state->margin.right;
+			usable_area->w -= exclusive + state->margin.right;
 			break;
 		default:
 			break;
 		}
-		if (usable_area->width < 0)
-			usable_area->width = 0;
-		if (usable_area->height < 0)
-			usable_area->height = 0;
+		if (usable_area->w < 0)
+			usable_area->w = 0;
+		if (usable_area->h < 0)
+			usable_area->h = 0;
 	}
 }
 
@@ -230,7 +238,7 @@ static int layer_tree_y(const struct tp_layer_surface *ls) {
 
 static void layer_popup_create(struct tp_server *s,
 	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
-	struct wlr_box constrain_box, struct wlr_xdg_popup *parent_popup);
+	struct tp_rect constrain_box, struct wlr_xdg_popup *parent_popup);
 
 /* B29: a popup of a layer popup (a submenu in a dock or tray menu) goes
  * under its parent popup's tree, with the same constraint box, which
@@ -243,7 +251,7 @@ static void popup_new_popup(struct wl_listener *l, void *data) {
 
 static void layer_popup_create(struct tp_server *s,
 	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
-	struct wlr_box constrain_box, struct wlr_xdg_popup *parent_popup) {
+	struct tp_rect constrain_box, struct wlr_xdg_popup *parent_popup) {
 	struct tp_layer_popup *p = calloc(1, sizeof(*p));
 	if (!p)
 		return;
@@ -277,11 +285,11 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	struct tp_layer_surface *ls = wl_container_of(l, ls, new_popup);
 	if (!ls->mon || !ls->tp_popup_tree)
 		return;
-	struct wlr_box box = {
+	struct tp_rect box = {
 		.x = ls->mon->area.x - layer_tree_x(ls),
 		.y = ls->mon->area.y - layer_tree_y(ls),
-		.width = ls->mon->area.w,
-		.height = ls->mon->area.h,
+		.w = ls->mon->area.w,
+		.h = ls->mon->area.h,
 	};
 	layer_popup_create(ls->server, data, ls->tp_popup_tree, box, NULL);
 }
@@ -289,8 +297,8 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 /* ---- arrangement ---- */
 
 static void arrange_pass(struct tp_monitor *m, enum zwlr_layer_shell_v1_layer l,
-						 bool exclusive, const struct wlr_box *full,
-						 struct wlr_box *usable) {
+						 bool exclusive, const struct tp_rect *full,
+						 struct tp_rect *usable) {
 	struct tp_layer_surface *ls;
 	wl_list_for_each(ls, &m->layers, link) {
 		if (!ls->layer_surface->initialized &&
@@ -301,7 +309,7 @@ static void arrange_pass(struct tp_monitor *m, enum zwlr_layer_shell_v1_layer l,
 		bool is_excl = ls->layer_surface->current.exclusive_zone > 0;
 		if (is_excl != exclusive)
 			continue;
-		struct wlr_box box;
+		struct tp_rect box;
 		layer_surface_box(ls->layer_surface, full, usable, &box);
 		tp_scene_node_set_position(ls->tp_tree, box.x, box.y, NULL, NULL);
 	}
@@ -315,8 +323,8 @@ void tp_layers_arrange(struct tp_monitor *m) {
 		ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND,
 	};
 	struct tp_server *s = m->server;
-	struct wlr_box full = {m->area.x, m->area.y, m->area.w, m->area.h};
-	struct wlr_box usable = full;
+	struct tp_rect full = {m->area.x, m->area.y, m->area.w, m->area.h};
+	struct tp_rect usable = full;
 
 	/* B30: a disabled monitor has no area. Hide its layer surfaces
 	 * instead of placing them at (margin) with a 0-size configure. */
@@ -355,7 +363,7 @@ void tp_layers_arrange(struct tp_monitor *m) {
 			tp_scene_node_set_position(ls->tp_popup_tree, x, y, NULL, NULL);
 	}
 
-	m->usable = (struct tp_rect){usable.x, usable.y, usable.width, usable.height};
+	m->usable = (struct tp_rect){usable.x, usable.y, usable.w, usable.h};
 }
 
 /* ---- surface lifecycle ---- */

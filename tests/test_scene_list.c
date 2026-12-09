@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 #include "tam-pane/scene.h"
-#include <wlr/util/box.h>
 
 static void test_clip_and_skip(void) {
 	struct tp_scene_list list;
@@ -33,7 +32,7 @@ static void test_clip_and_skip(void) {
 			.color = {0, 0, 1, 1},
 			.opacity = 0.5f},
 	};
-	struct wlr_box out = {.x = 0, .y = 0, .width = 100, .height = 100};
+	struct tp_rect out = {.x = 0, .y = 0, .w = 100, .h = 100};
 	CHECK(tp_scene_list_build(&list, nodes, 3, &out));
 	CHECK(list.len == 1);
 	CHECK(list.items[0].kind == TP_SCENE_NODE_RECT);
@@ -69,7 +68,7 @@ static void test_stacking_order(void) {
 			.color = {0, 1, 0, 1},
 			.opacity = 1.f},
 	};
-	struct wlr_box out = {.x = 0, .y = 0, .width = 100, .height = 100};
+	struct tp_rect out = {.x = 0, .y = 0, .w = 100, .h = 100};
 	CHECK(tp_scene_list_build(&list, nodes, 2, &out));
 	CHECK(list.len == 2);
 	CHECK(list.items[0].src_index == 0);
@@ -97,7 +96,7 @@ static void test_grow_capacity(void) {
 			.opacity = 1.f,
 		};
 	}
-	struct wlr_box out = {.x = 0, .y = 0, .width = 100, .height = 10};
+	struct tp_rect out = {.x = 0, .y = 0, .w = 100, .h = 10};
 	CHECK(tp_scene_list_build(&list, nodes, N, &out));
 	CHECK(list.len == N);
 	CHECK(list.cap >= N);

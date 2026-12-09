@@ -9,8 +9,6 @@
 #include <stdlib.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/util/box.h>
-#include <wlr/util/transform.h>
 
 /* Secondary outputs use slotted trees that mirror the primary tree's rects
  * and buffers (surface-leaf copies). */
@@ -164,13 +162,13 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 
 	int left = p->box.x + lround(x * sx);
 	int top = p->box.y + lround(y * sy);
-	struct wlr_box full = { left, top,
+	struct tp_rect full = { left, top,
 		p->box.x + lround((x + width) * sx) - left,
 		p->box.y + lround((y + height) * sy) - top };
 	struct tp_rect area = p->monitor->area;
-	struct wlr_box screen = { area.x, area.y, area.w, area.h };
-	struct wlr_box visible;
-	if (!wlr_box_intersection(&visible, &full, &screen))
+	struct tp_rect screen = { area.x, area.y, area.w, area.h };
+	struct tp_rect visible;
+	if (!tp_rect_intersection(&visible, &full, &screen))
 		return;
 	struct scene_copy *copy = ensure_tp_copy(p, node);
 	if (!copy)
@@ -187,41 +185,41 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	if (kind == TP_SNODE_RECT) {
 		float color[4];
 		tp_scene_rect_color(node, color);
-		tp_scene_rect_set_size(copy->tp_node, visible.width, visible.height);
+		tp_scene_rect_set_size(copy->tp_node, visible.w, visible.h);
 		tp_scene_rect_set_color(copy->tp_node, color);
 		return;
 	}
 
-	double x_fraction = full.width > 0
-		? (double)(visible.x - full.x) / full.width : 0;
-	double y_fraction = full.height > 0
-		? (double)(visible.y - full.y) / full.height : 0;
-	double w_fraction = full.width > 0
-		? (double)visible.width / full.width : 1;
-	double h_fraction = full.height > 0
-		? (double)visible.height / full.height : 1;
+	double x_fraction = full.w > 0
+		? (double)(visible.x - full.x) / full.w : 0;
+	double y_fraction = full.h > 0
+		? (double)(visible.y - full.y) / full.h : 0;
+	double w_fraction = full.w > 0
+		? (double)visible.w / full.w : 1;
+	double h_fraction = full.h > 0
+		? (double)visible.h / full.h : 1;
 	copy->input_x = x_fraction * width;
 	copy->input_y = y_fraction * height;
 	copy->input_w = w_fraction * width;
 	copy->input_h = h_fraction * height;
 
 	struct wlr_buffer *buf = tp_scene_node_buffer(node);
-	struct wlr_fbox src;
+	struct tp_frect src;
 	tp_scene_buffer_source_box(node, &src);
-	if (src.width <= 0 || src.height <= 0)
-		src = (struct wlr_fbox){0, 0, buf->width, buf->height};
-	struct wlr_fbox fraction = { x_fraction, y_fraction, w_fraction, h_fraction };
+	if (src.w <= 0 || src.h <= 0)
+		src = (struct tp_frect){0, 0, buf->width, buf->height};
+	struct tp_frect fraction = { x_fraction, y_fraction, w_fraction, h_fraction };
 	enum wl_output_transform transform = tp_scene_node_transform(node);
-	wlr_fbox_transform(&fraction, &fraction,
-		wlr_output_transform_invert(transform), 1, 1);
-	src.x += src.width * fraction.x;
-	src.y += src.height * fraction.y;
-	src.width *= fraction.width;
-	src.height *= fraction.height;
+	tp_frect_transform(&fraction, &fraction,
+		tp_transform_invert(transform), 1, 1);
+	src.x += src.w * fraction.x;
+	src.y += src.h * fraction.y;
+	src.w *= fraction.w;
+	src.h *= fraction.h;
 	tp_scene_buffer_set_buffer(copy->tp_node, buf);
 	tp_scene_buffer_set_surface(copy->tp_node, tp_scene_node_surface(node));
 	tp_scene_buffer_set_source_box(copy->tp_node, &src);
-	tp_scene_buffer_set_dest_size(copy->tp_node, visible.width, visible.height);
+	tp_scene_buffer_set_dest_size(copy->tp_node, visible.w, visible.h);
 	tp_scene_buffer_set_transform(copy->tp_node, transform);
 	tp_scene_buffer_set_opacity(copy->tp_node, tp_scene_node_opacity(node));
 }

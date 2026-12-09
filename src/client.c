@@ -301,18 +301,26 @@ static void popup_unconstrain(struct wlr_xdg_popup *popup) {
 	if (c->mon->arrange_dirty)
 		tp_arrange_flush(c->server);
 	struct tp_rect r = c->fullscreen ? c->mon->area : c->mon->usable;
-	struct wlr_box g = c->toplevel->base->geometry;
-	struct wlr_box box = {
+	struct tp_rect g = {.x = c->toplevel->base->geometry.x,
+		.y = c->toplevel->base->geometry.y,
+		.w = c->toplevel->base->geometry.width,
+		.h = c->toplevel->base->geometry.height};
+	struct tp_rect box = {
 		.x = r.x - (c->content_geom.x - g.x),
 		.y = r.y - (c->content_geom.y - g.y),
-		.width = r.w,
-		.height = r.h,
+		.w = r.w,
+		.h = r.h,
 	};
-	wlr_xdg_popup_unconstrain_from_box(popup, &box);
-	struct wlr_box got = popup->scheduled.geometry;
+	wlr_xdg_popup_unconstrain_from_box(popup,
+		&(struct wlr_box){.x = box.x, .y = box.y,
+			.width = box.w, .height = box.h});
+	struct tp_rect got = {.x = popup->scheduled.geometry.x,
+		.y = popup->scheduled.geometry.y,
+		.w = popup->scheduled.geometry.width,
+		.h = popup->scheduled.geometry.height};
 	tam_log_debug("popup on %s: box %d,%d %dx%d, placed %d,%d %dx%d",
-				  c->mon->output->name, box.x, box.y, box.width, box.height,
-				  got.x, got.y, got.width, got.height);
+				  c->mon->output->name, box.x, box.y, box.w, box.h,
+				  got.x, got.y, got.w, got.h);
 }
 
 static void popup_commit(struct wl_listener *l, void *data) {
@@ -608,7 +616,10 @@ static void on_commit(struct wl_listener *l, void *data) {
 
 static void on_map(struct wl_listener *l, void *data) {
 	struct tp_client *c = wl_container_of(l, c, map);
-	struct wlr_box g = c->toplevel->base->geometry;
+	struct tp_rect g = {.x = c->toplevel->base->geometry.x,
+		.y = c->toplevel->base->geometry.y,
+		.w = c->toplevel->base->geometry.width,
+		.h = c->toplevel->base->geometry.height};
 	/* Dialogs and fixed-size windows float, as in every tiling manager. */
 	bool def_float = c->toplevel->parent != NULL ||
 					 (c->toplevel->current.min_width > 0 &&
@@ -616,7 +627,7 @@ static void on_map(struct wl_listener *l, void *data) {
 						  c->toplevel->current.max_width &&
 					  c->toplevel->current.min_height ==
 						  c->toplevel->current.max_height);
-	tp_client_apply_map(c, (struct tp_rect){0, 0, g.width, g.height}, def_float,
+	tp_client_apply_map(c, (struct tp_rect){0, 0, g.w, g.h}, def_float,
 						c->toplevel->requested.fullscreen);
 }
 

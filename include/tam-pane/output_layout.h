@@ -13,7 +13,6 @@
 
 #include "tam-pane/geom.h"
 
-struct wlr_box;
 struct wlr_output;
 
 struct tp_output_layout {
@@ -69,7 +68,7 @@ void tp_output_layout_output_coords(struct tp_output_layout *layout,
 bool tp_output_layout_contains_point(struct tp_output_layout *layout,
 	struct wlr_output *reference, int lx, int ly);
 bool tp_output_layout_intersects(struct tp_output_layout *layout,
-	struct wlr_output *reference, const struct wlr_box *target_lbox);
+	struct wlr_output *reference, const struct tp_rect *target_lbox);
 
 /* Closest point on the (reference-filtered) layout; the input point
  * itself when the layout is empty. Either dest may be NULL. */
@@ -80,7 +79,7 @@ void tp_output_layout_closest_point(struct tp_output_layout *layout,
 /* Reference box, or whole-layout extents for NULL (zeros when empty or
  * when the output is not in the layout). */
 void tp_output_layout_get_box(struct tp_output_layout *layout,
-	struct wlr_output *reference, struct wlr_box *dest_box);
+	struct wlr_output *reference, struct tp_rect *dest_box);
 
 /* Nearest output strictly in dir from the reference point, else NULL. */
 struct wlr_output *tp_output_layout_adjacent_output(

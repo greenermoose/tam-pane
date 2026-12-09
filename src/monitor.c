@@ -33,12 +33,11 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
-#include <wlr/util/box.h>
 
 static void update_area(struct tp_monitor *m) {
-	struct wlr_box box;
+	struct tp_rect box;
 	tp_output_layout_get_box(m->server->output_layout, m->output, &box);
-	m->area = (struct tp_rect){box.x, box.y, box.width, box.height};
+	m->area = (struct tp_rect){box.x, box.y, box.w, box.h};
 	tp_layers_arrange(m);
 }
 

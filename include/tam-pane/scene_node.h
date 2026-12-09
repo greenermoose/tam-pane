@@ -18,7 +18,7 @@
 #include <time.h>
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
-#include <wlr/util/box.h>
+#include "tam-pane/geom.h"
 
 struct tp_scene_node;
 struct tp_server;
@@ -133,9 +133,9 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 	struct wlr_surface *surface);
 /* Crop the buffer when painting. width/height <= 0 clears the crop. */
 void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
-	const struct wlr_fbox *box);
+	const struct tp_frect *box);
 void tp_scene_buffer_source_box(const struct tp_scene_node *node,
-	struct wlr_fbox *out);
+	struct tp_frect *out);
 /* Presentation copies: project destination hits into source coordinates. */
 void tp_scene_buffer_set_point_accepts(struct tp_scene_node *node,
 	tp_scene_point_accepts_fn fn);

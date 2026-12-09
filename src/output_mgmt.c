@@ -14,7 +14,6 @@
 #include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_output_management_v1.h>
 #include "tam-pane/xdg_output.h"
-#include <wlr/util/box.h>
 
 void tp_output_mgmt_update(struct tp_server *s) {
 	if (!s || !s->output_mgr || s->stopping || s->output_mgmt_applying)
@@ -33,10 +32,10 @@ void tp_output_mgmt_update(struct tp_server *s) {
 			wlr_output_configuration_head_v1_create(cfg, m->output);
 		if (!head)
 			continue;
-		struct wlr_box box;
+		struct tp_rect box;
 		tp_output_layout_get_box(s->output_layout, m->output, &box);
 		head->state.enabled = m->output->enabled;
-		if (!wlr_box_empty(&box)) {
+		if (!tp_rect_empty(&box)) {
 			head->state.x = box.x;
 			head->state.y = box.y;
 		}

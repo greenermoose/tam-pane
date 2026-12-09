@@ -19,8 +19,6 @@
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 #include <wlr/types/wlr_pointer.h>
-#include <wlr/util/box.h>
-#include <wlr/util/transform.h>
 
 /* Fixed bounds (R2 finding 1): pointer devices are capped below the 64
  * input devices, and outputs by the CRTCs one GPU drives (at most 6-8
@@ -102,7 +100,7 @@ static void prod_layout_output_coords(void *ctx, struct tp_output_layout *layout
 }
 
 static void prod_layout_get_box(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, struct wlr_box *dest_box) {
+	struct wlr_output *reference, struct tp_rect *dest_box) {
 	(void)ctx;
 	tp_output_layout_get_box(layout, reference, dest_box);
 }
@@ -130,14 +128,15 @@ static void prod_texture_destroy(void *ctx, struct wlr_texture *texture) {
 
 static bool prod_add_texture_to_pass(void *ctx,
 	struct wlr_render_pass *pass, struct wlr_output *output,
-	struct wlr_texture *texture, const struct wlr_box *dst_box,
+	struct wlr_texture *texture, const struct tp_rect *dst_box,
 	const pixman_region32_t *clip) {
 	(void)ctx;
 	if (!pass || !output || !texture || !dst_box)
 		return false;
 	wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
 		.texture = texture,
-		.dst_box = *dst_box,
+		.dst_box = {.x = dst_box->x, .y = dst_box->y,
+			.width = dst_box->w, .height = dst_box->h},
 		.clip = clip,
 		.transform = output->transform,
 	});
@@ -145,13 +144,13 @@ static bool prod_add_texture_to_pass(void *ctx,
 }
 
 static bool prod_damage_output(void *ctx, struct wlr_output *output,
-	const struct wlr_box *box) {
+	const struct tp_rect *box) {
 	(void)ctx;
-	if (!output || !box || box->width <= 0 || box->height <= 0)
+	if (!output || !box || box->w <= 0 || box->h <= 0)
 		return false;
 	pixman_region32_t damage;
 	pixman_region32_init_rect(&damage, box->x, box->y,
-		(unsigned)box->width, (unsigned)box->height);
+		(unsigned)box->w, (unsigned)box->h);
 	struct wlr_output_event_damage ev = {
 		.output = output,
 		.damage = &damage,
@@ -250,21 +249,22 @@ static void drop_buffer(struct tp_cursor_state *st) {
 }
 
 static void output_box_of(const struct tp_cursor_output *o,
-	struct wlr_box *box) {
+	struct tp_rect *box) {
 	box->x = (int)o->x - o->applied_hx;
 	box->y = (int)o->y - o->applied_hy;
-	box->width = o->width;
-	box->height = o->height;
+	box->w = o->width;
+	box->h = o->height;
 }
 
 static void output_update_visible(struct tp_cursor_output *o) {
 	int tw = 0, th = 0;
-	wlr_output_transformed_resolution(o->output, &tw, &th);
-	struct wlr_box out_box = {.width = tw, .height = th};
-	struct wlr_box box;
+	tp_transformed_size(o->output->width, o->output->height,
+		o->output->transform, &tw, &th);
+	struct tp_rect out_box = {.w = tw, .h = th};
+	struct tp_rect box;
 	output_box_of(o, &box);
-	struct wlr_box hit;
-	o->visible = wlr_box_intersection(&hit, &out_box, &box);
+	struct tp_rect hit;
+	o->visible = tp_rect_intersection(&hit, &out_box, &box);
 }
 
 /* Damage the whole applied cursor box and schedule a frame, as
@@ -273,9 +273,9 @@ static void damage_whole(struct tp_cursor_state *st,
 	struct tp_cursor_output *o) {
 	if (!o->active || !o->image_applied || !o->output)
 		return;
-	struct wlr_box box;
+	struct tp_rect box;
 	output_box_of(o, &box);
-	if (box.width <= 0 || box.height <= 0)
+	if (box.w <= 0 || box.h <= 0)
 		return;
 	st->ops->damage_output(st->ops_ctx, o->output, &box);
 	st->ops->schedule_output_frame(st->ops_ctx, o->output);
@@ -778,12 +778,12 @@ bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
 	}
 	struct wlr_output *ref = device_mapped_output(cur, dev);
 	/* Warp only when the point already lies in the usable layout. */
-	struct wlr_box box;
+	struct tp_rect box;
 	st->ops->layout_get_box(st->ops_ctx, st->layout, ref, &box);
-	if (box.width <= 0 || box.height <= 0)
+	if (box.w <= 0 || box.h <= 0)
 		return false;
-	if (lx < box.x || ly < box.y || lx > box.x + box.width ||
-		ly > box.y + box.height)
+	if (lx < box.x || ly < box.y || lx > box.x + box.w ||
+		ly > box.y + box.h)
 		return false;
 	if (ref && !st->ops->layout_contains_point(st->ops_ctx, st->layout,
 			ref, (int)floor(lx), (int)floor(ly)))
@@ -799,15 +799,15 @@ void tp_cursor_warp_absolute(struct tp_cursor *cur,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-	struct wlr_box box = {0};
+	struct tp_rect box = {0};
 	struct wlr_output *ref = device_mapped_output(cur, dev);
 	if (st->layout)
 		st->ops->layout_get_box(st->ops_ctx, st->layout, ref, &box);
 	double lx = cur->x, ly = cur->y;
-	if (!isnan(x) && box.width > 0)
-		lx = box.x + x * box.width;
-	if (!isnan(y) && box.height > 0)
-		ly = box.y + y * box.height;
+	if (!isnan(x) && box.w > 0)
+		lx = box.x + x * box.w;
+	if (!isnan(y) && box.h > 0)
+		ly = box.y + y * box.h;
 	constrain_move(cur, dev, &lx, &ly);
 	present_on_outputs(cur, false);
 }
@@ -868,7 +868,7 @@ void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
 }
 
 bool tp_cursor_output_box(struct tp_cursor *cur, struct wlr_output *output,
-	struct wlr_box *dst_box) {
+	struct tp_rect *dst_box) {
 	if (!cur || !cur->state || !output || !dst_box)
 		return false;
 	struct tp_cursor_output *o = find_output_slot(cur->state, output);
@@ -899,15 +899,16 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 			return false;
 	}
 	int tw = 0, th = 0;
-	wlr_output_transformed_resolution(output, &tw, &th);
-	struct wlr_box box;
+	tp_transformed_size(output->width, output->height,
+			output->transform, &tw, &th);
+	struct tp_rect box;
 	output_box_of(o, &box);
 	enum wl_output_transform inv =
-		wlr_output_transform_invert(output->transform);
-	wlr_box_transform(&box, &box, inv, tw, th);
+		tp_transform_invert(output->transform);
+	tp_rect_transform(&box, &box, inv, tw, th);
 	pixman_region32_t cursor_damage;
 	pixman_region32_init_rect(&cursor_damage, box.x, box.y,
-		(unsigned)box.width, (unsigned)box.height);
+		(unsigned)box.w, (unsigned)box.h);
 	if (clip)
 		pixman_region32_intersect(&cursor_damage, &cursor_damage, clip);
 	if (pixman_region32_empty(&cursor_damage)) {

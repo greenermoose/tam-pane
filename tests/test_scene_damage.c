@@ -2,7 +2,6 @@
 #include "check.h"
 #include "tam-pane/scene.h"
 #include <wlr/types/wlr_buffer.h>
-#include <wlr/util/box.h>
 
 static void test_add_box_and_whole(void) {
 	struct tp_damage_ring ring;
@@ -14,7 +13,7 @@ static void test_add_box_and_whole(void) {
 	CHECK(ext->x1 == 0 && ext->y1 == 0 && ext->x2 == 100 && ext->y2 == 50);
 
 	pixman_region32_clear(&ring.current);
-	struct wlr_box box = {.x = 10, .y = 5, .width = 20, .height = 15};
+	struct tp_rect box = {.x = 10, .y = 5, .w = 20, .h = 15};
 	tp_damage_ring_add_box(&ring, &box);
 	ext = pixman_region32_extents(&ring.current);
 	CHECK(ext->x1 == 10 && ext->y1 == 5 && ext->x2 == 30 && ext->y2 == 20);
@@ -38,7 +37,7 @@ static void test_rotate_across_slots(void) {
 	pixman_region32_t dmg;
 	pixman_region32_init(&dmg);
 
-	struct wlr_box box = {.x = 0, .y = 0, .width = 8, .height = 8};
+	struct tp_rect box = {.x = 0, .y = 0, .w = 8, .h = 8};
 	tp_damage_ring_add_box(&ring, &box);
 	tp_damage_ring_rotate(&ring, &buf_a, &dmg);
 	CHECK(pixman_region32_not_empty(&dmg));
@@ -46,13 +45,13 @@ static void test_rotate_across_slots(void) {
 
 	/* Second buffer sees prior damage plus any new damage. */
 	tp_damage_ring_add_box(&ring,
-		&(struct wlr_box){.x = 16, .y = 16, .width = 4, .height = 4});
+		&(struct tp_rect){.x = 16, .y = 16, .w = 4, .h = 4});
 	tp_damage_ring_rotate(&ring, &buf_b, &dmg);
 	CHECK(pixman_region32_not_empty(&dmg));
 
 	/* Reusing buf_a collects damage accumulated while it was away. */
 	tp_damage_ring_add_box(&ring,
-		&(struct wlr_box){.x = 40, .y = 40, .width = 2, .height = 2});
+		&(struct tp_rect){.x = 40, .y = 40, .w = 2, .h = 2});
 	tp_damage_ring_rotate(&ring, &buf_a, &dmg);
 	pixman_box32_t *ext = pixman_region32_extents(&dmg);
 	CHECK(ext->x2 > 40 || ext->y2 > 40);

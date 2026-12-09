@@ -3,7 +3,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wlr/util/box.h>
 
 void tp_scene_list_init(struct tp_scene_list *list) {
 	memset(list, 0, sizeof(*list));
@@ -37,21 +36,21 @@ static bool ensure_cap(struct tp_scene_list *list, size_t need) {
 }
 
 static bool clip_box(int *x, int *y, int *w, int *h,
-	const struct wlr_box *out) {
-	struct wlr_box node = {.x = *x, .y = *y, .width = *w, .height = *h};
-	struct wlr_box hit;
-	if (!wlr_box_intersection(&hit, &node, out))
+	const struct tp_rect *out) {
+	struct tp_rect node = {.x = *x, .y = *y, .w = *w, .h = *h};
+	struct tp_rect hit;
+	if (!tp_rect_intersection(&hit, &node, out))
 		return false;
 	*x = hit.x;
 	*y = hit.y;
-	*w = hit.width;
-	*h = hit.height;
+	*w = hit.w;
+	*h = hit.h;
 	return *w > 0 && *h > 0;
 }
 
 bool tp_scene_list_build(struct tp_scene_list *list,
 	const struct tp_scene_synth *nodes, size_t nnodes,
-	const struct wlr_box *output_box) {
+	const struct tp_rect *output_box) {
 	if (!list || !output_box)
 		return false;
 	tp_scene_list_reset(list);

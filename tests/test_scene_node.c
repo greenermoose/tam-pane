@@ -2,7 +2,6 @@
 #include "check.h"
 #include "tam-pane/scene_node.h"
 #include <stdlib.h>
-#include <wlr/util/box.h>
 #include <string.h>
 
 static int destroy_count;
@@ -204,14 +203,14 @@ static void test_source_box_and_input_map(void) {
 	tp_scene_buffer_set_dest_size(buf, 40, 20);
 	tp_scene_node_set_position(buf, 0, 20, NULL, NULL);
 
-	struct wlr_fbox src = {2.0, 4.0, 8.0, 6.0};
+	struct tp_frect src = {2.0, 4.0, 8.0, 6.0};
 	tp_scene_buffer_set_source_box(buf, &src);
-	struct wlr_fbox got = {0};
+	struct tp_frect got = {0};
 	tp_scene_buffer_source_box(buf, &got);
-	CHECK(got.x == 2.0 && got.y == 4.0 && got.width == 8.0 && got.height == 6.0);
+	CHECK(got.x == 2.0 && got.y == 4.0 && got.w == 8.0 && got.h == 6.0);
 	tp_scene_buffer_set_source_box(buf, NULL);
 	tp_scene_buffer_source_box(buf, &got);
-	CHECK(got.width == 0.0 && got.height == 0.0);
+	CHECK(got.w == 0.0 && got.h == 0.0);
 
 	tp_scene_buffer_set_point_accepts(buf, test_input_map);
 	struct tp_scene_hit hit = {0};
@@ -333,7 +332,7 @@ static void test_unchanged_setters_no_damage(void) {
 	struct tp_scene_node *rect = tp_scene_rect_create(root, 10, 10, color);
 	struct tp_scene_node *buf = tp_scene_buffer_create(root, NULL);
 	tp_scene_buffer_set_dest_size(buf, 8, 8);
-	struct wlr_fbox box = {.x = 0, .y = 0, .width = 8, .height = 8};
+	struct tp_frect box = {.x = 0, .y = 0, .w = 8, .h = 8};
 	tp_scene_buffer_set_source_box(buf, &box);
 
 	damage_count = 0;

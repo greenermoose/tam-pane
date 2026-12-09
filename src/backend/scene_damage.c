@@ -3,7 +3,6 @@
 #include <stdint.h>
 #include <string.h>
 #include <wlr/types/wlr_buffer.h>
-#include <wlr/util/box.h>
 
 static void slot_release(struct tp_damage_slot *slot);
 
@@ -40,11 +39,11 @@ void tp_damage_ring_add(struct tp_damage_ring *ring,
 }
 
 void tp_damage_ring_add_box(struct tp_damage_ring *ring,
-	const struct wlr_box *box) {
-	if (!box || box->width <= 0 || box->height <= 0)
+	const struct tp_rect *box) {
+	if (!box || box->w <= 0 || box->h <= 0)
 		return;
 	pixman_region32_union_rect(&ring->current, &ring->current, box->x, box->y,
-		(unsigned)box->width, (unsigned)box->height);
+		(unsigned)box->w, (unsigned)box->h);
 }
 
 void tp_damage_ring_add_whole(struct tp_damage_ring *ring) {
