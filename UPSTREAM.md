@@ -19,6 +19,35 @@ updated with `tools/pull-references` (see `ideas/sources`):
 
 ## Pieces taken
 
+### Direct EGL/GLES2 renderer
+
+- **tam-pane files:** `src/backend/egl_platform.c`,
+  `src/backend/egl_renderer.c`, `src/backend/egl_texture.c`,
+  `src/backend/egl_pass.c`, `src/backend/egl_format.c`,
+  `src/backend/egl_internal.h`, `tests/test_egl_format.c`
+- **Source:** wlroots 0.20 `render/egl.c`, `render/gles2/renderer.c`,
+  `render/gles2/texture.c`, `render/gles2/pass.c`,
+  `render/gles2/pixel_format.c`, `render/gles2/shaders/*`, and
+  `util/matrix.c` (`~/Code/wlroots`, read at 0.21.0-dev), MIT (see
+  COPYRIGHT).
+- **How:** Rewritten into the modules above in tam-pane style with
+  `tam_log` diagnostics. Kept: device-then-GBM-then-surfaceless
+  platform order, per-buffer addon GL cache, renderbuffer-backed
+  FBOs, immediate pass draws with save/restore of the previous EGL
+  context, the four shader programs, and the pixel-format table
+  contents. Changed: textures are cached per buffer with
+  refcounting (wlroots allocates a wrapper per call); SHM render
+  targets render to a GL texture and read back on submit; vertex
+  batches are 32 quads on the heap instead of 86 on the stack;
+  stride/alpha rules are restated for the table's packed formats
+  instead of the generated format-info table; no libdrm link
+  (device matching by `/proc/self/fd` path). Left out: render
+  timers, syncobj timelines, color transforms, KHR_debug logging,
+  context priority, and the `WLR_EGL_NO_MODIFIERS` toggle.
+- **Why:** P6 0.7.51 retires wlroots' renderer behind the seam
+  (opt-in; default flip 0.7.52, symbol retirement 0.7.53) while
+  keeping the proven wlroots shapes. Details in `arch/renderer.md`.
+
 ### Rectangle and transform helpers
 
 - **tam-pane files:** `include/tam-pane/geom.h`, `tests/test_geom.c`

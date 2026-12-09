@@ -63,6 +63,12 @@ any dependency change.
     replace the last `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`
     symbols (zero gated in `Makefile` `test-retirement`); the own
     `tp_damage_ring` (`src/backend/scene_damage.c`) is sole-path.
+    An experimental direct Mesa EGL/GLES2 renderer
+    (`src/backend/egl_*.c`, P6 `0.7.51`, behind
+    `TAM_PANE_RENDERER=tam-egl`; see `arch/renderer.md`) implements
+    the renderer/texture/pass interfaces without new libraries
+    (Mesa EGL/GLES2 were already direct); wlroots stays linked for
+    buffers, outputs, and protocols until 0.7.53/0.8.x.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

@@ -299,3 +299,27 @@ For one monitor, arrange:
 3. Lays the tree out over `usable` minus the outer gap.
 4. Refreshes pointer focus, because windows may have moved under a still
    cursor.
+
+## Direct EGL renderer (0.7.51, `arch/renderer.md`)
+
+- **What it is:** opt-in (`TAM_PANE_RENDERER=tam-egl`) direct Mesa
+  EGL/GLES2 renderer behind the `wlr_renderer` seam. Default path
+  unchanged. The decisions, omissions, and cache rules are in
+  `arch/renderer.md`; this section only names the structures.
+- **`tp_egl`:** EGL display/context/device, loaded entry points,
+  DMA-BUF texture/render format sets. Created by device platform,
+  then GBM, then surfaceless (no DRM fd). The display is never
+  terminated on destroy; the context is.
+- **`tp_egl_buffer`:** one per live `wlr_buffer` on the renderer,
+  in a `wl_list`, released by a `wlr_addon` on the buffer. DMABUF
+  buffers hold `image`/`rbo`/`fbo`/`tex`; data-pointer buffers
+  hold the render-target `tex`/`fbo` pair (painted, then read
+  back on submit) plus their format and stride.
+- **`tp_egl_texture`:** refcounted wrapper, one cached per buffer.
+  DMABUF wrappers borrow the buffer's GL texture and hold one
+  buffer lock per reference; data-pointer wrappers own their GL
+  texture. `cached_texture` on the buffer names the wrapper; a
+  dead buffer nulls the wrapper's `buffer` pointer instead of
+  freeing a still-referenced texture.
+- **Damage ring note (0.7.51):** `tp_damage_ring_rotate` skips the
+  slot unions when current damage is empty; results unchanged.

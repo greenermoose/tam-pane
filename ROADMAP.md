@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.50` (branch `dev`)
+- **Current version:** `0.7.51` (branch `dev`)
 - **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.48`–`0.8.15` mapped to `wlroots` exit)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.50`; `0.7.51`–`0.8.15` mapped) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.51`; `0.7.52`–`0.8.15` mapped) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -183,7 +183,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.7.48** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; own `zxdg_output_manager_v1` (`src/xdg_output.c`) on the tp layout; retire `wlr_output_layout_*` (`nm -u`) | Done (2026-12-09) |
 | **0.7.49** | Own per-output cursor compositing (`src/backend/cursor.c` + `src/backend/scene.c`: per-output image, scaled position, hotspot, visibility; whole-box damage on move/image change; paint topmost via `tp_cursor_add_to_render_pass`, also on the `visuals.c` pass); retire `wlr_output_cursor_*` (`nm -u`) | Done (2026-12-09) |
 | **0.7.50** | Replace remaining `wlr_damage_ring`, `wlr_box_*`, `wlr_fbox_transform`, and `wlr_output_transform_*` with `tam-pane` geometry/damage helpers (`nm -u` zero checks) | Done (2026-12-09) |
-| **0.7.51** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=wlr-gles2\|tam-egl` | Planned |
+| **0.7.51** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=tam\|tam-egl` (opt-in; `wlr` stays retired) | Landed on `dev` (2026-12-09; awaiting Fred trial) |
 | **0.7.52** | Hardware acceptance of direct Mesa EGL/GLES2 renderer on `bosgame` (visuals, blur, shadows, night-light gamma, capture/readback, GPU-reset recovery) and default flip | Planned |
 | **0.7.53** | Retire `wlr_gles2_renderer`, `wlr_egl`, `wlr_renderer_autocreate`, `wlr_allocator_autocreate`, `wlr_swapchain`, and `wlr_color_transform` (`nm -u` zero checks) | Planned |
 | **0.7.54** | Port nested test backend (`src/backend/nested.c`) from `libwayland-client` onto `libtam-wire.a` client mode; unlink `libwayland-client.so.0` from `build/tam-pane` (`readelf -d`) | Planned |

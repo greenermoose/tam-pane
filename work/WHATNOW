@@ -3,10 +3,27 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W123 (P6 0.7.50 own geometry/transform helpers)
+Updated: 2026-12-09, with W124 (P6 0.7.51 direct EGL/GLES2 renderer opt-in)
 
 
 STATE
+
+  0.7.51 on dev (W124): experimental direct Mesa EGL/GLES2 renderer
+  behind TAM_PANE_RENDERER=tam-egl (`src/backend/egl_*.c`:
+  device/GBM/surfaceless EGL, DMABUF import, SHM upload textures,
+  refcounted per-buffer texture/FBO cache, immediate pass with
+  SHM-target readback; `arch/renderer.md`). Default stays explicit
+  wlroots GLES2. Shared tp_renderer_*/tp_texture_* accessors in
+  visuals, visuals_anim, and tests. Empty-current damage-ring
+  early-out. Gates green outside sandbox: make test (unit,
+  retirement, headless incl. smoke check 11 tam-egl boot, input),
+  SANITIZE=1 unit tests (test_output_layout leak fixed in this
+  change: undestroyed wl_display; 55 checks clean), and
+  test_visuals_gles2 78/78 on BOTH renderers. NEEDED unchanged.
+  Not installed; Fred trial pending. Next: 0.7.52 bosgame hardware
+  acceptance of tam-egl + default flip (Fred's word), then 0.7.53
+  symbol retirement.
+
 
   0.7.50 on dev (W123): own rectangle/transform helpers in
   `geom.h` (`tp_rect`/`tp_frect` + `tp_transform_*`, wlroots 0.20
@@ -692,10 +709,11 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     experimental direct Mesa EGL/GLES2 renderer + software SHM
-     renderer/allocator (0.7.51). pixman waits for 0.8.x. Extension
-     protocol XML stubs for libtam-wire.a follow as needed for the
-     0.8.x cutover.
+     hardware acceptance of the direct EGL/GLES2 renderer on
+     bosgame + default flip (0.7.52, Fred's word first), then retire
+     wlr_gles2_*/wlr_egl_*/autocreate/swapchain/color symbols
+     (0.7.53). pixman waits for 0.8.x. Extension protocol XML stubs
+     for libtam-wire.a follow as needed for the 0.8.x cutover.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

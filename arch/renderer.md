@@ -1,0 +1,141 @@
+# Direct EGL/GLES2 renderer (0.7.51)
+
+Decision (2026-12-09, P6 0.7.51): tam-pane owns its Mesa EGL/GLES2
+renderer behind the existing `wlr_renderer` seam, opt-in through
+`TAM_PANE_RENDERER=tam-egl`. The default path is unchanged (explicit
+wlroots GLES2 selection). Hardware acceptance and the default flip
+are 0.7.52; retiring `wlr_gles2_*`/`wlr_egl_*`/autocreate/swapchain
+symbols is 0.7.53. A native `tp_*` renderer API waits for the 0.7.55
+backend interfaces, so 0.7.51 implements `wlr_renderer_impl`,
+`wlr_texture_impl`, and `wlr_render_pass_impl` (the transition shim
+the roadmap names). Callers in `scene.c`, `visuals.c`,
+`visuals_anim.c`, `capture.c`, and `cursor.c` needed no structural
+change, only the shared accessors in `include/tam-pane/renderer.h`
+(`tp_renderer_is_gl2`, `tp_texture_is_gl2`, EGL display/context,
+extension check, texture attribs, buffer FBO), each of which falls
+back to the wlroots call on the old path.
+
+## Files
+
+- `src/backend/egl_platform.c`: EGL display/context creation and
+  DMA-BUF format/modifier queries. Platform order follows wlroots
+  0.20 `render/egl.c`: EGL device platform for the backend DRM fd,
+  then GBM platform, then surfaceless when there is no DRM fd
+  (headless tests). Device matching compares the fd's
+  `/proc/self/fd` path with `EGL_DRM_DEVICE_FILE_EXT`, which avoids
+  linking libdrm directly.
+- `src/backend/egl_renderer.c`: renderer ops, shaders (linked once
+  at creation), the per-buffer GL cache, the software-rendering
+  refusal on real DRM fds, and the shared accessors above.
+- `src/backend/egl_texture.c`: texture import/update/readback.
+- `src/backend/egl_pass.c`: render pass and matrix helpers.
+- `src/backend/egl_format.c`: the DRM-to-GL format table and stride
+  rules. All listed formats are packed, one pixel per block, so the
+  rules are small switches instead of wlroots' generated
+  format-info table.
+- `src/backend/egl_internal.h`: the shared structs. It defines
+  `WLR_PRIVATE` empty (as wlroots builds itself) so `impl` and
+  `addons` fields are reachable with identical layout.
+
+## Context discipline
+
+EGL current state is thread-global. Every public operation makes
+our context current, saves the previous state, and restores it:
+begin-pass/submit, texture import and readback, buffer teardown,
+and renderer creation. Visuals enter/leave (`tp_visuals_egl_enter`)
+does the same around its own draws while no pass is open, exactly
+as before. A pass is one such operation; nested passes keep
+wlroots' subset rule (submit the inner pass before using the
+outer again). Renderer creation requests a lose-context-on-reset
+context when the driver offers it, and begin-pass checks the
+graphics reset status and emits the renderer's `lost` signal, which
+`server.c` GPU-reset recovery already handles (destroy and recreate
+renderer and allocator).
+
+The EGL display is never terminated on renderer destroy. Platform
+displays are process-shared in Mesa, and wlroots only terminates
+with `EGL_KHR_display_reference` tracking, which we do not request.
+The context is destroyed; the next renderer after a reset reuses
+the display.
+
+## Buffer and texture cache (the data-structure choice)
+
+Wlroots caches GL objects per buffer in a `wl_list` behind a
+`wlr_addon`, and creates a fresh texture wrapper per
+`texture_from_buffer` call, uploading SHM contents every time.
+0.7.51 keeps the per-buffer cache (DMABUF buffers own an EGLImage
+plus renderbuffer/FBO/texture; SHM target buffers own a
+texture/FBO pair) and adds a cached texture wrapper per buffer:
+
+- A cache hit returns the same wrapper with its refcount bumped.
+  `wlr_texture_destroy` drops one reference and frees GL resources
+  only at zero. DMABUF wrappers borrow the buffer's GL texture and
+  hold one buffer lock per returned reference; SHM wrappers own
+  their GL texture and re-upload on every hit, so a reused buffer
+  never paints stale pixels. This removes the per-frame
+  create/destroy churn in `scene.c` and `visuals.c` without
+  changing upload cost.
+- When a buffer dies first, its addon nulls the wrapper's buffer
+  pointer; an orphaned SHM wrapper stays valid until its last
+  reference drops (this is the `wlr_texture_from_pixels` case,
+  whose temporary buffer is dropped immediately).
+- Renderer teardown detaches wrappers from the cache before
+  freeing them, then frees buffers. Order matters: freeing a
+  wrapper that the cache still names corrupts the heap on the
+  next buffer teardown (found by the GPU-reset pixel test).
+
+A hash map was rejected: live buffers number in the tens
+(swapchain plus mapped clients), so the list walk is negligible
+and destroy ordering stays simple.
+
+## Render targets, including SHM
+
+DMABUF targets render through a renderbuffer-backed FBO from the
+EGLImage, as in wlroots. Data-pointer (SHM) targets — headless and
+nested output buffers when the allocator falls back to SHM —
+render into a cached GL texture/FBO and are read back into the
+buffer on pass submit. That is the whole "software SHM renderer"
+need for 0.7.51: no CPU rasterizer, because the GLES2 renderer
+already covers SHM sources by upload. Pixman clip regions are
+accepted as-is until `tp_region` arrives in 0.8.12.
+
+The pass draws immediately in add-texture/add-rect (wlroots does
+the same while it holds the context current) instead of
+accumulating an op list: paint order is already fixed by the
+scene walk, and accumulation would need texture lifetime tracking
+for no gain. Vertex batches are a 32-quad heap array inside the
+pass struct, not wlroots' 4 KiB stack array.
+
+## Deliberately omitted in 0.7.51
+
+- Render timers: `render_timer_create` returns NULL; callers fall
+  back (presentation timing uses its CPU path).
+- Syncobj timelines: `features.timeline` is false, wait/signal
+  timelines are ignored with a debug log. No tam-pane caller sets
+  them.
+- Color transforms: both input and output features are false, as
+  in wlroots' GLES2 renderer. Night light still applies through
+  the output state on the wlroots output object.
+- `GL_KHR_debug` logging and `EGL_IMG_context_priority`: cosmetic
+  on our drivers; shader and link failures still log through
+  `tam_log_error`.
+- `WLR_EGL_NO_MODIFIERS`: modifiers are always queried.
+
+## Damage and layout hardening
+
+- `tp_damage_ring_rotate` skips the unions when current damage is
+  empty (the idle case): the outgoing buffer's damage is then just
+  its slot, and other slots do not change. Same results, less
+  region work per flip. See `arch/data-structures.md`.
+- The dwindle client-to-leaf back-pointer was considered and not
+  done: arrange already coalesces to one pass per idle, window
+  counts are in the tens, and the find cost is not measurable
+  against paint. Revisit only with counts that say otherwise.
+
+## Reference drift
+
+We link wlroots 0.20.2 and read the clone at `~/Code/wlroots/`
+(0.21.0-dev). The renderer interfaces differ only in const
+correctness (`gles2.h`) and a syncobj wait field, so the 0.21
+structure applies to 0.20. Code compiles against the installed
+0.20 headers only.

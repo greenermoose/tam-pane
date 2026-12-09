@@ -1,0 +1,93 @@
+W124 P6 0.7.51 DIRECT EGL/GLES2 RENDERER (OPT-IN)
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: plan 0.7.51 of tam-pane (experimental direct Mesa EGL/GLES2
+  renderer per ROADMAP/P6, wlroots as reference, improve data
+  structures and algorithms, ensure correctness, document in arch/),
+  then `go`: implement it. Mid-task Fred added: fix the ASan leak
+  found in test_output_layout even though it predates this change.
+
+GUIDANCE
+
+  Fred: do 0.7.51 of tam-pane (accepted plan: seam shim first,
+  design to wlroots 0.20 / learn from the 0.21 clone, per-buffer
+  texture cache, bounded DS&A fixes only, no default flip).
+  Fred: fix the leak you discovered, even if it predates this
+  project.
+
+DONE
+
+  - Direct renderer in src/backend/egl_{platform,renderer,texture,
+    pass,format}.c + egl_internal.h, implementing
+    wlr_renderer_impl/wlr_texture_impl/wlr_render_pass_impl behind
+    TAM_PANE_RENDERER=tam-egl (src/backend/gles2_renderer.c dispatch;
+    `wlr` stays retired, default `tam` unchanged): EGL device, GBM,
+    then surfaceless platforms; DMABUF EGLImage import with
+    modifier query; SHM upload textures; immediate rect/texture
+    pass; SHM render targets read back on submit (no CPU
+    rasterizer needed); reset-status check emitting `lost`.
+    Design record: arch/renderer.md; structures:
+    arch/data-structures.md; provenance: UPSTREAM.md (wlroots MIT).
+  - Data structures: per-buffer GL cache kept (addon + wl_list),
+    plus refcounted cached texture wrapper per buffer, so scene
+    and visuals paint stop creating/destroying a texture per
+    frame. Vertex batches: 32 quads on the pass heap, not 86 on
+    the stack. Damage ring: empty-current early-out in rotate.
+    Dwindle back-pointer considered and rejected with reason
+    (arrange coalescing; counts in the tens).
+  - Shared accessors (tp_renderer_is_gl2, tp_texture_is_gl2, EGL
+    display/context, check_ext, texture attribs, buffer FBO) with
+    wlroots fallback; visuals.c, visuals_anim.c, and
+    test_visuals_gles2.c switched over (visuals_anim was missed
+    first pass and caught by the pixel test).
+  - Tests: test_egl_format 26 checks (new, pure format table);
+    test_egl_renderer 36 checks (tam-egl dispatch); smoke check 11
+    boots tam-egl headless; test_visuals_gles2 78/78 on the default
+    path AND on tam-egl (three GPU-reset recoveries each).
+  - Leak fix (Fred's instruction): test_output_layout leaked 792
+    bytes in 8 allocations under ASan on pristine 0.7.50 (verified
+    in a /tmp archive build). Root cause was the test, not the
+    layout: test_scale_and_destroy never destroyed its first
+    wl_display, so the display, event loop, wl_global, and
+    destroy-safe timer/idle sources leaked indirectly. Fixed by
+    destroying the display, self-removing the destroy listener,
+    and guarding unwatch removals (listeners must not stay linked
+    into freed signal lists). 55 checks, clean under ASan with
+    leak detection on.
+  - Gates (outside sandbox where sockets/DRM are needed): make
+    test green (unit, retirement, headless incl. new smoke check,
+    input); SANITIZE=1 make test-unit green now that the leak is
+    fixed (run with leak detection on for the suites above);
+    readelf NEEDED unchanged (no new libraries; no direct libdrm);
+    nm -u: only the expected seam symbols (wlr_renderer_init,
+    wlr_texture_init, wlr_render_pass_init, wlr_addon_*,
+    wlr_drm_format_set_*), retired sets still clean.
+  - VERSION 0.7.51; ROADMAP 0.7.51 landed-on-dev row; P6 status +
+    0.7.51 bullet; arch/dependencies.md note; WHATNOW STATE/NEXT.
+
+FAILED / OPEN
+
+  - First tam-egl pixel run failed 16/78, then 7/78. Causes found
+    and fixed: renderer teardown freed texture wrappers still
+    named by the buffer cache (heap corruption after reset), and
+    eglTerminate in destroy killed the shared Mesa display for
+    the recreated renderer (now never terminated, as in wlroots
+    without display-reference tracking). visuals_anim.c still
+    called wlr_texture_is_gles2/wlr_gles2_texture_get_attribs
+    directly, so animation texture capture always failed on
+    tam-egl. All fixed; 78/78 on both paths.
+  - Deliberate omissions in 0.7.51 (arch/renderer.md): render
+    timers return NULL, syncobj timelines ignored (feature off),
+    no color transforms, no KHR_debug/priority logging.
+  - Not installed to ~/.local/bin and no default flip: 0.7.52 is
+    bosgame hardware acceptance on Fred's word. His 0.7.47
+    hardware checks (W120 NEXT) are still pending.
+
+NEXT
+
+  - 0.7.52: hardware acceptance of TAM_PANE_RENDERER=tam-egl on
+    bosgame (visuals, blur, shadows, night light, capture, VT
+    switch, GPU-reset recovery), then default flip on Fred's word.
+  - 0.7.53: retire wlr_gles2_*/wlr_egl_*/autocreate/swapchain/
+    wlr_color_transform symbols behind the nm -u gate.
