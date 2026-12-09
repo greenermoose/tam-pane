@@ -74,6 +74,10 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	struct counters *c = wl_container_of(l, c, destroy);
 	(void)data;
 	c->destroys++;
+	/* Self-remove: the layout frees its signal lists right after
+	 * emitting destroy, so no listener may stay linked into them. */
+	wl_list_remove(&c->destroy.link);
+	c->destroy.notify = NULL;
 }
 
 static void on_entry_destroy(struct wl_listener *l, void *data) {
@@ -93,10 +97,18 @@ static void watch(struct tp_output_layout *layout, struct counters *c) {
 }
 
 static void unwatch(struct counters *c) {
-	wl_list_remove(&c->add.link);
-	wl_list_remove(&c->change.link);
-	wl_list_remove(&c->destroy.link);
-	c->add.notify = c->change.notify = c->destroy.notify = NULL;
+	if (c->add.notify) {
+		wl_list_remove(&c->add.link);
+		c->add.notify = NULL;
+	}
+	if (c->change.notify) {
+		wl_list_remove(&c->change.link);
+		c->change.notify = NULL;
+	}
+	if (c->destroy.notify) {
+		wl_list_remove(&c->destroy.link);
+		c->destroy.notify = NULL;
+	}
 	if (c->entry_destroy.notify) {
 		wl_list_remove(&c->entry_destroy.link);
 		c->entry_destroy.notify = NULL;
@@ -274,6 +286,7 @@ static void test_scale_and_destroy(void) {
 	CHECK(tp_output_layout_get(NULL, &out) == NULL);
 	wlr_output_finish(&out);
 	wlr_backend_finish(&backend);
+	wl_display_destroy(dpy);
 
 	/* Layout destroy emits destroy and drops the display listener. */
 	struct wl_display *dpy2 = wl_display_create();
@@ -282,6 +295,12 @@ static void test_scale_and_destroy(void) {
 	CHECK(layout2 != NULL);
 	struct counters c2;
 	watch(layout2, &c2);
+	/* Add/change listeners must come off before the layout frees
+	 * its signal lists; the destroy listener removes itself. */
+	wl_list_remove(&c2.add.link);
+	c2.add.notify = NULL;
+	wl_list_remove(&c2.change.link);
+	c2.change.notify = NULL;
 	tp_output_layout_destroy(layout2);
 	CHECK(c2.destroys == 1);
 	unwatch(&c2);

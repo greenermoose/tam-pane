@@ -8,6 +8,7 @@
  * disabled (the default), this module is bypassed completely.
  */
 #include "tam-pane/cursor.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/gamma.h"
 #include <wlr/render/color.h>
@@ -225,11 +226,8 @@ static const char *FRAG_BLUR_UP_SRC =
 /* ---- EGL context helpers ---- */
 
 bool tp_visuals_egl_enter(struct tp_server *s, struct tp_egl_saved *saved) {
-	struct wlr_egl *wlr_egl = wlr_gles2_renderer_get_egl(s->renderer);
-	if (!wlr_egl)
-		return false;
-	EGLDisplay dpy = wlr_egl_get_display(wlr_egl);
-	EGLContext ctx = wlr_egl_get_context(wlr_egl);
+	EGLDisplay dpy = tp_renderer_egl_display(s->renderer);
+	EGLContext ctx = tp_renderer_egl_context(s->renderer);
 	if (dpy == EGL_NO_DISPLAY || ctx == EGL_NO_CONTEXT)
 		return false;
 
@@ -249,12 +247,9 @@ void tp_visuals_egl_leave(struct tp_server *s,
 		eglMakeCurrent(saved->dpy, saved->draw, saved->read, saved->ctx);
 		return;
 	}
-	struct wlr_egl *wlr_egl = wlr_gles2_renderer_get_egl(s->renderer);
-	if (wlr_egl) {
-		EGLDisplay dpy = wlr_egl_get_display(wlr_egl);
-		if (dpy != EGL_NO_DISPLAY)
-			eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-	}
+	EGLDisplay dpy = tp_renderer_egl_display(s->renderer);
+	if (dpy != EGL_NO_DISPLAY)
+		eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 }
 
 /* ---- Shader compilation ---- */
@@ -441,7 +436,7 @@ bool tp_visuals_ensure_gl_ready(struct tp_server *s, struct tp_visuals *v) {
 		goto fail;
 
 	v->ext_oes_supported =
-		wlr_gles2_renderer_check_ext(s->renderer, "GL_OES_EGL_image_external");
+		tp_renderer_check_ext(s->renderer, "GL_OES_EGL_image_external");
 	if (v->ext_oes_supported) {
 		if (!init_tex_prog(&v->tex_ext, FRAG_TEX_EXT_SRC))
 			v->ext_oes_supported = false;
@@ -1020,18 +1015,19 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 				restore_frame_state(fc);
 		}
 	}
-	if (!tex || !wlr_texture_is_gles2(tex)) {
+	if (!tex || !tp_texture_is_gl2(tex)) {
 		if (owned_tex && tex)
 			wlr_texture_destroy(tex);
 		return;
 	}
 
-	struct wlr_gles2_texture_attribs attribs;
-	wlr_gles2_texture_get_attribs(tex, &attribs);
+	GLenum tex_target = 0;
+	GLuint tex_id = 0;
+	tp_texture_get_attribs(tex, &tex_target, &tex_id, NULL);
 	const struct tp_tex_prog *p = NULL;
-	if (attribs.target == GL_TEXTURE_2D)
+	if (tex_target == GL_TEXTURE_2D)
 		p = &fc->v->tex_2d;
-	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES &&
+	else if (tex_target == GL_TEXTURE_EXTERNAL_OES &&
 			 fc->v->ext_oes_supported)
 		p = &fc->v->tex_ext;
 	if (!p || !p->id) {
@@ -1056,9 +1052,9 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	GLfloat uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
 
 	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(attribs.target, attribs.tex);
-	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glBindTexture(tex_target, tex_id);
+	glTexParameteri(tex_target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(tex_target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
 	glUseProgram(p->id);
 	glUniform1i(p->u_tex, 0);
@@ -1080,7 +1076,7 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glDisableVertexAttribArray((GLuint)p->a_uv);
 	glDisableVertexAttribArray((GLuint)p->a_pos);
-	glBindTexture(attribs.target, 0);
+	glBindTexture(tex_target, 0);
 
 	if (owned_tex)
 		wlr_texture_destroy(tex);
@@ -1319,7 +1315,7 @@ void tp_visuals_reset_renderer(struct tp_server *s) {
 	if (!s || !s->visuals)
 		return;
 	struct tp_visuals *v = s->visuals;
-	if (v->gl_ready && s->renderer && wlr_renderer_is_gles2(s->renderer)) {
+	if (v->gl_ready && s->renderer && tp_renderer_is_gl2(s->renderer)) {
 		struct tp_egl_saved saved;
 		if (tp_visuals_egl_enter(s, &saved)) {
 			destroy_gl_programs(v);
@@ -1385,7 +1381,7 @@ void tp_visuals_get_stats(const struct tp_server *s,
 	memset(out, 0, sizeof(*out));
 	if (!s)
 		return;
-	out->gles2 = s->renderer && wlr_renderer_is_gles2(s->renderer);
+	out->gles2 = s->renderer && tp_renderer_is_gl2(s->renderer);
 	if (s->visuals) {
 		uint64_t now_ms = tp_visuals_now_ms();
 		out->on_battery = tp_visuals_is_on_battery(s->visuals, now_ms, false);
@@ -1407,7 +1403,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		return false;
 	struct tp_visuals *v = s->visuals;
 
-	if (!wlr_renderer_is_gles2(s->renderer)) {
+	if (!tp_renderer_is_gl2(s->renderer)) {
 		if (!v->fallback_warned) {
 			tam_log_info("visuals: renderer is not GLES2; using plain scene path");
 			v->fallback_warned = true;
@@ -1517,7 +1513,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		if (!tp_visuals_blur_active(&s->settings) && v->blur_levels > 0)
 			destroy_blur_fbos(v);
 
-		GLuint fbo = wlr_gles2_renderer_get_buffer_fbo(s->renderer, buf);
+		GLuint fbo = tp_renderer_get_buffer_fbo(s->renderer, buf);
 		if (!fbo) {
 			tp_visuals_egl_leave(s, &saved);
 			tp_damage_ring_add_whole(ring);

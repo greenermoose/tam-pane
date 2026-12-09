@@ -5,6 +5,7 @@
  * tag-change slide/fade, plus cached battery-power suppression.
  */
 #include "tam-pane/client.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/server.h"
@@ -120,7 +121,7 @@ static struct tp_tag_anim *alloc_tag_anim(struct tp_visuals *v,
 static void delete_ghost_tex(struct tp_server *s, struct tp_close_ghost *g) {
 	if (!g->tex)
 		return;
-	if (s && s->renderer && wlr_renderer_is_gles2(s->renderer)) {
+	if (s && s->renderer && tp_renderer_is_gl2(s->renderer)) {
 		struct tp_egl_saved saved;
 		if (tp_visuals_egl_enter(s, &saved)) {
 			glDeleteTextures(1, &g->tex);
@@ -133,7 +134,7 @@ static void delete_ghost_tex(struct tp_server *s, struct tp_close_ghost *g) {
 static bool capture_surface_texture(struct tp_server *s, struct tp_visuals *v,
 									struct wlr_texture *src_tex,
 									GLuint *out_tex, int *out_w, int *out_h) {
-	if (!s || !v || !src_tex || !wlr_texture_is_gles2(src_tex))
+	if (!s || !v || !src_tex || !tp_texture_is_gl2(src_tex))
 		return false;
 	if (src_tex->width <= 0 || src_tex->height <= 0 || src_tex->width > 4096 ||
 		src_tex->height > 4096)
@@ -147,12 +148,13 @@ static bool capture_surface_texture(struct tp_server *s, struct tp_visuals *v,
 		return false;
 	}
 
-	struct wlr_gles2_texture_attribs attribs;
-	wlr_gles2_texture_get_attribs(src_tex, &attribs);
+	GLenum src_target = 0;
+	GLuint src_tex_id = 0;
+	tp_texture_get_attribs(src_tex, &src_target, &src_tex_id, NULL);
 	const struct tp_tex_prog *p = NULL;
-	if (attribs.target == GL_TEXTURE_2D)
+	if (src_target == GL_TEXTURE_2D)
 		p = &v->tex_2d;
-	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES && v->ext_oes_supported)
+	else if (src_target == GL_TEXTURE_EXTERNAL_OES && v->ext_oes_supported)
 		p = &v->tex_ext;
 	if (!p || !p->id) {
 		tp_visuals_egl_leave(s, &saved);
@@ -200,9 +202,9 @@ static bool capture_surface_texture(struct tp_server *s, struct tp_visuals *v,
 	glDisable(GL_CULL_FACE);
 
 	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(attribs.target, attribs.tex);
-	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glBindTexture(src_target, src_tex_id);
+	glTexParameteri(src_target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(src_target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
 	glUseProgram(p->id);
 	glUniform1i(p->u_tex, 0);
@@ -215,7 +217,7 @@ static bool capture_surface_texture(struct tp_server *s, struct tp_visuals *v,
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 	glDisableVertexAttribArray((GLuint)p->a_uv);
 	glDisableVertexAttribArray((GLuint)p->a_pos);
-	glBindTexture(attribs.target, 0);
+	glBindTexture(src_target, 0);
 	glUseProgram(0);
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glDeleteFramebuffers(1, &fbo);
@@ -401,7 +403,7 @@ void tp_visuals_notify_client_open(struct tp_server *s, struct tp_client *c) {
 	uint64_t now_ms = tp_visuals_now_ms();
 	if (!tp_visuals_anim_is_active(s, v, now_ms))
 		return;
-	if (!s->renderer || !wlr_renderer_is_gles2(s->renderer))
+	if (!s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
 	struct tp_client_anim *a = find_client_anim(v, c->id);
@@ -446,7 +448,7 @@ void tp_visuals_notify_client_move(struct tp_server *s, struct tp_client *c,
 
 	if (c->fullscreen || !tp_visuals_anim_is_active(s, v, now_ms))
 		return;
-	if (!s->renderer || !wlr_renderer_is_gles2(s->renderer))
+	if (!s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 	/* Never fight an interactive pointer drag/resize. */
 	if (s->grab.mode != TP_GRAB_NONE && s->grab.client == c)
@@ -499,12 +501,12 @@ void tp_visuals_notify_client_close(struct tp_server *s, struct tp_client *c) {
 	uint64_t now_ms = tp_visuals_now_ms();
 	if (!tp_visuals_anim_is_active(s, v, now_ms))
 		return;
-	if (!s->renderer || !wlr_renderer_is_gles2(s->renderer))
+	if (!s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
 	struct wlr_surface *surf = tp_client_surface(c);
 	struct wlr_texture *tex = surf ? wlr_surface_get_texture(surf) : NULL;
-	if (!tex || !wlr_texture_is_gles2(tex))
+	if (!tex || !tp_texture_is_gl2(tex))
 		return;
 
 	GLuint ghost_tex = 0;
@@ -563,7 +565,7 @@ void tp_visuals_notify_tag_change(struct tp_server *s, struct tp_monitor *m,
 	uint64_t now_ms = tp_visuals_now_ms();
 	if (!tp_visuals_anim_is_active(s, v, now_ms))
 		return;
-	if (!s->renderer || !wlr_renderer_is_gles2(s->renderer))
+	if (!s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
 	int dir = tp_visuals_tag_slide_dir(prev_tags, new_tags);

@@ -1,0 +1,407 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Render pass for the direct renderer (P6 0.7.51): immediate-mode
+ * rect/texture draws between begin and submit, mirroring wlroots
+ * render/gles2/pass.c (MIT) with our own matrix helpers and a
+ * heap-side vertex batch (32 quads) instead of a 4 KiB stack array.
+ * Data-pointer targets are rendered into a GL texture and read
+ * back into the buffer on submit. See arch/renderer.md.
+ */
+#include "egl_internal.h"
+
+#include <pixman.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tam.h>
+#include <wayland-server-protocol.h>
+#include <wlr/util/box.h>
+
+#define TP_MAX_QUADS 32
+
+struct tp_egl_render_pass {
+	struct wlr_render_pass base;
+	struct tp_egl_buffer *buffer;
+	float projection[9];
+	struct tp_saved_ctx prev_ctx;
+	bool logged_foreign;
+	bool logged_timeline;
+	float verts[TP_MAX_QUADS * 6 * 2];
+};
+
+/* ---- 3x3 matrices (wlroots util/matrix.c shapes, rewritten) ---- */
+
+static void mat_identity(float mat[9]) {
+	static const float identity[9] = {
+		1.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 1.0f,
+	};
+	memcpy(mat, identity, sizeof(identity));
+}
+
+static void mat_multiply(float mat[9], const float a[9], const float b[9]) {
+	float product[9];
+	product[0] = a[0] * b[0] + a[1] * b[3] + a[2] * b[6];
+	product[1] = a[0] * b[1] + a[1] * b[4] + a[2] * b[7];
+	product[2] = a[0] * b[2] + a[1] * b[5] + a[2] * b[8];
+	product[3] = a[3] * b[0] + a[4] * b[3] + a[5] * b[6];
+	product[4] = a[3] * b[1] + a[4] * b[4] + a[5] * b[7];
+	product[5] = a[3] * b[2] + a[4] * b[5] + a[5] * b[8];
+	product[6] = a[6] * b[0] + a[7] * b[3] + a[8] * b[6];
+	product[7] = a[6] * b[1] + a[7] * b[4] + a[8] * b[7];
+	product[8] = a[6] * b[2] + a[7] * b[5] + a[8] * b[8];
+	memcpy(mat, product, sizeof(product));
+}
+
+static void mat_translate(float mat[9], float x, float y) {
+	float translate[9] = {
+		1.0f, 0.0f, x,
+		0.0f, 1.0f, y,
+		0.0f, 0.0f, 1.0f,
+	};
+	mat_multiply(mat, mat, translate);
+}
+
+static void mat_scale(float mat[9], float x, float y) {
+	float scale[9] = {
+		x, 0.0f, 0.0f,
+		0.0f, y, 0.0f,
+		0.0f, 0.0f, 1.0f,
+	};
+	mat_multiply(mat, mat, scale);
+}
+
+static const float tp_transforms[][9] = {
+	[WL_OUTPUT_TRANSFORM_NORMAL] = {
+		1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_90] = {
+		0.0f, 1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_180] = {
+		-1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_270] = {
+		0.0f, -1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_FLIPPED] = {
+		-1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_FLIPPED_90] = {
+		0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_FLIPPED_180] = {
+		1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+	[WL_OUTPUT_TRANSFORM_FLIPPED_270] = {
+		0.0f, -1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+};
+
+static void mat_transform(float mat[9], enum wl_output_transform transform) {
+	mat_multiply(mat, mat, tp_transforms[transform]);
+}
+
+static void mat_projection(float mat[9], int width, int height) {
+	memset(mat, 0, sizeof(float) * 9);
+	mat[0] = 2.0f / (float)width;
+	mat[4] = 2.0f / (float)height;
+	mat[2] = -1.0f;
+	mat[5] = -1.0f;
+	mat[8] = 1.0f;
+}
+
+static enum wl_output_transform transform_invert(
+		enum wl_output_transform transform) {
+	if ((transform & WL_OUTPUT_TRANSFORM_90) &&
+			!(transform & WL_OUTPUT_TRANSFORM_FLIPPED)) {
+		transform ^= WL_OUTPUT_TRANSFORM_180;
+	}
+	return transform;
+}
+
+static void set_proj_matrix(GLint loc, float proj[9],
+		const struct wlr_box *box) {
+	float gl_matrix[9];
+	mat_identity(gl_matrix);
+	mat_translate(gl_matrix, (float)box->x, (float)box->y);
+	mat_scale(gl_matrix, (float)box->width, (float)box->height);
+	mat_multiply(gl_matrix, proj, gl_matrix);
+	glUniformMatrix3fv(loc, 1, GL_FALSE, gl_matrix);
+}
+
+static void set_tex_matrix(GLint loc, enum wl_output_transform transform,
+		const struct wlr_fbox *box) {
+	float tex_matrix[9];
+	mat_identity(tex_matrix);
+	mat_translate(tex_matrix, (float)box->x, (float)box->y);
+	mat_scale(tex_matrix, (float)box->width, (float)box->height);
+	mat_translate(tex_matrix, 0.5f, 0.5f);
+	if (transform & WL_OUTPUT_TRANSFORM_90) {
+		mat_transform(tex_matrix, transform_invert(transform));
+	} else {
+		mat_transform(tex_matrix, transform);
+	}
+	mat_translate(tex_matrix, -0.5f, -0.5f);
+	glUniformMatrix3fv(loc, 1, GL_FALSE, tex_matrix);
+}
+
+static void setup_blending(enum wlr_render_blend_mode mode) {
+	if (mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED) {
+		glEnable(GL_BLEND);
+	} else {
+		glDisable(GL_BLEND);
+	}
+}
+
+static void render_clipped(struct tp_egl_render_pass *pass,
+		const struct wlr_box *box, const pixman_region32_t *clip,
+		GLint attrib) {
+	pixman_region32_t region;
+	pixman_region32_init_rect(&region, box->x, box->y, box->width,
+		box->height);
+	if (clip) {
+		pixman_region32_intersect(&region, &region, clip);
+	}
+	int rects_len = 0;
+	const pixman_box32_t *rects = pixman_region32_rectangles(&region,
+		&rects_len);
+	if (rects_len == 0) {
+		pixman_region32_fini(&region);
+		return;
+	}
+	glEnableVertexAttribArray((GLuint)attrib);
+	for (int i = 0; i < rects_len;) {
+		int remaining = rects_len - i;
+		int batch = remaining < TP_MAX_QUADS ? remaining : TP_MAX_QUADS;
+		int batch_end = batch + i;
+		size_t vert_index = 0;
+		for (; i < batch_end; i++) {
+			const pixman_box32_t *rect = &rects[i];
+			pass->verts[vert_index++] =
+				(float)(rect->x1 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y1 - box->y) / (float)box->height;
+			pass->verts[vert_index++] =
+				(float)(rect->x2 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y1 - box->y) / (float)box->height;
+			pass->verts[vert_index++] =
+				(float)(rect->x1 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y2 - box->y) / (float)box->height;
+			pass->verts[vert_index++] =
+				(float)(rect->x2 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y1 - box->y) / (float)box->height;
+			pass->verts[vert_index++] =
+				(float)(rect->x2 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y2 - box->y) / (float)box->height;
+			pass->verts[vert_index++] =
+				(float)(rect->x1 - box->x) / (float)box->width;
+			pass->verts[vert_index++] =
+				(float)(rect->y2 - box->y) / (float)box->height;
+		}
+		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0,
+			pass->verts);
+		glDrawArrays(GL_TRIANGLES, 0, batch * 6);
+	}
+	glDisableVertexAttribArray((GLuint)attrib);
+	pixman_region32_fini(&region);
+}
+
+static const struct wlr_render_pass_impl tp_pass_impl;
+
+static struct tp_egl_render_pass *get_pass(struct wlr_render_pass *wlr_pass) {
+	if (!wlr_pass || wlr_pass->impl != &tp_pass_impl) {
+		return NULL;
+	}
+	return wl_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
+}
+
+static void pass_add_texture(struct wlr_render_pass *wlr_pass,
+		const struct wlr_render_texture_options *options) {
+	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
+	if (!pass || !options->texture) {
+		return;
+	}
+	struct tp_egl_texture *texture = tp_get_texture(options->texture);
+	struct tp_egl_renderer *renderer = pass->buffer->renderer;
+	if (!texture) {
+		if (!pass->logged_foreign) {
+			pass->logged_foreign = true;
+			tam_log_warn("tam egl: foreign texture skipped in pass");
+		}
+		return;
+	}
+	if (options->wait_timeline && !pass->logged_timeline) {
+		pass->logged_timeline = true;
+		tam_log_debug("tam egl: wait timeline ignored (no syncobj)");
+	}
+	const struct tp_egl_tex_shader *shader = NULL;
+	switch (texture->target) {
+	case GL_TEXTURE_2D:
+		shader = texture->has_alpha ? &renderer->shaders.tex_rgba :
+			&renderer->shaders.tex_rgbx;
+		break;
+	case GL_TEXTURE_EXTERNAL_OES:
+		if (!renderer->shaders.tex_ext.program) {
+			return;
+		}
+		shader = &renderer->shaders.tex_ext;
+		break;
+	default:
+		return;
+	}
+	struct wlr_box dst_box;
+	struct wlr_fbox src_fbox;
+	wlr_render_texture_options_get_src_box(options, &src_fbox);
+	wlr_render_texture_options_get_dst_box(options, &dst_box);
+	float alpha = wlr_render_texture_options_get_alpha(options);
+	if (options->texture->width > 0) {
+		src_fbox.x /= (double)options->texture->width;
+		src_fbox.width /= (double)options->texture->width;
+	}
+	if (options->texture->height > 0) {
+		src_fbox.y /= (double)options->texture->height;
+		src_fbox.height /= (double)options->texture->height;
+	}
+	setup_blending(!texture->has_alpha && alpha == 1.0f ?
+		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
+	glUseProgram(shader->program);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(texture->target, texture->tex);
+	GLenum filter = options->filter_mode == WLR_SCALE_FILTER_NEAREST ?
+		GL_NEAREST : GL_LINEAR;
+	glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, filter);
+	glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, filter);
+	glUniform1i(shader->tex, 0);
+	glUniform1f(shader->alpha, alpha);
+	set_proj_matrix(shader->proj, pass->projection, &dst_box);
+	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
+	render_clipped(pass, &dst_box, options->clip, shader->pos_attrib);
+	glBindTexture(texture->target, 0);
+}
+
+static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
+		const struct wlr_render_rect_options *options) {
+	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
+	if (!pass) {
+		return;
+	}
+	struct tp_egl_renderer *renderer = pass->buffer->renderer;
+	struct wlr_box box;
+	wlr_render_rect_options_get_box(options, pass->buffer->buffer, &box);
+	const struct wlr_render_color *color = &options->color;
+	enum wlr_render_blend_mode blend_mode = color->a == 1.0f ?
+		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode;
+	struct wlr_buffer *wlr_buffer = pass->buffer->buffer;
+	if (blend_mode == WLR_RENDER_BLEND_MODE_NONE && !options->clip &&
+			box.x == 0 && box.y == 0 &&
+			box.width == wlr_buffer->width &&
+			box.height == wlr_buffer->height) {
+		glClearColor(color->r, color->g, color->b, color->a);
+		glClear(GL_COLOR_BUFFER_BIT);
+		return;
+	}
+	setup_blending(blend_mode);
+	glUseProgram(renderer->shaders.quad.program);
+	set_proj_matrix(renderer->shaders.quad.proj, pass->projection, &box);
+	glUniform4f(renderer->shaders.quad.color, color->r, color->g,
+		color->b, color->a);
+	render_clipped(pass, &box, options->clip,
+		renderer->shaders.quad.pos_attrib);
+}
+
+static bool pass_submit_data_ptr(struct tp_egl_render_pass *pass) {
+	struct tp_egl_buffer *tb = pass->buffer;
+	const struct tp_gl_format *fmt = tp_format_from_drm(tb->data_ptr_format);
+	if (!fmt) {
+		return false;
+	}
+	void *data = NULL;
+	uint32_t format = 0;
+	size_t stride = 0;
+	if (!wlr_buffer_begin_data_ptr_access(tb->buffer,
+			WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
+		return false;
+	}
+	bool ok = false;
+	if (format == tb->data_ptr_format &&
+			stride >= (size_t)tb->buffer->width * (size_t)fmt->bpp) {
+		glBindFramebuffer(GL_FRAMEBUFFER, tb->fbo);
+		glFinish();
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		glGetError();
+		for (int32_t y = 0; y < tb->buffer->height; y++) {
+			glReadPixels(0, y, tb->buffer->width, 1, fmt->gl_format,
+				fmt->gl_type,
+				(unsigned char *)data + (size_t)y * stride);
+		}
+		ok = glGetError() == GL_NO_ERROR;
+	}
+	wlr_buffer_end_data_ptr_access(tb->buffer);
+	return ok;
+}
+
+static bool pass_submit(struct wlr_render_pass *wlr_pass) {
+	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
+	if (!pass) {
+		return false;
+	}
+	bool ok = true;
+	if (pass->buffer->is_data_ptr) {
+		ok = pass_submit_data_ptr(pass);
+		if (!ok) {
+			tam_log_error("tam egl: SHM readback on submit failed");
+		}
+	}
+	glFlush();
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	tp_egl_restore_context(&pass->prev_ctx);
+	wlr_buffer_unlock(pass->buffer->buffer);
+	free(pass);
+	return ok;
+}
+
+static const struct wlr_render_pass_impl tp_pass_impl = {
+	.submit = pass_submit,
+	.add_texture = pass_add_texture,
+	.add_rect = pass_add_rect_options,
+};
+
+struct wlr_render_pass *tp_begin_buffer_pass(
+		struct tp_egl_renderer *renderer, struct wlr_buffer *wlr_buffer) {
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(renderer->egl, &prev)) {
+		return NULL;
+	}
+	if (renderer->glGetGraphicsResetStatusKHR) {
+		GLenum status = renderer->glGetGraphicsResetStatusKHR();
+		if (status != GL_NO_ERROR) {
+			tam_log_warn("tam egl: GPU reset (%u)", (unsigned)status);
+			wl_signal_emit_mutable(&renderer->wlr_renderer.events.lost,
+				NULL);
+			tp_egl_restore_context(&prev);
+			return NULL;
+		}
+	}
+	struct tp_egl_buffer *buffer =
+		tp_buffer_get_or_create(renderer, wlr_buffer);
+	if (!buffer) {
+		tp_egl_restore_context(&prev);
+		return NULL;
+	}
+	GLuint fbo = tp_buffer_get_fbo(buffer);
+	if (!fbo) {
+		tp_egl_restore_context(&prev);
+		return NULL;
+	}
+	struct tp_egl_render_pass *pass = calloc(1, sizeof(*pass));
+	if (!pass) {
+		tp_egl_restore_context(&prev);
+		return NULL;
+	}
+	wlr_render_pass_init(&pass->base, &tp_pass_impl);
+	wlr_buffer_lock(wlr_buffer);
+	pass->buffer = buffer;
+	pass->prev_ctx = prev;
+	mat_projection(pass->projection, wlr_buffer->width, wlr_buffer->height);
+	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+	glViewport(0, 0, wlr_buffer->width, wlr_buffer->height);
+	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	glDisable(GL_SCISSOR_TEST);
+	return &pass->base;
+}

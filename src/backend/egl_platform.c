@@ -1,0 +1,646 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* EGL platform/display/context setup for the direct renderer (P6 0.7.51).
+ *
+ * Follows wlroots render/egl.c (MIT) in structure: try the EGL device
+ * platform for the backend DRM fd, fall back to GBM, and use a
+ * surfaceless display when there is no DRM fd (headless tests).
+ * Rewritten in tam-pane style with tam_log diagnostics. See
+ * arch/renderer.md and UPSTREAM.md.
+ */
+#include "egl_internal.h"
+
+#include <drm_fourcc.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <gbm.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <tam.h>
+#include <unistd.h>
+
+#include <wlr/render/dmabuf.h>
+
+static bool check_ext(const char *exts, const char *ext) {
+	if (!exts) {
+		return false;
+	}
+	size_t extlen = strlen(ext);
+	const char *end = exts + strlen(exts);
+	while (exts < end) {
+		if (*exts == ' ') {
+			exts++;
+			continue;
+		}
+		size_t n = strcspn(exts, " ");
+		if (n == extlen && strncmp(ext, exts, n) == 0) {
+			return true;
+		}
+		exts += n;
+	}
+	return false;
+}
+
+static void load_proc(void *proc_ptr, const char *name) {
+	void *proc = (void *)eglGetProcAddress(name); /* pedantic warns; wlroots does the same */
+	if (proc == NULL) {
+		tam_log_debug("tam egl: eglGetProcAddress(%s) missing", name);
+	}
+	*(void **)proc_ptr = proc;
+}
+
+static int get_dmabuf_formats(struct tp_egl *egl, EGLint **out_formats);
+static int get_dmabuf_modifiers(struct tp_egl *egl, EGLint format,
+	uint64_t **out_modifiers, EGLBoolean **out_external_only);
+
+static void init_dmabuf_formats(struct tp_egl *egl) {
+	EGLint *formats = NULL;
+	int formats_len = get_dmabuf_formats(egl, &formats);
+	if (formats_len < 0) {
+		return;
+	}
+	bool has_modifiers = false;
+	for (int i = 0; i < formats_len; i++) {
+		EGLint fmt = formats[i];
+		uint64_t *modifiers = NULL;
+		EGLBoolean *external_only = NULL;
+		int modifiers_len = 0;
+		if (egl->ext_image_dma_buf_import_modifiers) {
+			modifiers_len = get_dmabuf_modifiers(egl, fmt, &modifiers,
+				&external_only);
+		}
+		if (modifiers_len < 0) {
+			continue;
+		}
+		has_modifiers = has_modifiers || modifiers_len > 0;
+		bool all_external_only = true;
+		for (int j = 0; j < modifiers_len; j++) {
+			wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+				modifiers[j]);
+			if (!external_only[j]) {
+				wlr_drm_format_set_add(&egl->dmabuf_render_formats,
+					fmt, modifiers[j]);
+				all_external_only = false;
+			}
+		}
+		/* Implicit modifiers always work; renderable when any
+		 * explicit modifier renders (or none are reported). */
+		wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+			DRM_FORMAT_MOD_INVALID);
+		if (modifiers_len == 0 || !all_external_only) {
+			wlr_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
+				DRM_FORMAT_MOD_INVALID);
+		}
+		if (modifiers_len == 0) {
+			wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+				DRM_FORMAT_MOD_LINEAR);
+			wlr_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
+				DRM_FORMAT_MOD_LINEAR);
+		}
+		free(modifiers);
+		free(external_only);
+	}
+	free(formats);
+	egl->has_modifiers = has_modifiers;
+}
+
+/* Resolve an fd to its /dev/dri path (best effort, malloc'd). */
+static char *fd_path(int fd) {
+	char link_path[64];
+	snprintf(link_path, sizeof(link_path), "/proc/self/fd/%d", fd);
+	char buf[256];
+	ssize_t n = readlink(link_path, buf, sizeof(buf) - 1);
+	if (n < 0) {
+		return NULL;
+	}
+	buf[n] = '\0';
+	return strdup(buf);
+}
+
+/* /dev/dri/cardN -> /dev/dri/renderDN (malloc'd), or NULL. */
+static char *render_node_name(const char *primary_name) {
+	const char *slash = strrchr(primary_name, '/');
+	if (!slash) {
+		return NULL;
+	}
+	const char *base = slash + 1;
+	if (strncmp(base, "card", 4) != 0) {
+		return NULL;
+	}
+	const char *num = base + 4;
+	size_t dir_len = (size_t)(slash - primary_name) + 1;
+	char *out = malloc(dir_len + strlen("render") + strlen(num) + 1);
+	if (!out) {
+		return NULL;
+	}
+	memcpy(out, primary_name, dir_len);
+	strcpy(out + dir_len, "render");
+	strcpy(out + dir_len + strlen("render"), num);
+	return out;
+}
+
+static bool device_is_software(struct tp_egl *egl, EGLDeviceEXT device,
+		const char *device_exts) {
+	(void)egl;
+	(void)device;
+	return check_ext(device_exts, "EGL_MESA_device_software");
+}
+
+/* Find the EGL device for drm_fd, or a software device when drm_fd < 0.
+ * Procs must already be loaded. */
+static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
+		bool *out_is_software) {
+	*out_is_software = false;
+	if (!egl->eglQueryDevicesEXT) {
+		return EGL_NO_DEVICE_EXT;
+	}
+	EGLint nb_devices = 0;
+	if (!egl->eglQueryDevicesEXT(0, NULL, &nb_devices) || nb_devices == 0) {
+		return EGL_NO_DEVICE_EXT;
+	}
+	EGLDeviceEXT *devices = calloc((size_t)nb_devices, sizeof(*devices));
+	if (!devices) {
+		return EGL_NO_DEVICE_EXT;
+	}
+	if (!egl->eglQueryDevicesEXT(nb_devices, devices, &nb_devices)) {
+		free(devices);
+		return EGL_NO_DEVICE_EXT;
+	}
+	char *want_path = drm_fd >= 0 ? fd_path(drm_fd) : NULL;
+	EGLDeviceEXT found = EGL_NO_DEVICE_EXT;
+	for (int i = 0; i < nb_devices; i++) {
+		if (!egl->eglQueryDeviceStringEXT) {
+			break;
+		}
+		const char *exts = egl->eglQueryDeviceStringEXT(devices[i],
+			EGL_EXTENSIONS);
+		if (!exts) {
+			continue;
+		}
+		bool software = device_is_software(egl, devices[i], exts);
+		bool match;
+		if (want_path) {
+			const char *name = NULL;
+			if (check_ext(exts, "EGL_EXT_device_drm")) {
+				name = egl->eglQueryDeviceStringEXT(devices[i],
+					EGL_DRM_DEVICE_FILE_EXT);
+			}
+			match = name != NULL && strcmp(name, want_path) == 0;
+		} else {
+			match = software;
+		}
+		if (match) {
+			found = devices[i];
+			*out_is_software = software;
+			break;
+		}
+	}
+	free(want_path);
+	free(devices);
+	return found;
+}
+
+static bool egl_init_display(struct tp_egl *egl, EGLDisplay display,
+		bool allow_software) {
+	egl->display = display;
+	EGLint major = 0, minor = 0;
+	if (eglInitialize(display, &major, &minor) == EGL_FALSE) {
+		tam_log_error("tam egl: eglInitialize failed");
+		return false;
+	}
+	const char *display_exts = eglQueryString(display, EGL_EXTENSIONS);
+	if (!display_exts) {
+		tam_log_error("tam egl: failed to query display extensions");
+		return false;
+	}
+	if (check_ext(display_exts, "EGL_KHR_image_base")) {
+		load_proc(&egl->eglCreateImageKHR, "eglCreateImageKHR");
+		load_proc(&egl->eglDestroyImageKHR, "eglDestroyImageKHR");
+	}
+	egl->ext_image_dma_buf_import =
+		check_ext(display_exts, "EGL_EXT_image_dma_buf_import");
+	if (check_ext(display_exts, "EGL_EXT_image_dma_buf_import_modifiers")) {
+		egl->ext_image_dma_buf_import_modifiers = true;
+		load_proc(&egl->eglQueryDmaBufFormatsEXT,
+			"eglQueryDmaBufFormatsEXT");
+		load_proc(&egl->eglQueryDmaBufModifiersEXT,
+			"eglQueryDmaBufModifiersEXT");
+	}
+	/* Device query: learn the device and refuse software rendering
+	 * on a real DRM fd (the caller may still fall back to GBM). */
+	const char *client_exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+	bool device_query = check_ext(client_exts, "EGL_EXT_device_base") ||
+		check_ext(client_exts, "EGL_EXT_device_query");
+	if (device_query && egl->eglQueryDisplayAttribEXT &&
+			egl->eglQueryDeviceStringEXT) {
+		EGLAttrib device_attrib = 0;
+		if (egl->eglQueryDisplayAttribEXT(display, EGL_DEVICE_EXT,
+				&device_attrib)) {
+			egl->device = (EGLDeviceEXT)device_attrib;
+			const char *device_exts = egl->eglQueryDeviceStringEXT(
+				egl->device, EGL_EXTENSIONS);
+			if (device_exts) {
+				egl->ext_device_drm =
+					check_ext(device_exts, "EGL_EXT_device_drm");
+				egl->ext_device_drm_render_node = check_ext(
+					device_exts, "EGL_EXT_device_drm_render_node");
+				if (!allow_software &&
+						device_is_software(egl, egl->device,
+							device_exts)) {
+					tam_log_warn("tam egl: software device "
+						"for DRM fd, trying next platform");
+					return false;
+				}
+			}
+		}
+	}
+
+	if (!check_ext(display_exts, "EGL_KHR_no_config_context") &&
+			!check_ext(display_exts, "EGL_MESA_configless_context")) {
+		tam_log_error("tam egl: no-config context not supported");
+		return false;
+	}
+	if (!check_ext(display_exts, "EGL_KHR_surfaceless_context")) {
+		tam_log_error("tam egl: surfaceless context not supported");
+		return false;
+	}
+	init_dmabuf_formats(egl);
+	tam_log_info("tam egl: EGL %d.%d surfaceless-context ok", major, minor);
+	return true;
+}
+
+static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
+		void *remote_display, bool allow_software) {
+	EGLDisplay display = egl->eglGetPlatformDisplayEXT(platform,
+		remote_display, NULL);
+	if (display == EGL_NO_DISPLAY) {
+		tam_log_error("tam egl: eglGetPlatformDisplayEXT failed");
+		return false;
+	}
+	if (!egl_init_display(egl, display, allow_software)) {
+		eglTerminate(display);
+		return false;
+	}
+	const char *display_exts = eglQueryString(display, EGL_EXTENSIONS);
+	EGLint attribs[16];
+	size_t atti = 0;
+	attribs[atti++] = EGL_CONTEXT_CLIENT_VERSION;
+	attribs[atti++] = 2;
+	if (check_ext(display_exts, "EGL_EXT_create_context_robustness")) {
+		attribs[atti++] = EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT;
+		attribs[atti++] = EGL_LOSE_CONTEXT_ON_RESET_EXT;
+	}
+	if (check_ext(display_exts, "EGL_KHR_context_flush_control")) {
+		attribs[atti++] = EGL_CONTEXT_RELEASE_BEHAVIOR_KHR;
+		attribs[atti++] = EGL_CONTEXT_RELEASE_BEHAVIOR_NONE_KHR;
+	}
+	attribs[atti++] = EGL_NONE;
+	egl->context = eglCreateContext(display, EGL_NO_CONFIG_KHR,
+		EGL_NO_CONTEXT, attribs);
+	if (egl->context == EGL_NO_CONTEXT) {
+		tam_log_error("tam egl: eglCreateContext failed");
+		eglTerminate(display);
+		return false;
+	}
+	return true;
+}
+
+static struct tp_egl *egl_create_common(void) {
+	const char *client_exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+	if (!client_exts) {
+		tam_log_error("tam egl: EGL_EXT_client_extensions not supported");
+		return NULL;
+	}
+	if (!check_ext(client_exts, "EGL_EXT_platform_base")) {
+		tam_log_error("tam egl: EGL_EXT_platform_base not supported");
+		return NULL;
+	}
+	struct tp_egl *egl = calloc(1, sizeof(*egl));
+	if (!egl) {
+		return NULL;
+	}
+	egl->device = EGL_NO_DEVICE_EXT;
+	egl->gbm_fd = -1;
+	load_proc(&egl->eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT");
+	if (check_ext(client_exts, "EGL_EXT_device_base") ||
+			check_ext(client_exts, "EGL_EXT_device_enumeration")) {
+		load_proc(&egl->eglQueryDevicesEXT, "eglQueryDevicesEXT");
+	}
+	if (check_ext(client_exts, "EGL_EXT_device_base") ||
+			check_ext(client_exts, "EGL_EXT_device_query")) {
+		load_proc(&egl->eglQueryDeviceStringEXT,
+			"eglQueryDeviceStringEXT");
+		load_proc(&egl->eglQueryDeviceAttribEXT, "eglQueryDeviceAttribEXT");
+		load_proc(&egl->eglQueryDisplayAttribEXT,
+			"eglQueryDisplayAttribEXT");
+	}
+	if (eglBindAPI(EGL_OPENGL_ES_API) == EGL_FALSE) {
+		tam_log_error("tam egl: eglBindAPI(EGL_OPENGL_ES_API) failed");
+		free(egl);
+		return NULL;
+	}
+	return egl;
+}
+
+struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
+	bool allow_software = drm_fd < 0;
+	struct tp_egl *egl = egl_create_common();
+	if (!egl) {
+		return NULL;
+	}
+	const char *client_exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+	if (drm_fd >= 0 && check_ext(client_exts, "EGL_EXT_platform_device")) {
+		bool is_software = false;
+		EGLDeviceEXT device = find_egl_device(egl, drm_fd, &is_software);
+		if (device != EGL_NO_DEVICE_EXT && !is_software) {
+			if (egl_init_platform(egl, EGL_PLATFORM_DEVICE_EXT,
+					device, allow_software)) {
+				tam_log_debug("tam egl: EGL_PLATFORM_DEVICE_EXT");
+				return egl;
+			}
+		}
+	}
+	if (drm_fd >= 0 && check_ext(client_exts, "EGL_KHR_platform_gbm")) {
+		char *primary = fd_path(drm_fd);
+		char *render_name = primary ? render_node_name(primary) : NULL;
+		int gbm_fd = -1;
+		if (render_name) {
+			gbm_fd = open(render_name, O_RDWR | O_CLOEXEC);
+		}
+		free(render_name);
+		free(primary);
+		if (gbm_fd < 0) {
+			gbm_fd = dup(drm_fd);
+		}
+		if (gbm_fd >= 0) {
+			egl->gbm_device = gbm_create_device(gbm_fd);
+			if (egl->gbm_device) {
+				egl->gbm_fd = gbm_fd;
+				if (egl_init_platform(egl, EGL_PLATFORM_GBM_KHR,
+						egl->gbm_device, allow_software)) {
+					tam_log_debug("tam egl: EGL_PLATFORM_GBM_KHR");
+					return egl;
+				}
+				gbm_device_destroy(egl->gbm_device);
+				egl->gbm_device = NULL;
+			}
+			close(gbm_fd);
+			egl->gbm_fd = -1;
+		}
+	}
+	if (drm_fd < 0) {
+		if (egl_init_platform(egl, EGL_PLATFORM_SURFACELESS_MESA,
+				EGL_DEFAULT_DISPLAY, allow_software)) {
+			tam_log_debug("tam egl: EGL_PLATFORM_SURFACELESS_MESA");
+			return egl;
+		}
+	}
+	tam_log_error("tam egl: failed to initialize EGL (drm fd %d)", drm_fd);
+	free(egl);
+	eglReleaseThread();
+	return NULL;
+}
+
+void tp_egl_destroy(struct tp_egl *egl) {
+	if (!egl) {
+		return;
+	}
+	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
+	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT);
+	if (egl->context != EGL_NO_CONTEXT) {
+		eglDestroyContext(egl->display, egl->context);
+	}
+	/* No eglTerminate: platform displays are process-shared
+	 * singletons in Mesa and wlroots only terminates with
+	 * EGL_KHR_display_reference tracking (which we do not request).
+	 * The context above is destroyed; the display stays valid for
+	 * the next renderer after a GPU reset. */
+	eglReleaseThread();
+	if (egl->gbm_device) {
+		gbm_device_destroy(egl->gbm_device);
+		close(egl->gbm_fd);
+	}
+	free(egl);
+}
+
+bool tp_egl_make_current(struct tp_egl *egl, struct tp_saved_ctx *save) {
+	if (save) {
+		save->display = eglGetCurrentDisplay();
+		save->context = eglGetCurrentContext();
+		save->draw_surface = eglGetCurrentSurface(EGL_DRAW);
+		save->read_surface = eglGetCurrentSurface(EGL_READ);
+	}
+	if (!eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+			egl->context)) {
+		tam_log_error("tam egl: eglMakeCurrent failed");
+		return false;
+	}
+	return true;
+}
+
+bool tp_egl_unset_current(struct tp_egl *egl) {
+	return eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		EGL_NO_CONTEXT) == EGL_TRUE;
+}
+
+bool tp_egl_restore_context(const struct tp_saved_ctx *save) {
+	EGLDisplay display = save->display == EGL_NO_DISPLAY ?
+		eglGetCurrentDisplay() : save->display;
+	if (display == EGL_NO_DISPLAY) {
+		return true;
+	}
+	return eglMakeCurrent(display, save->draw_surface, save->read_surface,
+		save->context) == EGL_TRUE;
+}
+
+EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
+		struct wlr_dmabuf_attributes *attributes, bool *external_only) {
+	if (!egl->eglCreateImageKHR || !egl->ext_image_dma_buf_import) {
+		tam_log_error("tam egl: dmabuf import extension not present");
+		return EGL_NO_IMAGE_KHR;
+	}
+	if (attributes->modifier != DRM_FORMAT_MOD_INVALID &&
+			attributes->modifier != DRM_FORMAT_MOD_LINEAR &&
+			!egl->has_modifiers) {
+		tam_log_error("tam egl: EGL implementation doesn't support modifiers");
+		return EGL_NO_IMAGE_KHR;
+	}
+	EGLint attribs[50];
+	unsigned int atti = 0;
+	attribs[atti++] = EGL_WIDTH;
+	attribs[atti++] = attributes->width;
+	attribs[atti++] = EGL_HEIGHT;
+	attribs[atti++] = attributes->height;
+	attribs[atti++] = EGL_LINUX_DRM_FOURCC_EXT;
+	attribs[atti++] = (EGLint)attributes->format;
+	static const struct {
+		EGLint fd, offset, pitch, mod_lo, mod_hi;
+	} plane_attrs[WLR_DMABUF_MAX_PLANES] = {
+		{EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+			EGL_DMA_BUF_PLANE0_PITCH_EXT,
+			EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
+			EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT},
+		{EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT,
+			EGL_DMA_BUF_PLANE1_PITCH_EXT,
+			EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT,
+			EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT},
+		{EGL_DMA_BUF_PLANE2_FD_EXT, EGL_DMA_BUF_PLANE2_OFFSET_EXT,
+			EGL_DMA_BUF_PLANE2_PITCH_EXT,
+			EGL_DMA_BUF_PLANE2_MODIFIER_LO_EXT,
+			EGL_DMA_BUF_PLANE2_MODIFIER_HI_EXT},
+		{EGL_DMA_BUF_PLANE3_FD_EXT, EGL_DMA_BUF_PLANE3_OFFSET_EXT,
+			EGL_DMA_BUF_PLANE3_PITCH_EXT,
+			EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
+			EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
+	};
+	for (int i = 0; i < attributes->n_planes; i++) {
+		attribs[atti++] = plane_attrs[i].fd;
+		attribs[atti++] = attributes->fd[i];
+		attribs[atti++] = plane_attrs[i].offset;
+		attribs[atti++] = attributes->offset[i];
+		attribs[atti++] = plane_attrs[i].pitch;
+		attribs[atti++] = (EGLint)attributes->stride[i];
+		if (egl->has_modifiers &&
+				attributes->modifier != DRM_FORMAT_MOD_INVALID) {
+			attribs[atti++] = plane_attrs[i].mod_lo;
+			attribs[atti++] = (EGLint)(attributes->modifier & 0xFFFFFFFF);
+			attribs[atti++] = plane_attrs[i].mod_hi;
+			attribs[atti++] = (EGLint)(attributes->modifier >> 32);
+		}
+	}
+	attribs[atti++] = EGL_IMAGE_PRESERVED_KHR;
+	attribs[atti++] = EGL_TRUE;
+	attribs[atti++] = EGL_NONE;
+	EGLImageKHR image = egl->eglCreateImageKHR(egl->display, EGL_NO_CONTEXT,
+		EGL_LINUX_DMA_BUF_EXT, NULL, attribs);
+	if (image == EGL_NO_IMAGE_KHR) {
+		tam_log_error("tam egl: eglCreateImageKHR failed");
+		return EGL_NO_IMAGE_KHR;
+	}
+	*external_only = !wlr_drm_format_set_has(&egl->dmabuf_render_formats,
+		attributes->format, attributes->modifier);
+	return image;
+}
+
+bool tp_egl_destroy_image(struct tp_egl *egl, EGLImageKHR image) {
+	if (!egl->eglDestroyImageKHR || !image) {
+		return image == EGL_NO_IMAGE_KHR;
+	}
+	return egl->eglDestroyImageKHR(egl->display, image) == EGL_TRUE;
+}
+
+int tp_egl_dup_drm_fd(struct tp_egl *egl) {
+	if (egl->device != EGL_NO_DEVICE_EXT && egl->eglQueryDeviceStringEXT &&
+			(egl->ext_device_drm || egl->ext_device_drm_render_node)) {
+		const char *name = NULL;
+		char *render_name = NULL;
+		if (egl->ext_device_drm_render_node) {
+			name = egl->eglQueryDeviceStringEXT(egl->device,
+				EGL_DRM_RENDER_NODE_FILE_EXT);
+			if (name) {
+				render_name = strdup(name);
+			}
+		}
+		if (!render_name && egl->ext_device_drm) {
+			name = egl->eglQueryDeviceStringEXT(egl->device,
+				EGL_DRM_DEVICE_FILE_EXT);
+			if (name) {
+				render_name = render_node_name(name);
+			}
+		}
+		if (render_name) {
+			int fd = open(render_name, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+			free(render_name);
+			if (fd >= 0) {
+				return fd;
+			}
+		}
+	}
+	if (egl->gbm_device) {
+		return dup(gbm_device_get_fd(egl->gbm_device));
+	}
+	return -1;
+}
+
+static int get_dmabuf_formats(struct tp_egl *egl, EGLint **out_formats) {
+	*out_formats = NULL;
+	if (!egl->ext_image_dma_buf_import) {
+		return -1;
+	}
+	if (!egl->ext_image_dma_buf_import_modifiers ||
+			!egl->eglQueryDmaBufFormatsEXT) {
+		static const EGLint fallback_formats[] = {
+			DRM_FORMAT_ARGB8888,
+			DRM_FORMAT_XRGB8888,
+		};
+		int num = (int)(sizeof(fallback_formats) / sizeof(fallback_formats[0]));
+		*out_formats = calloc((size_t)num, sizeof(**out_formats));
+		if (!*out_formats) {
+			return -1;
+		}
+		memcpy(*out_formats, fallback_formats,
+			(size_t)num * sizeof(**out_formats));
+		return num;
+	}
+	EGLint num = 0;
+	if (!egl->eglQueryDmaBufFormatsEXT(egl->display, 0, NULL, &num)) {
+		tam_log_error("tam egl: failed to query dmabuf format count");
+		return -1;
+	}
+	*out_formats = calloc((size_t)num, sizeof(**out_formats));
+	if (!*out_formats) {
+		return -1;
+	}
+	if (!egl->eglQueryDmaBufFormatsEXT(egl->display, num, *out_formats, &num)) {
+		tam_log_error("tam egl: failed to query dmabuf formats");
+		free(*out_formats);
+		*out_formats = NULL;
+		return -1;
+	}
+	return num;
+}
+
+static int get_dmabuf_modifiers(struct tp_egl *egl, EGLint format,
+		uint64_t **out_modifiers, EGLBoolean **out_external_only) {
+	*out_modifiers = NULL;
+	*out_external_only = NULL;
+	if (!egl->ext_image_dma_buf_import) {
+		return -1;
+	}
+	if (!egl->ext_image_dma_buf_import_modifiers ||
+			!egl->eglQueryDmaBufModifiersEXT) {
+		return 0;
+	}
+	EGLint num = 0;
+	if (!egl->eglQueryDmaBufModifiersEXT(egl->display, format, 0, NULL,
+			NULL, &num)) {
+		tam_log_error("tam egl: failed to query dmabuf modifier count");
+		return -1;
+	}
+	if (num == 0) {
+		return 0;
+	}
+	*out_modifiers = calloc((size_t)num, sizeof(**out_modifiers));
+	*out_external_only = calloc((size_t)num, sizeof(**out_external_only));
+	if (!*out_modifiers || !*out_external_only) {
+		free(*out_modifiers);
+		free(*out_external_only);
+		*out_modifiers = NULL;
+		*out_external_only = NULL;
+		return -1;
+	}
+	if (!egl->eglQueryDmaBufModifiersEXT(egl->display, format, num,
+			*out_modifiers, *out_external_only, &num)) {
+		tam_log_error("tam egl: failed to query dmabuf modifiers");
+		free(*out_modifiers);
+		free(*out_external_only);
+		*out_modifiers = NULL;
+		*out_external_only = NULL;
+		return -1;
+	}
+	return num;
+}
+

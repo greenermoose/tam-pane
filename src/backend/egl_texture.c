@@ -1,0 +1,431 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Texture import, update, and readback for the direct renderer
+ * (P6 0.7.51). Mirrors wlroots render/gles2/texture.c (MIT):
+ * DMABUF textures borrow the per-buffer GL texture, data-pointer
+ * textures own an uploaded copy. Our addition is the per-buffer
+ * wrapper cache with refcounting, so paint stops creating and
+ * destroying a texture object per frame. See arch/renderer.md.
+ */
+#include "egl_internal.h"
+
+#include <drm_fourcc.h>
+#include <stdlib.h>
+#include <string.h>
+#include <tam.h>
+#include <wlr/render/dmabuf.h>
+
+static const struct wlr_texture_impl tp_texture_impl_obj;
+
+bool tp_texture_is_ours(struct wlr_texture *texture) {
+	return texture && texture->impl == &tp_texture_impl_obj;
+}
+
+struct tp_egl_texture *tp_get_texture(struct wlr_texture *texture) {
+	if (!tp_texture_is_ours(texture)) {
+		return NULL;
+	}
+	return wl_container_of(texture, (struct tp_egl_texture *)NULL, wlr_texture);
+}
+
+const struct wlr_texture_impl *tp_texture_impl(void) {
+	return &tp_texture_impl_obj;
+}
+
+static struct tp_egl_texture *texture_create(
+		struct tp_egl_renderer *renderer, uint32_t width, uint32_t height) {
+	struct tp_egl_texture *texture = calloc(1, sizeof(*texture));
+	if (!texture) {
+		tam_log_error("tam egl: texture allocation failed");
+		return NULL;
+	}
+	wlr_texture_init(&texture->wlr_texture, &renderer->wlr_renderer,
+		&tp_texture_impl_obj, width, height);
+	texture->renderer = renderer;
+	texture->refcount = 1;
+	wl_list_insert(&renderer->textures, &texture->link);
+	return texture;
+}
+
+void tp_texture_free_gl(struct tp_egl_texture *texture) {
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(texture->renderer->egl, &prev)) {
+		return;
+	}
+	glDeleteTextures(1, &texture->tex);
+	glDeleteFramebuffers(1, &texture->fbo);
+	texture->tex = 0;
+	texture->fbo = 0;
+	tp_egl_restore_context(&prev);
+}
+
+static void texture_handle_destroy(struct wlr_texture *wlr_texture) {
+	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
+	if (!texture) {
+		return;
+	}
+	struct tp_egl_buffer *tb = texture->buffer;
+	bool borrowed = texture->dmabuf_borrowed;
+	texture->refcount--;
+	if (texture->refcount > 0) {
+		if (borrowed && tb) {
+			wlr_buffer_unlock(tb->buffer);
+		}
+		return;
+	}
+	wl_list_remove(&texture->link);
+	if (tb && tb->cached_texture == texture) {
+		tb->cached_texture = NULL;
+	}
+	if (borrowed) {
+		struct wlr_buffer *buf = tb ? tb->buffer : NULL;
+		texture->buffer = NULL;
+		free(texture);
+		if (buf) {
+			wlr_buffer_unlock(buf);
+		}
+		return;
+	}
+	texture->buffer = NULL;
+	tp_texture_free_gl(texture);
+	free(texture);
+}
+
+/* Upload damage rects from a data-pointer buffer into a mutable
+ * texture. damage NULL means the whole texture. Caller holds no GL
+ * current requirement; we make current and restore. */
+static bool upload_damage(struct tp_egl_texture *texture,
+		struct wlr_buffer *buffer, const pixman_region32_t *damage) {
+	if (texture->drm_format == DRM_FORMAT_INVALID) {
+		return false;
+	}
+	const struct tp_gl_format *fmt = tp_format_from_drm(texture->drm_format);
+	if (!fmt) {
+		return false;
+	}
+	void *data = NULL;
+	uint32_t format = 0;
+	size_t stride = 0;
+	if (!wlr_buffer_begin_data_ptr_access(buffer,
+			WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+		return false;
+	}
+	bool ok = false;
+	if (format == texture->drm_format &&
+			tp_format_check_stride(fmt, stride, buffer->width) &&
+			stride % (size_t)fmt->bpp == 0) {
+		struct tp_saved_ctx prev;
+		if (tp_egl_make_current(texture->renderer->egl, &prev)) {
+			pixman_region32_t whole;
+			const pixman_region32_t *region = damage;
+			bool init_whole = false;
+			if (!region) {
+				pixman_region32_init_rect(&whole, 0, 0,
+					texture->wlr_texture.width,
+					texture->wlr_texture.height);
+				region = &whole;
+				init_whole = true;
+			}
+			glGetError();
+			glBindTexture(GL_TEXTURE_2D, texture->tex);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			int rects_len = 0;
+			const pixman_box32_t *rects =
+				pixman_region32_rectangles(region, &rects_len);
+			for (int i = 0; i < rects_len; i++) {
+				glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT,
+					(GLint)(stride / (size_t)fmt->bpp));
+				glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, rects[i].x1);
+				glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, rects[i].y1);
+				glTexSubImage2D(GL_TEXTURE_2D, 0, rects[i].x1,
+					rects[i].y1, rects[i].x2 - rects[i].x1,
+					rects[i].y2 - rects[i].y1, fmt->gl_format,
+					fmt->gl_type, data);
+			}
+			glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
+			glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, 0);
+			glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, 0);
+			glBindTexture(GL_TEXTURE_2D, 0);
+			ok = glGetError() == GL_NO_ERROR;
+			if (init_whole) {
+				pixman_region32_fini(&whole);
+			}
+			tp_egl_restore_context(&prev);
+		}
+	}
+	wlr_buffer_end_data_ptr_access(buffer);
+	return ok;
+}
+
+static bool texture_update_from_buffer(struct wlr_texture *wlr_texture,
+		struct wlr_buffer *buffer, const pixman_region32_t *damage) {
+	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
+	if (!texture) {
+		return false;
+	}
+	return upload_damage(texture, buffer, damage);
+}
+
+static bool texture_bind_fbo(struct tp_egl_texture *texture) {
+	if (texture->dmabuf_borrowed) {
+		if (!texture->buffer || texture->buffer->external_only) {
+			return false;
+		}
+		GLuint fbo = tp_buffer_get_fbo(texture->buffer);
+		if (!fbo) {
+			return false;
+		}
+		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+		return true;
+	}
+	if (!texture->fbo) {
+		glGenFramebuffers(1, &texture->fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, texture->fbo);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+			texture->target, texture->tex, 0);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) !=
+				GL_FRAMEBUFFER_COMPLETE) {
+			tam_log_error("tam egl: texture FBO incomplete");
+			glDeleteFramebuffers(1, &texture->fbo);
+			texture->fbo = 0;
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			return false;
+		}
+	} else {
+		glBindFramebuffer(GL_FRAMEBUFFER, texture->fbo);
+	}
+	return true;
+}
+
+static bool texture_read_pixels(struct wlr_texture *wlr_texture,
+		const struct wlr_texture_read_pixels_options *options) {
+	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
+	if (!texture) {
+		return false;
+	}
+	const struct tp_gl_format *fmt = tp_format_from_drm(options->format);
+	if (!fmt || !tp_format_supported(texture->renderer, fmt)) {
+		tam_log_error("tam egl: readback format unsupported");
+		return false;
+	}
+	struct wlr_box src;
+	wlr_texture_read_pixels_options_get_src_box(options, wlr_texture, &src);
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(texture->renderer->egl, &prev)) {
+		return false;
+	}
+	bool ok = false;
+	if (texture_bind_fbo(texture)) {
+		glFinish();
+		glGetError();
+		unsigned char *p =
+			(unsigned char *)wlr_texture_read_pixel_options_get_data(
+				options);
+		size_t min_stride = (size_t)src.width * (size_t)fmt->bpp;
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		if (min_stride == options->stride && options->dst_x == 0) {
+			glReadPixels(src.x, src.y, src.width, src.height,
+				fmt->gl_format, fmt->gl_type, p);
+		} else {
+			for (int32_t i = 0; i < src.height; i++) {
+				glReadPixels(src.x, src.y + i, src.width, 1,
+					fmt->gl_format, fmt->gl_type,
+					p + (size_t)i * options->stride);
+			}
+		}
+		ok = glGetError() == GL_NO_ERROR;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	tp_egl_restore_context(&prev);
+	return ok;
+}
+
+static uint32_t texture_preferred_read_format(
+		struct wlr_texture *wlr_texture) {
+	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
+	if (!texture) {
+		return DRM_FORMAT_INVALID;
+	}
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(texture->renderer->egl, &prev)) {
+		return DRM_FORMAT_INVALID;
+	}
+	uint32_t result = DRM_FORMAT_ABGR8888;
+	if (texture_bind_fbo(texture)) {
+		GLint gl_format = -1, gl_type = -1, alpha_size = -1;
+		glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &gl_format);
+		glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &gl_type);
+		glGetIntegerv(GL_ALPHA_BITS, &alpha_size);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		const struct tp_gl_format *fmt = tp_format_from_gl(gl_format,
+			gl_type, alpha_size > 0);
+		if (fmt) {
+			result = fmt->drm_format;
+		}
+	}
+	tp_egl_restore_context(&prev);
+	return result;
+}
+
+static const struct wlr_texture_impl tp_texture_impl_obj = {
+	.update_from_buffer = texture_update_from_buffer,
+	.read_pixels = texture_read_pixels,
+	.preferred_read_format = texture_preferred_read_format,
+	.destroy = texture_handle_destroy,
+};
+
+static bool format_has_alpha(uint32_t drm_format) {
+	const struct tp_gl_format *fmt = tp_format_from_drm(drm_format);
+	/* DMABUF formats outside the GL table (video planes) report no
+	 * alpha; the external shader path handles them. */
+	return fmt ? fmt->has_alpha : false;
+}
+
+/* Point the buffer's GL texture at its EGLImage. Caller holds current. */
+static bool buffer_target_image(struct tp_egl_renderer *renderer,
+		struct tp_egl_buffer *buffer, GLenum target) {
+	if (!renderer->glEGLImageTargetTexture2DOES) {
+		return false;
+	}
+	bool fresh = buffer->tex == 0;
+	if (fresh) {
+		glGenTextures(1, &buffer->tex);
+	}
+	bool invalid = fresh || !buffer->external_only;
+	if (!invalid) {
+		return glGetError() == GL_NO_ERROR;
+	}
+	glGetError();
+	glBindTexture(target, buffer->tex);
+	glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	renderer->glEGLImageTargetTexture2DOES(target, buffer->image);
+	glBindTexture(target, 0);
+	return glGetError() == GL_NO_ERROR;
+}
+
+static struct wlr_texture *texture_from_dmabuf_cached(
+		struct tp_egl_renderer *renderer, struct tp_egl_buffer *buffer,
+		struct wlr_dmabuf_attributes *attribs) {
+	struct tp_egl_texture *texture = buffer->cached_texture;
+	bool created = false;
+	if (!texture) {
+		texture = texture_create(renderer, (uint32_t)attribs->width,
+			(uint32_t)attribs->height);
+		if (!texture) {
+			return NULL;
+		}
+		texture->dmabuf_borrowed = true;
+		texture->buffer = buffer;
+		texture->target = buffer->external_only ?
+			GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D;
+		texture->drm_format = DRM_FORMAT_INVALID;
+		texture->has_alpha = format_has_alpha(attribs->format);
+		buffer->cached_texture = texture;
+		created = true;
+	} else {
+		texture->refcount++;
+	}
+	struct tp_saved_ctx prev;
+	bool ok = false;
+	if (tp_egl_make_current(renderer->egl, &prev)) {
+		ok = buffer_target_image(renderer, buffer, texture->target);
+		tp_egl_restore_context(&prev);
+	}
+	if (!ok) {
+		if (created) {
+			buffer->cached_texture = NULL;
+			wl_list_remove(&texture->link);
+			free(texture);
+		} else {
+			texture->refcount--;
+		}
+		return NULL;
+	}
+	texture->tex = buffer->tex;
+	wlr_buffer_lock(buffer->buffer);
+	return &texture->wlr_texture;
+}
+
+static struct wlr_texture *texture_from_data_cached(
+		struct tp_egl_renderer *renderer, struct tp_egl_buffer *buffer) {
+	struct tp_egl_texture *texture = buffer->cached_texture;
+	bool created = false;
+	if (!texture) {
+		texture = texture_create(renderer, (uint32_t)buffer->buffer->width,
+			(uint32_t)buffer->buffer->height);
+		if (!texture) {
+			return NULL;
+		}
+		texture->buffer = buffer;
+		texture->target = GL_TEXTURE_2D;
+		texture->drm_format = buffer->data_ptr_format;
+		texture->has_alpha = format_has_alpha(buffer->data_ptr_format);
+		const struct tp_gl_format *fmt =
+			tp_format_from_drm(buffer->data_ptr_format);
+		if (!fmt || !tp_format_supported(renderer, fmt)) {
+			wl_list_remove(&texture->link);
+			free(texture);
+			return NULL;
+		}
+		struct tp_saved_ctx prev;
+		if (!tp_egl_make_current(renderer->egl, &prev)) {
+			wl_list_remove(&texture->link);
+			free(texture);
+			return NULL;
+		}
+		glGetError();
+		glGenTextures(1, &texture->tex);
+		glBindTexture(GL_TEXTURE_2D, texture->tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		GLint internal = fmt->gl_internalformat ?
+			fmt->gl_internalformat : fmt->gl_format;
+		glTexImage2D(GL_TEXTURE_2D, 0, internal, texture->wlr_texture.width,
+			texture->wlr_texture.height, 0, fmt->gl_format,
+			fmt->gl_type, NULL);
+		glBindTexture(GL_TEXTURE_2D, 0);
+		bool ok = glGetError() == GL_NO_ERROR;
+		tp_egl_restore_context(&prev);
+		if (!ok) {
+			wl_list_remove(&texture->link);
+			free(texture);
+			return NULL;
+		}
+		buffer->cached_texture = texture;
+		created = true;
+	} else {
+		texture->refcount++;
+	}
+	/* Refresh contents: hits re-upload so a reused buffer never
+	 * paints stale pixels. */
+	if (!upload_damage(texture, buffer->buffer, NULL)) {
+		if (created) {
+			buffer->cached_texture = NULL;
+			texture_handle_destroy(&texture->wlr_texture);
+		} else {
+			texture->refcount--;
+		}
+		return NULL;
+	}
+	return &texture->wlr_texture;
+}
+
+struct wlr_texture *tp_texture_from_buffer_impl(
+		struct wlr_renderer *wlr_renderer, struct wlr_buffer *buffer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+	if (!renderer || !buffer) {
+		return NULL;
+	}
+	struct tp_egl_buffer *tb = tp_buffer_get_or_create(renderer, buffer);
+	if (!tb) {
+		return NULL;
+	}
+	if (!tb->is_data_ptr) {
+		struct wlr_dmabuf_attributes attribs;
+		if (!wlr_buffer_get_dmabuf(buffer, &attribs)) {
+			return NULL;
+		}
+		return texture_from_dmabuf_cached(renderer, tb, &attribs);
+	}
+	return texture_from_data_cached(renderer, tb);
+}

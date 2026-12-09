@@ -2,10 +2,14 @@
 #ifndef TAM_PANE_RENDERER_H
 #define TAM_PANE_RENDERER_H
 
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
 #include <stdbool.h>
 
 struct wlr_backend;
+struct wlr_buffer;
 struct wlr_renderer;
+struct wlr_texture;
 
 /* Injectable renderer-construction seam for hardware-free unit tests. */
 struct tp_egl_ops {
@@ -13,21 +17,59 @@ struct tp_egl_ops {
 	struct wlr_renderer *(*gles2_create_with_drm_fd)(void *ctx, int drm_fd);
 	struct wlr_renderer *(*autocreate)(void *ctx,
 		struct wlr_backend *backend);
+	/* P6 0.7.51: direct Mesa EGL/GLES2 renderer (src/backend/egl_*.c). */
+	struct wlr_renderer *(*egl_create_with_drm_fd)(void *ctx, int drm_fd);
 };
 
-/* Validate TAM_PANE_RENDERER ("tam" or unset; rejects retired "wlr" and
- * unknown values with a diagnostic). */
+/* Validate TAM_PANE_RENDERER ("tam"/"tam-egl" or unset; rejects retired
+ * "wlr" and unknown values with a diagnostic). */
 bool tp_renderer_env_valid(bool *out_use_tam);
 
-/* Create a renderer with explicit Mesa GLES2 selection: on DRM sessions
- * builds wlr_gles2_renderer_create_with_drm_fd from the backend DRM fd,
- * falling back to wlr_renderer_autocreate only for non-DRM
- * (headless/nested test) backends until they are replaced.
- * Returns NULL on error. */
+/* True when TAM_PANE_RENDERER selects the direct EGL renderer (0.7.51). */
+bool tp_renderer_env_use_egl(void);
+
+/* Create a renderer: "tam-egl" builds the direct Mesa EGL/GLES2 renderer
+ * from the backend DRM fd (surfaceless when there is none); otherwise
+ * explicit wlroots GLES2 selection on DRM sessions, falling back to
+ * wlr_renderer_autocreate only for non-DRM (headless/nested test)
+ * backends. Returns NULL on error. */
 struct wlr_renderer *tp_renderer_create(struct wlr_backend *backend);
 
 /* Injectable-ops variant for deterministic unit testing without GPU hardware. */
 struct wlr_renderer *tp_renderer_create_with_ops(struct wlr_backend *backend,
 	const struct tp_egl_ops *ops, void *ops_ctx);
+
+/* ---- Renderer/texture accessors shared by the wlroots and tam paths ---- */
+
+/* True for the direct EGL renderer from src/backend/egl_*.c. */
+bool tp_renderer_is_ours(struct wlr_renderer *renderer);
+
+/* True for our renderer or wlroots' GLES2 renderer (visuals gate). */
+bool tp_renderer_is_gl2(struct wlr_renderer *renderer);
+
+/* True for textures from our renderer or wlroots' GLES2 renderer. */
+bool tp_texture_is_gl2(struct wlr_texture *texture);
+
+/* EGL display/context behind a GL renderer; EGL_NO_DISPLAY /
+ * EGL_NO_CONTEXT when the renderer has none. */
+EGLDisplay tp_renderer_egl_display(struct wlr_renderer *renderer);
+EGLContext tp_renderer_egl_context(struct wlr_renderer *renderer);
+
+/* GL extension check on either GL renderer. False otherwise. */
+bool tp_renderer_check_ext(struct wlr_renderer *renderer, const char *ext);
+
+/* Texture attribs (target, GL texture, has_alpha) on either GL texture.
+ * Returns false for non-GL textures. */
+bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
+	GLuint *tex, bool *has_alpha);
+
+/* Framebuffer object for a render-target buffer on either GL renderer,
+ * or 0 when unavailable. */
+GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
+	struct wlr_buffer *buffer);
+
+/* Direct Mesa EGL/GLES2 renderer construction (src/backend/egl_renderer.c).
+ * drm_fd may be -1, selecting a surfaceless display for tests. */
+struct wlr_renderer *tp_egl_renderer_create(int drm_fd);
 
 #endif

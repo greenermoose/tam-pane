@@ -12,6 +12,7 @@
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/visuals_math.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
@@ -48,15 +49,14 @@ static void on_capture_commit(struct wl_listener *l, void *data) {
 		return;
 	cap->commits++;
 	struct tp_server *s = cap->server;
-	if (!s || !s->renderer || !wlr_renderer_is_gles2(s->renderer))
+	if (!s || !s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
 	struct wlr_buffer *buf = ev->state->buffer;
-	struct wlr_egl *wlr_egl = wlr_gles2_renderer_get_egl(s->renderer);
-	if (!wlr_egl)
+	EGLDisplay dpy = tp_renderer_egl_display(s->renderer);
+	EGLContext ctx = tp_renderer_egl_context(s->renderer);
+	if (dpy == EGL_NO_DISPLAY || ctx == EGL_NO_CONTEXT)
 		return;
-	EGLDisplay dpy = wlr_egl_get_display(wlr_egl);
-	EGLContext ctx = wlr_egl_get_context(wlr_egl);
 	EGLDisplay prev_dpy = eglGetCurrentDisplay();
 	EGLSurface prev_draw = eglGetCurrentSurface(EGL_DRAW);
 	EGLSurface prev_read = eglGetCurrentSurface(EGL_READ);
@@ -64,7 +64,7 @@ static void on_capture_commit(struct wl_listener *l, void *data) {
 	if (!eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx))
 		return;
 
-	GLuint fbo = wlr_gles2_renderer_get_buffer_fbo(s->renderer, buf);
+	GLuint fbo = tp_renderer_get_buffer_fbo(s->renderer, buf);
 	if (fbo) {
 		size_t need = (size_t)buf->width * (size_t)buf->height * 4;
 		uint8_t *px = realloc(cap->rgba, need);
@@ -254,7 +254,7 @@ int main(void) {
 	CHECK(tp_server_init(&s));
 	CHECK(tp_server_start(&s));
 
-	if (!wlr_renderer_is_gles2(s.renderer)) {
+	if (!tp_renderer_is_gl2(s.renderer)) {
 		fprintf(stderr, "FAIL: renderer is not GLES2 (not a silent skip)\n");
 		tp_server_finish(&s);
 		return 1;

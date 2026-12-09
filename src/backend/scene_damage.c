@@ -116,18 +116,29 @@ void tp_damage_ring_rotate(struct tp_damage_ring *ring,
 	if (!slot)
 		slot = claim_slot(ring, buffer);
 
+	/* Empty current damage is the common idle case: the outgoing
+	 * buffer's damage is just its slot, and no other slot changes.
+	 * Skip the unions (0.7.51 hardening, same results). */
+	bool current_empty = !pixman_region32_not_empty(&ring->current);
 	pixman_region32_clear(damage);
-	pixman_region32_union(damage, &ring->current, &slot->damage);
+	if (current_empty) {
+		pixman_region32_copy(damage, &slot->damage);
+	} else {
+		pixman_region32_union(damage, &ring->current, &slot->damage);
+	}
 	if (ring->width > 0 && ring->height > 0) {
 		pixman_region32_intersect_rect(damage, damage, 0, 0,
 			(unsigned)ring->width, (unsigned)ring->height);
 	}
 
-	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
-		struct tp_damage_slot *other = &ring->slots[i];
-		if (!other->used || other == slot)
-			continue;
-		pixman_region32_union(&other->damage, &other->damage, &ring->current);
+	if (!current_empty) {
+		for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
+			struct tp_damage_slot *other = &ring->slots[i];
+			if (!other->used || other == slot)
+				continue;
+			pixman_region32_union(&other->damage, &other->damage,
+				&ring->current);
+		}
 	}
 
 	pixman_region32_clear(&ring->current);

@@ -14,7 +14,10 @@ struct fake_egl {
 	int last_gles2_fd;
 	int autocreate_calls;
 	struct wlr_backend *last_backend;
+	int egl_calls;
+	int last_egl_fd;
 	bool fail_gles2;
+	bool fail_egl;
 };
 
 static struct fake_egl *fake_of(void *ctx) {
@@ -45,10 +48,21 @@ static struct wlr_renderer *fake_autocreate(void *ctx,
 	return (struct wlr_renderer *)0x1002;
 }
 
+static struct wlr_renderer *fake_egl_create(void *ctx, int drm_fd) {
+	struct fake_egl *f = fake_of(ctx);
+	f->egl_calls++;
+	f->last_egl_fd = drm_fd;
+	if (f->fail_egl) {
+		return NULL;
+	}
+	return (struct wlr_renderer *)0x1003;
+}
+
 static const struct tp_egl_ops fake_ops = {
 	.get_drm_fd = fake_get_drm_fd,
 	.gles2_create_with_drm_fd = fake_gles2_create,
 	.autocreate = fake_autocreate,
+	.egl_create_with_drm_fd = fake_egl_create,
 };
 
 static struct wlr_backend *fake_backend(void) {
@@ -69,6 +83,11 @@ static void test_env_validation(void) {
 	use_tam = false;
 	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
 
+	setenv("TAM_PANE_RENDERER", "tam-egl", 1);
+	use_tam = false;
+	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
+	CHECK(tp_renderer_env_use_egl());
+
 	setenv("TAM_PANE_RENDERER", "wlr", 1);
 	use_tam = true;
 	CHECK(!tp_renderer_env_valid(&use_tam));
@@ -80,6 +99,7 @@ static void test_env_validation(void) {
 	setenv("TAM_PANE_RENDERER", "WLR", 1);
 	CHECK(!tp_renderer_env_valid(NULL));
 
+	CHECK(!tp_renderer_env_use_egl());
 	unsetenv("TAM_PANE_RENDERER");
 }
 
@@ -151,11 +171,42 @@ static void test_failures_return_null(void) {
 	unsetenv("TAM_PANE_RENDERER");
 }
 
+static void test_egl_path_dispatches_direct(void) {
+	struct fake_egl f = { .drm_fd = 13 };
+	struct wlr_backend *backend = fake_backend();
+
+	setenv("TAM_PANE_RENDERER", "tam-egl", 1);
+	struct wlr_renderer *r =
+		tp_renderer_create_with_ops(backend, &fake_ops, &f);
+	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(f.egl_calls == 1 && f.last_egl_fd == 13);
+	CHECK(f.gles2_calls == 0 && f.autocreate_calls == 0);
+
+	f.drm_fd = -1;
+	r = tp_renderer_create_with_ops(backend, &fake_ops, &f);
+	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(f.egl_calls == 2 && f.last_egl_fd == -1);
+	CHECK(f.autocreate_calls == 0);
+
+	f.fail_egl = true;
+	CHECK(tp_renderer_create_with_ops(backend, &fake_ops, &f) == NULL);
+	CHECK(f.egl_calls == 3);
+
+	struct tp_egl_ops partial = fake_ops;
+	partial.egl_create_with_drm_fd = NULL;
+	int before = f.egl_calls;
+	CHECK(tp_renderer_create_with_ops(backend, &partial, &f) == NULL);
+	CHECK(f.egl_calls == before);
+
+	unsetenv("TAM_PANE_RENDERER");
+}
+
 int main(void) {
 	test_env_validation();
 	test_retired_wlr_path_rejected();
 	test_tam_path_selects_gles2_on_drm();
 	test_tam_path_falls_back_without_drm_fd();
 	test_failures_return_null();
+	test_egl_path_dispatches_direct();
 	CHECK_DONE("test_egl_renderer");
 }

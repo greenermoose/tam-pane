@@ -90,6 +90,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
+	src/backend/egl_platform.c src/backend/egl_renderer.c src/backend/egl_texture.c \
+	src/backend/egl_pass.c src/backend/egl_format.c \
 	src/backend/cursor.c src/backend/output_layout.c \
 	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
@@ -106,7 +108,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
 	build/tests/test_session_adapter build/tests/test_gbm_allocator \
-	build/tests/test_egl_renderer build/tests/test_xcursor \
+	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
 	build/tests/test_scene_node build/tests/test_scene_surface \
@@ -501,10 +503,21 @@ build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
 		build/backend/gbm_allocator.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_egl_renderer: tests/test_egl_renderer.c \
-	build/backend/gles2_renderer.o $(LIBTAM)
+	build/backend/gles2_renderer.o build/backend/egl_platform.o \
+	build/backend/egl_renderer.o build/backend/egl_texture.o \
+	build/backend/egl_pass.o build/backend/egl_format.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/gles2_renderer.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/gles2_renderer.o build/backend/egl_platform.o \
+		build/backend/egl_renderer.o build/backend/egl_texture.o \
+		build/backend/egl_pass.o build/backend/egl_format.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_egl_format: tests/test_egl_format.c \
+	build/backend/egl_format.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Isrc/backend -o $@ $< \
+		build/backend/egl_format.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_xcursor: tests/test_xcursor.c \
 	build/backend/xcursor.o build/backend/cursor.o \
