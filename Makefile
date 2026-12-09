@@ -652,8 +652,8 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
-	@# Shared-window presentation copies still need wlr until the surface-leaf copy op.
-	@TAM_PANE_NODES=wlr sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
+	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done

@@ -293,9 +293,12 @@ static void paint_entries(struct tp_scene_output_state *st,
 			enum wl_output_transform transform = wlr_output_transform_invert(
 				tp_scene_node_transform(e->tp));
 			transform = wlr_output_transform_compose(transform, ctx->transform);
+			struct wlr_fbox src_box;
+			tp_scene_buffer_source_box(e->tp, &src_box);
 			wlr_render_pass_add_texture(pass,
 				&(struct wlr_render_texture_options){
 					.texture = tex,
+					.src_box = src_box,
 					.dst_box = dst,
 					.alpha = alpha < 1.0f ? &alpha : NULL,
 					.clip = damage,

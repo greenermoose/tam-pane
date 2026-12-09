@@ -144,3 +144,6 @@ IN THIS REPOSITORY
     B18-scene-paint-covers-overlay-applets.md
                                       tam scene present paints overlay
                                       dock applets under windows
+    B19-client-paints-small-then-correct-size.md
+                                      Chromium and Cursor paint small,
+                                      then at the correct size

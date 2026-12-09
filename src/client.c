@@ -1381,7 +1381,10 @@ static struct tp_client *client_from_wlr_node(struct wlr_scene_node *node,
 	return NULL;
 }
 
-/* A tam rect or buffer with no client data consumes the point. */
+/* A tam rect or buffer with no client data consumes the point. Walk from the
+ * parent so presentation-copy buffers (whose node data is the copy record)
+ * still resolve to the client on the presentation tree, matching the wlr
+ * path that starts at node->parent. */
 static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out,
 	struct wlr_surface **surface, double *sx, double *sy) {
 	if (!hit || !hit->node)
@@ -1392,7 +1395,8 @@ static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out,
 		*sx = hit->sx;
 	if (sy)
 		*sy = hit->sy;
-	for (struct tp_scene_node *n = hit->node; n; n = tp_scene_node_parent(n)) {
+	for (struct tp_scene_node *n = tp_scene_node_parent(hit->node); n;
+		n = tp_scene_node_parent(n)) {
 		void *data = tp_scene_node_data(n);
 		if (data) {
 			*out = data;

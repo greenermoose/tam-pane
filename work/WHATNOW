@@ -3,16 +3,22 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W115 (P6 0.7.40 deferred-content frames)
+Updated: 2026-12-08, with W116 (P6 0.7.41 surface-leaf copies) and B19
 
 
 STATE
 
+  0.7.41 on dev (W116): surface-leaf presentation copies under default
+  `TAM_PANE_NODES=tam` — secondary outputs mirror the primary tree with
+  source_box crop and input projection; desktop-selector runs on tam.
+  B19 (low): Chromium/Cursor still flash small then correct size after
+  0.7.40; confirmed, not fatal, deferred. Next: GLES2 visuals tam-path,
+  then retire `TAM_PANE_NODES=wlr`. `pixman` waits for 0.8.x.
+
   0.7.40 on dev (W115): windows waiting on the size ack get frame
   callbacks from their monitor, so Chromium and Electron draw and ack
   instead of leaving only the empty fill; a newer serial clears the
-  wait. Awaiting Fred's check with Chromium. Next: retire the wlr node
-  path; surface-leaf copy op. `pixman` waits for 0.8.x.
+  wait. Live first-paint flash filed as B19.
 
   0.7.39 on dev (W114, themeable window fill): `window_fill_color` in
   `tp.config` (same color syntax as borders); default dark grey when
@@ -38,9 +44,9 @@ STATE
   of `TAM_PANE_NODES=tam` on bosgame (boot d881cd60, 19:06:42 EST,
   0.7.33 SHA-256 2b829dd0…5f2d: nodes: tam, total=584.7ms; Meta+digit
   clears sets including MSI) and unset/"" now mean `tam`. Explicit
-  `TAM_PANE_NODES=wlr` stays until retirement. Desktop-selector and
-  GLES2 visuals pixel proofs keep `TAM_PANE_NODES=wlr` until the
-  surface-leaf copy op / visuals dual-path are done.
+  `TAM_PANE_NODES=wlr` stays until retirement. Desktop-selector moved
+  to tam in 0.7.41; GLES2 visuals still force `wlr` until the visuals
+  dual-path.
 
   0.7.33 on dev (W108, P6 tam-node disable/stack damage): under
   `TAM_PANE_NODES=tam`, disable damages the old union while the
@@ -619,11 +625,13 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     retire `TAM_PANE_NODES=wlr` (reject, remove dual-path
-     `wlr_scene` construction, `nm -u` gate). Surface-leaf copy
-     op for secondary presentation copies. pixman waits for 0.8.x.
-     Extension protocol XML stubs for libtam-wire.a follow as
-     needed for the 0.8.x cutover.
+     GLES2 visuals dual-path so `test_visuals_gles2` drops
+     `TAM_PANE_NODES=wlr`; then retire `TAM_PANE_NODES=wlr`
+     (reject, remove dual-path `wlr_scene` construction, `nm -u`
+     gate). pixman waits for 0.8.x. Extension protocol XML stubs
+     for libtam-wire.a follow as needed for the 0.8.x cutover.
+  1b. B19: Chromium/Cursor small-then-correct-size first paint
+     (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
      the choice before starting any session-owner code slice.

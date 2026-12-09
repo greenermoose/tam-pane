@@ -39,6 +39,7 @@ surface bind — before the first present. `0.7.36`–`0.7.38` show a new
 window's chrome (border + empty fill) at the tiled size immediately,
 and only enable app content after the size configure is acked — empty
 correctly sized frame first, never a small-then-expand app paint.
-Shadows stay in the visuals pass. Per-output copies stay in `src/presentation.c` until the
-surface leaf grows a copy operation (under `tam` they are skipped for
-now).
+Shadows stay in the visuals pass. From `0.7.41`, per-output presentation
+copies in `src/presentation.c` mirror the primary tam tree (rects and
+surface-leaf interiors) onto a slotted secondary tree with source-box
+crop and input projection; desktop-selector runs on the default tam path.

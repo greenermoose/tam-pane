@@ -16,7 +16,8 @@ the same commit as any change to them.
     that tree. `TAM_PANE_NODES` default `tam` (0.7.34; since 0.7.31)
     builds freeze, lock background, overlay chrome, and live client
     trees on `tp_scene_node` lists beside the wlroots children.
-    Explicit `wlr` keeps `wlr_scene` until retirement. The surface-leaf
+    Explicit `wlr` keeps `wlr_scene` until retirement. From `0.7.41`,
+    secondary-output presentations copy the surface leaf. The surface-leaf
     rule is `arch/scene.md`;
   - the output layout;
   - lists of monitors, clients, the focus stack and keyboards,

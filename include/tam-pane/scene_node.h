@@ -2,13 +2,14 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.35. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.41. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
  * compositor trees: unset, "", and "tam" use this list; "wlr" keeps wlroots
  * until retirement. Under tam: freeze, lock, chrome, live clients;
  * wl_surface enter/leave, preferred scale, and frame-done (synced on
  * enable/move/bind, not only on first present); disable and stack reorder
- * damage the old union while the chain is still enabled.
+ * damage the old union while the chain is still enabled; secondary-output
+ * presentation copies share buffers with source_box + input map.
  */
 
 #include <stdbool.h>
@@ -16,6 +17,7 @@
 #include <time.h>
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
+#include <wlr/util/box.h>
 
 struct tp_scene_node;
 struct tp_server;
@@ -24,6 +26,11 @@ struct wlr_output;
 struct wlr_scene_tree;
 struct wlr_surface;
 struct wlr_xdg_surface;
+
+/* Optional hit remap for presentation copies: rewrite surface-local
+ * coordinates before the input-region test. Return false to miss. */
+typedef bool (*tp_scene_point_accepts_fn)(struct tp_scene_node *node,
+	double *sx, double *sy);
 
 enum tp_snode_kind {
 	TP_SNODE_TREE = 1,
@@ -123,6 +130,14 @@ void tp_scene_buffer_set_transform(struct tp_scene_node *node,
 void tp_scene_buffer_set_opacity(struct tp_scene_node *node, float opacity);
 void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 	struct wlr_surface *surface);
+/* Crop the buffer when painting. width/height <= 0 clears the crop. */
+void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
+	const struct wlr_fbox *box);
+void tp_scene_buffer_source_box(const struct tp_scene_node *node,
+	struct wlr_fbox *out);
+/* Presentation copies: project destination hits into source coordinates. */
+void tp_scene_buffer_set_point_accepts(struct tp_scene_node *node,
+	tp_scene_point_accepts_fn fn);
 void tp_scene_rect_set_size(struct tp_scene_node *node, int width, int height);
 void tp_scene_rect_set_color(struct tp_scene_node *node, const float color[4]);
 
@@ -135,6 +150,8 @@ struct tp_scene_node *tp_scene_node_parent(const struct tp_scene_node *node);
 void *tp_scene_node_data(const struct tp_scene_node *node);
 bool tp_scene_node_enabled(const struct tp_scene_node *node);
 int tp_scene_node_slot_layer(const struct tp_scene_node *node);
+/* Position relative to the parent (or slot origin for a slotted root). */
+void tp_scene_node_position(const struct tp_scene_node *node, int *x, int *y);
 bool tp_scene_node_coords(const struct tp_scene_node *node, int *lx, int *ly);
 bool tp_scene_node_bounds(const struct tp_scene_node *node,
 	struct tp_scene_box *box);

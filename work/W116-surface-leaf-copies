@@ -1,0 +1,39 @@
+W116 P6 0.7.41 SURFACE-LEAF PRESENTATION COPIES
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: Composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: note Chromium/Cursor small-then-correct-size paint as an
+  annoying but not fatal bug that needs fixing, and move on. Do the
+  next work slice of tam-pane's plan P6.
+
+DONE
+
+  - B19: Chromium and Cursor still flash small then correct size after
+    0.7.40. Status Confirmed, severity low; not pursued further here.
+  - Surface-leaf presentation copies under TAM_PANE_NODES=tam:
+    - tp_scene_buffer source_box + point_accepts input map
+    - scene present paints tam textures with src_box
+    - presentation.c dual-path: slotted tp_tree secondary outputs
+      mirror primary children (rects + surface interiors)
+    - tam_hit_client walks from the parent so copy-node data does not
+      masquerade as the client
+  - Makefile: desktop-selector runs on default tam (no
+    TAM_PANE_NODES=wlr force). GLES2 visuals still force wlr.
+  - test_scene_node covers source_box and input-map hit remap.
+  - VERSION 0.7.41; docs (P6, ROADMAP, arch/scene, dependencies,
+    data-structures, WHATNOW).
+
+FAILED
+
+  - Nothing. Full make test green outside the sandbox.
+
+HANDOFF
+
+  - Next P6 slice: GLES2 visuals tam-path, then retire
+    TAM_PANE_NODES=wlr.
+  - B19 remains open for a later first-paint fix.

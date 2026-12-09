@@ -192,6 +192,58 @@ static void test_surface_leaf(void) {
 	tp_scene_node_destroy(scratch);
 }
 
+static bool test_input_map(struct tp_scene_node *node, double *sx, double *sy) {
+	(void)node;
+	*sx = *sx * 2.0 + 1.0;
+	*sy = *sy * 2.0 + 3.0;
+	return true;
+}
+
+static void test_source_box_and_input_map(void) {
+	const float color[4] = {0.1f, 0.2f, 0.3f, 1.0f};
+	struct tp_scene_node *root = tp_scene_tree_create(NULL);
+	struct tp_scene_node *rect = tp_scene_rect_create(root, 40, 20, color);
+	struct tp_scene_node *buf = tp_scene_buffer_create(root, NULL);
+	tp_scene_buffer_set_dest_size(buf, 40, 20);
+	tp_scene_node_set_position(buf, 0, 20, NULL, NULL);
+
+	struct wlr_fbox src = {2.0, 4.0, 8.0, 6.0};
+	tp_scene_buffer_set_source_box(buf, &src);
+	struct wlr_fbox got = {0};
+	tp_scene_buffer_source_box(buf, &got);
+	CHECK(got.x == 2.0 && got.y == 4.0 && got.width == 8.0 && got.height == 6.0);
+	tp_scene_buffer_set_source_box(buf, NULL);
+	tp_scene_buffer_source_box(buf, &got);
+	CHECK(got.width == 0.0 && got.height == 0.0);
+
+	tp_scene_buffer_set_point_accepts(buf, test_input_map);
+	struct tp_scene_hit hit = {0};
+	CHECK(tp_scene_node_at(root, 5, 25, &hit));
+	CHECK(hit.node == buf);
+	CHECK(hit.sx == 11.0 && hit.sy == 13.0);
+
+	/* Presentation-style mirror: copy rect into a sibling tree. */
+	struct tp_scene_node *copy_root = tp_scene_tree_create(NULL);
+	struct tp_scene_node *copy = tp_scene_rect_create(copy_root, 1, 1, color);
+	tp_scene_rect_set_size(copy, 20, 10);
+	tp_scene_node_set_position(copy, 10, 5, NULL, NULL);
+	int px = 0, py = 0;
+	tp_scene_node_position(copy, &px, &py);
+	CHECK(px == 10 && py == 5);
+	int w = 0, h = 0;
+	tp_scene_node_wh(copy, &w, &h);
+	CHECK(w == 20 && h == 10);
+
+	destroy_count = 0;
+	struct tp_scene_listener listener = {.notify = on_destroy};
+	tp_scene_node_add_destroy_listener(rect, &listener);
+	tp_scene_node_destroy(rect);
+	CHECK(destroy_count == 1);
+
+	tp_scene_node_destroy(root);
+	tp_scene_node_destroy(copy_root);
+}
+
 static void test_popup_sibling_and_hit_surface(void) {
 	const float color[4] = {0.2f, 0.2f, 0.2f, 1.0f};
 	struct tp_scene_node *window = tp_scene_tree_create(NULL);
@@ -241,6 +293,7 @@ int main(void) {
 	test_hit_and_destroy();
 	test_disable_and_raise_damage();
 	test_surface_leaf();
+	test_source_box_and_input_map();
 	test_popup_sibling_and_hit_surface();
 	unsetenv("TAM_PANE_NODES");
 	CHECK_DONE("test_scene_node");

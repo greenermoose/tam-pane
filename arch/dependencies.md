@@ -57,7 +57,9 @@ any dependency change.
     (see `arch/scene.md`); from `0.7.32` those leaves also get
     `wl_surface` enter/leave, preferred scale, and frame-done;
     `0.7.33` damages old unions on disable and stack reorder;
-    default `tam` since `0.7.34` (`TAM_PANE_NODES=wlr` still accepted).
+    default `tam` since `0.7.34` (`TAM_PANE_NODES=wlr` still accepted);
+    from `0.7.41` secondary-output presentation copies use the surface-leaf
+    copy op (desktop-selector on tam; GLES2 visuals still force `wlr`).
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

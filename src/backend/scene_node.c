@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.35 scene nodes. List order matches wlroots: append is top. */
+/* P6 0.7.41 scene nodes. List order matches wlroots: append is top. */
 #include "tam-pane/scene_node.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
@@ -40,6 +40,8 @@ struct tp_scene_node {
 	float color[4];
 	float opacity;
 	enum wl_output_transform transform;
+	struct wlr_fbox src_box;
+	tp_scene_point_accepts_fn point_accepts;
 	struct wlr_buffer *buffer;
 	bool buffer_locked;
 	struct wlr_surface *surface;
@@ -854,6 +856,42 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 	node->surface = surface;
 }
 
+void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
+	const struct wlr_fbox *box) {
+	if (!node || node->kind != TP_SNODE_BUFFER)
+		return;
+	if (!box || box->width <= 0 || box->height <= 0) {
+		node->src_box = (struct wlr_fbox){0};
+		return;
+	}
+	node->src_box = *box;
+	if (node->wlr)
+		wlr_scene_buffer_set_source_box(
+			wlr_scene_buffer_from_node(node->wlr), &node->src_box);
+	else {
+		struct tp_scene_box bounds;
+		if (tp_scene_node_bounds(node, &bounds))
+			damage_box(node, &bounds);
+	}
+}
+
+void tp_scene_buffer_source_box(const struct tp_scene_node *node,
+	struct wlr_fbox *out) {
+	if (!out)
+		return;
+	if (!node || node->kind != TP_SNODE_BUFFER)
+		*out = (struct wlr_fbox){0};
+	else
+		*out = node->src_box;
+}
+
+void tp_scene_buffer_set_point_accepts(struct tp_scene_node *node,
+	tp_scene_point_accepts_fn fn) {
+	if (!node || node->kind != TP_SNODE_BUFFER)
+		return;
+	node->point_accepts = fn;
+}
+
 void tp_scene_rect_set_size(struct tp_scene_node *node, int width, int height) {
 	if (!node || node->kind != TP_SNODE_RECT || width < 0 || height < 0)
 		return;
@@ -918,6 +956,13 @@ int tp_scene_node_slot_layer(const struct tp_scene_node *node) {
 	if (!node || !node->slotted)
 		return -1;
 	return node->slot_layer;
+}
+
+void tp_scene_node_position(const struct tp_scene_node *node, int *x, int *y) {
+	if (x)
+		*x = node ? node->x : 0;
+	if (y)
+		*y = node ? node->y : 0;
 }
 
 bool tp_scene_node_coords(const struct tp_scene_node *node, int *lx, int *ly) {
@@ -1070,9 +1115,15 @@ static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 		return false;
 	double sx = x - lx;
 	double sy = y - ly;
-	if (node->kind == TP_SNODE_BUFFER && node->surface &&
-		!point_accepts_surface(node->surface, sx, sy))
-		return false;
+	if (node->kind == TP_SNODE_BUFFER) {
+		if (node->point_accepts) {
+			if (!node->point_accepts(node, &sx, &sy))
+				return false;
+		} else if (node->surface &&
+			!point_accepts_surface(node->surface, sx, sy)) {
+			return false;
+		}
+	}
 	if (hit) {
 		hit->node = node;
 		hit->surface = node->kind == TP_SNODE_BUFFER ? node->surface : NULL;
