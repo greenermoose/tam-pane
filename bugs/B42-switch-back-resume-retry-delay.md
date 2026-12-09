@@ -53,4 +53,11 @@ snapshot refresh failure, restore EACCES), disarmed on completion,
 pause, and destroy. So switch-back either takes master in the
 first attempt or retries within 100 ms of any grant.
 `test_kms_backend` covers the take-master path deterministically;
-`make test` green; live VT cycle on bosgame in W126.
+`make test` green. Live VT cycle on bosgame (2026-12-09 09:10):
+return prompt again; journal shows deferrals at 09:10:28 and :33
+with restore by ~:34 and no repeated "frame commit failed" bursts
+while away. A follow-up adds a restore summary line (attempts,
+elapsed, took_master) so the next cycle measures the retry path
+directly. One transition frame per output may still log at the
+switch instant before the pause gate flips; it repaints whole on
+return and is cosmetic.

@@ -812,6 +812,8 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 		b->resume_idle = NULL;
 	}
 	disarm_resume_retry(b);
+	b->resume_attempts = 0;
+	b->resume_took_master = false;
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
 	 * R6: Keep wlr_outputs alive across the pause. */
 	b->snapshot_valid = false;
@@ -873,7 +875,18 @@ static void disarm_resume_retry(struct tp_kms_backend *b) {
 	}
 }
 
+static int64_t kms_now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
 static void attempt_resume_restore(struct tp_kms_backend *b) {
+	if (b->resume_pending) {
+		if (b->resume_attempts == 0)
+			b->resume_since_ms = kms_now_ms();
+		b->resume_attempts++;
+	}
 	if (!backend_is_master(b)) {
 		/* Take master ourselves first (B42): nothing in the logind
 		 * session stack re-grants it to our already-open fd after
@@ -881,6 +894,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		 * master, so this is safe to try on every attempt. */
 		if (b->ops.set_master && b->ops.set_master(b->ops_ctx, b->drm_fd) &&
 				backend_is_master(b)) {
+			b->resume_took_master = true;
 			tam_log_info("tam_kms: resume: took DRM master");
 		} else {
 			/* Deterministically defer until DRM master is held;
@@ -972,6 +986,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 			}
 		} else if (last_errno == EACCES) {
 			/* Master dropped between probe and ioctl; keep outputs intact. */
+			tam_log_debug("tam_kms: resume restore EACCES; will retry");
 			b->resume_pending = true;
 			arm_resume_retry(b);
 			staged_cleanup_temps(b, staged, n);
@@ -998,8 +1013,18 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		tp_kms_refresh_snapshot(b);
 		tp_kms_rescan_connectors(b);
 	}
-	if (!b->resume_pending)
+	if (!b->resume_pending) {
 		disarm_resume_retry(b);
+		if (b->resume_attempts > 1 || b->resume_took_master) {
+			tam_log_info("tam_kms: resume restored after %d attempts "
+				"in %lld ms (took_master=%d)",
+				b->resume_attempts,
+				(long long)(kms_now_ms() - b->resume_since_ms),
+				b->resume_took_master ? 1 : 0);
+		}
+		b->resume_attempts = 0;
+		b->resume_took_master = false;
+	}
 }
 
 void tp_kms_on_resume(struct tp_kms_backend *b) {

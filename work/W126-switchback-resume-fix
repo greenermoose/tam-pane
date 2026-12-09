@@ -43,14 +43,26 @@ DONE
     SANITIZE=1 make test-unit EXIT=0 leak-clean,
     test_kms_backend assertions pass.
   - Installed ~/.local/bin/tam-pane 0.7.53
-    (SHA-256 c2bf53cf...). Prior 0.7.52 kept at
+    (SHA-256 c2bf53cf..., superseded by follow-up 50a1a9d2...
+    with resume summary logging). Prior 0.7.52 kept at
     ~/tam-pane-0.7.52.bak.
+  - Live VT cycle on 0.7.53 (session 09:09:49): Fred confirms
+    prompt return. Journal: one frame-commit-failed per output
+    at the switch transition 09:10:27 (step "commit output
+    state"; the frame raced pause signaling and repainted
+    whole on return), resume deferred 09:10:28 and :33, one
+    EBUSY pageflip at :28, restored by ~:34. No "took master"
+    line: the kernel grant landed between attempts. Silent
+    timer retries leave no trace, so a follow-up adds a
+    one-line restore summary (attempts, elapsed ms,
+    took_master) to measure the next cycle.
 
 FAILED / OPEN
 
-  - Live VT-cycle verification of B42 pending Fred's relogin
-    with 0.7.53 (journal should show at most brief deferrals
-    then "took DRM master" or a timer-powered restore).
+  - Residual: one transition frame per output can still log
+    "frame commit failed" at the instant of VT switch-away,
+    before the session-active gate flips. Damage repaints
+    whole on return; cosmetic only.
 
 NEXT
 

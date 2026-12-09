@@ -103,6 +103,9 @@ struct tp_kms_backend {
 	struct wl_event_source *resume_idle;
 	struct wl_event_source *resume_timer; /* B42: deferred-resume retry */
 	bool resume_pending;
+	int resume_attempts; /* B42 summary evidence */
+	int64_t resume_since_ms;
+	bool resume_took_master;
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;
 	struct wl_listener loop_destroy;
