@@ -19,6 +19,24 @@ updated with `tools/pull-references` (see `ideas/sources`):
 
 ## Pieces taken
 
+### Rectangle and transform helpers
+
+- **tam-pane files:** `include/tam-pane/geom.h`, `tests/test_geom.c`
+- **Source:** wlroots 0.20 `util/box.c` and `util/transform.c`
+  (`~/Code/wlroots`), MIT (see COPYRIGHT).
+- **How:** Rewritten to tam-pane's `tp_rect`/`tp_frect` (`.w`/`.h`
+  fields) as header-inline helpers with identical semantics: exclusive
+  right/bottom edges, NULL counts as empty, closest point 1/256 inside
+  the far edges (NaN on empty), and the eight output-transform cases.
+  Only the operations tam-pane calls are kept (empty, intersection,
+  closest point, rect/frect transform, transform invert/compose/coords,
+  transformed size); unused wlroots helpers (bounds, contains-box,
+  intersects, equal) were not carried over.
+- **Why:** P6 0.7.50 retires the last `wlr_box_*` / `wlr_fbox_*` /
+  `wlr_output_transform_*` symbols; the math is small, stable, and
+  covered by `test_geom` against hand-computed cases for all eight
+  transforms.
+
 ### Dwindle tree
 
 - **tam-pane files:** `src/layout/dwindle.c`, `include/tam-pane/layout/dwindle.h`

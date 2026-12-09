@@ -111,7 +111,8 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_scene_list build/tests/test_scene_env \
 	build/tests/test_scene_node build/tests/test_scene_surface \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
-	build/tests/test_nested_backend build/tests/test_output_layout
+	build/tests/test_nested_backend build/tests/test_output_layout \
+	build/tests/test_geom
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/xdg-shell-client-protocol.h \
@@ -578,6 +579,10 @@ build/tests/test_output_layout: tests/test_output_layout.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_geom: tests/test_geom.c tests/check.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< -lm
 
 build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
