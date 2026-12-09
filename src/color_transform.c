@@ -65,7 +65,7 @@ const uint16_t *tp_color_transform_lut_ro(
 }
 
 static double clamp01(double x) {
-	if (x <= 0.0)
+	if (!(x > 0.0))
 		return 0.0;
 	if (x >= 1.0)
 		return 1.0;
@@ -119,7 +119,7 @@ void tp_color_transform_eval(const struct tp_color_transform *tr,
 }
 
 static uint16_t float_to_u16(float v) {
-	if (v <= 0.0f)
+	if (!(v > 0.0f))
 		return 0;
 	if (v >= 1.0f)
 		return 65535u;

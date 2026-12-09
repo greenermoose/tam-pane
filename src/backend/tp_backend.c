@@ -61,6 +61,26 @@ static void fwd_new_input(struct wl_listener *l, void *data) {
 		e->on_new_input(e->on_new_input_data, data);
 }
 
+static void fwd_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_backend *e = wl_container_of(l, e, destroy_fwd);
+	if (e->new_output_fwd.notify) {
+		wl_list_remove(&e->new_output_fwd.link);
+		e->new_output_fwd.notify = NULL;
+	}
+	if (e->new_input_fwd.notify) {
+		wl_list_remove(&e->new_input_fwd.link);
+		e->new_input_fwd.notify = NULL;
+	}
+	if (e->destroy_fwd.notify) {
+		wl_list_remove(&e->destroy_fwd.link);
+		e->destroy_fwd.notify = NULL;
+	}
+	e->wlr = NULL;
+	e->drm_fd = -1;
+	e->started = false;
+}
+
 void tp_backend_registry_init(struct tp_backend_registry *r) {
 	if (r)
 		memset(r, 0, sizeof(*r));
@@ -84,6 +104,8 @@ bool tp_backend_registry_add(struct tp_backend_registry *r,
 	wl_signal_add(&wlr->events.new_output, &e->new_output_fwd);
 	e->new_input_fwd.notify = fwd_new_input;
 	wl_signal_add(&wlr->events.new_input, &e->new_input_fwd);
+	e->destroy_fwd.notify = fwd_destroy;
+	wl_signal_add(&wlr->events.destroy, &e->destroy_fwd);
 	r->len++;
 	return true;
 }
@@ -119,7 +141,7 @@ bool tp_backend_registry_start(struct tp_backend_registry *r) {
 		return false;
 	for (size_t i = 0; i < r->len; i++) {
 		struct tp_backend *e = &r->entries[i];
-		if (e->started)
+		if (!e->wlr || e->started)
 			continue;
 		if (!wlr_backend_start(e->wlr)) {
 			tam_log_error("tp backend: %s backend failed to start",
@@ -143,8 +165,11 @@ void tp_backend_registry_destroy(struct tp_backend_registry *r) {
 			wl_list_remove(&e->new_output_fwd.link);
 		if (e->new_input_fwd.notify)
 			wl_list_remove(&e->new_input_fwd.link);
+		if (e->destroy_fwd.notify)
+			wl_list_remove(&e->destroy_fwd.link);
 		e->new_output_fwd.notify = NULL;
 		e->new_input_fwd.notify = NULL;
+		e->destroy_fwd.notify = NULL;
 	}
 	for (size_t i = r->len; i > 0; i--) {
 		if (r->entries[i - 1].wlr)

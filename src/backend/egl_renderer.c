@@ -180,11 +180,14 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
 	wl_list_remove(&buffer->link);
 	wlr_addon_finish(&buffer->addon);
 	if (buffer->cached_texture) {
-		/* The wrapper's GL id dies with this buffer below; zero
-		 * it so an orphaned wrapper can never report or bind a
-		 * deleted (possibly reissued) name. */
+		/* For DMABUF borrowed wrappers, the GL texture dies with this
+		 * buffer below; zero it so an orphaned wrapper never binds a
+		 * deleted name. For owned SHM wrappers, the wrapper owns its
+		 * own GL texture and must keep it until its last ref drops. */
+		if (buffer->cached_texture->dmabuf_borrowed) {
+			buffer->cached_texture->tex = 0;
+		}
 		buffer->cached_texture->buffer = NULL;
-		buffer->cached_texture->tex = 0;
 		buffer->cached_texture = NULL;
 	}
 	struct tp_saved_ctx prev;
@@ -393,7 +396,7 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 	 * is restored at the end unless it was ours. */
 	struct tp_saved_ctx prev;
 	bool current = tp_egl_make_current(renderer->egl, &prev);
-	bool restore_prev = current && prev.display != EGL_NO_DISPLAY &&
+	bool restore_prev = prev.display != EGL_NO_DISPLAY &&
 		prev.context != renderer->egl->context;
 	struct tp_egl_texture *tex, *tex_tmp;
 	wl_list_for_each_safe(tex, tex_tmp, &renderer->textures, link) {
@@ -473,7 +476,7 @@ static const struct wlr_renderer_impl tp_renderer_impl_obj = {
 
 /* ---- Creation ---- */
 
-static void load_gl_proc_tolerant(void **slot, const char *name) {
+static void load_gl_proc_tolerant(void *slot, const char *name) {
 	/* Byte-copy like load_proc in egl_platform.c: ISO C forbids
 	 * casting between function and object pointers. */
 	__eglMustCastToProperFunctionPointerType fn = eglGetProcAddress(name);
@@ -541,16 +544,20 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		"GL_OES_texture_half_float_linear");
 	renderer->exts.ext_texture_norm16 =
 		check_gl_ext(exts_str, "GL_EXT_texture_norm16");
-	if (check_gl_ext(exts_str, "GL_OES_EGL_image_external")) {
-		load_gl_proc_tolerant(
-			(void **)&renderer->glEGLImageTargetTexture2DOES,
+	bool has_oes_egl_image_ext =
+		check_gl_ext(exts_str, "GL_OES_EGL_image_external");
+	bool has_oes_egl_image = check_gl_ext(exts_str, "GL_OES_EGL_image");
+	if (has_oes_egl_image_ext || has_oes_egl_image) {
+		load_gl_proc_tolerant(&renderer->glEGLImageTargetTexture2DOES,
 			"glEGLImageTargetTexture2DOES");
-		renderer->exts.oes_egl_image_external =
-			renderer->glEGLImageTargetTexture2DOES != NULL;
+		if (has_oes_egl_image_ext) {
+			renderer->exts.oes_egl_image_external =
+				renderer->glEGLImageTargetTexture2DOES != NULL;
+		}
 	}
-	if (check_gl_ext(exts_str, "GL_OES_EGL_image")) {
+	if (has_oes_egl_image) {
 		load_gl_proc_tolerant(
-			(void **)&renderer->glEGLImageTargetRenderbufferStorageOES,
+			&renderer->glEGLImageTargetRenderbufferStorageOES,
 			"glEGLImageTargetRenderbufferStorageOES");
 		renderer->exts.oes_egl_image =
 			renderer->glEGLImageTargetRenderbufferStorageOES != NULL;
@@ -559,8 +566,7 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		GLint strategy = 0;
 		glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY_KHR, &strategy);
 		if (strategy == GL_LOSE_CONTEXT_ON_RESET_KHR) {
-			load_gl_proc_tolerant(
-				(void **)&renderer->glGetGraphicsResetStatusKHR,
+			load_gl_proc_tolerant(&renderer->glGetGraphicsResetStatusKHR,
 				"glGetGraphicsResetStatusKHR");
 		}
 	}
@@ -595,8 +601,9 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		}
 	}
 	tp_fill_shm_formats(renderer, &renderer->shm_texture_formats);
+	const char *gl_rend = (const char *)glGetString(GL_RENDERER);
 	tam_log_info("tam egl: GLES2 renderer (%s)",
-		(const char *)glGetString(GL_RENDERER));
+		gl_rend ? gl_rend : "unknown");
 	tp_egl_restore_context(&prev);
 	return &renderer->wlr_renderer;
 

@@ -141,13 +141,30 @@ static void on_flip_cb(const struct tam_kms_flip_event *ev, void *ctx) {
 
 static int on_drm_readable(int fd, uint32_t mask, void *data) {
 	(void)fd;
-	(void)mask;
 	struct tp_kms_backend *b = data;
 	if (!b || !b->ops.dispatch_events)
 		return 0;
-	struct tam_kms_error err;
+	if (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP)) {
+		tam_log_warn("tam_kms: DRM fd error/hangup; disarming event source");
+		if (b->drm_event) {
+			wl_event_source_remove(b->drm_event);
+			b->drm_event = NULL;
+		}
+		return 0;
+	}
+	struct tam_kms_error err = {0};
 	size_t dispatched = 0;
-	b->ops.dispatch_events(b->ops_ctx, b->drm_fd, on_flip_cb, b, &dispatched, &err);
+	enum tam_kms_result rc = b->ops.dispatch_events(b->ops_ctx, b->drm_fd,
+		on_flip_cb, b, &dispatched, &err);
+	if (rc != TAM_KMS_OK && (err.system_errno == ENODEV ||
+			err.system_errno == EBADF)) {
+		tam_log_warn("tam_kms: DRM device lost (%s); disarming event source",
+			err.message);
+		if (b->drm_event) {
+			wl_event_source_remove(b->drm_event);
+			b->drm_event = NULL;
+		}
+	}
 	return 0;
 }
 

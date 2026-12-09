@@ -331,7 +331,9 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	CHECK(f.texture_destroy_calls == 1);
 	CHECK(f.damage_calls == dmg_before + 2);
 	CHECK(tp_cursor_output_box(cur, &out, &cbox));
-	CHECK(cbox.w == 24 && cbox.h == 24);
+	/* Logical 24x24 buffer at buffer_scale 1.0 on a 1.25x output scales
+	 * to 30x30 physical pixels (mixed-DPI parity with wlroots). */
+	CHECK(cbox.w == 30 && cbox.h == 30);
 	wlr_buffer_drop(buf2);
 
 	/* Clearing the buffer hides once; clearing again is a no-op. */
@@ -343,6 +345,10 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	dmg_before = f.damage_calls;
 	tp_cursor_set_buffer(cur, NULL, 0, 0, 1.0f);
 	CHECK(f.damage_calls == dmg_before);
+
+	/* Detaching output layout cleans up output slots and listeners. */
+	tp_cursor_attach_output_layout(cur, NULL);
+	CHECK(!tp_cursor_output_box(cur, &out, &cbox));
 
 	tp_cursor_destroy(cur);
 	wlr_buffer_drop(buf);

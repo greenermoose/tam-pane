@@ -68,3 +68,6 @@ IN THIS REPOSITORY
                               at 0.7.46 (aaafd60)
     R3-code-review-0.7.46.md  independent review against wlroots of all
                               first-party code at 0.7.46 (94f2be7)
+    R4-code-review-0.7.56.md  independent review against wlroots of P6
+                              through 0.7.56 (a2dbe0a) for correctness
+                              and 4 GB / 2008-2018 laptop performance

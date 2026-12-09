@@ -243,6 +243,8 @@ static void pointer_event(struct tp_nested_seat *seat,
 		if (!pointer)
 			return;
 		struct wlr_output *wlr_output = &pointer->output->wlr;
+		if (wlr_output->width <= 0 || wlr_output->height <= 0)
+			return;
 		struct wlr_pointer_motion_absolute_event event = {
 			.pointer = &pointer->wlr,
 			.time_msec = closure->args[0].u,

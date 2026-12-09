@@ -12,6 +12,7 @@
 #include "tam-pane/allocator.h"
 
 #include <drm_fourcc.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -164,17 +165,23 @@ static struct wlr_buffer *allocator_create_buffer(
 	struct tp_shm_buffer *buf = calloc(1, sizeof(*buf));
 	if (!buf)
 		return NULL;
-	buf->fd = memfd_create("tam-pane-shm", MFD_CLOEXEC);
+	buf->fd = memfd_create("tam-pane-shm", MFD_CLOEXEC | MFD_ALLOW_SEALING);
 	if (buf->fd < 0) {
 		tam_log_error("tam shm allocator: memfd_create failed");
 		free(buf);
 		return NULL;
 	}
-	if (ftruncate(buf->fd, (off_t)size) != 0) {
+	int rc;
+	do {
+		rc = ftruncate(buf->fd, (off_t)size);
+	} while (rc < 0 && errno == EINTR);
+	if (rc != 0) {
 		close(buf->fd);
 		free(buf);
 		return NULL;
 	}
+	/* Best-effort shrink seal so a peer cannot cause SIGBUS. */
+	(void)fcntl(buf->fd, F_ADD_SEALS, F_SEAL_SHRINK);
 	buf->data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
 		buf->fd, 0);
 	if (buf->data == MAP_FAILED) {

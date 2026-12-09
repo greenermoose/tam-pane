@@ -130,10 +130,13 @@ struct tp_nested_backend {
 	struct wl_listener event_loop_destroy;
 	uint32_t registry_id;
 	uint32_t compositor_id;
+	uint32_t compositor_version;
 	uint32_t xdg_wm_base_id;
 	uint32_t shm_id;
 	uint32_t viewporter_id;
+	uint32_t viewporter_global_name;
 	uint32_t fscale_mgr_id;
+	uint32_t fscale_mgr_global_name;
 	struct wl_list outputs;
 	struct wl_list seats;
 	struct wl_list buffers;
@@ -144,6 +147,7 @@ struct tp_nested_backend {
 	size_t requested_outputs;
 	bool started;
 	bool destroying;
+	int dispatch_depth;
 	bool pumping;
 	bool sync_done;
 	uint32_t sync_id;
@@ -178,6 +182,7 @@ bool tp_nested_wire_roundtrip(struct tp_nested_backend *backend,
 bool tp_nested_wire_pump_until_configured(struct tp_nested_backend *backend,
 	struct tp_nested_output *output, int timeout_ms);
 void tp_nested_wire_replay_deferred(struct tp_nested_backend *backend);
+void tp_nested_wire_clear_deferred(struct tp_nested_backend *backend);
 void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend);
 bool tp_nested_wire_flush_all(struct tp_nested_backend *backend);
 struct wl_event_source *tp_nested_wire_add_fd_source(

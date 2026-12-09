@@ -291,7 +291,7 @@ static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
 		return EGL_NO_DEVICE_EXT;
 	}
 	EGLint nb_devices = 0;
-	if (!egl->eglQueryDevicesEXT(0, NULL, &nb_devices) || nb_devices == 0) {
+	if (!egl->eglQueryDevicesEXT(0, NULL, &nb_devices) || nb_devices <= 0) {
 		return EGL_NO_DEVICE_EXT;
 	}
 	EGLDeviceEXT *devices = calloc((size_t)nb_devices, sizeof(*devices));
@@ -431,16 +431,41 @@ static bool egl_init_display(struct tp_egl *egl, EGLDisplay display,
 	return true;
 }
 
+static void egl_reset_display_state(struct tp_egl *egl) {
+	egl->device = EGL_NO_DEVICE_EXT;
+	egl->ext_image_dma_buf_import = false;
+	egl->ext_image_dma_buf_import_modifiers = false;
+	egl->ext_device_drm = false;
+	egl->ext_device_drm_render_node = false;
+	egl->has_modifiers = false;
+	egl->eglCreateImageKHR = NULL;
+	egl->eglDestroyImageKHR = NULL;
+	egl->eglQueryDmaBufFormatsEXT = NULL;
+	egl->eglQueryDmaBufModifiersEXT = NULL;
+	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
+	memset(&egl->dmabuf_texture_formats, 0,
+		sizeof(egl->dmabuf_texture_formats));
+	memset(&egl->dmabuf_render_formats, 0,
+		sizeof(egl->dmabuf_render_formats));
+}
+
 static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 		void *remote_display, bool allow_software) {
+	const EGLint ref_attribs[] = {
+		EGL_TRACK_REFERENCES_KHR, EGL_TRUE,
+		EGL_NONE,
+	};
 	EGLDisplay display = egl->eglGetPlatformDisplayEXT(platform,
-		remote_display, NULL);
+		remote_display, egl->ext_display_reference ? ref_attribs : NULL);
 	if (display == EGL_NO_DISPLAY) {
 		tam_log_error("tam egl: eglGetPlatformDisplayEXT failed");
 		return false;
 	}
 	if (!egl_init_display(egl, display, allow_software)) {
-		eglTerminate(display);
+		if (egl->ext_display_reference) {
+			eglTerminate(display);
+		}
 		egl->display = EGL_NO_DISPLAY;
 		return false;
 	}
@@ -462,7 +487,9 @@ static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 		EGL_NO_CONTEXT, attribs);
 	if (egl->context == EGL_NO_CONTEXT) {
 		tam_log_error("tam egl: eglCreateContext failed");
-		eglTerminate(display);
+		if (egl->ext_display_reference) {
+			eglTerminate(display);
+		}
 		egl->display = EGL_NO_DISPLAY;
 		return false;
 	}
@@ -485,6 +512,8 @@ static struct tp_egl *egl_create_common(void) {
 	}
 	egl->device = EGL_NO_DEVICE_EXT;
 	egl->gbm_fd = -1;
+	egl->ext_display_reference =
+		check_ext(client_exts, "EGL_KHR_display_reference");
 	load_proc(&egl->eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT");
 	if (!egl->eglGetPlatformDisplayEXT) {
 		tam_log_error("tam egl: eglGetPlatformDisplayEXT missing");
@@ -529,17 +558,10 @@ struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
 		}
 	}
 	if (drm_fd >= 0 && check_ext(client_exts, "EGL_KHR_platform_gbm")) {
-		/* A failed device-platform attempt may have populated the
-		 * format sets and device fields; reset before the retry so
-		 * no stale cross-display state carries into GBM. */
-		egl->device = EGL_NO_DEVICE_EXT;
-		egl->has_modifiers = false;
-		wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
-		wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
-		memset(&egl->dmabuf_texture_formats, 0,
-			sizeof(egl->dmabuf_texture_formats));
-		memset(&egl->dmabuf_render_formats, 0,
-			sizeof(egl->dmabuf_render_formats));
+		/* A failed device-platform attempt may have populated display
+		 * extensions, procs, device fields, and format sets; reset all
+		 * display-scoped state before retrying on GBM. */
+		egl_reset_display_state(egl);
 		char *primary = fd_path(drm_fd);
 		char *render_path = primary ? render_node_path(primary) : NULL;
 		int gbm_fd = -1;
@@ -567,7 +589,9 @@ struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
 			egl->gbm_fd = -1;
 		}
 	}
-	if (drm_fd < 0) {
+	if (drm_fd < 0 &&
+			check_ext(client_exts, "EGL_MESA_platform_surfaceless")) {
+		egl_reset_display_state(egl);
 		if (egl_init_platform(egl, EGL_PLATFORM_SURFACELESS_MESA,
 				EGL_DEFAULT_DISPLAY, allow_software)) {
 			tam_log_debug("tam egl: EGL_PLATFORM_SURFACELESS_MESA");
@@ -593,11 +617,9 @@ void tp_egl_destroy(struct tp_egl *egl) {
 	if (egl->context != EGL_NO_CONTEXT) {
 		eglDestroyContext(egl->display, egl->context);
 	}
-	/* No eglTerminate: platform displays are process-shared
-	 * singletons in Mesa and wlroots only terminates with
-	 * EGL_KHR_display_reference tracking (which we do not request).
-	 * The context above is destroyed; the display stays valid for
-	 * the next renderer after a GPU reset. */
+	if (egl->ext_display_reference && egl->display != EGL_NO_DISPLAY) {
+		eglTerminate(egl->display);
+	}
 	eglReleaseThread();
 	if (egl->gbm_device) {
 		gbm_device_destroy(egl->gbm_device);
@@ -676,6 +698,12 @@ EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
 			EGL_DMA_BUF_PLANE3_MODIFIER_LO_EXT,
 			EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
 	};
+	if (attributes->n_planes < 1 ||
+			attributes->n_planes > WLR_DMABUF_MAX_PLANES) {
+		tam_log_error("tam egl: invalid dmabuf n_planes=%d",
+			attributes->n_planes);
+		return EGL_NO_IMAGE_KHR;
+	}
 	for (int i = 0; i < attributes->n_planes; i++) {
 		attribs[atti++] = plane_attrs[i].fd;
 		attribs[atti++] = attributes->fd[i];
@@ -729,6 +757,9 @@ int tp_egl_dup_drm_fd(struct tp_egl *egl) {
 				EGL_DRM_DEVICE_FILE_EXT);
 			if (name) {
 				render_name = render_node_path(name);
+				if (!render_name) {
+					render_name = strdup(name);
+				}
 			}
 		}
 		if (render_name) {
@@ -770,6 +801,9 @@ static int get_dmabuf_formats(struct tp_egl *egl, EGLint **out_formats) {
 		tam_log_error("tam egl: failed to query dmabuf format count");
 		return -1;
 	}
+	if (num <= 0) {
+		return 0;
+	}
 	*out_formats = calloc((size_t)num, sizeof(**out_formats));
 	if (!*out_formats) {
 		return -1;
@@ -800,7 +834,7 @@ static int get_dmabuf_modifiers(struct tp_egl *egl, EGLint format,
 		tam_log_error("tam egl: failed to query dmabuf modifier count");
 		return -1;
 	}
-	if (num == 0) {
+	if (num <= 0) {
 		return 0;
 	}
 	*out_modifiers = calloc((size_t)num, sizeof(**out_modifiers));

@@ -55,6 +55,7 @@ struct tp_egl {
 	bool ext_image_dma_buf_import_modifiers;
 	bool ext_device_drm;
 	bool ext_device_drm_render_node;
+	bool ext_display_reference;
 	bool has_modifiers;
 
 	PFNEGLGETPLATFORMDISPLAYEXTPROC eglGetPlatformDisplayEXT;

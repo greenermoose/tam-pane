@@ -142,6 +142,21 @@ static void test_lifecycle(void) {
 	tp_color_transform_unref(tr);
 	tp_color_transform_unref(NULL);
 	CHECK(tp_color_transform_ref(NULL) == NULL);
+
+	/* NaN input must clamp cleanly to 0 without UB. */
+	struct tp_color_transform *tr2 = tp_color_transform_alloc(4);
+	CHECK(tr2 != NULL);
+	for (int c = 0; c < 3; c++) {
+		uint16_t *l = tp_color_transform_lut(tr2, c);
+		l[0] = 0; l[1] = 21845; l[2] = 43690; l[3] = 65535;
+	}
+	float nan_in[3] = {0.0f / 0.0f, -1.0f, 2.0f};
+	float nan_out[3] = {0.5f, 0.5f, 0.5f};
+	tp_color_transform_eval(tr2, nan_out, nan_in);
+	CHECK(nan_out[0] == 0.0f && nan_out[1] == 0.0f && nan_out[2] == 1.0f);
+	tp_color_transform_eval(NULL, nan_out, nan_in);
+	CHECK(nan_out[0] == 0.0f && nan_out[1] == 0.0f && nan_out[2] == 1.0f);
+	tp_color_transform_unref(tr2);
 }
 
 int main(void) {

@@ -97,9 +97,13 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 			output->transform, &width, &height);
 	enum wl_output_transform inv =
 		tp_transform_invert(output->transform);
+	struct tp_rect out_bounds = {
+		.x = 0, .y = 0, .w = output->width, .h = output->height
+	};
 	int nrects = 0;
 	pixman_box32_t *rects =
 		pixman_region32_rectangles((pixman_region32_t *)ev->damage, &nrects);
+	bool any = false;
 	for (int i = 0; i < nrects; i++) {
 		struct tp_rect box = {
 			.x = rects[i].x1,
@@ -108,9 +112,13 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 			.h = rects[i].y2 - rects[i].y1,
 		};
 		tp_rect_transform(&box, &box, inv, width, height);
+		if (!tp_rect_intersection(&box, &box, &out_bounds))
+			continue;
 		tp_damage_ring_add_box(&st->damage, &box);
+		any = true;
 	}
-	wlr_output_schedule_frame(output);
+	if (any)
+		wlr_output_schedule_frame(output);
 }
 
 static void on_output_needs_frame(struct wl_listener *listener, void *data) {
@@ -533,7 +541,17 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 		tp_scene_layout_to_buffer_box(&box, m->area.x, m->area.y, scale,
 			m->output->transform, trans_w,
 			trans_h);
-		if (box.w <= 0 || box.h <= 0)
+		if (floorf(scale) != scale) {
+			box.x -= 1;
+			box.y -= 1;
+			box.w += 2;
+			box.h += 2;
+		}
+		struct tp_rect out_bounds = {
+			.x = 0, .y = 0,
+			.w = m->output->width, .h = m->output->height,
+		};
+		if (!tp_rect_intersection(&box, &box, &out_bounds))
 			continue;
 		struct tp_scene_output_state *st = state_for(m);
 		if (st)

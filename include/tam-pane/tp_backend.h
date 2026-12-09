@@ -49,6 +49,7 @@ struct tp_backend {
 	bool started;
 	struct wl_listener new_output_fwd;
 	struct wl_listener new_input_fwd;
+	struct wl_listener destroy_fwd;
 	void (*on_new_output)(void *data, struct wlr_output *output);
 	void *on_new_output_data;
 	void (*on_new_input)(void *data, struct wlr_input_device *device);

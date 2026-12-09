@@ -195,9 +195,12 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm)
 		return NULL;
 	struct wlr_shm_attributes shm = view.shm;
+	if (shm.fd < 0 || shm.width <= 0 || shm.height <= 0 ||
+			shm.stride <= 0 || shm.offset < 0)
+		return NULL;
 	uint64_t pixels = (uint64_t)shm.stride * (uint64_t)shm.height;
 	uint64_t total = (uint64_t)shm.offset + pixels;
-	if (shm.fd < 0 || pixels == 0u || total > (uint64_t)INT32_MAX)
+	if (pixels == 0u || total > (uint64_t)INT32_MAX)
 		return NULL;
 
 	buffer = calloc(1, sizeof(*buffer));
@@ -321,8 +324,9 @@ static void surface_damage_buffer(struct tp_nested_backend *backend,
 	args[1].i = y;
 	args[2].i = w;
 	args[3].i = h;
-	tp_nested_wire_send(backend, surface_id, 9u /* damage_buffer */,
-		args, 4u);
+	uint16_t opcode = backend->compositor_version >= 4u ?
+		9u /* damage_buffer */ : 2u /* damage */;
+	tp_nested_wire_send(backend, surface_id, opcode, args, 4u);
 }
 
 static void damage_surface(struct tp_nested_backend *backend,
@@ -472,8 +476,10 @@ static bool output_commit(struct wlr_output *wlr_output,
 		union tam_wire_arg fargs[1];
 		fargs[0].n = output->frame_callback_id;
 		if (tp_nested_wire_send(backend, output->surface_id,
-				3u /* frame */, fargs, 1u) < 0)
+				3u /* frame */, fargs, 1u) < 0) {
+			wire_drop_object(backend, &output->frame_callback_id);
 			return false;
+		}
 
 		if (output->has_configure_serial) {
 			union tam_wire_arg aargs[1];
@@ -510,8 +516,10 @@ static bool output_set_cursor(struct wlr_output *wlr_output,
 		union tam_wire_arg args[1];
 		args[0].n = output->cursor_surface_id;
 		if (tp_nested_wire_send(backend, backend->compositor_id, 0u,
-				args, 1u) < 0)
+				args, 1u) < 0) {
+			wire_drop_object(backend, &output->cursor_surface_id);
 			return false;
+		}
 	}
 
 	if (wlr_buffer) {
@@ -564,7 +572,7 @@ static void output_destroy(struct wlr_output *wlr_output) {
 	/* Host-scale callbacks must not fire into a freed monitor. */
 	output->host_scale_cb = NULL;
 	output->host_scale_data = NULL;
-	wire_drop_object(backend, &output->fscale_id);
+	wire_destroy_object(backend, &output->fscale_id);
 	wire_destroy_object(backend, &output->viewport_id);
 	wire_destroy_object(backend, &output->cursor_surface_id);
 	wire_drop_object(backend, &output->frame_callback_id);
@@ -749,7 +757,7 @@ static struct tp_nested_output *add_output(
 		args[0].n = output->surface_id;
 		if (tp_nested_wire_send(backend, backend->compositor_id, 0u,
 				args, 1u) < 0)
-			output->surface_id = 0u;
+			wire_drop_object(backend, &output->surface_id);
 	}
 	if (output->surface_id == 0u)
 		goto error_no_wlr;
@@ -764,7 +772,7 @@ static struct tp_nested_output *add_output(
 		args[1].o = output->surface_id;
 		if (tp_nested_wire_send(backend, backend->xdg_wm_base_id, 2u,
 				args, 2u) < 0)
-			output->xdg_surface_id = 0u;
+			wire_drop_object(backend, &output->xdg_surface_id);
 	}
 	if (output->xdg_surface_id == 0u)
 		goto error_no_wlr;
@@ -778,7 +786,7 @@ static struct tp_nested_output *add_output(
 		args[0].n = output->xdg_toplevel_id;
 		if (tp_nested_wire_send(backend, output->xdg_surface_id, 1u,
 				args, 1u) < 0)
-			output->xdg_toplevel_id = 0u;
+			wire_drop_object(backend, &output->xdg_toplevel_id);
 	}
 	if (output->xdg_toplevel_id == 0u)
 		goto error_no_wlr;
@@ -823,7 +831,7 @@ static struct tp_nested_output *add_output(
 error_no_wlr:
 	/* No wlr_output yet: destroy wire objects directly. */
 	output->host_scale_cb = NULL;
-	wire_drop_object(backend, &output->fscale_id);
+	wire_destroy_object(backend, &output->fscale_id);
 	wire_destroy_object(backend, &output->viewport_id);
 	wire_destroy_object(backend, &output->cursor_surface_id);
 	wire_drop_object(backend, &output->frame_callback_id);
@@ -904,13 +912,15 @@ static void backend_destroy(struct wlr_backend *wlr) {
 
 	wlr_backend_finish(wlr);
 	wlr_drm_format_set_finish(&backend->shm_format_set);
+	tp_nested_wire_clear_deferred(backend);
 
 	if (backend->wire) {
 		tp_nested_wire_flush(backend);
 		tam_wire_destroy(backend->wire);
 		backend->wire = NULL;
 	}
-	free(backend);
+	if (backend->dispatch_depth == 0)
+		free(backend);
 }
 
 const struct wlr_backend_impl tp_nested_backend_impl = {

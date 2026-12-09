@@ -205,10 +205,13 @@ static void bounds_at(const struct tp_scene_node *node, int lx, int ly,
 	}
 	int w = node->w;
 	int h = node->h;
-	if (node->kind == TP_SNODE_BUFFER && node->dst_w > 0 &&
-		node->dst_h > 0) {
-		w = node->dst_w;
-		h = node->dst_h;
+	if (node->kind == TP_SNODE_BUFFER) {
+		if (node->dst_w > 0 && node->dst_h > 0) {
+			w = node->dst_w;
+			h = node->dst_h;
+		} else {
+			tp_transform_coords(node->transform, &w, &h);
+		}
 	}
 	union_box(acc, any, lx, ly, w, h);
 }
@@ -391,6 +394,9 @@ struct tp_scene_node *tp_scene_buffer_anchor(struct tp_server *server,
 		tp_scene_node_destroy(n);
 		return NULL;
 	}
+	struct tp_scene_box box;
+	if (tp_scene_node_bounds(n, &box))
+		damage_box(n, &box);
 	return n;
 }
 
@@ -648,12 +654,21 @@ bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server
 	int layer, enum tp_scene_anchor anchor) {
 	if (!node || !server || node->parent)
 		return false;
+	struct tp_scene_box old;
+	bool had = tp_scene_node_bounds(node, &old);
+	if (had)
+		damage_box(node, &old);
 	if (node->slotted) {
 		wl_list_remove(&node->slot_link);
 		wl_list_init(&node->slot_link);
 		node->slotted = false;
 	}
-	return anchor_node(node, server, layer, anchor);
+	if (!anchor_node(node, server, layer, anchor))
+		return false;
+	struct tp_scene_box now;
+	if (tp_scene_node_bounds(node, &now))
+		damage_box(node, &now);
+	return true;
 }
 
 void tp_scene_buffer_set_buffer(struct tp_scene_node *node,

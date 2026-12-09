@@ -77,19 +77,22 @@ static bool format_intersect(struct wlr_drm_format *dst,
 		const struct wlr_drm_format *a, const struct wlr_drm_format *b) {
 	struct wlr_drm_format tmp = {0};
 	tmp.format = a->format;
+	size_t cap = a->len < b->len ? a->len : b->len;
+	if (cap > 0) {
+		tmp.modifiers = malloc(cap * sizeof(uint64_t));
+		if (!tmp.modifiers)
+			return false;
+		tmp.capacity = cap;
+	}
 	for (size_t i = 0; i < a->len; i++) {
 		if (!format_has(b, a->modifiers[i]))
 			continue;
-		uint64_t *grown = realloc(tmp.modifiers,
-			(tmp.len + 1) * sizeof(uint64_t));
-		if (!grown) {
-			wlr_drm_format_finish(&tmp);
-			return false;
-		}
-		tmp.modifiers = grown;
 		tmp.modifiers[tmp.len++] = a->modifiers[i];
 	}
-	tmp.capacity = tmp.len;
+	if (tmp.len == 0) {
+		wlr_drm_format_finish(&tmp);
+		return false;
+	}
 	wlr_drm_format_finish(dst);
 	*dst = tmp;
 	return true;
@@ -338,5 +341,18 @@ bool tp_swapchain_configure_output(struct tp_swapchain *sc,
 	}
 	tp_swapchain_finish(sc);
 	*sc = cand;
+	/* Re-link any acquired slot's release listener to its new address
+	 * inside *sc so no wl_signal points at the stack-local cand. */
+	for (size_t i = 0; i < TP_SWAPCHAIN_CAP; i++) {
+		if (cand.slots[i].acquired) {
+			wl_list_remove(&cand.slots[i].release.link);
+			if (sc->slots[i].buffer) {
+				wl_signal_add(&sc->slots[i].buffer->events.release,
+					&sc->slots[i].release);
+			} else {
+				sc->slots[i].acquired = false;
+			}
+		}
+	}
 	return true;
 }

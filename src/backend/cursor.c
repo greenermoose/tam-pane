@@ -15,6 +15,7 @@
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
@@ -47,6 +48,7 @@ struct tp_cursor_output {
 	struct tp_cursor *cursor;
 	struct wlr_output *output;
 	struct wl_listener destroy;
+	struct wl_listener commit;
 	bool active;
 	bool image_applied;
 	bool surface_entered; /* st->surface has had wl_surface.enter here */
@@ -210,10 +212,30 @@ static void signal_init_all(struct tp_cursor *cur) {
 }
 
 /* B28: a client cursor surface enters the outputs showing it and leaves
- * the rest, as in wlroots' wlr_cursor. */
+ * the rest, as in wlroots' wlr_cursor, and receives preferred/fractional scale. */
+static void update_surface_preferred_scale(struct tp_cursor_state *st) {
+	if (!st->surface)
+		return;
+	float max_scale = 1.0f;
+	bool any = false;
+	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
+		struct tp_cursor_output *o = &st->outputs[i];
+		if (!o->active || !o->surface_entered || !o->output)
+			continue;
+		if (!any || o->output->scale > max_scale)
+			max_scale = o->output->scale;
+		any = true;
+	}
+	if (any && max_scale > 0.0f) {
+		wlr_fractional_scale_v1_notify_scale(st->surface, max_scale);
+		wlr_surface_set_preferred_buffer_scale(st->surface,
+			(int32_t)ceilf(max_scale));
+	}
+}
+
 static void sync_surface_output(struct tp_cursor_state *st,
 	struct tp_cursor_output *o) {
-	bool shown = st->surface && o->image_applied;
+	bool shown = st->surface && o->image_applied && o->visible;
 	if (shown == o->surface_entered)
 		return;
 	o->surface_entered = shown;
@@ -223,6 +245,7 @@ static void sync_surface_output(struct tp_cursor_state *st,
 		wlr_surface_send_enter(st->surface, o->output);
 	else
 		wlr_surface_send_leave(st->surface, o->output);
+	update_surface_preferred_scale(st);
 }
 
 static void leave_surface_outputs(struct tp_cursor_state *st) {
@@ -259,17 +282,6 @@ static void output_box_of(const struct tp_cursor_output *o,
 	box->y = (int)o->y - o->applied_hy;
 	box->w = o->width;
 	box->h = o->height;
-}
-
-static void output_update_visible(struct tp_cursor_output *o) {
-	int tw = 0, th = 0;
-	tp_transformed_size(o->output->width, o->output->height,
-		o->output->transform, &tw, &th);
-	struct tp_rect out_box = {.w = tw, .h = th};
-	struct tp_rect box;
-	output_box_of(o, &box);
-	struct tp_rect hit;
-	o->visible = tp_rect_intersection(&hit, &out_box, &box);
 }
 
 /* Damage the whole applied cursor box and schedule a frame, as
@@ -335,32 +347,52 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 		return;
 	}
 	float bscale = st->buffer_scale > 0.0f ? st->buffer_scale : 1.0f;
-	/* Hotspot in buffer pixels; st->hotspot_x/y are logical, so
-	 * multiply by the buffer's scale (previous set_buffer contract). */
-	int32_t hx = (int32_t)lround((double)st->hotspot_x * (double)bscale);
-	int32_t hy = (int32_t)lround((double)st->hotspot_y * (double)bscale);
-	int lx = (int)floor(cur->x), ly = (int)floor(cur->y);
+	double logical_w = (double)buf->width / (double)bscale;
+	double logical_h = (double)buf->height / (double)bscale;
+	if (st->surface && st->surface->current.width > 0 &&
+			st->surface->current.height > 0) {
+		logical_w = (double)st->surface->current.width;
+		logical_h = (double)st->surface->current.height;
+	}
 	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
 		struct tp_cursor_output *o = &st->outputs[i];
 		if (!o->active || !o->output)
 			continue;
-		if (!st->ops->layout_contains_point(st->ops_ctx, st->layout,
-				o->output, lx, ly)) {
-			if (o->image_applied) {
-				damage_whole(st, o);
-				clear_output_cursor_image(st, o);
-				sync_surface_output(st, o);
-			}
-			continue;
-		}
 		double ox = cur->x, oy = cur->y;
 		st->ops->layout_output_coords(st->ops_ctx, st->layout,
 			o->output, &ox, &oy);
 		float oscale = o->output->scale > 0.0f ? o->output->scale : 1.0f;
 		double nx = ox * (double)oscale, ny = oy * (double)oscale;
+		int32_t pw = (int32_t)lround(logical_w * (double)oscale);
+		int32_t ph = (int32_t)lround(logical_h * (double)oscale);
+		if (pw < 1 && buf->width > 0)
+			pw = 1;
+		if (ph < 1 && buf->height > 0)
+			ph = 1;
+		int32_t hx = (int32_t)lround((double)st->hotspot_x * (double)oscale);
+		int32_t hy = (int32_t)lround((double)st->hotspot_y * (double)oscale);
+
+		int tw = 0, th = 0;
+		tp_transformed_size(o->output->width, o->output->height,
+			o->output->transform, &tw, &th);
+		struct tp_rect out_box = {.w = tw, .h = th};
+		struct tp_rect new_box = {
+			.x = (int)nx - hx, .y = (int)ny - hy, .w = pw, .h = ph,
+		};
+		struct tp_rect hit;
+		bool now_visible = tp_rect_intersection(&hit, &out_box, &new_box);
+		if (!now_visible) {
+			if (o->image_applied) {
+				damage_whole(st, o);
+				clear_output_cursor_image(st, o);
+				o->visible = false;
+				sync_surface_output(st, o);
+			}
+			continue;
+		}
 		bool changed = force_image || !o->image_applied ||
-			o->applied_buf != buf || o->applied_hx != hx ||
-			o->applied_hy != hy;
+			o->applied_buf != buf || o->width != pw || o->height != ph ||
+			o->applied_hx != hx || o->applied_hy != hy;
 		if (changed) {
 			damage_whole(st, o);
 			release_texture(st, o);
@@ -369,22 +401,20 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 			o->texture_renderer = o->texture ? o->output->renderer : NULL;
 			o->x = nx;
 			o->y = ny;
-			o->width = buf->width;
-			o->height = buf->height;
+			o->width = pw;
+			o->height = ph;
 			o->applied_hx = hx;
 			o->applied_hy = hy;
 			o->applied_buf = buf;
 			o->image_applied = true;
-			output_update_visible(o);
+			o->visible = true;
 			damage_whole(st, o);
 		} else if (o->x != nx || o->y != ny) {
 			damage_whole(st, o);
 			o->x = nx;
 			o->y = ny;
-			bool was_visible = o->visible;
-			output_update_visible(o);
-			if (was_visible || o->visible)
-				damage_whole(st, o);
+			o->visible = true;
+			damage_whole(st, o);
 		}
 		sync_surface_output(st, o);
 	}
@@ -396,6 +426,10 @@ static void finish_output_slot(struct tp_cursor_output *o) {
 	if (o->destroy.notify) {
 		wl_list_remove(&o->destroy.link);
 		o->destroy.notify = NULL;
+	}
+	if (o->commit.notify) {
+		wl_list_remove(&o->commit.link);
+		o->commit.notify = NULL;
 	}
 	if (o->cursor && o->cursor->state) {
 		struct tp_cursor_state *st = o->cursor->state;
@@ -415,6 +449,17 @@ static void on_output_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_cursor_output *o = wl_container_of(l, o, destroy);
 	finish_output_slot(o);
+}
+
+static void on_output_commit(struct wl_listener *l, void *data) {
+	struct tp_cursor_output *o = wl_container_of(l, o, commit);
+	struct wlr_output_event_commit *ev = data;
+	if (!o->cursor || !ev || !ev->state)
+		return;
+	if (ev->state->committed &
+			(WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM)) {
+		present_on_outputs(o->cursor, true);
+	}
 }
 
 static struct tp_cursor_output *find_output_slot(struct tp_cursor_state *st,
@@ -442,6 +487,8 @@ static struct tp_cursor_output *alloc_output_slot(struct tp_cursor *cur,
 		o->visible = true; /* default position is at (0, 0) */
 		o->destroy.notify = on_output_destroy;
 		wl_signal_add(&output->events.destroy, &o->destroy);
+		o->commit.notify = on_output_commit;
+		wl_signal_add(&output->events.commit, &o->commit);
 		return o;
 	}
 	tam_log_error("tam cursor: output cursor table full");
@@ -674,8 +721,12 @@ void tp_cursor_attach_output_layout(struct tp_cursor *cur,
 		st->layout_destroy.notify = NULL;
 	}
 	st->layout = layout;
-	if (!layout)
+	if (!layout) {
+		leave_surface_outputs(st);
+		for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++)
+			finish_output_slot(&st->outputs[i]);
 		return;
+	}
 	st->layout_add.notify = on_layout_add;
 	wl_signal_add(&layout->events.add, &st->layout_add);
 	st->layout_change.notify = on_layout_change;
@@ -789,10 +840,10 @@ bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
 	st->ops->layout_get_box(st->ops_ctx, st->layout, ref, &box);
 	if (box.w <= 0 || box.h <= 0)
 		return false;
-	if (lx < box.x || ly < box.y || lx > box.x + box.w ||
-		ly > box.y + box.h)
+	if (lx < box.x || ly < box.y || lx >= box.x + box.w ||
+		ly >= box.y + box.h)
 		return false;
-	if (ref && !st->ops->layout_contains_point(st->ops_ctx, st->layout,
+	if (!st->ops->layout_contains_point(st->ops_ctx, st->layout,
 			ref, (int)floor(lx), (int)floor(ly)))
 		return false;
 	cur->x = lx;
@@ -845,6 +896,14 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
+	if (surface && surface == st->surface) {
+		st->hotspot_x = hotspot_x;
+		st->hotspot_y = hotspot_y;
+		if (surface->current.scale > 0)
+			st->buffer_scale = (float)surface->current.scale;
+		present_on_outputs(cur, false);
+		return;
+	}
 	leave_surface_outputs(st);
 	clear_surface_listeners(st);
 	drop_buffer(st);
@@ -925,8 +984,27 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 		pixman_region32_fini(&cursor_damage);
 		return false;
 	}
-	bool ok = st->ops->add_texture_to_pass(st->ops_ctx, pass, output,
-		o->texture, &box, &cursor_damage);
+	bool ok;
+	if (st->ops == &tp_cursor_prod_ops && st->surface) {
+		struct wlr_fbox src_box = {0};
+		wlr_surface_get_buffer_source_box(st->surface, &src_box);
+		enum wl_output_transform surf_tr =
+			tp_transform_invert(st->surface->current.transform);
+		enum wl_output_transform tr =
+			tp_transform_compose(surf_tr, output->transform);
+		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+			.texture = o->texture,
+			.src_box = src_box,
+			.dst_box = {.x = box.x, .y = box.y,
+				.width = box.w, .height = box.h},
+			.clip = &cursor_damage,
+			.transform = tr,
+		});
+		ok = true;
+	} else {
+		ok = st->ops->add_texture_to_pass(st->ops_ctx, pass, output,
+			o->texture, &box, &cursor_damage);
+	}
 	pixman_region32_fini(&cursor_damage);
 	return ok;
 }

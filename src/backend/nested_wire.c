@@ -150,6 +150,10 @@ static bool deferred_push(struct tp_nested_backend *backend,
 						closure->args[i].a.len;
 					entry->array_lens[i] =
 						closure->args[i].a.len;
+				} else {
+					/* Never leave a raw pointer into the wire receive buffer. */
+					entry->args[i].a.data = NULL;
+					entry->args[i].a.len = 0u;
 				}
 			}
 			break;
@@ -190,6 +194,26 @@ void tp_nested_wire_replay_deferred(struct tp_nested_backend *backend) {
 		tam_wire_closure_release(&closure);
 		deferred_free_payload(&saved);
 	}
+}
+
+void tp_nested_wire_clear_deferred(struct tp_nested_backend *backend) {
+	if (!backend)
+		return;
+	for (size_t i = 0; i < TP_NESTED_DEFERRED_MAX; i++) {
+		struct tp_nested_deferred *entry = &backend->deferred[i];
+		if (!entry->used)
+			continue;
+		for (uint16_t a = 0; a < entry->nargs && a < TAM_WIRE_MAX_ARGS; a++) {
+			if (entry->arg_types[a] == 'h' && entry->args[a].h >= 0) {
+				close(entry->args[a].h);
+				entry->args[a].h = -1;
+			}
+		}
+		deferred_free_payload(entry);
+		memset(entry, 0, sizeof(*entry));
+	}
+	backend->deferred_head = 0;
+	backend->deferred_tail = 0;
 }
 
 void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend) {
@@ -236,10 +260,13 @@ static void registry_global(struct tp_nested_backend *backend,
 	if (iface == NULL)
 		return;
 	if (strcmp(iface, tam_wire_compositor_interface.name) == 0) {
-		if (backend->compositor_id == 0u)
+		if (backend->compositor_id == 0u) {
+			uint32_t bound = bind_clamped(version, 4u);
 			backend->compositor_id = registry_bind(backend, name,
-				&tam_wire_compositor_interface,
-				bind_clamped(version, 4u), backend);
+				&tam_wire_compositor_interface, bound, backend);
+			if (backend->compositor_id != 0u)
+				backend->compositor_version = bound;
+		}
 	} else if (strcmp(iface, tam_wire_xdg_wm_base_interface.name) == 0) {
 		if (backend->xdg_wm_base_id == 0u)
 			backend->xdg_wm_base_id = registry_bind(backend, name,
@@ -255,6 +282,8 @@ static void registry_global(struct tp_nested_backend *backend,
 			backend->viewporter_id = registry_bind(backend, name,
 				&tam_wire_wp_viewporter_interface,
 				bind_clamped(version, 1u), backend);
+			if (backend->viewporter_id != 0u)
+				backend->viewporter_global_name = name;
 			struct tp_nested_output *output;
 			wl_list_for_each(output, &backend->outputs, link)
 				tp_nested_setup_host_scale_for_output(output);
@@ -265,6 +294,8 @@ static void registry_global(struct tp_nested_backend *backend,
 			backend->fscale_mgr_id = registry_bind(backend, name,
 				&tam_wire_wp_fractional_scale_manager_v1_interface,
 				bind_clamped(version, 1u), backend);
+			if (backend->fscale_mgr_id != 0u)
+				backend->fscale_mgr_global_name = name;
 			struct tp_nested_output *output;
 			wl_list_for_each(output, &backend->outputs, link)
 				tp_nested_setup_host_scale_for_output(output);
@@ -299,13 +330,17 @@ static void registry_global_remove(struct tp_nested_backend *backend,
 		}
 	}
 	if (backend->viewporter_id != 0u &&
-			tam_wire_object_get(backend->wire,
-				backend->viewporter_id) == NULL)
+			backend->viewporter_global_name == name) {
+		tp_nested_wire_remove_object(backend, backend->viewporter_id);
 		backend->viewporter_id = 0u;
+		backend->viewporter_global_name = 0u;
+	}
 	if (backend->fscale_mgr_id != 0u &&
-			tam_wire_object_get(backend->wire,
-				backend->fscale_mgr_id) == NULL)
+			backend->fscale_mgr_global_name == name) {
+		tp_nested_wire_remove_object(backend, backend->fscale_mgr_id);
 		backend->fscale_mgr_id = 0u;
+		backend->fscale_mgr_global_name = 0u;
+	}
 }
 
 void tp_nested_wire_dispatch(struct tp_nested_backend *backend,
@@ -487,12 +522,17 @@ bool tp_nested_wire_roundtrip(struct tp_nested_backend *backend,
 	backend->sync_done = false;
 	union tam_wire_arg args[1];
 	args[0].n = cb_id;
-	if (tp_nested_wire_send(backend, 1u, 0u /* sync */, args, 1u) < 0)
-		return false;
-	if (tp_nested_wire_flush(backend) < 0)
-		return false;
-	bool ok = pump_loop(backend, sync_is_done, &backend->sync_done,
-		timeout_ms);
+	bool ok = false;
+	if (tp_nested_wire_send(backend, 1u, 0u /* sync */, args, 1u) == 0 &&
+			tp_nested_wire_flush(backend) >= 0) {
+		ok = pump_loop(backend, sync_is_done, &backend->sync_done,
+			timeout_ms);
+	}
+	/* If the callback never fired (send/flush error or timeout), remove
+	 * cb_id from the wire map so a late wl_callback.done cannot misroute
+	 * backend* to tp_nested_output_frame_done(). */
+	if (!backend->sync_done && backend->wire)
+		tam_wire_object_remove(backend->wire, cb_id);
 	backend->sync_id = 0u;
 	return ok;
 }
@@ -511,6 +551,7 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 	struct tp_nested_backend *backend = data;
 	int count = 0;
 	struct tam_wire_error err;
+	backend->dispatch_depth++;
 	if (mask & WL_EVENT_READABLE) {
 		for (;;) {
 			long r = tam_wire_read(backend->wire, &err);
@@ -518,7 +559,8 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 				tam_log_error("nested: disconnected from "
 					"remote Wayland display");
 				wlr_backend_destroy(&backend->wlr);
-				return 0;
+				count = 0;
+				goto out;
 			}
 			if (r < 0) {
 				if (r == -2)
@@ -528,7 +570,8 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 				tam_log_error("nested: failed to dispatch "
 					"remote Wayland display");
 				wlr_backend_destroy(&backend->wlr);
-				return 0;
+				count = 0;
+				goto out;
 			}
 			struct tam_wire_closure closure;
 			int nrc;
@@ -538,7 +581,7 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 				tam_wire_closure_release(&closure);
 				count++;
 				if (backend->destroying)
-					return count;
+					goto out;
 			}
 			if (nrc < 0)
 				break;
@@ -553,7 +596,7 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 			tam_wire_closure_release(&closure);
 			count++;
 			if (backend->destroying)
-				return count;
+				goto out;
 		}
 		tp_nested_wire_flush(backend);
 	}
@@ -562,14 +605,22 @@ static int dispatch_remote(int fd, uint32_t mask, void *data) {
 			!(mask & WL_EVENT_WRITABLE)) {
 		tam_log_error("nested: disconnected from remote Wayland display");
 		wlr_backend_destroy(&backend->wlr);
-		return 0;
+		count = 0;
+		goto out;
 	}
 	tp_nested_wire_fire_pending_scales(backend);
+	if (backend->destroying)
+		goto out;
 	if (backend->wire_broken || tam_wire_failed(backend->wire)) {
 		tam_log_error("nested: failed to dispatch remote Wayland display");
 		wlr_backend_destroy(&backend->wlr);
-		return 0;
+		count = 0;
+		goto out;
 	}
+out:
+	backend->dispatch_depth--;
+	if (backend->destroying && backend->dispatch_depth == 0)
+		free(backend);
 	return count;
 }
 

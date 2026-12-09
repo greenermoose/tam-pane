@@ -118,29 +118,29 @@ static bool upload_damage(struct tp_egl_texture *texture,
 	}
 	bool ok = false;
 	if (format == texture->drm_format &&
+			(uint32_t)buffer->width == texture->wlr_texture.width &&
+			(uint32_t)buffer->height == texture->wlr_texture.height &&
 			tp_format_check_stride(fmt, stride, buffer->width) &&
-			stride % (size_t)fmt->bpp == 0) {
+			stride % (size_t)fmt->bpp == 0 &&
+			stride / (size_t)fmt->bpp <= (size_t)INT32_MAX) {
 		struct tp_saved_ctx prev;
 		if (tp_egl_make_current(texture->renderer->egl, &prev)) {
-			pixman_region32_t whole;
-			const pixman_region32_t *region = damage;
-			bool init_whole = false;
-			if (!region) {
-				pixman_region32_init_rect(&whole, 0, 0,
-					texture->wlr_texture.width,
-					texture->wlr_texture.height);
-				region = &whole;
-				init_whole = true;
+			pixman_region32_t clipped;
+			pixman_region32_init_rect(&clipped, 0, 0,
+				(int)texture->wlr_texture.width,
+				(int)texture->wlr_texture.height);
+			if (damage) {
+				pixman_region32_intersect(&clipped, &clipped, damage);
 			}
 			glGetError();
 			glBindTexture(GL_TEXTURE_2D, texture->tex);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+			glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT,
+				(GLint)(stride / (size_t)fmt->bpp));
 			int rects_len = 0;
 			const pixman_box32_t *rects =
-				pixman_region32_rectangles(region, &rects_len);
+				pixman_region32_rectangles(&clipped, &rects_len);
 			for (int i = 0; i < rects_len; i++) {
-				glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT,
-					(GLint)(stride / (size_t)fmt->bpp));
 				glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, rects[i].x1);
 				glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, rects[i].y1);
 				glTexSubImage2D(GL_TEXTURE_2D, 0, rects[i].x1,
@@ -153,9 +153,7 @@ static bool upload_damage(struct tp_egl_texture *texture,
 			glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, 0);
 			glBindTexture(GL_TEXTURE_2D, 0);
 			ok = glGetError() == GL_NO_ERROR;
-			if (init_whole) {
-				pixman_region32_fini(&whole);
-			}
+			pixman_region32_fini(&clipped);
 			tp_egl_restore_context(&prev);
 		}
 	}
@@ -314,7 +312,14 @@ static bool buffer_target_image(struct tp_egl_renderer *renderer,
 	glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	renderer->glEGLImageTargetTexture2DOES(target, buffer->image);
 	glBindTexture(target, 0);
-	return glGetError() == GL_NO_ERROR;
+	if (glGetError() != GL_NO_ERROR) {
+		if (fresh) {
+			glDeleteTextures(1, &buffer->tex);
+			buffer->tex = 0;
+		}
+		return false;
+	}
+	return true;
 }
 
 static struct wlr_texture *texture_from_dmabuf_cached(

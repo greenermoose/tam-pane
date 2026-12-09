@@ -142,3 +142,30 @@ record and gates. Tests: `tests/test_tp_backend.c` (71 checks).
   child scan; buffer imports drop repeated virtual getter calls.
   No steady-state heap allocation was added on commit, present,
   lock, or input paths. Timings live in `perf/PR03-*.md`.
+
+## R4 hardening and atomic-only KMS decision (0.7.57)
+
+- **Child backend self-destruction.** `tp_backend_registry_add`
+  attaches a `destroy_fwd` listener to `wlr->events.destroy` so a
+  self-destructing child backend (such as a disconnected nested
+  backend) unlinks its forwarders and clears `wlr = NULL` before
+  `tp_backend_registry_destroy` runs.
+- **Atomic-only KMS (`libtam-kms.a`).** Decision (2026-12-09, R4):
+  keep `libtam-kms.a` atomic-only rather than maintaining a parallel
+  legacy `drmModeSetCrtc`/`drmModePageFlip` backend. Because Tamlinux
+  ships the latest Linux kernel and Mesa on every machine, all
+  2008–2018 Intel (`i915` Gen4–Gen9), NVIDIA (`nouveau` NV50+), and
+  AMD GCN (`amdgpu`, 2012–2018) laptop GPUs support atomic KMS; only
+  pre-GCN AMD TeraScale (`radeon` HD 4xxx–6xxx) remains non-atomic.
+  Avoids ~700 lines of duplicate legacy KMS state machine while
+  retaining the compact atomic-compatible hardware guards real
+  2008–2018 GPUs need: probing `DRM_CAP_ADDFB2_MODIFIERS`, falling
+  back to `DRM_IOCTL_MODE_GETPLANE` `format_type_ptr` when
+  `IN_FORMATS` is absent, substituting opaque primary-plane formats
+  (`ARGB8888 → XRGB8888`, etc.) on primary planes that reject alpha,
+  and falling back to `drmModeGetCrtc()->gamma_size`.
+- **VT-switch resume and DRM hangup.** `attempt_resume_restore`
+  defers `wlr_output_send_frame` via `schedule_idle_frame` to prevent
+  recursive `tp_kms_test_or_commit`, retries on transient `EBUSY`
+  alongside `EACCES`, and `on_drm_readable` disarms `drm_event` on
+  `WL_EVENT_ERROR`/`WL_EVENT_HANGUP` or `ENODEV`.

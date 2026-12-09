@@ -219,8 +219,8 @@ static void pass_add_texture(struct wlr_render_pass *wlr_pass,
 	}
 	struct tp_egl_texture *texture = tp_get_texture(options->texture);
 	struct tp_egl_renderer *renderer = pass->buffer->renderer;
-	if (!texture) {
-		if (!pass->logged_foreign) {
+	if (!texture || texture->tex == 0) {
+		if (!texture && !pass->logged_foreign) {
 			pass->logged_foreign = true;
 			tam_log_warn("tam egl: foreign texture skipped in pass");
 		}
@@ -372,9 +372,9 @@ struct wlr_render_pass *tp_begin_buffer_pass(
 		GLenum status = renderer->glGetGraphicsResetStatusKHR();
 		if (status != GL_NO_ERROR) {
 			tam_log_warn("tam egl: GPU reset (%u)", (unsigned)status);
+			tp_egl_restore_context(&prev);
 			wl_signal_emit_mutable(&renderer->wlr_renderer.events.lost,
 				NULL);
-			tp_egl_restore_context(&prev);
 			return NULL;
 		}
 	}

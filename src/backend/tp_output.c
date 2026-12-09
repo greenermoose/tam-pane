@@ -46,7 +46,7 @@ const struct tp_mode *tp_output_find_mode(const struct tp_output *out,
 	if (!out)
 		return NULL;
 	const struct tp_mode *best = NULL;
-	int32_t best_diff = 0;
+	int64_t best_diff = 0;
 	for (size_t i = 0; i < out->modes_len; i++) {
 		const struct tp_mode *m = &out->modes[i];
 		if (m->width != width || m->height != height)
@@ -55,7 +55,7 @@ const struct tp_mode *tp_output_find_mode(const struct tp_output *out,
 			if (!best || m->refresh > best->refresh)
 				best = m;
 		} else {
-			int32_t diff = m->refresh - refresh_mhz;
+			int64_t diff = (int64_t)m->refresh - (int64_t)refresh_mhz;
 			if (diff < 0)
 				diff = -diff;
 			if (!best || diff < best_diff) {

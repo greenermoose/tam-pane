@@ -152,7 +152,10 @@ static void output_manager_handle_get_xdg_output(struct wl_client *client,
 
 	struct tp_output_layout_output *layout_output =
 		tp_output_layout_get(manager->layout, output);
-	assert(layout_output);
+	if (!layout_output) {
+		wl_list_init(wl_resource_get_link(xdg_output_resource));
+		return;
+	}
 
 	struct tp_xdg_output *_xdg_output, *xdg_output = NULL;
 	wl_list_for_each(_xdg_output, &manager->outputs, link) {
@@ -161,7 +164,10 @@ static void output_manager_handle_get_xdg_output(struct wl_client *client,
 			break;
 		}
 	}
-	assert(xdg_output);
+	if (!xdg_output) {
+		wl_list_init(wl_resource_get_link(xdg_output_resource));
+		return;
+	}
 
 	wl_list_insert(&xdg_output->resources,
 		wl_resource_get_link(xdg_output_resource));
@@ -287,6 +293,10 @@ static void manager_destroy(struct tp_xdg_output_manager *manager) {
 	if (manager->display_destroy.notify) {
 		wl_list_remove(&manager->display_destroy.link);
 		manager->display_destroy.notify = NULL;
+	}
+	if (manager->global) {
+		wl_global_destroy(manager->global);
+		manager->global = NULL;
 	}
 	free(manager);
 }

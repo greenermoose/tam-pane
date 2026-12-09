@@ -237,6 +237,31 @@ static void test_registry_two_backends_and_cap(void) {
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 
+static void test_child_self_destroy_safe(void) {
+	setenv("WLR_HEADLESS_OUTPUTS", "0", 1);
+	struct wl_display *display = wl_display_create();
+	CHECK(display != NULL);
+	struct wl_event_loop *loop = wl_display_get_event_loop(display);
+	struct wlr_backend *b1 = tp_headless_backend_create(loop);
+	struct wlr_backend *b2 = tp_headless_backend_create(loop);
+	CHECK(b1 != NULL && b2 != NULL);
+
+	struct tp_backend_registry r;
+	tp_backend_registry_init(&r);
+	CHECK(tp_backend_registry_add(&r, b1, TP_BACKEND_HEADLESS));
+	CHECK(tp_backend_registry_add(&r, b2, TP_BACKEND_HEADLESS));
+
+	/* Child self-destructs before registry teardown (e.g. nested disconnect):
+	 * registry must unlink listeners and not double-free or UAF. */
+	wlr_backend_destroy(b1);
+	CHECK(r.entries[0].wlr == NULL);
+	CHECK(r.entries[1].wlr == b2);
+
+	tp_backend_registry_destroy(&r);
+	wl_display_destroy(display);
+	unsetenv("WLR_HEADLESS_OUTPUTS");
+}
+
 int main(void) {
 	test_empty_registry();
 	test_buffer_resolve();
@@ -244,5 +269,6 @@ int main(void) {
 	test_input_kinds();
 	test_registry_headless();
 	test_registry_two_backends_and_cap();
+	test_child_self_destroy_safe();
 	CHECK_DONE("test_tp_backend");
 }

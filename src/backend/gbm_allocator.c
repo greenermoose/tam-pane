@@ -2,12 +2,15 @@
 /* Direct Mesa libgbm DMABUF allocator implementing struct wlr_allocator
  * (P6 0.7.3–0.7.5; sole DMABUF/DRM allocator since 0.7.5). */
 #include "tam-pane/allocator.h"
+#include <drm/drm.h>
 #include <drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gbm.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
 #include <wlr/backend.h>
@@ -224,8 +227,8 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
 	void *ptr = buf->dev->ops.bo_map(buf->dev->ops_ctx, buf->bo, 0, 0,
 		(uint32_t)wlr_buf->width, (uint32_t)wlr_buf->height,
 		transfer, &map_stride, &map_data);
-	if (!ptr || !map_data || map_stride == 0) {
-		if (ptr && map_data && buf->dev->ops.bo_unmap)
+	if (!ptr || ptr == MAP_FAILED || !map_data || map_stride == 0) {
+		if (ptr && ptr != MAP_FAILED && map_data && buf->dev->ops.bo_unmap)
 			buf->dev->ops.bo_unmap(buf->dev->ops_ctx, buf->bo,
 				map_data);
 		return false;
@@ -475,6 +478,15 @@ struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
 }
 
 struct wlr_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage) {
+	if (drm_fd < 0)
+		return NULL;
+	struct drm_get_cap cap = {.capability = DRM_CAP_PRIME};
+	if (ioctl(drm_fd, DRM_IOCTL_GET_CAP, &cap) != 0 ||
+			!(cap.value & DRM_PRIME_CAP_EXPORT)) {
+		tam_log_error("tam gbm allocator: DRM fd %d lacks PRIME export",
+			drm_fd);
+		return NULL;
+	}
 	return tp_gbm_allocator_create_with_ops(drm_fd, bo_usage,
 		&tp_gbm_prod_ops, NULL);
 }

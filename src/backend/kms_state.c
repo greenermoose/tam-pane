@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "kms_internal.h"
 #include "tam-pane/buffer.h"
+#include <drm_fourcc.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
@@ -59,9 +60,22 @@ void tp_kms_fb_cache_finish(struct tp_kms_backend *b) {
 		cached_fb_free(c);
 }
 
+static uint32_t opaque_fourcc(uint32_t fourcc) {
+	switch (fourcc) {
+	case DRM_FORMAT_ARGB8888: return DRM_FORMAT_XRGB8888;
+	case DRM_FORMAT_ABGR8888: return DRM_FORMAT_XBGR8888;
+	case DRM_FORMAT_RGBA8888: return DRM_FORMAT_RGBX8888;
+	case DRM_FORMAT_BGRA8888: return DRM_FORMAT_BGRX8888;
+	case DRM_FORMAT_ARGB2101010: return DRM_FORMAT_XRGB2101010;
+	case DRM_FORMAT_ABGR2101010: return DRM_FORMAT_XBGR2101010;
+	default: return fourcc;
+	}
+}
+
 /* The framebuffer for buf: imported once (PRIME + ADDFB2) and reused on
  * every later flip of the same buffer. *out_fb is a non-owned copy. */
 static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
+	const struct wlr_drm_format_set *primary_formats,
 	struct tam_kms_fb *out_fb, uint32_t *out_fourcc,
 	struct tam_kms_error *err) {
 	struct wlr_addon *addon = wlr_addon_find(&buf->addons, b, &cached_fb_impl);
@@ -76,11 +90,24 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 			return false;
 		}
 		struct wlr_dmabuf_attributes *attribs = &view.dmabuf;
+		uint32_t fmt = attribs->format;
+		if (primary_formats && primary_formats->len > 0 &&
+				!wlr_drm_format_set_has(primary_formats, fmt,
+					attribs->modifier)) {
+			uint32_t opq = opaque_fourcc(fmt);
+			if (opq != fmt && wlr_drm_format_set_has(primary_formats,
+					opq, attribs->modifier)) {
+				fmt = opq;
+			}
+		}
+		bool allow_mod = !b->snap || !b->snap->addfb2_modifiers_known ||
+			b->snap->addfb2_modifiers;
 		struct tam_kms_dmabuf db = {0};
 		db.width = (uint32_t)attribs->width;
 		db.height = (uint32_t)attribs->height;
-		db.fourcc = attribs->format;
-		db.has_modifier = (attribs->modifier != UINT64_C(0x00ffffffffffffff));
+		db.fourcc = fmt;
+		db.has_modifier = allow_mod &&
+			(attribs->modifier != UINT64_C(0x00ffffffffffffff));
 		db.modifier = attribs->modifier;
 		db.num_planes = (size_t)attribs->n_planes;
 		for (size_t i = 0; i < 4; ++i)
@@ -102,7 +129,7 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 			return false;
 		}
 		c->backend = b;
-		c->fourcc = attribs->format;
+		c->fourcc = fmt;
 		wlr_addon_init(&c->addon, &buf->addons, b, &cached_fb_impl);
 		wl_list_insert(&b->fb_cache, &c->link);
 	}
@@ -303,7 +330,9 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 				if (!pref)
 					continue;
 				struct tp_kms_mode *km = wl_container_of(pref, km, wlr);
-				if (!modes_equal(&st->mode, &km->kms)) {
+				if (!modes_equal(&st->mode, &km->kms) &&
+						(st->w == 0 || (st->w == km->kms.hdisplay &&
+							st->h == km->kms.vdisplay))) {
 					struct tam_kms_blob next_blob = {0};
 					if (b->ops.blob_create_mode(b->ops_ctx, b->drm_fd,
 							&km->kms, &next_blob, &err) == TAM_KMS_OK) {
@@ -533,8 +562,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			uint32_t w = out->front_w, h = out->front_h;
 			uint32_t fb_id = out->front_fb.fb_id;
 			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
-				if (!st->buffer || !import_wlr_buffer(b, st->buffer, &new_fb,
-						&fourcc, &err)) {
+				if (!st->buffer || !import_wlr_buffer(b, st->buffer,
+						&out->primary_formats, &new_fb, &fourcc, &err)) {
 					/* During test(), wlroots direct-scanout probes client buffers
 					 * expecting false on unsupported formats; warn only on commit. */
 					if (commit) {
@@ -612,6 +641,13 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				return true;
 			}
 			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
+				if (out->flip_pending) {
+					struct wlr_output_event_present pev = {
+						.commit_seq = out->pending_commit_seq,
+						.presented = false,
+					};
+					wlr_output_send_present(&out->wlr, &pev);
+				}
 				tp_kms_output_release_pending(out);
 				out->pending_fb = new_fb;
 				out->pending_buf = wlr_buffer_lock(st->buffer);
@@ -695,8 +731,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 
 		if (st->req_state && (st->req_state->committed & WLR_OUTPUT_STATE_BUFFER) &&
 			st->req_state->buffer) {
-			if (!import_wlr_buffer(b, st->req_state->buffer, &st->temp_fb,
-					&st->fourcc, &err)) {
+			if (!import_wlr_buffer(b, st->req_state->buffer,
+					&out->primary_formats, &st->temp_fb, &st->fourcc, &err)) {
 				staged_cleanup_temps(b, staged, n);
 				return false;
 			}
@@ -989,11 +1025,12 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 					o->has_mode = true;
 				}
 				o->flip_pending = false;
-				wlr_output_send_frame(&o->wlr);
+				schedule_idle_frame(o, false);
 			}
-		} else if (last_errno == EACCES) {
-			/* Master dropped between probe and ioctl; keep outputs intact. */
-			tam_log_debug("tam_kms: resume restore EACCES; will retry");
+		} else if (last_errno == EACCES || last_errno == EBUSY) {
+			/* Master dropped or previous VT flip in flight; retry. */
+			tam_log_debug("tam_kms: resume restore errno=%d; will retry",
+				last_errno);
 			b->resume_pending = true;
 			arm_resume_retry(b);
 			staged_cleanup_temps(b, staged, n);

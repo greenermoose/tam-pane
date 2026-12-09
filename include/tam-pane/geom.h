@@ -39,12 +39,25 @@ static inline bool tp_rect_contains(struct tp_rect r, double x, double y) {
 }
 
 static inline struct tp_rect tp_rect_inset(struct tp_rect r, int32_t by) {
-	struct tp_rect o = {r.x + by, r.y + by, r.w - 2 * by, r.h - 2 * by};
-	if (o.w < 1)
-		o.w = 1;
-	if (o.h < 1)
-		o.h = 1;
-	return o;
+	if (r.w <= 1) {
+		r.w = 1;
+	} else if (by > 0 && by >= (r.w - 1) / 2) {
+		r.x += (r.w - 1) / 2;
+		r.w = 1;
+	} else {
+		r.x += by;
+		r.w -= 2 * by;
+	}
+	if (r.h <= 1) {
+		r.h = 1;
+	} else if (by > 0 && by >= (r.h - 1) / 2) {
+		r.y += (r.h - 1) / 2;
+		r.h = 1;
+	} else {
+		r.y += by;
+		r.h -= 2 * by;
+	}
+	return r;
 }
 
 /* NULL counts as empty, as does a zero or negative size. */

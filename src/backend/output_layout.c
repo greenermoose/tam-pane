@@ -240,6 +240,8 @@ bool tp_output_layout_contains_point(struct tp_output_layout *layout,
 			return false;
 		struct tp_rect box;
 		layout_output_box(pub, &box);
+		if (tp_rect_empty(&box))
+			return false;
 		return tp_rect_contains(box, lx, ly);
 	}
 	return !!tp_output_layout_output_at(layout, lx, ly);
@@ -280,6 +282,8 @@ struct wlr_output *tp_output_layout_output_at(
 	wl_list_for_each(pub, &layout->outputs, link) {
 		struct tp_rect box;
 		layout_output_box(pub, &box);
+		if (tp_rect_empty(&box))
+			continue;
 		if (tp_rect_contains(box, lx, ly))
 			return pub->output;
 	}
@@ -320,6 +324,8 @@ void tp_output_layout_closest_point(struct tp_output_layout *layout,
 		double ox, oy, dist;
 		struct tp_rect box;
 		layout_output_box(pub, &box);
+		if (tp_rect_empty(&box))
+			continue;
 		tp_rect_closest_point(&box, lx, ly, &ox, &oy);
 
 		dist = (lx - ox) * (lx - ox) + (ly - oy) * (ly - oy);
@@ -390,6 +396,8 @@ struct wlr_output *tp_output_layout_adjacent_output(
 
 		struct tp_rect box;
 		layout_output_box(pub, &box);
+		if (tp_rect_empty(&box))
+			continue;
 
 		bool match = false;
 		if (dir == TP_DIR_LEFT)
