@@ -300,11 +300,31 @@ For one monitor, arrange:
 4. Refreshes pointer focus, because windows may have moved under a still
    cursor.
 
+## Swapchain, SHM allocator, and color transform (0.7.54)
+
+- **`tp_swapchain`** (`include/tam-pane/swapchain.h`,
+  `src/backend/swapchain.c`): embedded by value in each monitor's
+  scene output state. Four slots with release listeners, a rotating
+  acquire cursor, the configured `wlr_drm_format`, and the allocator
+  pointer. No heap object and no allocator-destroy listener; the
+  server teardown order finishes chains first.
+- **`tp_shm_allocator` / `tp_shm_buffer`** (`src/backend/shm_allocator.c`):
+  memfd-backed `MAP_SHARED` buffers behind `wlr_allocator`; the
+  data-pointer mapping and the `get_shm` fd are the same storage.
+  Packed formats only, overflow-checked stride and size.
+- **`tp_color_transform`** (`include/tam-pane/color_transform.h`,
+  `src/color_transform.c`): one allocation holding the header and
+  three `dim`-entry ramps, refcounted. Night light stores one 256-entry
+  transform in `tp_server.gamma_transform`; per-output native-size
+  transforms are built on commit. The KMS backend consumes one
+  pending transform per output through `tp_backend_set_pending_gamma`
+  (active flag plus owned reference; NULL pending means clear).
+
 ## Direct EGL renderer (0.7.51, `arch/renderer.md`)
 
-- **What it is:** opt-in (`TAM_PANE_RENDERER=tam-egl`) direct Mesa
-  EGL/GLES2 renderer behind the `wlr_renderer` seam. Default path
-  unchanged. The decisions, omissions, and cache rules are in
+- **What it is:** direct Mesa EGL/GLES2 renderer behind the
+  `wlr_renderer` seam. Opt-in in 0.7.51, default in 0.7.52, sole
+  path since 0.7.54 (`TAM_PANE_RENDERER=tam` rejected). The decisions, omissions, and cache rules are in
   `arch/renderer.md`; this section only names the structures.
 - **`tp_egl`:** EGL display/context/device, loaded entry points,
   DMA-BUF texture/render format sets. Created by device platform,

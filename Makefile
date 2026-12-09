@@ -712,6 +712,10 @@ test-retirement: build/tam-pane
 		echo "ERROR: build/tam-pane still references retired wlr_damage_ring/wlr_box/wlr_fbox/wlr_output_transform symbols"; exit 1; \
 	fi
 
+	@if nm -u build/tam-pane | grep -Eq ' wlr_gles2_| wlr_egl_| wlr_renderer_autocreate| wlr_allocator_autocreate| wlr_shm_allocator_create| wlr_swapchain| wlr_color_transform| wlr_renderer_is_gles2| wlr_texture_is_gles2'; then \
+		echo "ERROR: build/tam-pane still references retired P6 0.7.54 renderer-stack symbols"; exit 1; \
+	fi
+
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)

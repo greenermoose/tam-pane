@@ -5,17 +5,16 @@ its Mesa EGL/GLES2 renderer behind the existing `wlr_renderer` seam.
 0.7.51 was opt-in through `TAM_PANE_RENDERER=tam-egl`; 0.7.52 flipped
 the default to it after `bosgame` hardware acceptance (boot
 `d881cd60`, startup `total=596.1ms`, Fred-confirmed live pass).
-`TAM_PANE_RENDERER=tam` keeps the explicit wlroots GLES2 path as a
-fallback until 0.7.54 retires `wlr_gles2_*`/`wlr_egl_*`/autocreate/
-swapchain symbols. A native `tp_*` renderer API waits for the 0.7.56
-backend interfaces, so 0.7.51 implements `wlr_renderer_impl`,
-`wlr_texture_impl`, and `wlr_render_pass_impl` (the transition shim
-the roadmap names). Callers in `scene.c`, `visuals.c`,
-`visuals_anim.c`, `capture.c`, and `cursor.c` needed no structural
-change, only the shared accessors in `include/tam-pane/renderer.h`
-(`tp_renderer_is_gl2`, `tp_texture_is_gl2`, EGL display/context,
-extension check, texture attribs, buffer FBO), each of which falls
-back to the wlroots call on the old path.
+P6 0.7.54 retired the wlroots GLES2 fallback: `TAM_PANE_RENDERER=tam`
+is rejected like `wlr`, renderer construction is unconditional, and
+the shared accessors in `include/tam-pane/renderer.h` are ours-only
+and fail closed. A native `tp_*` renderer API waits for the 0.7.56
+backend interfaces, so the renderer still implements
+`wlr_renderer_impl`, `wlr_texture_impl`, and `wlr_render_pass_impl`
+(the transition shim the roadmap names). Callers in `scene.c`,
+`visuals.c`, `visuals_anim.c`, `capture.c`, and `cursor.c` needed no
+structural change for the fallback removal itself; the swapchain and
+allocator changes below are the structural work of 0.7.54.
 
 ## Files
 
@@ -120,9 +119,10 @@ pass struct, not wlroots' 4 KiB stack array.
 - Syncobj timelines: `features.timeline` is false, wait/signal
   timelines are ignored with a debug log. No tam-pane caller sets
   them.
-- Color transforms: both input and output features are false, as
-  in wlroots' GLES2 renderer. Night light still applies through
-  the output state on the wlroots output object.
+- Renderer color-transform features: both input and output remain
+  false, as in wlroots' GLES2 renderer. Night light and client
+  gamma apply at the KMS GAMMA_LUT through the pending-gamma side
+  channel below, not through renderer transforms.
 - `GL_KHR_debug` logging and `EGL_IMG_context_priority`: cosmetic
   on our drivers; shader and link failures still log through
   `tam_log_error`.
@@ -170,6 +170,59 @@ Still omitted, by the 2026-12-08 decision: explicit-sync fence procs
 and the syncobj manager. Implicit sync covers our producers; no
 in-tree caller supplies timelines. Revisit only with a real client
 that requires explicit sync.
+
+## Swapchain, allocator selection, and pending gamma (0.7.54)
+
+Three more wlroots subsystems retired here, each behind the existing
+`wlr_allocator`/`wlr_buffer`/`wlr_output` transition types. Native
+`tp_backend`/`tp_output`/`tp_buffer` interfaces remain 0.7.56 scope.
+
+**Swapchain (`src/backend/swapchain.c`).** `tp_swapchain` embeds by
+value in the per-monitor scene state (capture and freeze use a
+caller-owned instance) instead of wlroots' heap `wlr_swapchain` with
+its allocator-destroy listener: the server owns the allocator, and
+teardown finishes chains before it (scene state finish, before the
+allocator is destroyed on GPU reset; a chain whose allocator changed
+drops its slots at the next configure). Acquire starts at a rotating
+cursor and prefers an existing free buffer, allocating only when
+none is free; steady-state rotation is O(1) instead of wlroots'
+scan from slot 0. Slot count (4), lazy allocation, and release
+signalling match wlroots. `tp_swapchain_configure_output` mirrors
+`wlr_output_configure_primary_swapchain`: reuse on size+fourcc
+match, otherwise intersect render and display formats, test one
+acquired buffer with `wlr_output_test_state`, retry with the
+implicit modifier only, and leave the old chain untouched on
+failure. Format copy/intersect are local reimplementations (wlroots
+keeps them private); `wlr_renderer_get_render_formats` is exported
+by libwlroots but declared only internally, so swapchain.c declares
+it with the same precedent as the old SHM allocator declaration.
+
+**Allocator selection.** Deterministic, no probing: a DMABUF fd
+(backend first, then renderer) selects the GBM allocator; otherwise
+our own SHM allocator (`src/backend/shm_allocator.c`). Wlroots'
+autocreate order (GBM with fd reopen, SHM, DRM dumb, udmabuf) needs
+libdrm reopen semantics tam-pane deliberately does not have. SHM
+buffers are memfd-backed and `MAP_SHARED`, so the data-pointer view
+and the `get_shm` fd alias one storage, as nested output import
+requires. Supported formats are the packed single-pixel-block set
+with overflow-checked stride and size; anything else refuses.
+
+**Color transforms (`src/color_transform.c`, `tp_backend_set_pending_gamma`).**
+Wlroots carries five transform kinds plus LCMS2 and pipelines;
+tam-pane only ever builds 3x1D LUTs and evaluates them onto KMS
+gamma grids, so `tp_color_transform` is exactly that: header plus
+three ramps in one allocation, refcounted, with wlroots-bit-exact
+evaluation (golden vectors in `test_color_transform`, including
+wlroots' float position and division rounding) and a bulk uniform
+resample that shares one index per sample across channels. Kelvin
+construction fills ramps in place (one allocation where wlroots
+needed five). Because `wlr_output_state` carries `wlr_color_transform`
+pointers, which no longer exist here, gamma reaches the KMS backend
+through a per-output pending slot instead: the committer pushes a
+transform (or NULL to clear), the backend stages it on the next
+test/commit, and the committer clears it after the attempt. Night
+light keeps its serial gating and gamma-free retry; client gamma
+ramps are read from the public `wlr_gamma_control_v1` table.
 
 ## Damage and layout hardening
 

@@ -46,8 +46,34 @@ updated with `tools/pull-references` (see `ideas/sources`):
   timers, syncobj timelines, color transforms, KHR_debug logging,
   context priority, and the `WLR_EGL_NO_MODIFIERS` toggle.
 - **Why:** P6 0.7.51 retires wlroots' renderer behind the seam
-  (opt-in; default flip 0.7.52, symbol retirement 0.7.53) while
+  (opt-in; default flip 0.7.52, symbol retirement 0.7.54) while
   keeping the proven wlroots shapes. Details in `arch/renderer.md`.
+
+### Swapchain, SHM allocator, and LUT color transform
+
+- **tam-pane files:** `src/backend/swapchain.c`, `src/backend/shm_allocator.c`,
+  `src/color_transform.c`, `tests/test_swapchain.c`,
+  `tests/test_color_transform.c`
+- **Source:** wlroots 0.20 `render/swapchain.c`,
+  `types/output/swapchain.c` (configure/test/retry fence),
+  `render/allocator/shm.c`, `render/color.c` LUT evaluation, and the
+  private `render/drm_format_set.c` copy/intersect helpers
+  (`~/Code/wlroots`, read at 0.21.0-dev), MIT (see COPYRIGHT).
+- **How:** Slot lifecycle, lazy allocation, release signalling, and
+  the configure test with implicit-modifier retry keep wlroots'
+  semantics. Changed: chains embed by value with a rotating acquire
+  cursor instead of a heap object plus scans from slot 0; no
+  allocator-destroy listener (server teardown order owns it); format
+  copy/intersect reimplemented locally; SHM buffers are own memfd
+  mappings over packed formats only with overflow checks; color
+  evaluation keeps wlroots' float rounding bit-exact (golden vectors
+  captured from libwlroots before removal) but only the 3x1D LUT kind
+  exists, in one allocation, with a shared-index bulk resample.
+  Left out: LCMS2, matrix and pipeline transforms, DRM dumb and
+  udmabuf allocators, and autocreate probing.
+- **Why:** P6 0.7.54 retires the last wlroots renderer-stack symbol
+  families while keeping proven buffer-lifecycle semantics.
+  Details in `arch/renderer.md`.
 
 ### Rectangle and transform helpers
 

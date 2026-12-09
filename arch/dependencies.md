@@ -24,9 +24,11 @@ any dependency change.
     dependency). More of it will be used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
-  - **Why:** renderer, non-DMABUF pixman SHM allocator fallback, scene
-    graph (minus the Xcursor lookup, owned by `tam-pane` since P6
-    `0.7.12`), and the protocol implementations. Own headless sole path
+  - **Why:** buffer, output, and protocol implementations behind the
+    transition types (renderer, allocator selection, swapchain, and
+    color transforms are own code since P6 `0.7.54`; scene graph
+    minus the Xcursor lookup, owned by `tam-pane` since P6
+    `0.7.12`). Own headless sole path
     since P6 `0.7.26`; own nested sole path since P6 `0.7.29`.
     Its DRM backend was retired in P8 K5 (`0.5.4`); its libinput backend
     was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
@@ -65,12 +67,18 @@ any dependency change.
     `tp_damage_ring` (`src/backend/scene_damage.c`) is sole-path.
     A direct Mesa EGL/GLES2 renderer
     (`src/backend/egl_*.c`, P6 `0.7.51` opt-in, default since
-    `0.7.52` after `bosgame` acceptance; `TAM_PANE_RENDERER=tam`
-    keeps the wlroots GLES2 fallback until `0.7.54`; see
-    `arch/renderer.md`) implements the renderer/texture/pass
-    interfaces without new libraries (Mesa EGL/GLES2 were already
-    direct); wlroots stays linked for buffers, outputs, and
-    protocols until 0.7.54/0.8.x.
+    `0.7.52` after `bosgame` acceptance, sole path since `0.7.54`
+    with `TAM_PANE_RENDERER=tam` rejected; see `arch/renderer.md`)
+    implements the renderer/texture/pass interfaces without new
+    libraries (Mesa EGL/GLES2 were already direct). The same slice
+    retired `wlr_swapchain`, `wlr_color_transform`, and both
+    autocreate constructors: own embedded `tp_swapchain`
+    (`src/backend/swapchain.c`), own `tp_color_transform` LUTs
+    (`src/color_transform.c`), and deterministic allocator selection
+    ending in the own SHM allocator (`src/backend/shm_allocator.c`)
+    replace them, gated by zero `nm -u` symbols in
+    `Makefile` `test-retirement`. Wlroots stays linked for buffers,
+    outputs, and protocols until 0.7.56/0.8.x.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

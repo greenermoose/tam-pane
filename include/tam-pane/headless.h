@@ -8,8 +8,8 @@
 #include <wlr/types/wlr_output.h>
 
 /* P6 0.7.26: own headless test backend. TAM_PANE_HEADLESS=wlr is rejected.
- * Matches the wlroots 0.20 headless contract so pixman /
- * wlr_allocator_autocreate keep working until 0.8.x. */
+ * Matches the wlroots 0.20 headless contract over the own SHM
+ * allocator (sole non-DMABUF allocator since 0.7.54). */
 
 /* Validate TAM_PANE_HEADLESS. unset/""/"tam" -> tam; rejects retired "wlr". */
 bool tp_headless_env_valid(bool *out_use_tam);
