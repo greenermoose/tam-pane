@@ -2,6 +2,7 @@
 #ifndef TAM_PANE_CURSOR_H
 #define TAM_PANE_CURSOR_H
 
+#include <pixman.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server-core.h>
@@ -10,15 +11,17 @@ struct wlr_buffer;
 struct wlr_box;
 struct wlr_input_device;
 struct wlr_output;
-struct wlr_output_cursor;
+struct wlr_render_pass;
+struct wlr_texture;
 struct tp_output_layout;
 struct wlr_surface;
 
 /* P6 0.7.18: tam-pane owns the pointer cursor. Call sites speak
  * struct tp_cursor. TAM_PANE_CURSOR=wlr is rejected. The cursor owns
- * layout-constrained position, device signal aggregation, and image
- * attach, and presents through per-output wlr_output_cursor so the
- * existing software-cursor render pass keeps working. */
+ * layout-constrained position, device signal aggregation, image
+ * attach, and (since P6 0.7.49) per-output software-cursor
+ * compositing: the scene paint path queries tp_cursor_add_to_render_pass
+ * instead of wlroots' wlr_output_cursor. */
 
 struct tp_cursor_state;
 
@@ -35,7 +38,9 @@ struct tp_cursor {
 };
 
 /* Injectable seams for hardware-free unit tests. A NULL ops pointer
- * selects production wlroots layout and output-cursor calls. */
+ * selects the production tp layout calls. Per-output cursor state is
+ * owned by this module (0.7.49); the seams below only replace the
+ * layout queries and the texture materialisation for paint. */
 struct tp_cursor_ops {
 	void (*layout_closest_point)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, double lx, double ly,
@@ -46,14 +51,20 @@ struct tp_cursor_ops {
 		struct wlr_output *reference, double *lx, double *ly);
 	void (*layout_get_box)(void *ctx, struct tp_output_layout *layout,
 		struct wlr_output *reference, struct wlr_box *dest_box);
-	struct wlr_output_cursor *(*output_cursor_create)(void *ctx,
-		struct wlr_output *output);
-	bool (*output_cursor_set_buffer)(void *ctx,
-		struct wlr_output_cursor *cursor, struct wlr_buffer *buffer,
-		int32_t hotspot_x, int32_t hotspot_y);
-	bool (*output_cursor_move)(void *ctx, struct wlr_output_cursor *cursor,
-		double x, double y);
-	void (*output_cursor_destroy)(void *ctx, struct wlr_output_cursor *cursor);
+	/* Materialise the applied image as a texture (owned unless the
+	 * buffer already carries one). NULL means nothing to paint. */
+	struct wlr_texture *(*texture_from_buffer)(void *ctx,
+		struct wlr_output *output, struct wlr_buffer *buffer,
+		bool *out_owned);
+	void (*texture_destroy)(void *ctx, struct wlr_texture *texture);
+	bool (*add_texture_to_pass)(void *ctx,
+		struct wlr_render_pass *pass, struct wlr_output *output,
+		struct wlr_texture *texture, const struct wlr_box *dst_box,
+		const pixman_region32_t *clip);
+	/* Damage one cursor box (scaled space) on output. */
+	bool (*damage_output)(void *ctx, struct wlr_output *output,
+		const struct wlr_box *box);
+	bool (*schedule_output_frame)(void *ctx, struct wlr_output *output);
 };
 
 /* Validate TAM_PANE_CURSOR (unset/""/"tam" -> tam). "wlr" is retired
@@ -89,5 +100,19 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 struct timespec;
 void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
 	const struct timespec *when);
+
+/* Per-output cursor compositing (0.7.49): add the cursor image for
+ * output to pass, topmost, in buffer coordinates. dst_box is the
+ * buffer-space target box (origin at the hotspot). The caller gives
+ * the frame damage as clip (buffer space); returns true if painted. */
+bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
+	struct wlr_render_pass *pass, struct wlr_output *output,
+	const pixman_region32_t *clip);
+
+/* Damaged buffer-space cursor box for output (move/image/show/hide),
+ * for tests and the caller. The cursor damages the output's damage
+ * signal itself through the ops seam; this reports the current box. */
+bool tp_cursor_output_box(struct tp_cursor *cur, struct wlr_output *output,
+	struct wlr_box *dst_box);
 
 #endif

@@ -3,10 +3,24 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W121 (P6 0.7.48 own output layout)
+Updated: 2026-12-09, with W122 (P6 0.7.49 own per-output cursor compositing)
 
 
 STATE
+
+  0.7.49 on dev (W122): own per-output cursor compositing in
+  `cursor.c` (per-output image, scaled position, hotspot, visibility;
+  whole-box damage on move/image change; texture cached per output
+  and dropped without destroy across a GPU reset) painted topmost via
+  `tp_cursor_add_to_render_pass` from `scene.c` and `visuals.c`.
+  Zero `wlr_output_cursor_*` symbols (`nm -u` gate). Full gates green
+  outside the sandbox: `make test-unit`, `test-retirement`,
+  `SANITIZE=1 make test-unit` (leak checker off), `test-headless`
+  (incl. `test_visuals_gles2` 78 checks through GPU-reset recovery),
+  and `test-input`. Not installed; Fred's hardware checks for 0.7.47
+  (W120 NEXT) are still pending. Next: replace `wlr_damage_ring`,
+  `wlr_box`, `wlr_fbox_transform`, and `wlr_output_transform_*`
+  (0.7.50).
 
   0.7.48 on dev (W121): own `tp_output_layout` (geometry,
   auto-placement, closest-point, box intersection, change events;

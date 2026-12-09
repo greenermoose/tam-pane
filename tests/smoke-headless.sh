@@ -524,7 +524,7 @@ if [ "$rc13a" -ne 0 ] && [ "$rc13b" -ne 0 ] \
 	log=$(cat "$dir/log")
 	rm -rf "$dir"
 	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&
-		printf '%s\n' "$log" | grep -q "cursor: tam (layout-constrained, output cursors)"; then
+		printf '%s\n' "$log" | grep -q "cursor: tam (layout-constrained, own output cursors)"; then
 		report ok
 	else
 		report bad "socket=$socket status=$status (expected default cursor: tam headless boot)"

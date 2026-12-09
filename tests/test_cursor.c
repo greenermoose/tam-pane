@@ -4,6 +4,8 @@
 #include "tam-pane/cursor.h"
 #include <stdlib.h>
 #include <string.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
@@ -13,11 +15,14 @@ struct fake {
 	struct wlr_box layout_box;
 	int closest_calls;
 	double last_lx, last_ly;
-	int set_buffer_calls;
-	int move_calls;
-	struct wlr_buffer *last_buf;
-	int32_t last_hx, last_hy;
-	double last_ox, last_oy;
+	int texture_create_calls;
+	int texture_destroy_calls;
+	int add_texture_calls;
+	struct wlr_box last_dst_box;
+	int damage_calls;
+	struct wlr_box last_damage_box;
+	int schedule_calls;
+	struct wlr_buffer *last_tex_buf;
 };
 
 static void fake_closest(void *ctx, struct tp_output_layout *layout,
@@ -68,41 +73,60 @@ static void fake_get_box(void *ctx, struct tp_output_layout *layout,
 	*dest_box = f->layout_box;
 }
 
-static struct wlr_output_cursor *fake_oc_create(void *ctx,
-	struct wlr_output *output) {
-	(void)ctx;
+static struct wlr_texture *fake_texture_from_buffer(void *ctx,
+	struct wlr_output *output, struct wlr_buffer *buffer, bool *out_owned) {
+	struct fake *f = ctx;
 	(void)output;
-	return (struct wlr_output_cursor *)0x1;
+	if (out_owned)
+		*out_owned = true;
+	if (f) {
+		f->texture_create_calls++;
+		f->last_tex_buf = buffer;
+	}
+	return (struct wlr_texture *)0x1;
 }
 
-static bool fake_oc_set_buffer(void *ctx, struct wlr_output_cursor *cursor,
-	struct wlr_buffer *buffer, int32_t hotspot_x, int32_t hotspot_y) {
+static void fake_texture_destroy(void *ctx, struct wlr_texture *texture) {
 	struct fake *f = ctx;
-	(void)cursor;
+	(void)texture;
+	if (f)
+		f->texture_destroy_calls++;
+}
+
+static bool fake_add_texture(void *ctx, struct wlr_render_pass *pass,
+	struct wlr_output *output, struct wlr_texture *texture,
+	const struct wlr_box *dst_box, const pixman_region32_t *clip) {
+	struct fake *f = ctx;
+	(void)pass;
+	(void)output;
+	(void)texture;
+	(void)clip;
 	if (f) {
-		f->set_buffer_calls++;
-		f->last_buf = buffer;
-		f->last_hx = hotspot_x;
-		f->last_hy = hotspot_y;
+		f->add_texture_calls++;
+		if (dst_box)
+			f->last_dst_box = *dst_box;
 	}
 	return true;
 }
 
-static bool fake_oc_move(void *ctx, struct wlr_output_cursor *cursor,
-	double x, double y) {
+static bool fake_damage_output(void *ctx, struct wlr_output *output,
+	const struct wlr_box *box) {
 	struct fake *f = ctx;
-	(void)cursor;
+	(void)output;
 	if (f) {
-		f->move_calls++;
-		f->last_ox = x;
-		f->last_oy = y;
+		f->damage_calls++;
+		if (box)
+			f->last_damage_box = *box;
 	}
 	return true;
 }
 
-static void fake_oc_destroy(void *ctx, struct wlr_output_cursor *cursor) {
-	(void)ctx;
-	(void)cursor;
+static bool fake_schedule_frame(void *ctx, struct wlr_output *output) {
+	struct fake *f = ctx;
+	(void)output;
+	if (f)
+		f->schedule_calls++;
+	return true;
 }
 
 static const struct tp_cursor_ops fake_ops = {
@@ -110,10 +134,11 @@ static const struct tp_cursor_ops fake_ops = {
 	.layout_contains_point = fake_contains,
 	.layout_output_coords = fake_output_coords,
 	.layout_get_box = fake_get_box,
-	.output_cursor_create = fake_oc_create,
-	.output_cursor_set_buffer = fake_oc_set_buffer,
-	.output_cursor_move = fake_oc_move,
-	.output_cursor_destroy = fake_oc_destroy,
+	.texture_from_buffer = fake_texture_from_buffer,
+	.texture_destroy = fake_texture_destroy,
+	.add_texture_to_pass = fake_add_texture,
+	.damage_output = fake_damage_output,
+	.schedule_output_frame = fake_schedule_frame,
 };
 
 static void test_env_validation(void) {
@@ -268,25 +293,57 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	struct wlr_buffer *buf = make_dummy_buf(30, 30);
 	CHECK(buf != NULL);
 
-	/* Logical hotspot (10, 12) at buffer scale 1.25 -> buffer pixels (13, 15). */
+	/* Logical hotspot (10, 12) at buffer scale 1.25 -> buffer pixels (13, 15).
+	 * Cursor is at (0, 0), so the scaled box starts at (-13, -15). */
 	tp_cursor_set_buffer(cur, buf, 10, 12, 1.25f);
-	CHECK(f.set_buffer_calls == 1);
-	CHECK(f.last_buf == buf);
-	CHECK(f.last_hx == 13 && f.last_hy == 15);
+	CHECK(f.texture_create_calls == 1);
+	CHECK(f.last_tex_buf == buf);
+	struct wlr_box cbox = {0};
+	CHECK(tp_cursor_output_box(cur, &out, &cbox));
+	CHECK(cbox.x == -13 && cbox.y == -15);
+	CHECK(cbox.width == 30 && cbox.height == 30);
+	CHECK(f.damage_calls == 1);
+	CHECK(f.last_damage_box.x == -13 && f.last_damage_box.y == -15);
 
-	/* Subsequent moves on the same output must only move, never re-upload. */
+	/* Subsequent moves must only move/damage, never re-import the texture. */
 	tp_cursor_move(cur, NULL, 10, 20);
 	tp_cursor_move(cur, NULL, 5, 5);
 	tp_cursor_move(cur, NULL, 1, 2);
-	CHECK(f.set_buffer_calls == 1);
-	CHECK(f.move_calls == 4);
+	CHECK(f.texture_create_calls == 1);
+	CHECK(f.damage_calls == 1 + 3 * 2);
+	CHECK(f.schedule_calls == f.damage_calls);
+
+	/* Paint query: output scale 1.25, cursor at (16, 27) logical ->
+	 * scaled (20, 33) minus hotspot (13, 15) = box (7, 18), 30x30. */
+	pixman_region32_t clip;
+	pixman_region32_init_rect(&clip, 0, 0, 2400, 1350);
+	CHECK(tp_cursor_add_to_render_pass(cur, (void *)0x1, &out, &clip));
+	CHECK(f.add_texture_calls == 1);
+	CHECK(f.last_dst_box.x == 7 && f.last_dst_box.y == 18);
+	CHECK(f.last_dst_box.width == 30 && f.last_dst_box.height == 30);
+	pixman_region32_fini(&clip);
+
+	/* Replacing the image destroys the old texture and damages old+new. */
+	struct wlr_buffer *buf2 = make_dummy_buf(24, 24);
+	CHECK(buf2 != NULL);
+	int dmg_before = f.damage_calls;
+	tp_cursor_set_buffer(cur, buf2, 4, 4, 1.0f);
+	CHECK(f.texture_create_calls == 2);
+	CHECK(f.texture_destroy_calls == 1);
+	CHECK(f.damage_calls == dmg_before + 2);
+	CHECK(tp_cursor_output_box(cur, &out, &cbox));
+	CHECK(cbox.width == 24 && cbox.height == 24);
+	wlr_buffer_drop(buf2);
 
 	/* Clearing the buffer hides once; clearing again is a no-op. */
+	dmg_before = f.damage_calls;
 	tp_cursor_set_buffer(cur, NULL, 0, 0, 1.0f);
-	CHECK(f.set_buffer_calls == 2);
-	CHECK(f.last_buf == NULL);
+	CHECK(f.damage_calls == dmg_before + 1);
+	CHECK(f.texture_destroy_calls == 2);
+	CHECK(!tp_cursor_output_box(cur, &out, &cbox));
+	dmg_before = f.damage_calls;
 	tp_cursor_set_buffer(cur, NULL, 0, 0, 1.0f);
-	CHECK(f.set_buffer_calls == 2);
+	CHECK(f.damage_calls == dmg_before);
 
 	tp_cursor_destroy(cur);
 	wlr_buffer_drop(buf);

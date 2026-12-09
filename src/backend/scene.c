@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* P6 0.7.44: sole scene present with gamma, freeze snapshots, and transforms. */
+#include "tam-pane/cursor.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
@@ -363,8 +364,8 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	});
 	paint_entries(st, pass, m->server->renderer, output, &ctx, &buffer_damage,
 		rotate_damage);
-	if (software_cursors)
-		wlr_output_add_software_cursors_to_render_pass(output, pass,
+	if (software_cursors && m->server && m->server->cursor)
+		tp_cursor_add_to_render_pass(m->server->cursor, pass, output,
 			&buffer_damage);
 
 	if (!wlr_render_pass_submit(pass)) {

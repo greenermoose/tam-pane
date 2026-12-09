@@ -1,0 +1,78 @@
+W122 P6 0.7.49 OWN PER-OUTPUT CURSOR COMPOSITING
+
+Date: 2026-12-09
+AI harness: Muse Code (Muse Ember)
+Task: plan 0.7.49 of tam-pane (own per-output cursor compositing in
+  cursor.c + scene.c, retire wlr_output_cursor_*), then `go`: implement it.
+
+GUIDANCE
+
+  Fred: do 0.7.49 of tam-pane (accepted plan: own per-output cursor
+  compositing, retire wlr_output_cursor_*).
+
+DONE
+
+  - Own per-output cursor state in src/backend/cursor.c (mirrors
+    wlroots 0.20 types/output/cursor.c semantics read against
+    ~/Code/wlroots): each output slot tracks image buffer, cached
+    texture, scaled position, buffer-pixel hotspot, size, and
+    visibility (box intersection with the transformed resolution).
+    Move damages the whole old box, then the new box unless the
+    cursor stayed invisible; image change damages old + new; hide
+    and slot finish damage the old box. Damage goes through the
+    output damage signal plus a scheduled frame, so the existing
+    scene damage ring picks it up unchanged.
+  - Paint via tp_cursor_add_to_render_pass (include/tam-pane/cursor.h):
+    buffer-space box from the scaled box through the inverted output
+    transform, clipped to the frame damage, texture added with the
+    output transform. Called topmost from src/backend/scene.c
+    paint_to_buffer (on-screen and freeze snapshots) and from the
+    src/visuals.c second pass, replacing both
+    wlr_output_add_software_cursors_to_render_pass calls. KMS
+    hardware cursor planes stay refused (kms_output.c comment updated).
+  - Texture lifetime: imported once per image apply (client-buffer
+    texture borrowed when present), destroyed on replace/hide/finish.
+    A texture from a previous renderer is dropped without destroy --
+    GPU reset recreates the renderer before the cursor reload, so
+    destroying it segfaulted in wlr_texture_destroy (caught by
+    test_visuals_gles2; fixed via release_texture).
+  - tp_cursor_ops seam recut: the four output_cursor_* hooks are gone;
+    texture_from_buffer / texture_destroy / add_texture_to_pass /
+    damage_output / schedule_output_frame replace them. Fakes in
+    tests/test_cursor.c and tests/test_xcursor.c updated. New
+    tp_cursor_output_box query for tests.
+  - test_cursor extended (49 checks): hotspot scaling to buffer
+    pixels, box at origin, texture imported once across moves,
+    old+new damage on move, paint-query dst box at output scale
+    1.25, texture destroy on image replace, hide damages once and
+    then no-ops. smoke-headless.sh cursor-env check greps the new
+    "own output cursors" log line.
+  - Makefile: wlr_output_cursor_* / wlr_output_add_software_cursors
+    zero-symbol gate in test-retirement.
+  - Tests (outside sandbox where sockets are needed): make test-unit
+    green, make test-retirement green (zero wlr_output_cursor_*
+    symbols), SANITIZE=1 make test-unit green with
+    LSAN_OPTIONS=detect_leaks=0, make test-headless green (incl.
+    test_visuals_gles2 78 checks through GPU-reset recovery), make
+    test-input green. NEEDED list unchanged (no new libraries).
+  - VERSION 0.7.49; ROADMAP 0.7.49 row Done, P6 status/plumbing;
+    plans/P6-own-the-stack.md status + 0.7.49 bullet; WHATNOW STATE
+    (0.7.49) and NEXT (0.7.50 damage ring/box/transform helpers).
+
+FAILED / OPEN
+
+  - Nothing failed. One self-caught regression: first cut destroyed
+    the cached cursor texture after GPU reset (old renderer gone),
+    segfaulting test_visuals_gles2 in wlr_texture_destroy; fixed by
+    dropping stale-renderer textures without destroy. LeakSanitizer
+    still cannot run under the sandbox ptrace policy (checker off
+    under SANITIZE, as in W121).
+
+NEXT
+
+  - 0.7.50: replace remaining wlr_damage_ring (visuals.c), wlr_box_*,
+    wlr_fbox_transform, and wlr_output_transform_* with tam-pane
+    geometry/damage helpers (nm -u zero checks).
+  - Fred's 0.7.47 hardware checks (W120 NEXT) are still pending; this
+    slice was deliberately NOT installed to ~/.local/bin so it cannot
+    shadow the 0.7.47 binary Fred is testing. Install on his word.

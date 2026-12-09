@@ -280,7 +280,7 @@ static bool output_set_cursor(struct wlr_output *wlr_out,
 	(void)buffer;
 	(void)hotspot_x;
 	(void)hotspot_y;
-	/* K3 uses wlroots software cursors; hardware cursor planes come later. */
+	/* K3 uses own software cursors (0.7.49); hardware planes come later. */
 	return false;
 }
 

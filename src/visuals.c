@@ -7,6 +7,7 @@
  * effect is enabled and the active renderer is GLES2. When all effects are
  * disabled (the default), this module is bypassed completely.
  */
+#include "tam-pane/cursor.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/gamma.h"
 #include <wlr/render/color.h>
@@ -1558,12 +1559,12 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
-	if (pixman_region32_not_empty(&buffer_damage)) {
+	if (pixman_region32_not_empty(&buffer_damage) && s->cursor) {
 		struct wlr_buffer_pass_options pass_opts = {0};
 		struct wlr_render_pass *pass =
 			wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
 		if (pass) {
-			wlr_output_add_software_cursors_to_render_pass(m->output, pass,
+			tp_cursor_add_to_render_pass(s->cursor, pass, m->output,
 				&buffer_damage);
 			wlr_render_pass_submit(pass);
 		}

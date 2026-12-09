@@ -11,6 +11,8 @@
 #include <string.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/render/allocator.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
@@ -640,35 +642,45 @@ static const struct wlr_allocator_interface test_alloc_impl = {
 	.destroy = test_alloc_destroy,
 };
 
-static struct wlr_output_cursor *test_oc_create(void *ctx,
-	struct wlr_output *output) {
+static struct wlr_texture *test_texture_from_buffer(void *ctx,
+	struct wlr_output *output, struct wlr_buffer *buffer, bool *out_owned) {
 	(void)ctx;
 	(void)output;
-	return (struct wlr_output_cursor *)0x1;
-}
-
-static bool test_oc_set_buffer(void *ctx, struct wlr_output_cursor *cursor,
-	struct wlr_buffer *buffer, int32_t hotspot_x, int32_t hotspot_y) {
-	(void)ctx;
-	(void)cursor;
 	(void)buffer;
-	(void)hotspot_x;
-	(void)hotspot_y;
+	if (out_owned)
+		*out_owned = true;
+	return (struct wlr_texture *)0x1;
+}
+
+static void test_texture_destroy(void *ctx, struct wlr_texture *texture) {
+	(void)ctx;
+	(void)texture;
+}
+
+static bool test_add_texture(void *ctx, struct wlr_render_pass *pass,
+	struct wlr_output *output, struct wlr_texture *texture,
+	const struct wlr_box *dst_box, const pixman_region32_t *clip) {
+	(void)ctx;
+	(void)pass;
+	(void)output;
+	(void)texture;
+	(void)dst_box;
+	(void)clip;
 	return true;
 }
 
-static bool test_oc_move(void *ctx, struct wlr_output_cursor *cursor,
-	double x, double y) {
+static bool test_damage_output(void *ctx, struct wlr_output *output,
+	const struct wlr_box *box) {
 	(void)ctx;
-	(void)cursor;
-	(void)x;
-	(void)y;
+	(void)output;
+	(void)box;
 	return true;
 }
 
-static void test_oc_destroy(void *ctx, struct wlr_output_cursor *cursor) {
+static bool test_schedule_frame(void *ctx, struct wlr_output *output) {
 	(void)ctx;
-	(void)cursor;
+	(void)output;
+	return true;
 }
 
 static void test_layout_closest(void *ctx, struct tp_output_layout *layout,
@@ -714,10 +726,11 @@ static const struct tp_cursor_ops test_cursor_ops = {
 	.layout_contains_point = test_layout_contains,
 	.layout_output_coords = test_layout_output_coords,
 	.layout_get_box = test_layout_get_box,
-	.output_cursor_create = test_oc_create,
-	.output_cursor_set_buffer = test_oc_set_buffer,
-	.output_cursor_move = test_oc_move,
-	.output_cursor_destroy = test_oc_destroy,
+	.texture_from_buffer = test_texture_from_buffer,
+	.texture_destroy = test_texture_destroy,
+	.add_texture_to_pass = test_add_texture,
+	.damage_output = test_damage_output,
+	.schedule_output_frame = test_schedule_frame,
 };
 
 static void test_named_buffer_cache(void) {
