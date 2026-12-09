@@ -27,10 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#include <wlr/render/egl.h>
-#include <wlr/render/gles2.h>
 #include <wlr/render/pass.h>
-#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
@@ -1426,15 +1423,18 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	if (anim_on_m)
 		tp_damage_ring_add_whole(ring);
 
+	struct tp_swapchain *swapchain = tp_scene_output_swapchain(m);
+	if (!swapchain)
+		return false;
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	if (!wlr_output_configure_primary_swapchain(m->output, &state,
-												&m->output->swapchain)) {
+	if (!tp_swapchain_configure_output(swapchain, m->output,
+			s->allocator, &state)) {
 		wlr_output_state_finish(&state);
 		return false;
 	}
 
-	struct wlr_buffer *buf = wlr_swapchain_acquire(m->output->swapchain);
+	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf) {
 		wlr_output_state_finish(&state);
 		return false;

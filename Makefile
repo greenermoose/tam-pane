@@ -92,7 +92,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
 	src/backend/egl_platform.c src/backend/egl_renderer.c src/backend/egl_texture.c \
 	src/backend/egl_pass.c src/backend/egl_format.c \
-	src/backend/cursor.c src/backend/output_layout.c \
+	src/backend/cursor.c src/backend/output_layout.c src/backend/swapchain.c \
 	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
@@ -114,7 +114,8 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_scene_node build/tests/test_scene_surface \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
-	build/tests/test_geom build/tests/test_color_transform
+	build/tests/test_geom build/tests/test_color_transform \
+	build/tests/test_swapchain
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/xdg-shell-client-protocol.h \
@@ -512,6 +513,12 @@ build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 		build/backend/egl_renderer.o build/backend/egl_texture.o \
 		build/backend/egl_pass.o build/backend/egl_format.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_swapchain: tests/test_swapchain.c \
+	build/backend/swapchain.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/swapchain.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_egl_format: tests/test_egl_format.c \
 	build/backend/egl_format.o $(LIBTAM)

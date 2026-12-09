@@ -12,9 +12,9 @@
 struct tp_monitor;
 struct tp_server;
 struct wlr_buffer;
-struct wlr_swapchain;
 
 #include "tam-pane/geom.h"
+#include "tam-pane/swapchain.h"
 
 /* P6 0.7.44: sole scene present and node path. Each monitor owns one damage
  * ring and paints the compositor's layer-anchored nodes through wlr_renderer.
@@ -114,7 +114,10 @@ bool tp_scene_commit_output(struct tp_monitor *m);
  * snapshot). Does not rotate the on-screen damage ring. Includes
  * software cursors. Returns a locked buffer or NULL. */
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
-	struct wlr_swapchain *swapchain);
+	struct tp_swapchain *swapchain);
+
+/* The monitor's embedded output swapchain, created lazily. */
+struct tp_swapchain *tp_scene_output_swapchain(struct tp_monitor *m);
 
 /* The monitor's sole scene damage ring, created lazily. */
 struct tp_damage_ring *tp_scene_output_damage_ring(struct tp_monitor *m);

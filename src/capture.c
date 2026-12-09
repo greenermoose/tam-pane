@@ -17,7 +17,6 @@
 #include <unistd.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
-#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
@@ -110,15 +109,16 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	if (!fmt)
 		fmt = &fallback;
 
-	struct wlr_swapchain *sc = wlr_swapchain_create(s->allocator, w, h, fmt);
-	if (!sc)
+	struct tp_swapchain sc;
+	tp_swapchain_init(&sc);
+	if (!tp_swapchain_configure(&sc, s->allocator, w, h, fmt))
 		return NULL;
 
 	/* Paint into the offscreen swapchain without rotating the on-screen
 	 * damage ring (intentional divergence from the retired
 	 * wlr_scene_output_build_state custom-swapchain side effect). */
-	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, sc);
-	wlr_swapchain_destroy(sc);
+	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, &sc);
+	tp_swapchain_finish(&sc);
 	return buf;
 }
 

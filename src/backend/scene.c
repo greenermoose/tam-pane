@@ -12,9 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#include <wlr/render/color.h>
 #include <wlr/render/pass.h>
-#include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
@@ -33,6 +31,7 @@ struct tp_scene_output_state {
 	struct wl_list link;
 	struct tp_monitor *monitor;
 	struct tp_damage_ring damage;
+	struct tp_swapchain swapchain;
 	struct tp_scene_entry *entries;
 	size_t entry_len;
 	size_t entry_cap;
@@ -80,6 +79,7 @@ static void free_output_state(struct tp_scene_output_state *st) {
 			ls[i]->notify = NULL;
 		}
 	}
+	tp_swapchain_finish(&st->swapchain);
 	tp_damage_ring_finish(&st->damage);
 	free(st->entries);
 	free(st);
@@ -454,14 +454,14 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	if (!wlr_output_configure_primary_swapchain(output, &state,
-			&output->swapchain)) {
+	if (!tp_swapchain_configure_output(&st->swapchain, output,
+			s->allocator, &state)) {
 		log_commit_step_fail("configure swapchain", output);
 		wlr_output_state_finish(&state);
 		return false;
 	}
 
-	struct wlr_buffer *buf = wlr_swapchain_acquire(output->swapchain);
+	struct wlr_buffer *buf = tp_swapchain_acquire(&st->swapchain);
 	if (!buf) {
 		log_commit_step_fail("acquire swapchain buffer", output);
 		wlr_output_state_finish(&state);
@@ -493,7 +493,7 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 }
 
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
-	struct wlr_swapchain *swapchain) {
+	struct tp_swapchain *swapchain) {
 	if (!m || !m->output || !m->server || !m->server->renderer || !swapchain)
 		return NULL;
 
@@ -501,7 +501,7 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	if (!st)
 		return NULL;
 
-	struct wlr_buffer *buf = wlr_swapchain_acquire(swapchain);
+	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf)
 		return NULL;
 
@@ -545,6 +545,11 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 struct tp_damage_ring *tp_scene_output_damage_ring(struct tp_monitor *m) {
 	struct tp_scene_output_state *st = state_for(m);
 	return st ? &st->damage : NULL;
+}
+
+struct tp_swapchain *tp_scene_output_swapchain(struct tp_monitor *m) {
+	struct tp_scene_output_state *st = state_for(m);
+	return st ? &st->swapchain : NULL;
 }
 
 void tp_scene_output_abandon(struct tp_monitor *m) {
