@@ -23,7 +23,11 @@ STATE
   0.7.57 on dev: R4 code review (reviews/R4-code-review-0.7.56.md)
   correctness, memory-safety, and atomic-only KMS hardware guards.
   Gates green outside sandbox: make test, SANITIZE=1 test-unit,
-  libtam test-kms. Awaiting Fred live bosgame/laptop trial.
+  libtam test-kms. Bosgame acceptance: boot d881cd60, 11:28:56–
+  11:30:18 EST, candidate 8c6b2854...77a2c, total=606.2ms, all 3
+  displays, tam-last + chromium, VT switch restored in 91 ms,
+  Fred-confirmed live pass, zero ERROR lines. Installed
+  ~/.local/bin 0.7.59 (8c6b2854...).
   Next: 0.8.1 extension protocol XML inventory + wire stubs.
 
   0.7.55 on dev (W128): nested backend on libtam-wire.a.
