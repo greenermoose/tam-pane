@@ -1,0 +1,77 @@
+W128 P6 0.7.55 NESTED BACKEND ONTO LIBTAM-WIRE
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: implement 0.7.55 per ROADMAP: port nested test backend
+  from libwayland-client onto libtam-wire.a client mode;
+  unlink libwayland-client.so.0 from build/tam-pane;
+  consult ~/Code/wlroots as reference; improve data
+  structures and algorithms; ensure correctness; document
+  decisions in arch/.
+
+GUIDANCE
+
+  Fred: do 0.7.55 of tam-pane. Consult ~/Code/wlroots/ as a
+  reference. Improve that in terms of data structures and
+  algorithms. Ensure code correctness. Document design
+  decisions in arch/. Goal: Wayland compositing faster and
+  better with our own code than wlroots.
+  Fred approved the plan with "go" (scope pinned to the
+  mapped 0.7.55 row; 0.7.56 native interfaces stay out).
+
+DONE
+
+  - libtam 0.29.0: gen-wire-protocol gained --guard; pinned
+    xdg-shell/viewporter/fractional-scale-v1 XMLs generate
+    tam_wire_xdg_protocol.h, tam_wire_viewporter_protocol.h,
+    tam_wire_fractional_protocol.h (+ .c tables). Core
+    wayland output byte-identical. check-wire-protocol
+    drifts all four pairs. test_wire_protocol 386 checks.
+    libtam-wire.a installed to ~/.local.
+  - tam-pane nested rewrite split by job: nested_wire.c
+    (tam_wire_connect, clamped binds, one-queue dispatch,
+    bounded 2s sync/configure pumps replacing roundtrip +
+    busy-loop queue, 128-entry deferred deep-copy ring for
+    seat events during pumps, pending host-scale fired on
+    dispatch tail, write-interest flush), nested_seat.c
+    (pointer/keyboard bridge), nested.c (output/buffer
+    lifecycle; checked 64-bit SHM pool sizes). Host
+    viewporter/fractional-scale negotiation internalized;
+    monitor keeps host_scale/host_w/host_h values only.
+  - Unlink: wayland-client removed from PKGS (CLIENT_PKGS
+    retained for tam-pane-output and client tests);
+    LIBTAM_WIRE linked into tam-pane, test_input_headless,
+    test_visuals_gles2. test-retirement gained readelf
+    NEEDED + client-symbol nm gates. readelf NEEDED now:
+    wlroots, wayland-server, xkbcommon, Mesa, pixman,
+    libinput, libc/libm. No libwayland-client.so.0.
+  - Tests: test_nested_backend fake-parent session over a
+    tam_wire server thread (binds, capabilities, configure
+    pump, ack, SHM pool import, attach/frame, scale 1.25
+    adoption, viewport destination): 54 checks.
+  - Gates outside sandbox on final code: make test EXIT=0
+    (unit incl. nested 54, retirement incl. new unlink
+    gates, headless incl. smoke check 16, nested pointer
+    1.0/1.25 against real libwayland-server host, input);
+    SANITIZE=1 nested test EXIT=0 (ASan/UBSan clean).
+  - Records: VERSION 0.7.55; arch/nested.md (new),
+    arch/dependencies.md, arch/data-structures.md,
+    arch/README-arch, UPSTREAM.md; ROADMAP and P6 plan.
+
+FAILED / OPEN
+
+  - Nested under a real daily session not yet run; the
+    automated suites run this client against a real
+    libwayland-server host (headless tam-pane) and a
+    tam_wire fake parent. Fred live trial still needed
+    before any stage move (Test/Run need Fred's word).
+  - tam-pane-output still links libwayland-client
+    (separate binary; ports with its protocol in 0.8.10).
+
+NEXT
+
+  - Fred trial of 0.7.55 nested (nested session under the
+    live compositor: frames, Chromium configure, scale).
+  - 0.7.56: native tp_backend/tp_output/tp_buffer/
+    tp_input_device; retire wlr_multi_backend and
+    wlr_backend_autocreate.

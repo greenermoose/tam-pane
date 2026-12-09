@@ -42,6 +42,7 @@ IN THIS REPOSITORY
                          repeat
   hyprland-evaluation.md the same for Hyprland
   session-ownership.md   session contract and owner options (open)
+  nested.md              nested backend on libtam-wire (0.7.55)
 
   Later phases add their own files here, for example lua-api.md (P2),
   ipc.md and protocols.md (P3).

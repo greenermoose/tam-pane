@@ -343,3 +343,31 @@ For one monitor, arrange:
   freeing a still-referenced texture.
 - **Damage ring note (0.7.51):** `tp_damage_ring_rotate` skips the
   slot unions when current damage is empty; results unchanged.
+
+## Nested backend wire client (0.7.55)
+
+Decisions in `arch/nested.md`. The backend is an SHM-only
+libtam-wire client; `src/backend/nested_internal.h` holds:
+
+- **`tp_nested_backend`**: the `tam_wire` connection, bound
+  global ids (registry, compositor, xdg_wm_base, shm,
+  viewporter, fractional-scale manager), output/seat/buffer
+  lists, the SHM `wlr_drm_format_set` (kept only because
+  `wlr_output_impl.get_*_formats` returns that type until
+  0.7.56), pump state (`pumping`, sync callback id), and the
+  deferred-event ring.
+- **`tp_nested_deferred` ring** (128 slots): seat-family
+  closures copied while a sync/configure pump runs — strings
+  and arrays deep-copied, fds taken — replayed in order when
+  the pump ends. `tp_nested_output.pending_host_scale` uses
+  the same defer-until-tail pattern for host scale callbacks.
+- **Wire ids, not proxies**: outputs carry
+  surface/xdg_surface/xdg_toplevel/frame-callback/viewport/
+  fractional-scale ids; seats carry seat/pointer/keyboard ids;
+  buffers carry their `wl_buffer` id. Each id's tam_wire
+  `data` points at the owning struct, so dispatch is one
+  interface/opcode switch and surface-to-output lookup is the
+  map's O(1) `tam_wire_object_get`.
+- **`tp_monitor` host fields** shrink to values only
+  (`host_scale`, `host_w`, `host_h`); the wire objects moved
+  into the nested backend in 0.7.55.

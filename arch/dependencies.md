@@ -13,7 +13,7 @@ any dependency change.
 - **libc, libm**
   - **Why:** standard C.
   - **Planned exit:** none; they are the goal.
-- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`, `$(LIBTAM_PREFIX)/lib/libtam-session.a`)
+- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`, `$(LIBTAM_PREFIX)/lib/libtam-session.a`, `$(LIBTAM_PREFIX)/lib/libtam-wire.a`)
   - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, the KMS
     output backend (`tam_kms` via raw kernel ioctls; zero `libdrm` or
     `libudev` runtime dependency, added in P8 `0.5.x`), build-time
@@ -21,7 +21,12 @@ any dependency change.
     export (`libtam-keymap.a`, added in P6 `0.6.3`), and the libc-only
     `systemd-logind` device-access session (`libtam-session.a`, added in
     P6 `0.7.0`; zero `libdbus-1`/`libsystemd`/`libseat`/`libudev`
-    dependency). More of it will be used as it grows.
+    dependency), and the client-role Wayland wire transport plus
+    generated protocol tables (`libtam-wire.a`, core in libtam
+    `0.27.0`, scanner in `0.28.0`, xdg-shell/viewporter/
+    fractional-scale tables in `0.29.0`) used by the nested backend
+    since P6 `0.7.55` (see `arch/nested.md`). More of it will be
+    used as it grows.
   - **Planned exit:** none; it is the goal.
 - **wlroots 0.20**
   - **Why:** buffer, output, and protocol implementations behind the
@@ -84,9 +89,13 @@ any dependency change.
     since `0.7.25`, sole path since `0.7.26` with
     `TAM_PANE_HEADLESS=wlr` rejected and zero `wlr_headless_*`
     symbols) is used for all headless sessions. Nested sessions always
-    use the own SHM nested backend (`src/backend/nested.c`, P6
+    use the own SHM nested backend (`src/backend/nested*.c`, P6
     `0.7.27`, default `tam` since `0.7.28`, sole path since `0.7.29`
     with `TAM_PANE_NESTED=wlr` rejected and zero `wlr_wl_*` symbols).
+    Since P6 `0.7.55` the nested backend is a `libtam-wire.a`
+    client: `build/tam-pane` no longer links `libwayland-client`
+    (`readelf -d`/`nm -u` gated in `test-retirement`); wlroots
+    itself still pulls it in transitively until `0.8.16`.
   - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
 - **wayland-server**
   - **Why:** the Wayland wire protocol and the event loop.
