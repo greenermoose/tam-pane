@@ -75,7 +75,7 @@ LUA_SRCS = third_party/lua/lapi.c third_party/lua/lauxlib.c \
 LUA_OBJS = $(patsubst third_party/lua/%.c,build/lua/%.o,$(LUA_SRCS))
 
 # Pure logic: no wlroots, so the unit tests build without it.
-CORE_SRCS = src/tags.c src/gamma_math.c src/visuals_math.c \
+CORE_SRCS = src/tags.c src/gamma_math.c src/visuals_math.c src/color_transform.c \
 	src/layout/dwindle.c src/layout/master.c \
 	src/layout/scroller.c src/layout/monocle.c src/layout/layout.c
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
@@ -114,7 +114,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_scene_node build/tests/test_scene_surface \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
-	build/tests/test_geom
+	build/tests/test_geom build/tests/test_color_transform
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
 	build/protocols/xdg-shell-client-protocol.h \
