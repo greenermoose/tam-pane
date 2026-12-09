@@ -1,0 +1,69 @@
+W120 P6 0.7.47 R3 REVIEW FIXES
+
+Date: 2026-12-09
+AI harness: Claude Code 2.1.340
+AI model: claude-opus-5-5 (Claude Opus 5.5)
+Commits: 51f0980, df89d2a, 4f94c6f, 2571fbb, 3fa3970, b5cda11,
+  6f3285b, 8fd9ec9, and the records commit
+
+GUIDANCE
+
+  Fred: Consider the review of tam-pane and do your own independent
+  analysis of the code base. Look for bugs and opportunities to further
+  refactor for code conciseness, correctness, and ease of maintenance.
+  Use ~/Code/wlroots/ as a reference for a known-good implementation
+  (which might itself contain undiscovered bugs). Our goal is to improve
+  upon the code quality, execution speed, and memory footprint of
+  wlroots with our own implementation of the Wayland protocol. File
+  reports for any new bugs you discover and fix them. If you do make
+  changes to the tam-pane code, bump the version, install a new
+  tam-pane in ~/.local/bin/ so it can be tested, and update ROADMAP.md.
+
+  Fred's answers: bugs and efficiency in one build; insert 0.7.47 and
+  move the later planned 0.7.x milestones up by one, still ending at
+  0.8.15; include R2's open items.
+  Fred: I've created a local clone of libinput at ~/Code/libinput
+  Fred: Make sure to file your bug reports in tam-pane/bugs/.
+
+DONE
+
+  - Review R3 (reviews/R3-code-review-0.7.46.md): B25-B36, E1-E4,
+    R1-R3, each with its status. R2 statuses updated.
+  - B25-B36 filed in bugs/ and indexed. All fixed in 0.7.47.
+  - E1: commits update the committed surface's node in place and damage
+    only the client damage; map and unmap are watched on every surface
+    in the tree.
+  - E2: KMS framebuffers cached per buffer (wlr_addon); one commit per
+    flip.
+  - E3/E4/R1: no damage from unchanged setters; O(n) surface membership
+    through wlr_addon, as a list, with no per-frame allocation.
+  - Tests: test_scene_surface (new, a real client), test_scene_damage,
+    test_scene_node, test_kms_backend, test_input_backend, test_ipc and
+    test_input_headless cases.
+  - make test-unit, test-retirement, test-headless and test-input;
+    SANITIZE=1. The unit group is clean under ASan/UBSan, and the input
+    group passes with leak detection off.
+  - VERSION 0.7.47; ROADMAP and plans/P6 updated (output layout is now
+    0.7.48, through native backend interfaces at 0.7.55).
+  - Installed to ~/.local/bin for Fred's checks.
+
+NEXT
+
+  Fred's hardware checks on bosgame: hotplug a USB keyboard or mouse
+  after start-up (B25); VT switch, then unplug and replug (B26); daily
+  repaint correctness and idle CPU against 0.7.46 (E1, E2); client-drawn
+  cursors (B28); a dock or tray submenu (B29); wheel scrolling with
+  scroll_factor in GTK 4 and Firefox (B32).
+  Then 0.7.48: own output layout.
+
+FAILED
+
+  - libinput's GitLab blocks automated fetches; worked from Fred's clone.
+  - The first E1 fast path missed subsurfaces that map on the parent's
+    commit; test_scene_surface caught it before commit.
+  - The 6/n commit missed the untracked B29-B36 records; 7/n added them.
+  - A shared spawn helper was dropped: it would link libwayland into
+    spawn.c for about ten lines.
+  - No live DRM, hotplug or VT-switch session was run.
+
+Transcript: Retained privately by the author.

@@ -48,7 +48,9 @@ still has several fixed arrays in its hot-plug and scene paths.
   growth, overflow, teardown, and stable ordering. A growable list
   should remain allocation-bounded where practical and must remove all
   linked listeners before freeing.
-- **Status:** open
+- **Status:** scene part fixed in 4f94c6f (0.7.47, R3 R1): output
+  membership is a list with no cap. The input and cursor tables stay
+  fixed until 0.7.55, with their bounds documented in the code.
 
 ### 2. Scene-node tracking combines protocol state and several independent
   lifecycle machines (low)
@@ -73,7 +75,8 @@ still has several fixed arrays in its hot-plug and scene paths.
   scale/enter/leave, and teardown operations. Keep scene geometry and
   node rendering in `scene_node.c`; unit-test the membership module
   independently, including suspension and output destroy.
-- **Status:** open
+- **Status:** partly addressed in 4f94c6f (0.7.47, R3 E4/R1):
+  membership is smaller and linear, but still in `scene_node.c`.
 
 ### 3. The test target mixes normal checks with hardware assumptions
   in an opaque all-in-one target (low)
@@ -98,7 +101,8 @@ still has several fixed arrays in its hot-plug and scene paths.
   `test-retirement`, and expose an ASan/UBSan configuration for focused
   reruns. Do not require privileged or live hardware tests in the normal
   unit subset.
-- **Status:** open
+- **Status:** fixed in 8fd9ec9 (0.7.47, R3 R3): `test-unit`,
+  `test-retirement`, `test-headless`, `test-input` and `SANITIZE=1`.
 
 ## Limits
 

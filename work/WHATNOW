@@ -3,10 +3,20 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W119 (P6 0.7.44 retire wlr_scene)
+Updated: 2026-12-09, with W120 (P6 0.7.47 R3 review fixes)
 
 
 STATE
+
+  0.7.47 on dev (W120): review R3 fixes B25-B36 (udev-monitor hotplug,
+  VT-switch ghost devices, damage-ring buffer lifetime, client cursor
+  frame callbacks, layer submenus, disabled monitors, scroll value120,
+  seat-bound activation, IPC limits, window-capture global withdrawn).
+  Commits damage only the client damage (E1); KMS framebuffers are
+  cached and each flip commits once (E2). Test groups and SANITIZE=1.
+  Installed in ~/.local/bin; Fred's hardware checks are pending (W120
+  NEXT). Next: own output layout (0.7.48). 0.7.45 and 0.7.46 have no
+  W record; see ROADMAP and bugs/B20-B24.
 
   0.7.44 on dev (W119): `TAM_PANE_NODES=wlr` rejected; dual-path
   `wlr_scene` construction gone; layers are slot lists; present

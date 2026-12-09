@@ -13,6 +13,11 @@
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/util/box.h>
 
+/* Fixed bounds (R2 finding 1): pointer devices are capped below the 64
+ * input devices, and outputs by the CRTCs one GPU drives (at most 6-8
+ * today). Past a bound the device or output gets no software cursor and
+ * an error is logged. The per-output cursor milestone (0.7.49) revisits
+ * the output table. */
 #define TP_CURSOR_MAX_DEVICES 32
 #define TP_CURSOR_MAX_OUTPUTS 16
 
