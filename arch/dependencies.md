@@ -134,9 +134,8 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
 - **pango and cairo:** title text.
 - **cJSON:** IPC text, replaced by a line format in P3.
 - **pcre2:** rule matching, replaced by Lua patterns in P2.
-- **xcb and xcb-icccm:** XWayland. Not linked in default builds
-  (`XWAYLAND=0`). Opt-in only via `make XWAYLAND=1` (0.2.6), temporary
-  until all X11 apps are replaced by native Wayland apps.
+- **xcb and xcb-icccm:** XWayland. Offered briefly as opt-in
+  `XWAYLAND=1` (0.2.6); retired in 0.7.42 (Fred, 2026-12-08).
 - **meson and ninja.**
 
 ## Vendored in tree (no external dependency)
@@ -147,11 +146,3 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
   `libinput`'s `liblua 5.4`). Unsafe libraries (`io`, `os`, `package`,
   `debug`) are not compiled or linked. One marked patch in `lstrlib.c`
   (0.1.8) lets the watchdog stop the pattern matcher (`UPSTREAM.md`).
-
-## Optional build-time dependencies (`XWAYLAND=1`, 0.2.6)
-
-- **xcb, xcb-icccm**
-  - **Why:** opt-in XWayland support (`make XWAYLAND=1`, `-DTP_XWAYLAND=1`).
-    Default builds (`XWAYLAND=0`) do not link them (`readelf -d` shows no
-    `libxcb` NEEDED).
-  - **Planned exit:** removed once no X11 apps remain on Tamlinux.

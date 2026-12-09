@@ -15,25 +15,11 @@ LUAJIT ?= luajit
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 LIBTAM_PREFIX ?= $(HOME)/.local
-# Opt-in XWayland support (0 = default, zero-xcb build; 1 = enable XWayland
-# with temporary xcb / xcb-icccm dependency).
-XWAYLAND ?= 0
 
 PKG_CONFIG ?= pkg-config
 PKGS = wlroots-0.20 wayland-server wayland-client xkbcommon glesv2 egl gbm pixman-1 libinput
 # Used only by the test client, never linked into the compositor.
 CLIENT_PKGS = wayland-client
-
-ifeq ($(XWAYLAND),1)
-PKGS += xcb xcb-icccm
-XWAYLAND_CFLAGS = -DTP_XWAYLAND=1
-XCB_CFLAGS := $(shell $(PKG_CONFIG) --cflags xcb xcb-icccm)
-XCB_LIBS := $(shell $(PKG_CONFIG) --libs xcb xcb-icccm)
-else
-XWAYLAND_CFLAGS = -DTP_XWAYLAND=0
-XCB_CFLAGS =
-XCB_LIBS =
-endif
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 WAYLAND_SCANNER := $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
@@ -42,7 +28,7 @@ WAYLAND_PROTOCOLS := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protoco
 CFLAGS ?= -O2 -g
 override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
 	-D_POSIX_C_SOURCE=200809L -DWLR_USE_UNSTABLE \
-	-DTP_VERSION='"$(VERSION)"' $(XWAYLAND_CFLAGS) \
+	-DTP_VERSION='"$(VERSION)"' \
 	-Iinclude -Ibuild/protocols -I$(LIBTAM_PREFIX)/include -Ithird_party/lua \
 	-ffile-prefix-map=$(CURDIR)=. -MMD -MP
 # Vendored Lua 5.5: static object set, hidden visibility, no dlopen (-rdynamic
@@ -100,9 +86,6 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
 	src/backend/headless.c src/backend/nested.c
-ifeq ($(XWAYLAND),1)
-WM_SRCS += src/xwayland.c
-endif
 
 CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
@@ -609,12 +592,6 @@ build/tests/smoke-xdg-client: tests/smoke-xdg-client.c \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 DEMO_BINS = build/playpen/demo-locker
-ifeq ($(XWAYLAND),1)
-DEMO_BINS += build/playpen/demo-x11
-build/playpen/demo-x11: playpen/demo-x11.c
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(XCB_CFLAGS) -o $@ $< $(XCB_LIBS)
-endif
 
 .PHONY: check-nested-input
 check-nested-input:
@@ -649,6 +626,9 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	fi
 	@if nm -u build/tam-pane | grep -Eq ' wlr_wl_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_wl_* symbols"; exit 1; \
+	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_xwayland_'; then \
+		echo "ERROR: build/tam-pane still references retired wlr_xwayland_* symbols"; exit 1; \
 	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless

@@ -1,4 +1,4 @@
-# IPC protocol (`0.2.3`, updated `0.2.6`)
+# IPC protocol (`0.2.3`, updated `0.7.42`)
 
 `tam-pane` serves a line-based IPC protocol over a same-UID Unix domain
 socket, formatted with `libtam`'s `tam_str_*` helpers (no JSON library).
@@ -55,13 +55,13 @@ replaced with a space. Every record is guaranteed to occupy one line.
 ### Read-only queries
 
 - `version`
-  - `version\tversion=<ver>\tsocket=<WAYLAND_DISPLAY>\tdisplay=<DISPLAY>` (`display` is empty when XWayland is disabled or unavailable)
+  - `version\tversion=<ver>\tsocket=<WAYLAND_DISPLAY>\tdisplay=` (`display` is always empty; XWayland was retired in 0.7.42)
 - `monitors`
   - One line per connected output:
     `monitor\tname=<n>\tx=<x>\ty=<y>\tw=<w>\th=<h>\tphys_w=<w>\tphys_h=<h>\trefresh=<mHz>\ttransform=<0..7>\tusable_x=<x>\tusable_y=<y>\tusable_w=<w>\tusable_h=<h>\tscale=<f>\ttags=<mask>\tprev_tags=<mask>\tfocused=<0|1>\tlayout=<dwindle|master|scroller|monocle>\tdpms=<0|1>\tdescription=<d>\tenabled=<0|1>`
 - `windows`
   - One line per mapped toplevel:
-    `window\tmonitor=<n>\tid=0x<id>\tpid=<pid>\ttags=<mask>\tfocused=<0|1>\tfloating=<0|1>\tfullscreen=<0|1>\tpinned=<0|1>\tscratchpad=<0|1>\txwayland=<0|1>\tx=<x>\ty=<y>\tw=<w>\th=<h>\tapp_id=<id>\ttitle=<t>`
+    `window\tmonitor=<n>\tid=0x<id>\tpid=<pid>\ttags=<mask>\tfocused=<0|1>\tfloating=<0|1>\tfullscreen=<0|1>\tpinned=<0|1>\tscratchpad=<0|1>\txwayland=0\tx=<x>\ty=<y>\tw=<w>\th=<h>\tapp_id=<id>\ttitle=<t>` (`xwayland` stays `0` for wire compatibility after 0.7.42)
 - `focused`
   - Same `window\t...` record for `tp_focused(s)`, or zero lines if no
     window is focused.

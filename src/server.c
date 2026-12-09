@@ -31,7 +31,6 @@
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/xdg_activation.h"
-#include "tam-pane/xwayland.h"
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -441,7 +440,6 @@ bool tp_server_init(struct tp_server *s) {
 		!tp_pointer_init(s) || !tp_text_input_init(s) ||
 		!tp_chord_overlay_init(s))
 		return false;
-	tp_xwayland_init(s);
 	return true;
 }
 
@@ -456,8 +454,6 @@ bool tp_server_start(struct tp_server *s) {
 		return false;
 	}
 	setenv("WAYLAND_DISPLAY", s->socket, 1);
-	if (s->xwayland_display && *s->xwayland_display)
-		setenv("DISPLAY", s->xwayland_display, 1);
 	if (!tp_ipc_start(s)) {
 		tam_log_error("cannot start the IPC socket");
 		return false;
@@ -623,7 +619,6 @@ void tp_server_finish(struct tp_server *s) {
 	}
 	tp_ipc_finish(s);
 	tp_events_finish(s);
-	tp_xwayland_finish(s);
 	wl_display_destroy_clients(s->display);
 
 	tp_chord_overlay_finish(s);

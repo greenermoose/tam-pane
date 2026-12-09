@@ -8,7 +8,6 @@
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/workspace.h"
-#include "tam-pane/xwayland.h"
 #include <tam.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
@@ -20,13 +19,11 @@ static void on_request_activate(struct wl_listener *l, void *data) {
 	if (!s || s->locked || s->stopping || !ev || !ev->surface)
 		return;
 
-	struct tp_client *c = NULL;
 	struct wlr_xdg_surface *xs =
 		wlr_xdg_surface_try_from_wlr_surface(ev->surface);
-	if (xs && xs->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL)
-		c = tp_client_from_xdg_surface(xs);
-	else
-		c = tp_xwayland_client_from_surface(ev->surface);
+	if (!xs || xs->role != WLR_XDG_SURFACE_ROLE_TOPLEVEL)
+		return;
+	struct tp_client *c = tp_client_from_xdg_surface(xs);
 	if (!c || !c->mapped)
 		return;
 

@@ -186,7 +186,7 @@ static tam_str_t append_window_line(tam_str_t out, const struct tp_server *s,
 		"\tpinned=%d\tscratchpad=%d\txwayland=%d\tx=%d\ty=%d\tw=%d\th=%d\tapp_id=",
 		(unsigned long long)c->id, tp_client_pid(c), c->tags, focused ? 1 : 0,
 		c->floating ? 1 : 0, c->fullscreen ? 1 : 0, c->pinned ? 1 : 0,
-		c->scratchpad ? 1 : 0, tp_client_is_xwayland(c) ? 1 : 0, c->geom.x,
+		c->scratchpad ? 1 : 0, 0, c->geom.x,
 		c->geom.y, c->geom.w, c->geom.h);
 	out = tp_ipc_escape_append(out, app_id);
 	out = tam_str_cat(out, "\ttitle=");
@@ -200,8 +200,6 @@ static tam_str_t build_version(const struct tp_server *s) {
 	out = tam_str_cat(out, "\tsocket=");
 	out = tp_ipc_escape_append(out, s->socket ? s->socket : "");
 	out = tam_str_cat(out, "\tdisplay=");
-	out = tp_ipc_escape_append(out,
-							   s->xwayland_display ? s->xwayland_display : "");
 	return tam_str_cat(out, "\nEND\n");
 }
 

@@ -14,7 +14,6 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
-#include "tam-pane/xwayland.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -213,8 +212,6 @@ static bool client_content_ready(const struct tp_client *c) {
 	struct wlr_surface *surf;
 	if (!c)
 		return false;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		return true;
 	if (c->content_shown)
 		return true;
 	if (c->await_configure)
@@ -228,8 +225,8 @@ static bool client_content_ready(const struct tp_client *c) {
  * Chromium and Electron wait for one before drawing the acked size: without
  * this they never ack and only the empty fill ever shows. */
 static bool client_content_pending(const struct tp_client *c) {
-	return c && c->mapped && c->kind == TP_CLIENT_XDG && c->toplevel &&
-		   !c->content_shown && tp_client_scene_is_enabled(c);
+	return c && c->mapped && c->toplevel && !c->content_shown &&
+		   tp_client_scene_is_enabled(c);
 }
 
 static void send_frame_done_iter(struct wlr_surface *surface, int sx, int sy,
@@ -288,8 +285,8 @@ void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 		client_show_log(c, "chrome visible");
 	}
 	if (content_ok && !c->content_shown) {
-		if (c->kind == TP_CLIENT_XDG && c->content_geom.w > 0 &&
-			c->content_geom.h > 0 && !client_buffer_matches_place(c)) {
+		if (c->content_geom.w > 0 && c->content_geom.h > 0 &&
+			!client_buffer_matches_place(c)) {
 			tam_log_warn(
 				"show: content after ack still smaller than window");
 			client_show_log(c, "content visible (size mismatch)");
@@ -468,7 +465,7 @@ static void apply_floating(struct tp_client *c) {
 	const uint32_t all = WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
 						 WLR_EDGE_RIGHT;
 	client_reparent_layer(c, client_layer(c));
-	if (c->kind == TP_CLIENT_XDG && c->toplevel) {
+	if (c->toplevel) {
 		wlr_xdg_toplevel_set_tiled(c->toplevel, c->floating ? 0 : all);
 		tp_decoration_update(c);
 	}
@@ -478,9 +475,7 @@ static void apply_floating(struct tp_client *c) {
  * matching layer. The caller arranges. */
 static void apply_fullscreen(struct tp_client *c, bool fullscreen) {
 	c->fullscreen = fullscreen;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		tp_xwayland_set_fullscreen(c, fullscreen);
-	else if (c->toplevel)
+	if (c->toplevel)
 		wlr_xdg_toplevel_set_fullscreen(c->toplevel, fullscreen);
 	tp_foreign_toplevel_set_fullscreen(c, fullscreen);
 	client_reparent_layer(c, client_layer(c));
@@ -570,9 +565,8 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 	if (focus_now)
 		tp_focus(s, c);
 	tp_idle_update_inhibit(s);
-	tam_log_debug("window mapped: %s (%s), tags 0x%x, %s",
-				  app_id ? app_id : "(no app id)",
-				  c->kind == TP_CLIENT_XWAYLAND ? "xwayland" : "xdg", c->tags,
+	tam_log_debug("window mapped: %s (xdg), tags 0x%x, %s",
+				  app_id ? app_id : "(no app id)", c->tags,
 				  c->floating ? "floating" : "tiled");
 	client_show_log(c, c->floating ? "mapped (floating)" : "mapped (tiled)");
 }
@@ -834,27 +828,17 @@ void tp_clients_finish(struct tp_server *s) {
 /* ---- operations ---- */
 
 struct wlr_surface *tp_client_surface(const struct tp_client *c) {
-	if (!c)
+	if (!c || !c->toplevel)
 		return NULL;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		return tp_xwayland_surface(c);
-	return c->toplevel ? c->toplevel->base->surface : NULL;
+	return c->toplevel->base->surface;
 }
 
 const char *tp_client_app_id(const struct tp_client *c) {
-	if (!c)
-		return NULL;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		return tp_xwayland_app_id(c);
-	return c->toplevel ? c->toplevel->app_id : NULL;
+	return (c && c->toplevel) ? c->toplevel->app_id : NULL;
 }
 
 const char *tp_client_title(const struct tp_client *c) {
-	if (!c)
-		return NULL;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		return tp_xwayland_title(c);
-	return c->toplevel ? c->toplevel->title : NULL;
+	return (c && c->toplevel) ? c->toplevel->title : NULL;
 }
 
 int tp_client_pid(const struct tp_client *c) {
@@ -869,10 +853,6 @@ int tp_client_pid(const struct tp_client *c) {
 	pid_t pid = 0;
 	wl_client_get_credentials(cl, &pid, NULL, NULL);
 	return (int)pid;
-}
-
-bool tp_client_is_xwayland(const struct tp_client *c) {
-	return c && c->kind == TP_CLIENT_XWAYLAND;
 }
 
 static int32_t client_border_width(const struct tp_client *c) {
@@ -933,9 +913,7 @@ void tp_client_set_activated(struct tp_client *c, bool activated) {
 	if (!c)
 		return;
 	update_border(c, activated);
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		tp_xwayland_set_activated(c, activated);
-	else if (c->toplevel)
+	if (c->toplevel)
 		wlr_xdg_toplevel_set_activated(c->toplevel, activated);
 }
 
@@ -991,9 +969,7 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 	}
 	if (c->mapped && tp_client_visible(c))
 		tp_visuals_notify_client_move(c->server, c, old_geom, box);
-	if (c->kind == TP_CLIENT_XWAYLAND) {
-		tp_xwayland_place(c, content);
-	} else if (resized && c->toplevel) {
+	if (resized && c->toplevel) {
 		/* Each size request costs the client a configure and a redraw, so
 		 * send one only when the size really changes. On first show, hide
 		 * until ack so the pre-tile buffer is not painted in the corner;
@@ -1012,8 +988,7 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 	client_hint_output_scale(c);
 	/* Resize invalidates a pending first content show until the new buffer
 	 * matches; chrome stays up. */
-	if (resized && c->content_shown && c->kind == TP_CLIENT_XDG &&
-		!client_buffer_matches_place(c)) {
+	if (resized && c->content_shown && !client_buffer_matches_place(c)) {
 		/* Live resize: keep prior content visible (compositor stretch) rather
 		 * than flashing empty. content_shown stays set. */
 	}
@@ -1023,9 +998,7 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 void tp_client_close(struct tp_client *c) {
 	if (!c)
 		return;
-	if (c->kind == TP_CLIENT_XWAYLAND)
-		tp_xwayland_close(c);
-	else if (c->toplevel)
+	if (c->toplevel)
 		wlr_xdg_toplevel_send_close(c->toplevel);
 }
 

@@ -3,17 +3,22 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W116 (P6 0.7.41 surface-leaf copies) and B19
+Updated: 2026-12-08, with W117 (P6 0.7.42 retire XWayland)
 
 
 STATE
+
+  0.7.42 on dev (W117): opt-in XWayland retired — no `XWAYLAND=1`, no
+  `xwayland_shell_v1`, no `xcb`/`xcb-icccm`, clients are xdg-only; IPC
+  keeps `xwayland=0` and empty `display=`. Next: GLES2 visuals onto
+  `tp_scene_node` (0.7.43), then retire `TAM_PANE_NODES=wlr`. `pixman`
+  waits for 0.8.x.
 
   0.7.41 on dev (W116): surface-leaf presentation copies under default
   `TAM_PANE_NODES=tam` — secondary outputs mirror the primary tree with
   source_box crop and input projection; desktop-selector runs on tam.
   B19 (low): Chromium/Cursor still flash small then correct size after
-  0.7.40; confirmed, not fatal, deferred. Next: GLES2 visuals tam-path,
-  then retire `TAM_PANE_NODES=wlr`. `pixman` waits for 0.8.x.
+  0.7.40; confirmed, not fatal, deferred.
 
   0.7.40 on dev (W115): windows waiting on the size ack get frame
   callbacks from their monitor, so Chromium and Electron draw and ack

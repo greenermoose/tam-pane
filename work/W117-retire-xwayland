@@ -1,0 +1,33 @@
+W117 P6 0.7.42 RETIRE OPT-IN XWAYLAND
+
+Date: 2026-12-08
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: Do 0.7.42 of tam-pane.
+
+DONE
+
+  - Deleted src/xwayland.c, include/tam-pane/xwayland.h, playpen/demo-x11.c,
+    and the 0.2.6 XWayland playpen pair.
+  - Makefile: dropped XWAYLAND / xcb / xcb-icccm; nm -u rejects
+    wlr_xwayland_*.
+  - Clients are xdg-only: removed tp_client_kind, TP_CLIENT_XWAYLAND, and
+    XWayland-only listeners/fields.
+  - Security no longer classifies or grants xwayland_shell_v1.
+  - IPC keeps xwayland=0 and empty display= for wire compatibility.
+  - Headless checks assert unknown classification and empty display.
+  - VERSION 0.7.42; ROADMAP / P6 / arch / README / WHATNOW updated.
+
+NEXT
+
+  0.7.43: port GLES2 visuals onto tp_scene_node / tp_scene_list.
+
+FAILED
+
+  (none)
+
+Transcript: Retained privately by the author.

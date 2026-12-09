@@ -24,12 +24,6 @@ struct wlr_scene_tree;
 struct wlr_surface;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
-struct wlr_xwayland_surface;
-
-enum tp_client_kind {
-	TP_CLIENT_XDG = 0,
-	TP_CLIENT_XWAYLAND,
-};
 
 struct tp_client {
 	struct wl_list link;  /* tp_server.clients */
@@ -42,9 +36,7 @@ struct tp_client {
 	/* float_geom when it left home_output, relative to that output's
 	 * origin; valid while home_output is set. */
 	struct tp_rect home_float_geom;
-	enum tp_client_kind kind;
 	struct wlr_xdg_toplevel *toplevel;
-	struct wlr_xwayland_surface *xwayland;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
 	struct wlr_scene_rect *border[4];
@@ -62,7 +54,6 @@ struct tp_client {
 	bool content_shown; /* app surface has been shown at matching size */
 	tp_tags_t tags;
 	bool mapped;
-	bool associated; /* XWayland: surface map/unmap listeners attached */
 	bool floating;
 	bool fullscreen;
 	bool pinned;
@@ -78,11 +69,6 @@ struct tp_client {
 	struct wl_listener request_maximize;
 	struct wl_listener set_title;
 	struct wl_listener set_app_id;
-	struct wl_listener associate;
-	struct wl_listener dissociate;
-	struct wl_listener request_configure;
-	struct wl_listener request_activate;
-	struct wl_listener set_override_redirect;
 	struct tp_foreign_toplevel *foreign;
 	struct tp_decoration *decoration;
 	struct wlr_ext_image_capture_source_v1 *capture_source;
@@ -95,15 +81,14 @@ void tp_clients_finish(struct tp_server *s);
 /* Resolve a mapped/created client from xdg_surface->data (wlr or tam). */
 struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs);
 
-/* Client-kind accessors (work for both XDG and XWayland windows). */
+/* Accessors for the managed xdg toplevel. */
 struct wlr_surface *tp_client_surface(const struct tp_client *c);
 const char *tp_client_app_id(const struct tp_client *c);
 const char *tp_client_title(const struct tp_client *c);
 int tp_client_pid(const struct tp_client *c);
-bool tp_client_is_xwayland(const struct tp_client *c);
 void tp_client_set_activated(struct tp_client *c, bool activated);
 
-/* Shared map/unmap pipelines called by XDG and XWayland lifecycle handlers. */
+/* Shared map/unmap pipelines called by xdg lifecycle handlers. */
 void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 						 bool default_floating, bool request_fullscreen);
 void tp_client_apply_unmap(struct tp_client *c);

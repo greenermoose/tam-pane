@@ -12,7 +12,6 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/text_input.h"
-#include "tam-pane/xwayland.h"
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
@@ -128,7 +127,7 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 	}
 
 	struct wlr_surface *surf = tp_client_surface(c);
-	if (surf && (!tp_client_is_xwayland(c) || tp_xwayland_accepts_keyboard(c))) {
+	if (surf) {
 		tp_keyboard_enter(s, surf);
 		tp_text_input_set_focus(s, surf);
 	} else {

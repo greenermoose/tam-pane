@@ -1,4 +1,4 @@
-# Wayland protocols (0.2.6)
+# Wayland protocols (0.7.42)
 
 Every Wayland global `tam-pane` advertises must be listed here with its
 reason and its classification (`unprivileged` or `privileged`), and must
@@ -41,13 +41,7 @@ classification here and in `src/security.c` in the same commit.
     disconnect) — e.g. a portal backend started in `startup` plus
     explicitly launched screenshot tools (`grim`). Hidden from all other
     clients, including direct same-UID connections.
-  - **XWayland shell (0.2.6, opt-in `XWAYLAND=1`)** (`xwayland_shell_v1`):
-    granted exclusively to the compositor's own `Xwayland` server connection
-    (`s->xwayland->server->client`). Hidden from all other clients,
-    including direct same-UID connections. Not advertised in default
-    `XWAYLAND=0` builds.
-
-## Active globals (0.2.6)
+## Active globals (0.7.42)
 
 | Interface | Class | Why it is here |
 | --- | --- | --- |
@@ -90,4 +84,3 @@ classification here and in `src/security.c` in the same commit.
 | `ext_data_control_manager_v1` | privileged | Standard replacement clipboard protocol |
 | `zwp_input_method_manager_v2` | privileged | Input method daemon (`fcitx5`); deactivated and keyboard grabs bypassed while locked |
 | `zwp_keyboard_shortcuts_inhibit_manager_v1` | privileged | Focused-surface shortcut inhibition for Keybinding Explorer, VMs, and remote desktop clients; deactivated on focus loss or session lock; hard-wired VT/emergency-quit keys are never inhibited |
-| `xwayland_shell_v1` | privileged | Opt-in `XWAYLAND=1` only; granted exclusively to `Xwayland` (`s->xwayland->server->client`) |

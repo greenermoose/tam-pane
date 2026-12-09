@@ -18,7 +18,6 @@
 #include "tam-pane/xcursor.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/spawn.h"
-#include "tam-pane/xwayland.h"
 #include <linux/input-event-codes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,8 +236,7 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 		!wlr_seat_pointer_has_grab(s->seat) && s->seat->pointer_state.button_count == 0) {
 		struct tp_client *c = tp_client_at(s, s->cursor->x, s->cursor->y,
 										   NULL, NULL, NULL);
-		if (c && c != tp_focused(s) && tp_client_visible(c) &&
-			(!tp_client_is_xwayland(c) || tp_xwayland_accepts_keyboard(c)))
+		if (c && c != tp_focused(s) && tp_client_visible(c))
 			tp_focus(s, c);
 	}
 	tp_pointer_refocus(s, time_msec);
