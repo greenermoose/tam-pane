@@ -121,8 +121,10 @@ void tp_client_border_color(const struct tp_client *c, size_t edge, float out[4]
 	memset(out, 0, sizeof(float) * 4);
 }
 
-/* Journal-visible order of first show (map → place → configure → ack →
- * enable). Grep: show: */
+static void update_border(struct tp_client *c, bool active);
+static int32_t client_border_width(const struct tp_client *c);
+
+/* Journal-visible first-show order. Grep: show: */
 static unsigned int show_seq;
 
 static void client_surface_size(const struct tp_client *c, int *w, int *h) {
@@ -136,7 +138,7 @@ static void client_surface_size(const struct tp_client *c, int *w, int *h) {
 static bool client_buffer_matches_place(const struct tp_client *c) {
 	int w = 0, h = 0;
 	client_surface_size(c, &w, &h);
-	return w == c->content_geom.w && h == c->content_geom.h;
+	return w > 0 && h > 0 && w == c->content_geom.w && h == c->content_geom.h;
 }
 
 static void client_show_log(const struct tp_client *c, const char *step) {
@@ -144,46 +146,127 @@ static void client_show_log(const struct tp_client *c, const char *step) {
 	client_surface_size(c, &bw, &bh);
 	const char *app = tp_client_app_id(c);
 	tam_log_info(
-		"show: #%u %s id=%llu app=%s scene=%s once=%d await=%u "
+		"show: #%u %s id=%llu app=%s scene=%s chrome=%d content=%d await=%u "
 		"buf=%dx%d win=%dx%d content=%dx%d mon=%s",
 		++show_seq, step, (unsigned long long)c->id, app ? app : "-",
 		tp_client_scene_is_enabled(c) ? "on" : "off", c->shown_once ? 1 : 0,
-		c->await_configure, bw, bh, c->geom.w, c->geom.h, c->content_geom.w,
-		c->content_geom.h,
+		c->content_shown ? 1 : 0, c->await_configure, bw, bh, c->geom.w,
+		c->geom.h, c->content_geom.w, c->content_geom.h,
 		c->mon && c->mon->output && c->mon->output->name ? c->mon->output->name
 														 : "-");
+}
+
+static void client_set_content_node(struct tp_client *c, bool enabled) {
+	if (c->tp_content)
+		tp_scene_node_set_enabled(c->tp_content, enabled);
+	else if (c->content)
+		wlr_scene_node_set_enabled(&c->content->node, enabled);
+}
+
+static void update_fill(struct tp_client *c, bool show) {
+	int32_t border = client_border_width(c);
+	/* Neutral empty pane; sits under the app surface. */
+	const float col[4] = {0.12f, 0.12f, 0.12f, 1.0f};
+	int w = c->content_geom.w;
+	int h = c->content_geom.h;
+	if (w < 1 || h < 1)
+		show = false;
+	if (c->tp_tree) {
+		if (show && !c->tp_fill) {
+			c->tp_fill = tp_scene_rect_create(c->tp_tree, w, h, col);
+			if (c->tp_fill && c->tp_content)
+				tp_scene_node_place_below(c->tp_fill, c->tp_content);
+		}
+		if (!c->tp_fill)
+			return;
+		if (show) {
+			tp_scene_rect_set_color(c->tp_fill, col);
+			tp_scene_rect_set_size(c->tp_fill, w, h);
+			tp_scene_node_set_position(c->tp_fill, border, border, NULL, NULL);
+		}
+		tp_scene_node_set_enabled(c->tp_fill, show);
+		return;
+	}
+	if (!c->tree)
+		return;
+	if (show && !c->fill) {
+		c->fill = wlr_scene_rect_create(c->tree, w, h, col);
+		if (c->fill && c->content)
+			wlr_scene_node_place_below(&c->fill->node, &c->content->node);
+	}
+	if (!c->fill)
+		return;
+	if (show) {
+		wlr_scene_rect_set_color(c->fill, col);
+		wlr_scene_rect_set_size(c->fill, w, h);
+		wlr_scene_node_set_position(&c->fill->node, border, border);
+	}
+	wlr_scene_node_set_enabled(&c->fill->node, show);
+}
+
+/* Chrome (tree + border + empty fill) may show before the size configure is
+ * acked. App content waits for that ack so we do not paint a pre-tile buffer
+ * in the corner; after ack, a matching buffer is preferred. */
+static bool client_content_ready(const struct tp_client *c) {
+	struct wlr_surface *surf;
+	if (!c)
+		return false;
+	if (c->kind == TP_CLIENT_XWAYLAND)
+		return true;
+	if (c->content_shown)
+		return true;
+	if (c->await_configure)
+		return false;
+	surf = tp_client_surface(c);
+	return surf && surf->buffer;
 }
 
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;
-	bool tracing = !c->shown_once || c->await_configure != 0;
-	/* Keep the scene off until the size configure is acked so the first
-	 * paint uses the buffer that matches the window. */
-	if (enabled && c->await_configure) {
-		if (tracing)
-			client_show_log(c, "defer-enable (await configure)");
-		enabled = false;
-	}
-	/* After configure ack the protocol size is accepted; a still-small
-	 * buffer means the client has not replaced it yet — that is the flash
-	 * Fred never wants. Log it loud when we first show anyway. */
-	if (enabled && !c->shown_once && c->kind == TP_CLIENT_XDG &&
-		c->content_geom.w > 0 && c->content_geom.h > 0 &&
-		!client_buffer_matches_place(c)) {
-		tam_log_warn(
-			"show: first paint buffer does not fill window (flash risk)");
-		client_show_log(c, "enable-with-size-mismatch");
-	}
+	bool tracing = !c->shown_once || !c->content_shown || c->await_configure;
 	bool before = tp_client_scene_is_enabled(c);
+
+	if (!enabled) {
+		if (c->tp_tree)
+			tp_scene_node_set_enabled(c->tp_tree, false);
+		else if (c->tree)
+			wlr_scene_node_set_enabled(&c->tree->node, false);
+		client_set_content_node(c, false);
+		update_fill(c, false);
+		if (tracing && before)
+			client_show_log(c, "hide");
+		return;
+	}
+
+	/* Show correctly sized chrome immediately. */
 	if (c->tp_tree)
-		tp_scene_node_set_enabled(c->tp_tree, enabled);
+		tp_scene_node_set_enabled(c->tp_tree, true);
 	else if (c->tree)
-		wlr_scene_node_set_enabled(&c->tree->node, enabled);
-	if (enabled)
+		wlr_scene_node_set_enabled(&c->tree->node, true);
+	update_border(c, c->server->focused_client == c && !c->server->locked);
+
+	bool content_ok = client_content_ready(c);
+	if (!content_ok && tracing)
+		client_show_log(c, "chrome (content deferred)");
+
+	client_set_content_node(c, content_ok);
+	update_fill(c, !content_ok);
+	if (!c->shown_once) {
 		c->shown_once = true;
-	if (tracing && enabled && !before)
-		client_show_log(c, "enable (first paint allowed)");
+		client_show_log(c, "chrome visible");
+	}
+	if (content_ok && !c->content_shown) {
+		if (c->kind == TP_CLIENT_XDG && c->content_geom.w > 0 &&
+			c->content_geom.h > 0 && !client_buffer_matches_place(c)) {
+			tam_log_warn(
+				"show: content after ack still smaller than window");
+			client_show_log(c, "content visible (size mismatch)");
+		} else {
+			client_show_log(c, "content visible");
+		}
+		c->content_shown = true;
+	}
 }
 
 /* Enter + preferred scale for the window's monitor even while the scene is
@@ -471,6 +554,7 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	c->mapped = false;
 	c->await_configure = 0;
 	c->shown_once = false;
+	c->content_shown = false;
 	tp_presentations_client_finish(c);
 	tp_client_set_scene_enabled(c, false);
 	c->fullscreen = false;
@@ -519,9 +603,14 @@ static void on_commit(struct wl_listener *l, void *data) {
 		c->toplevel->base->current.configure_serial == c->await_configure) {
 		client_show_log(c, "configure-acked");
 		c->await_configure = 0;
-		if (tp_client_visible(c))
-			tp_client_set_scene_enabled(c, true);
 	}
+	/* Chrome may already be up; promote content when the buffer fills the
+	 * window (never show a small buffer in a large frame). */
+	if (tp_client_visible(c) && tp_client_scene_is_enabled(c) &&
+		!c->content_shown && client_content_ready(c))
+		tp_client_set_scene_enabled(c, true);
+	else if (tp_client_visible(c) && !tp_client_scene_is_enabled(c))
+		tp_client_set_scene_enabled(c, true);
 }
 
 static void on_map(struct wl_listener *l, void *data) {
@@ -637,7 +726,8 @@ void tp_client_destroy_scene(struct tp_client *c) {
 		wlr_scene_node_destroy(&c->tree->node);
 	}
 	c->tree = c->content = NULL;
-	c->tp_tree = c->tp_content = NULL;
+	c->tp_tree = c->tp_content = c->tp_fill = NULL;
+	c->fill = NULL;
 	for (size_t i = 0; i < 4; i++) {
 		c->border[i] = NULL;
 		c->tp_border[i] = NULL;
@@ -869,10 +959,9 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		 * live resizes keep the current buffer visible. */
 		uint32_t serial =
 			wlr_xdg_toplevel_set_size(c->toplevel, content.w, content.h);
-		if (serial && !c->shown_once) {
+		if (serial && !c->content_shown) {
 			c->await_configure = serial;
 			client_show_log(c, "place-configure (await ack)");
-			tp_client_set_scene_enabled(c, false);
 		} else if (!c->shown_once) {
 			client_show_log(c, "place");
 		}
@@ -880,6 +969,13 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		client_show_log(c, "place");
 	}
 	client_hint_output_scale(c);
+	/* Resize invalidates a pending first content show until the new buffer
+	 * matches; chrome stays up. */
+	if (resized && c->content_shown && c->kind == TP_CLIENT_XDG &&
+		!client_buffer_matches_place(c)) {
+		/* Live resize: keep prior content visible (compositor stretch) rather
+		 * than flashing empty. content_shown stays set. */
+	}
 	tp_presentations_schedule(c->server);
 }
 

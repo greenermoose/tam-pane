@@ -47,17 +47,18 @@ struct tp_client {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
 	struct wlr_scene_rect *border[4];
+	struct wlr_scene_rect *fill; /* empty content backdrop while app pending */
 	/* Populated instead of tree/content/border when TAM_PANE_NODES=tam. */
 	struct tp_scene_node *tp_tree;
 	struct tp_scene_node *tp_content;
 	struct tp_scene_node *tp_border[4];
+	struct tp_scene_node *tp_fill;
 	struct tp_rect content_geom;
 	/* Non-zero while waiting for the client to ack a size configure before
-	 * the first scene show. Avoids painting the pre-tile buffer in the
-	 * corner of the new window (Chromium on map). Later hide/show cycles
-	 * (monocle, scratchpad) enable immediately. */
+	 * app content is shown. Chrome (border + empty fill) may show sooner. */
 	uint32_t await_configure;
-	bool shown_once;
+	bool shown_once;	 /* chrome has been shown at least once */
+	bool content_shown; /* app surface has been shown at matching size */
 	tp_tags_t tags;
 	bool mapped;
 	bool associated; /* XWayland: surface map/unmap listeners attached */

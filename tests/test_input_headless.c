@@ -209,16 +209,24 @@ static void client_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
 
 static const struct xdg_wm_base_listener wm_listener = { .ping = client_ping };
 
+static struct wl_buffer *create_sized_buffer(struct test_client *client,
+		int32_t w, int32_t h);
+
 static void window_configure(void *data, struct xdg_surface *surface,
 		uint32_t serial) {
 	struct test_window *window = data;
 	xdg_surface_ack_configure(surface, serial);
-	/* Commit after every ack so the compositor's await-configure gate (hide
-	 * until first show matches the tiled size) can clear. Real clients do
-	 * the same; attaching only on the first configure left windows hidden. */
-	wl_surface_attach(window->surface,
-		window->buffer ? window->buffer : window->client->buffer, 0, 0);
-	wl_surface_damage(window->surface, 0, 0, 2, 2);
+	/* Prefer a test-provided buffer; otherwise commit one that matches the
+	 * configured size so chrome-first content gating can clear. */
+	int32_t w = window->width > 0 ? window->width : 2;
+	int32_t h = window->height > 0 ? window->height : 2;
+	if (!window->buffer) {
+		window->buffer = create_sized_buffer(window->client, w, h);
+		if (!window->buffer)
+			window->buffer = window->client->buffer;
+	}
+	wl_surface_attach(window->surface, window->buffer, 0, 0);
+	wl_surface_damage(window->surface, 0, 0, w, h);
 	wl_surface_commit(window->surface);
 	window->configured = true;
 }
@@ -1551,6 +1559,13 @@ static struct wl_buffer *create_sized_buffer_fmt(struct test_client *client,
 		close(fd);
 		return NULL;
 	}
+	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	if (data == MAP_FAILED) {
+		close(fd);
+		return NULL;
+	}
+	memset(data, 0xff, (size_t)size);
+	munmap(data, size);
 	struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, fd, size);
 	struct wl_buffer *b = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
 		format);

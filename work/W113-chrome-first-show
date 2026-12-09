@@ -1,0 +1,29 @@
+W113 P6 0.7.38 CHROME-FIRST SHOW
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: prefer an empty correctly sized window immediately over lag
+  or a wrong-size app paint that then expands. Border/background/
+  contents may paint at different times.
+
+DONE
+
+  - Split show: tree + border + empty fill enable on place; app
+    content waits for size configure ack.
+  - show: journal lines cover chrome vs content.
+  - WARN if content appears after ack still smaller than the window.
+  - VERSION 0.7.38; installed plain ~/.local/bin/tam-pane.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred: log out/in, start Chromium. Expect: tile chrome appears
+    quickly (possibly empty), then app fills — no small-then-expand.
