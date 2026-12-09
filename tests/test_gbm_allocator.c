@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/drm_format_set.h>
@@ -575,6 +576,59 @@ static void test_data_ptr_map(void) {
 	CHECK(f.open_fd_count == 0);
 }
 
+static void test_shm_allocator(void) {
+	struct wlr_allocator *alloc = tp_shm_allocator_create();
+	CHECK(alloc != NULL);
+	CHECK(alloc->buffer_caps & WLR_BUFFER_CAP_SHM);
+	CHECK(alloc->buffer_caps & WLR_BUFFER_CAP_DATA_PTR);
+	struct wlr_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
+	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 64, 32, &fmt);
+	CHECK(b != NULL);
+	CHECK(b->width == 64 && b->height == 32);
+
+	struct wlr_shm_attributes shm = {0};
+	CHECK(wlr_buffer_get_shm(b, &shm));
+	CHECK(shm.fd >= 0);
+	CHECK(shm.format == DRM_FORMAT_XRGB8888);
+	CHECK(shm.stride == 64 * 4);
+	CHECK(shm.offset == 0);
+
+	/* Data-pointer and fd views alias the same storage. */
+	void *data = NULL;
+	uint32_t data_format = 0;
+	size_t data_stride = 0;
+	CHECK(wlr_buffer_begin_data_ptr_access(b,
+		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+		&data_stride));
+	CHECK(data_format == DRM_FORMAT_XRGB8888);
+	CHECK(data_stride == (size_t)shm.stride);
+	memset(data, 0xa5, (size_t)shm.stride * 32u);
+	wlr_buffer_end_data_ptr_access(b);
+	uint8_t *via_fd = mmap(NULL, (size_t)shm.stride * 32u,
+		PROT_READ, MAP_SHARED, shm.fd, 0);
+	CHECK(via_fd != MAP_FAILED);
+	if (via_fd != MAP_FAILED) {
+		CHECK(via_fd[0] == 0xa5);
+		CHECK(via_fd[(size_t)shm.stride * 32u - 1] == 0xa5);
+		munmap(via_fd, (size_t)shm.stride * 32u);
+	}
+	wlr_buffer_drop(b);
+
+	/* 3-byte format stride and unsupported format refusal. */
+	struct wlr_drm_format fmt3 = {.format = DRM_FORMAT_BGR888};
+	struct wlr_buffer *b3 = wlr_allocator_create_buffer(alloc, 10, 4, &fmt3);
+	CHECK(b3 != NULL);
+	struct wlr_shm_attributes shm3 = {0};
+	CHECK(wlr_buffer_get_shm(b3, &shm3));
+	CHECK(shm3.stride == 30);
+	wlr_buffer_drop(b3);
+	struct wlr_drm_format bad = {.format = DRM_FORMAT_NV12};
+	CHECK(wlr_allocator_create_buffer(alloc, 16, 16, &bad) == NULL);
+	CHECK(wlr_allocator_create_buffer(alloc, 0, 16, &fmt) == NULL);
+	CHECK(wlr_allocator_create_buffer(alloc, 16, -1, &fmt) == NULL);
+	wlr_allocator_destroy(alloc);
+}
+
 int main(void) {
 	test_env_validation();
 	test_explicit_modifiers_and_multiplane();
@@ -582,5 +636,6 @@ int main(void) {
 	test_fd_export_fallback_and_error_cleanup();
 	test_refcounted_lifetime_outlives_allocator();
 	test_data_ptr_map();
+	test_shm_allocator();
 	CHECK_DONE("test_gbm_allocator");
 }

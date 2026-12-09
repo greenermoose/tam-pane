@@ -93,6 +93,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/egl_platform.c src/backend/egl_renderer.c src/backend/egl_texture.c \
 	src/backend/egl_pass.c src/backend/egl_format.c \
 	src/backend/cursor.c src/backend/output_layout.c src/backend/swapchain.c \
+	src/backend/shm_allocator.c \
 	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
@@ -498,10 +499,11 @@ build/tests/test_session_adapter: tests/test_session_adapter.c \
 		build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
-	build/backend/gbm_allocator.o $(LIBTAM)
+	build/backend/gbm_allocator.o build/backend/shm_allocator.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/gbm_allocator.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/gbm_allocator.o build/backend/shm_allocator.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 	build/backend/gles2_renderer.o build/backend/egl_platform.o \

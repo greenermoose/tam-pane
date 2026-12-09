@@ -41,9 +41,9 @@ struct tp_gbm_ops {
  * Returns false and logs an error on retired or unknown values. */
 bool tp_allocator_env_valid(bool *out_use_tam);
 
-/* Create an allocator for backend + renderer: unconditionally uses direct Mesa
- * libgbm on DMABUF/DRM sessions; falls back to wlr_allocator_autocreate only
- * for non-DMABUF (pixman headless) sessions. Returns NULL on error. */
+/* Create an allocator for backend + renderer: direct Mesa libgbm when
+ * a DMABUF fd is available, otherwise our own SHM allocator (P6 0.7.54;
+ * no probing). Returns NULL on error. */
 struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 	struct wlr_renderer *renderer);
 
@@ -52,6 +52,10 @@ bool tp_allocator_is_tam(const struct wlr_allocator *alloc);
 
 /* Create a direct Mesa libgbm DMABUF allocator owning a dup'd copy of drm_fd. */
 struct wlr_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage);
+
+/* Create our own SHM allocator (memfd-backed buffers) for non-DMABUF
+ * sessions (headless and nested test backends). */
+struct wlr_allocator *tp_shm_allocator_create(void);
 
 /* Injectable-ops variant for deterministic unit testing without GPU hardware. */
 struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
