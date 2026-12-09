@@ -43,11 +43,16 @@ static bool check_ext(const char *exts, const char *ext) {
 }
 
 static void load_proc(void *proc_ptr, const char *name) {
-	void *proc = (void *)eglGetProcAddress(name); /* pedantic warns; wlroots does the same */
-	if (proc == NULL) {
+	/* Copy the function pointer's bytes instead of casting between
+	 * function and object pointers, which ISO C forbids (the cast
+	 * only warns here, but POSIX glibc sizes make memcpy exact). */
+	__eglMustCastToProperFunctionPointerType fn = eglGetProcAddress(name);
+	_Static_assert(sizeof(fn) == sizeof(void *),
+		"function and object pointer sizes differ");
+	if (fn == NULL) {
 		tam_log_debug("tam egl: eglGetProcAddress(%s) missing", name);
 	}
-	*(void **)proc_ptr = proc;
+	memcpy(proc_ptr, &fn, sizeof(fn));
 }
 
 static int get_dmabuf_formats(struct tp_egl *egl, EGLint **out_formats);
