@@ -4253,16 +4253,17 @@ int main(int argc, char **argv) {
 
 	/* Surface protocol delivery: enter, preferred scale, and frame-done.
 	 * Under TAM_PANE_NODES=tam scene_node owns these; under wlr,
-	 * wlr_scene_surface does. */
+	 * wlr_scene_surface does. Enter must land on enable/arrange (0.7.35),
+	 * not only after the first present — otherwise clients like Chromium
+	 * paint at scale 1 then resize. */
 	{
 		CHECK(split_target->toplevel && split_target->toplevel->base);
 		struct wlr_surface *ws = split_target->toplevel->base->surface;
 		struct tp_monitor *mon = server.selmon;
 		CHECK(mon && mon->output);
-		for (unsigned int i = 0; i < 60; i++) {
-			if (!wl_list_empty(&ws->current_outputs))
-				break;
-			wlr_output_schedule_frame(mon->output);
+		tp_arrange_flush(&server);
+		for (unsigned int i = 0; i < 20 && wl_list_empty(&ws->current_outputs);
+			i++) {
 			if (!pump(&client, &server))
 				goto fail;
 		}

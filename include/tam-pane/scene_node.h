@@ -2,12 +2,13 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.34. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.35. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
  * compositor trees: unset, "", and "tam" use this list; "wlr" keeps wlroots
  * until retirement. Under tam: freeze, lock, chrome, live clients;
- * wl_surface enter/leave, preferred scale, and frame-done; disable and
- * stack reorder damage the old union while the chain is still enabled.
+ * wl_surface enter/leave, preferred scale, and frame-done (synced on
+ * enable/move/bind, not only on first present); disable and stack reorder
+ * damage the old union while the chain is still enabled.
  */
 
 #include <stdbool.h>
@@ -166,7 +167,9 @@ bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 
 /* Sync output membership for tam-painted surfaces on one output. visible
  * are the surfaces collected for this output this frame (may be empty).
- * Matches wlroots scene-surface enter/leave and preferred-scale policy. */
+ * Matches wlroots scene-surface enter/leave and preferred-scale policy.
+ * Enable/move/bind also sync immediately so preferred scale arrives before
+ * the client's first buffer (Chromium). */
 void tp_scene_surface_outputs_sync(struct wlr_output *output,
 	struct wlr_surface *const *visible, size_t n_visible);
 

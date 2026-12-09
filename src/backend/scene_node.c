@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.34 scene nodes. List order matches wlroots: append is top. */
+/* P6 0.7.35 scene nodes. List order matches wlroots: append is top. */
 #include "tam-pane/scene_node.h"
+#include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include <math.h>
 #include <pixman.h>
@@ -11,6 +12,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -67,6 +69,10 @@ struct tp_surface_bind {
 };
 
 static tp_scene_damage_fn damager;
+
+/* Send enter/leave and preferred scale as soon as a node is shown or moved,
+ * matching wlroots scene_node_update — not only during the first present. */
+static void node_sync_outputs(struct tp_scene_node *node);
 
 void tp_scene_node_set_damager(tp_scene_damage_fn fn) {
 	damager = fn;
@@ -568,6 +574,7 @@ void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled) {
 			struct tp_scene_box box;
 			if (tp_scene_node_bounds(node, &box))
 				damage_box(node, &box);
+			node_sync_outputs(node);
 		}
 		return;
 	}
@@ -579,6 +586,8 @@ void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled) {
 	node->enabled = false;
 	if (node->wlr)
 		wlr_scene_node_set_enabled(node->wlr, false);
+	else
+		node_sync_outputs(node);
 }
 
 void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
@@ -611,6 +620,7 @@ void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
 			damage_box(node, &old);
 		if (has)
 			damage_box(node, &now);
+		node_sync_outputs(node);
 	}
 }
 
@@ -743,6 +753,8 @@ bool tp_scene_node_reparent(struct tp_scene_node *node,
 	struct tp_scene_box now;
 	if (!node->wlr && tp_scene_node_bounds(node, &now))
 		damage_box(node, &now);
+	if (!node->wlr)
+		node_sync_outputs(node);
 	return true;
 }
 
@@ -1173,6 +1185,7 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 	struct tp_scene_box now = {0};
 	if (tp_scene_node_bounds(leaf, &now))
 		damage_box(leaf, &now);
+	node_sync_outputs(leaf);
 }
 
 static void surface_watch_destroy(struct tp_surface_watch *watch) {
@@ -1613,6 +1626,114 @@ static bool surface_in_visible(struct wlr_surface *surface,
 			return true;
 	}
 	return false;
+}
+
+static bool rect_overlap(int x, int y, int w, int h, const struct tp_rect *r) {
+	if (!r || w <= 0 || h <= 0 || r->w <= 0 || r->h <= 0)
+		return false;
+	return x < r->x + r->w && x + w > r->x && y < r->y + r->h && y + h > r->y;
+}
+
+static void surf_track_set_outputs(struct tp_surf_track *track,
+	struct wlr_output *const *outs, size_t n) {
+	if (!track)
+		return;
+	bool was_suspended = track->suspended || surf_track_count(track) == 0;
+	struct wlr_output *prev[TP_SURF_OUT_MAX];
+	size_t prev_n = 0;
+	surf_track_snapshot(track, prev, &prev_n);
+
+	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
+		struct wlr_output *cur = track->outs[i].output;
+		if (!cur)
+			continue;
+		bool keep = false;
+		for (size_t j = 0; j < n; j++) {
+			if (outs[j] == cur) {
+				keep = true;
+				break;
+			}
+		}
+		if (!keep)
+			surf_track_remove_out(track, cur);
+	}
+	for (size_t j = 0; j < n; j++) {
+		if (outs[j])
+			surf_track_add_out(track, outs[j]);
+	}
+	surf_track_apply_membership(track, was_suspended, prev_n, prev);
+}
+
+static void sync_buffer_outputs(struct tp_scene_node *leaf, int lx, int ly,
+	struct tp_server *server) {
+	struct wlr_surface *surf = tp_scene_node_surface(leaf);
+	if (!surf || !server)
+		return;
+	struct tp_surf_track *track = surf_track_get(surf, true);
+	if (!track)
+		return;
+
+	struct wlr_output *active[TP_SURF_OUT_MAX];
+	size_t n = 0;
+	if (chain_enabled(leaf)) {
+		int w = 0, h = 0;
+		tp_scene_node_wh(leaf, &w, &h);
+		struct tp_monitor *m;
+		wl_list_for_each(m, &server->monitors, link) {
+			if (!m->output || m->disabled)
+				continue;
+			if (!wlr_output_layout_get(server->output_layout, m->output))
+				continue;
+			if (!rect_overlap(lx, ly, w, h, &m->area))
+				continue;
+			if (n < TP_SURF_OUT_MAX)
+				active[n++] = m->output;
+		}
+	}
+	surf_track_set_outputs(track, active, n);
+}
+
+static void sync_outputs_walk(struct tp_scene_node *node, int lx, int ly,
+	struct tp_server *server) {
+	if (!node || !server)
+		return;
+	lx += node->x;
+	ly += node->y;
+	if (node->kind == TP_SNODE_TREE) {
+		struct tp_scene_node *child;
+		wl_list_for_each(child, &node->children, link)
+			sync_outputs_walk(child, lx, ly, server);
+		return;
+	}
+	if (node->kind == TP_SNODE_SURFACE) {
+		struct tp_scene_node *child;
+		wl_list_for_each(child, &node->interior, link)
+			sync_outputs_walk(child, lx, ly, server);
+		return;
+	}
+	sync_buffer_outputs(node, lx, ly, server);
+}
+
+static void node_sync_outputs(struct tp_scene_node *node) {
+	if (!node || node->wlr || !tp_scene_nodes_use_tam())
+		return;
+	struct tp_server *server = node->server;
+	if (!server) {
+		for (struct tp_scene_node *n = node; n; n = n->parent) {
+			if (n->server) {
+				server = n->server;
+				break;
+			}
+		}
+	}
+	if (!server || !server->output_layout)
+		return;
+	surf_tracks_ensure();
+	/* Bounds are relative to this node; monitor areas are layout-absolute.
+	 * Start from the parent origin the same way damage_box does. */
+	int ox = 0, oy = 0;
+	layout_origin(node, &ox, &oy);
+	sync_outputs_walk(node, ox, oy, server);
 }
 
 void tp_scene_surface_outputs_sync(struct wlr_output *output,

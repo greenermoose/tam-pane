@@ -3,19 +3,25 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W109 (P6 0.7.34 nodes default flip)
+Updated: 2026-12-08, with W110 (P6 0.7.35 preferred scale on enable)
 
 
 STATE
 
+  0.7.35 on dev (W110, P6 preferred scale before first present):
+  tam-node enter/preferred scale sync on enable, move, reparent, and
+  surface bind (not only during paint). Stops Chromium painting
+  small then expanding on 1.25 outputs. Default remains `tam`.
+  Next: retire the wlr node path; surface-leaf copy op. `pixman`
+  waits for 0.8.x.
+
   0.7.34 on dev (W109, P6 nodes default flip): hardware acceptance
   of `TAM_PANE_NODES=tam` on bosgame (boot d881cd60, 19:06:42 EST,
   0.7.33 SHA-256 2b829dd0…5f2d: nodes: tam, total=584.7ms; Meta+digit
-  clears sets including MSI) and unset/"" now mean `tam`.   Explicit
+  clears sets including MSI) and unset/"" now mean `tam`. Explicit
   `TAM_PANE_NODES=wlr` stays until retirement. Desktop-selector and
   GLES2 visuals pixel proofs keep `TAM_PANE_NODES=wlr` until the
-  surface-leaf copy op / visuals dual-path are done. Next: retire
-  the wlr node path; surface-leaf copy op. `pixman` waits for 0.8.x.
+  surface-leaf copy op / visuals dual-path are done.
 
   0.7.33 on dev (W108, P6 tam-node disable/stack damage): under
   `TAM_PANE_NODES=tam`, disable damages the old union while the

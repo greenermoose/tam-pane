@@ -1,0 +1,36 @@
+W110 P6 0.7.35 PREFERRED SCALE ON ENABLE
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "I notice a new behavior: when I start Chromium, it first
+  paints a smaller size and then expands it to fill the window."
+  Fred: "Please fix this behavior. It is annoying."
+
+DONE
+
+  - Root cause: tam-node sent enter/preferred scale only during the
+    first on-screen present, so Chromium committed a scale-1 buffer
+    that was painted before 1.25 scale arrived (mixed-scale MSI).
+  - Sync output membership and preferred scale on enable, move,
+    reparent, and surface bind (node_sync_outputs), matching
+    wlroots scene_node_update timing. Walk starts from layout_origin
+    so bind/move use absolute monitor areas. Present-time sync remains.
+  - Headless: enter asserted after arrange_flush without scheduling
+    a frame first.
+  - VERSION 0.7.35; P6, ROADMAP, arch/scene.md, WHATNOW updated.
+  - Installed plain ~/.local/bin/tam-pane 0.7.35
+    (SHA-256 ac9bc1d1…797b0).
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred: log out/in and start Chromium; first paint should be full
+    size. Next P6: retire TAM_PANE_NODES=wlr; surface-leaf copy op.
