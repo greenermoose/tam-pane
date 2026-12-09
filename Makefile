@@ -706,8 +706,10 @@ test-retirement: build/tam-pane
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
-	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44).
+	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44):
+	@# default tam-egl (0.7.52) and the tam wlroots fallback until 0.7.53.
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+	@TAM_PANE_RENDERER=tam sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
 test-input: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless

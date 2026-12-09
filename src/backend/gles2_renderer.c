@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Renderer selection (P6 0.7.6; direct EGL added in 0.7.51).
+/* Renderer selection (P6 0.7.6; direct EGL added in 0.7.51,
+ * default in 0.7.52).
  *
- * "tam" (default): explicit Mesa GLES2 selection through wlroots.
- * "tam-egl": direct Mesa EGL/GLES2 renderer from src/backend/egl_*.c.
+ * unset/"tam-egl" (default): direct Mesa EGL/GLES2 renderer from
+ * src/backend/egl_*.c.
+ * "tam": explicit Mesa GLES2 selection through wlroots, accepted
+ * as a fallback until the 0.7.53 symbol retirement.
  * "wlr" was retired in 0.7.8. */
 #include "tam-pane/renderer.h"
 #include <stdlib.h>
@@ -50,7 +53,11 @@ static const struct tp_egl_ops tp_egl_prod_ops = {
 
 bool tp_renderer_env_use_egl(void) {
 	const char *choice = getenv("TAM_PANE_RENDERER");
-	return choice && strcmp(choice, "tam-egl") == 0;
+	/* Unset or empty selects the direct renderer (0.7.52 default
+	 * flip after bosgame hardware acceptance). */
+	if (!choice || !*choice || strcmp(choice, "tam-egl") == 0)
+		return true;
+	return false;
 }
 
 bool tp_renderer_env_valid(bool *out_use_tam) {

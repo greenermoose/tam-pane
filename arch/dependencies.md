@@ -63,12 +63,14 @@ any dependency change.
     replace the last `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`
     symbols (zero gated in `Makefile` `test-retirement`); the own
     `tp_damage_ring` (`src/backend/scene_damage.c`) is sole-path.
-    An experimental direct Mesa EGL/GLES2 renderer
-    (`src/backend/egl_*.c`, P6 `0.7.51`, behind
-    `TAM_PANE_RENDERER=tam-egl`; see `arch/renderer.md`) implements
-    the renderer/texture/pass interfaces without new libraries
-    (Mesa EGL/GLES2 were already direct); wlroots stays linked for
-    buffers, outputs, and protocols until 0.7.53/0.8.x.
+    A direct Mesa EGL/GLES2 renderer
+    (`src/backend/egl_*.c`, P6 `0.7.51` opt-in, default since
+    `0.7.52` after `bosgame` acceptance; `TAM_PANE_RENDERER=tam`
+    keeps the wlroots GLES2 fallback until `0.7.53`; see
+    `arch/renderer.md`) implements the renderer/texture/pass
+    interfaces without new libraries (Mesa EGL/GLES2 were already
+    direct); wlroots stays linked for buffers, outputs, and
+    protocols until 0.7.53/0.8.x.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with
@@ -93,8 +95,8 @@ any dependency change.
     GBM DMABUF buffer allocation (`src/backend/gbm_allocator.c`, sole
     DMABUF/DRM allocator since `0.7.5`) plus explicit Mesa GLES2
     renderer selection (`src/backend/gles2_renderer.c`, sole DRM
-    renderer path since `0.7.8`) ahead of direct EGL/GLES2 compositing
-    later in 0.7.x.
+    renderer path since `0.7.8`; direct EGL/GLES2 default since
+    `0.7.52`).
   - **Planned exit:** none; Mesa is part of the permanent goal.
 - **libinput** (direct since 0.6.0; sole DRM input backend since 0.6.2)
   - **Why:** physical input hardware (`src/backend/input_*.c`), replacing

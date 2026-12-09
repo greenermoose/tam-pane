@@ -505,8 +505,14 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		tp_egl_destroy(egl);
 		return NULL;
 	}
+	/* Advertise the data-pointer/SHM targets this renderer accepts
+	 * (arch/renderer.md render-target extension), not only DMABUF:
+	 * wlroots refuses outputs whose allocator and renderer caps do
+	 * not intersect, which broke SHM-only nested outputs once this
+	 * renderer became the default (0.7.52). */
 	wlr_renderer_init(&renderer->wlr_renderer, &tp_renderer_impl_obj,
-		WLR_BUFFER_CAP_DMABUF);
+		WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_DATA_PTR |
+			WLR_BUFFER_CAP_SHM);
 	renderer->wlr_renderer.features.output_color_transform = false;
 	renderer->wlr_renderer.features.input_color_transform = false;
 	renderer->wlr_renderer.features.timeline = false;

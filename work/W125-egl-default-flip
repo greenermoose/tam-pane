@@ -1,0 +1,90 @@
+W125 P6 0.7.52 EGL HARDWARE ACCEPTANCE, DEFAULT FLIP, WLROOTS AUDIT
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: plan 0.7.52 of tam-pane (hardware acceptance of the direct
+  Mesa EGL/GLES2 renderer on bosgame and default flip, wlroots
+  ~/Code/wlroots as reference, ensure correctness), then `go`.
+  Mid-task Fred asked to investigate the recurring
+  "frame commit failed" journal lines and document the root cause
+  in bugs/ if it is a bug (B41).
+
+GUIDANCE
+
+  Fred: do 0.7.52 of tam-pane (accepted plan: audit against
+  wlroots first, fix blocking defects, bosgame trial of the exact
+  candidate, flip only after his pass).
+  Fred: investigate the frame commit failed logs; root cause and
+  a bugs/ record if it is a bug.
+
+DONE
+
+  - Audit (three slices vs wlroots 0.21 clone + installed 0.20
+    headers; header skew is const-only plus syncobj wait fields):
+    pass, matrices, shaders, format table, and DMABUF query logic
+    are faithful ports. Fixes in commit (1/n) b4063d3: B37
+    teardown unlocks borrowed buffers per reference and deletes
+    owned GL (guarded on one make-current, caller context
+    restored); B38 sysfs sibling device matching replaces bogus
+    render-node string surgery (card1 -> render1), GBM retry
+    state reset, device-query failure fails init; B39 cursor
+    holder compares a self-recorded renderer, never a freed
+    wrapper; B40 tp_renderer_readback_buffer for visuals SHM
+    targets; scene holds owned textures to pass submit; server
+    re-arms lost listener on recovery failure; stride overflow
+    guard; preferred_read_format INVALID default. New tests:
+    test_egl_renderer sysfs siblings (43 checks), test_egl_format
+    stride guards (28).
+  - Bosgame acceptance: candidate SHA-256 ccf6eee3...10678
+    (0.7.51 + audit fixes), session 2026-12-09 08:08:55 EST boot
+    d881cd60: "renderer: tam egl (direct Mesa EGL/GLES2)" on AMD
+    Renoir, startup total=596.1ms, journal zero ERROR lines.
+    Fred confirmed the live pass ("Everything looks good").
+  - Default flip: unset/empty TAM_PANE_RENDERER selects tam-egl;
+    "tam" stays accepted as wlroots fallback until 0.7.53.
+    test_egl_renderer env matrix + unset dispatch (49 checks),
+    smoke check 11 boots unset, Makefile runs visuals pixel
+    proofs on both renderers.
+  - Flip fallout fixed: SHM-only nested outputs could not start
+    rendering (allocator autocreate found no branch for a
+    DMABUF-only renderer; wlroots then refused output render
+    init on caps mismatch). Renderer now advertises
+    DMABUF|DATA_PTR|SHM caps (it accepts data-pointer targets)
+    and tp_allocator_create falls back to wlr_shm_allocator_create
+    (exported symbol, internal header) when autocreate returns
+    NULL. test-input nested pointer green at scales 1.0/1.25.
+  - B41 investigation: "frame commit failed" = tp_scene_commit_output
+    false once per frame event while the session is paused.
+    Reproduced live with step-tagged logging (commit output
+    state step, bursts ~45-50/output/10s while away on VT2,
+    one EBUSY pageflip at resume). Root cause: on_frame painted
+    and committed into a correctly-refusing paused KMS backend.
+    Fix: on_frame returns early while !tp_session_is_active.
+    Live verification: session from 08:56:47, VT switch away
+    produced zero frame-commit-failed lines; switch-back showed
+    two "resume deferred: DRM master not yet held" retries
+    (08:57:46/:50, after VT2 session logout at :44) then clean
+    recovery (input flowing 08:57:55, presenting 08:58:35).
+  - Gates on final code outside sandbox: make test EXIT=0
+    (unit, retirement, headless incl. visuals 78/78 on BOTH
+    renderers, input incl. nested pointer), SANITIZE=1
+    make test-unit EXIT=0 leak-clean. NEEDED unchanged.
+  - VERSION 0.7.52; ROADMAP/P6/arch records; installed plain
+    ~/.local/bin/tam-pane 0.7.52 (SHA b7589f86...). ~/egl-on.sh
+    now launches the default (unset env), ~/egl-off.sh selects
+    the tam wlroots fallback.
+
+FAILED / OPEN
+
+  - Post-flip make test first failed nested-env (allocator
+    autocreate NULL for SHM-only nested backend under the new
+    default) and then nested pointer (caps mismatch at output
+    render init). Both fixed above; full suite green after.
+  - One EBUSY pageflip frame can still drop at resume-restore
+    races (documented in B41); repaint-whole recovers next frame.
+  - 0.7.53 next: retire wlr_gles2_*/wlr_egl_*/autocreate/
+    swapchain/color_transform symbols behind the nm -u gate.
+
+NEXT
+
+  - 0.7.53: retire the wlroots renderer seam symbols.

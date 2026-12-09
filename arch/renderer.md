@@ -1,11 +1,13 @@
 # Direct EGL/GLES2 renderer (0.7.51)
 
-Decision (2026-12-09, P6 0.7.51): tam-pane owns its Mesa EGL/GLES2
-renderer behind the existing `wlr_renderer` seam, opt-in through
-`TAM_PANE_RENDERER=tam-egl`. The default path is unchanged (explicit
-wlroots GLES2 selection). Hardware acceptance and the default flip
-are 0.7.52; retiring `wlr_gles2_*`/`wlr_egl_*`/autocreate/swapchain
-symbols is 0.7.53. A native `tp_*` renderer API waits for the 0.7.55
+Decision (2026-12-09, P6 0.7.51; flip in 0.7.52): tam-pane owns
+its Mesa EGL/GLES2 renderer behind the existing `wlr_renderer` seam.
+0.7.51 was opt-in through `TAM_PANE_RENDERER=tam-egl`; 0.7.52 flipped
+the default to it after `bosgame` hardware acceptance (boot
+`d881cd60`, startup `total=596.1ms`, Fred-confirmed live pass).
+`TAM_PANE_RENDERER=tam` keeps the explicit wlroots GLES2 path as a
+fallback until 0.7.53 retires `wlr_gles2_*`/`wlr_egl_*`/autocreate/
+swapchain symbols. A native `tp_*` renderer API waits for the 0.7.55
 backend interfaces, so 0.7.51 implements `wlr_renderer_impl`,
 `wlr_texture_impl`, and `wlr_render_pass_impl` (the transition shim
 the roadmap names). Callers in `scene.c`, `visuals.c`,
@@ -153,6 +155,16 @@ query logic are faithful ports. It found and 0.7.52 fixes:
   creation; unknown-proc and stride-overflow guards fail cleanly;
   server GPU-reset recovery re-arms its lost listener when recreation
   fails so recovery retries.
+- Capability honesty: the renderer advertises
+  `DMABUF|DATA_PTR|SHM` render-buffer caps (it accepts data-pointer
+  targets), and the allocator fallback creates the wlroots SHM
+  allocator directly when autocreate finds no compatible branch.
+  Without both, SHM-only nested outputs could not start rendering
+  once this renderer became the default.
+- Paused sessions (B41): frame events arriving while the VT is
+  inactive no longer paint or commit; the KMS backend refuses
+  commits while paused by design, and the attempt only produced
+  misleading "frame commit failed" warnings.
 
 Still omitted, by the 2026-12-08 decision: explicit-sync fence procs
 and the syncobj manager. Implicit sync covers our producers; no

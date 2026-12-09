@@ -500,6 +500,9 @@ bool tp_allocator_env_valid(bool *out_use_tam) {
 	return false;
 }
 
+/* Exported by libwlroots, declared in its internal headers only. */
+struct wlr_allocator *wlr_shm_allocator_create(void);
+
 struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 	struct wlr_renderer *renderer) {
 	if (!tp_allocator_env_valid(NULL))
@@ -536,5 +539,17 @@ struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 	}
 
 	tam_log_info("allocator: wlr shm fallback (non-DMABUF backend/renderer)");
-	return wlr_allocator_autocreate(backend, renderer);
+	struct wlr_allocator *alloc = wlr_allocator_autocreate(backend, renderer);
+	if (!alloc) {
+		/* Autocreate found no compatible branch: the nested
+		 * backend is SHM-only while our GLES2 renderer advertises
+		 * DMABUF render targets only, so its SHM and udmabuf
+		 * branches both skip. Our renderer textures data-pointer
+		 * buffers by upload (arch/renderer.md), so the SHM
+		 * allocator is the right fallback. The constructor is
+		 * exported by libwlroots but declared only in its
+		 * internal headers, which are not installed. */
+		alloc = wlr_shm_allocator_create();
+	}
+	return alloc;
 }

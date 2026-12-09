@@ -210,3 +210,6 @@ IN THIS REPOSITORY
     B40-visuals-shm-target-stale-on-tam-renderer.md
                                       visuals SHM targets present stale
                                       pixels on the tam renderer
+    B41-frame-commit-failed-while-paused.md
+                                      frame commit failed fires per
+                                      output while the session is paused

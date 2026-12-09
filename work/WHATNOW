@@ -3,10 +3,27 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W124 (P6 0.7.51 direct EGL/GLES2 renderer opt-in)
+Updated: 2026-12-09, with W125 (P6 0.7.52 tam-egl default flip)
 
 
 STATE
+
+  0.7.52 on dev (W125): direct Mesa EGL/GLES2 renderer is the
+  default (unset TAM_PANE_RENDERER); `tam` keeps the wlroots
+  GLES2 fallback until 0.7.53. Bosgame acceptance: boot d881cd60,
+  08:08:55 EST, candidate ccf6eee3...10678, `renderer: tam egl`
+  on AMD Renoir, total=596.1ms, Fred-confirmed live pass, zero
+  ERROR lines. Pre-flip wlroots audit fixes B37-B40 (teardown
+  locks/GL, sysfs device matching B38, cursor stale read,
+  visuals SHM readback) plus flip fallout (renderer caps
+  DMABUF|DATA_PTR|SHM, direct SHM allocator fallback for nested
+  outputs). B41: "frame commit failed" while paused on VT switch
+  fixed by gating on_frame on session activity (live-verified:
+  away period clean, resume deferrals recover). Gates green
+  outside sandbox: make test (visuals 78/78 both renderers,
+  nested pointer at 1.0/1.25), SANITIZE=1 unit leak-clean.
+  Installed ~/.local/bin 0.7.52 (b7589f86...). Next: 0.7.53
+  retire wlr_gles2_*/wlr_egl_*/autocreate/swapchain symbols.
 
   0.7.51 on dev (W124): experimental direct Mesa EGL/GLES2 renderer
   behind TAM_PANE_RENDERER=tam-egl (`src/backend/egl_*.c`:

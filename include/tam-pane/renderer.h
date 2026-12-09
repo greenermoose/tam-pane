@@ -21,18 +21,21 @@ struct tp_egl_ops {
 	struct wlr_renderer *(*egl_create_with_drm_fd)(void *ctx, int drm_fd);
 };
 
-/* Validate TAM_PANE_RENDERER ("tam"/"tam-egl" or unset; rejects retired
- * "wlr" and unknown values with a diagnostic). */
+/* Validate TAM_PANE_RENDERER ("tam-egl" default, "tam" fallback,
+ * or unset; rejects retired "wlr" and unknown values with a
+ * diagnostic). */
 bool tp_renderer_env_valid(bool *out_use_tam);
 
-/* True when TAM_PANE_RENDERER selects the direct EGL renderer (0.7.51). */
+/* True when TAM_PANE_RENDERER selects the direct EGL renderer:
+ * "tam-egl", unset, or empty (default since 0.7.52). */
 bool tp_renderer_env_use_egl(void);
 
-/* Create a renderer: "tam-egl" builds the direct Mesa EGL/GLES2 renderer
- * from the backend DRM fd (surfaceless when there is none); otherwise
- * explicit wlroots GLES2 selection on DRM sessions, falling back to
+/* Create a renderer: the direct Mesa EGL/GLES2 renderer from the
+ * backend DRM fd (surfaceless when there is none) by default;
+ * explicit wlroots GLES2 selection on DRM sessions only under
+ * TAM_PANE_RENDERER=tam (fallback until 0.7.53), with
  * wlr_renderer_autocreate only for non-DRM (headless/nested test)
- * backends. Returns NULL on error. */
+ * backends on that path. Returns NULL on error. */
 struct wlr_renderer *tp_renderer_create(struct wlr_backend *backend);
 
 /* Injectable-ops variant for deterministic unit testing without GPU hardware. */

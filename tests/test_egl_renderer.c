@@ -77,16 +77,20 @@ static struct wlr_backend *fake_backend(void) {
 static void test_env_validation(void) {
 	bool use_tam = true;
 
+	/* 0.7.52 default flip: unset and empty select tam-egl. */
 	unsetenv("TAM_PANE_RENDERER");
 	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
+	CHECK(tp_renderer_env_use_egl());
 
 	setenv("TAM_PANE_RENDERER", "", 1);
 	use_tam = false;
 	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
+	CHECK(tp_renderer_env_use_egl());
 
 	setenv("TAM_PANE_RENDERER", "tam", 1);
 	use_tam = false;
 	CHECK(tp_renderer_env_valid(&use_tam) && use_tam);
+	CHECK(!tp_renderer_env_use_egl());
 
 	setenv("TAM_PANE_RENDERER", "tam-egl", 1);
 	use_tam = false;
@@ -280,8 +284,22 @@ static void test_dri_siblings(void) {
 	rmdir(root);
 }
 
+static void test_default_selects_egl(void) {
+	/* 0.7.52: unset env dispatches to the direct renderer. */
+	struct fake_egl f = { .drm_fd = 17 };
+	struct wlr_backend *backend = fake_backend();
+
+	unsetenv("TAM_PANE_RENDERER");
+	struct wlr_renderer *r =
+		tp_renderer_create_with_ops(backend, &fake_ops, &f);
+	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(f.egl_calls == 1 && f.last_egl_fd == 17);
+	CHECK(f.gles2_calls == 0 && f.autocreate_calls == 0);
+}
+
 int main(void) {
 	test_dri_siblings();
+	test_default_selects_egl();
 	test_env_validation();
 	test_retired_wlr_path_rejected();
 	test_tam_path_selects_gles2_on_drm();

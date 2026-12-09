@@ -8,6 +8,7 @@
 #include "tam-pane/server.h"
 #include <math.h>
 #include <stdint.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -50,6 +51,23 @@ struct tp_scene_paint_ctx {
 
 static struct wl_list scene_states = {&scene_states, &scene_states};
 static bool states_inited;
+
+/* Step-tagged commit failure evidence (B41): the aggregate
+ * "frame commit failed" line in monitor.c carries no cause, and
+ * most steps fail silently. Log which step failed, rate-limited
+ * globally to one line per 10 s so a failure burst stays readable. */
+static void log_commit_step_fail(const char *step,
+		struct wlr_output *output) {
+	static double last_logged_ms;
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	double now = (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+	if (last_logged_ms != 0.0 && now - last_logged_ms < 10000.0)
+		return;
+	last_logged_ms = now;
+	tam_log_warn("output %s: scene commit step failed: %s",
+		output && output->name ? output->name : "(unnamed)", step);
+}
 
 static void free_output_state(struct tp_scene_output_state *st) {
 	wl_list_remove(&st->link);
@@ -378,6 +396,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	struct wlr_render_pass *pass =
 		wlr_renderer_begin_buffer_pass(m->server->renderer, buf, &pass_opts);
 	if (!pass) {
+		log_commit_step_fail("begin buffer pass", output);
 		if (rotate_damage)
 			tp_damage_ring_add_whole(&st->damage);
 		pixman_region32_fini(&buffer_damage);
@@ -400,6 +419,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	bool submitted = wlr_render_pass_submit(pass);
 	destroy_deferred_textures(&deferred);
 	if (!submitted) {
+		log_commit_step_fail("pass submit", output);
 		if (rotate_damage)
 			tp_damage_ring_add_whole(&st->damage);
 		pixman_region32_fini(&buffer_damage);
@@ -436,12 +456,14 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	wlr_output_state_init(&state);
 	if (!wlr_output_configure_primary_swapchain(output, &state,
 			&output->swapchain)) {
+		log_commit_step_fail("configure swapchain", output);
 		wlr_output_state_finish(&state);
 		return false;
 	}
 
 	struct wlr_buffer *buf = wlr_swapchain_acquire(output->swapchain);
 	if (!buf) {
+		log_commit_step_fail("acquire swapchain buffer", output);
 		wlr_output_state_finish(&state);
 		return false;
 	}
@@ -459,8 +481,10 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	if (pixman_region32_not_empty(&buffer_damage))
 		wlr_output_state_set_damage(&state, &buffer_damage);
 	bool ok = tp_gamma_commit_output(s, m, &state);
-	if (!ok)
+	if (!ok) {
+		log_commit_step_fail("commit output state", output);
 		tp_damage_ring_add_whole(&st->damage);
+	}
 
 	pixman_region32_fini(&buffer_damage);
 	wlr_buffer_unlock(buf);

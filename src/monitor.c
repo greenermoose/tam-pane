@@ -16,6 +16,7 @@
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
+#include "tam-pane/session.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/visuals_math.h"
@@ -79,6 +80,15 @@ static void on_frame(struct wl_listener *l, void *data) {
 	struct timespec now;
 	bool committed = false;
 	double started = now_ms();
+	/* Paused session (VT inactive or suspended): the KMS backend
+	 * correctly refuses every commit while paused (R5), so painting
+	 * here only burns CPU and logs a misleading "frame commit
+	 * failed" per output (B41). Skip paint, commit, and frame-done;
+	 * damage stays in the rings and the resume modeset/restore
+	 * repaints whole on return. NULL session (headless/nested test
+	 * backends) counts as active inside tp_session_is_active. */
+	if (s && !tp_session_is_active(s->session))
+		return;
 	if (s && tp_visuals_needs_render(s))
 		committed = tp_visuals_commit_output(s, m);
 	if (!committed) {

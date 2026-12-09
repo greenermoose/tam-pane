@@ -413,7 +413,8 @@ else
 fi
 
 # 11. Retired TAM_PANE_RENDERER=wlr and invalid values are rejected (P6 0.7.8),
-# and TAM_PANE_RENDERER=tam-egl boots headless on the direct renderer (P6 0.7.51).
+# and the flipped default (unset TAM_PANE_RENDERER) boots headless on the
+# direct renderer (P6 0.7.51 opt-in, 0.7.52 default).
 name=retired-wlr-renderer-env
 dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 chmod 700 "$dir"
@@ -435,10 +436,10 @@ if [ "$rc11a" -ne 0 ] && [ "$rc11b" -ne 0 ] \
 	&& printf '%s\n' "$log2" | grep -q "unknown TAM_PANE_RENDERER='bogus'"; then
 	dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
 	chmod 700 "$dir"
-	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET \
+	env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u TAM_PANE_RENDERER \
 		XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
 		XDG_CONFIG_HOME="$dir/config" \
-		TAM_PANE_RENDERER=tam-egl WLR_BACKENDS=headless WLR_RENDERER=pixman \
+		WLR_BACKENDS=headless WLR_RENDERER=pixman \
 		WLR_HEADLESS_OUTPUTS=1 \
 		"$bin" >"$dir/log" 2>&1 &
 	pid=$!
