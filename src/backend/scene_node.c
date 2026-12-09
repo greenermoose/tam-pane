@@ -55,6 +55,8 @@ struct tp_surface_watch {
 	struct wl_listener commit;
 	struct wl_listener destroy;
 	struct wl_listener new_subsurface;
+	struct wl_listener map;
+	struct wl_listener unmap;
 	struct wl_list link;
 };
 
@@ -65,8 +67,6 @@ struct tp_surface_bind {
 	int geom_x, geom_y;
 	struct wl_list watches;
 	struct wl_listener destroy;
-	struct wl_listener map;
-	struct wl_listener unmap;
 };
 
 static tp_scene_damage_fn damager;
@@ -224,13 +224,14 @@ bool tp_scene_node_bounds(const struct tp_scene_node *node,
 }
 
 static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
+	/* Lock before unlock: the same buffer may be set again. */
+	if (buffer)
+		wlr_buffer_lock(buffer);
 	if (node->buffer_locked && node->buffer)
 		wlr_buffer_unlock(node->buffer);
 	node->buffer = buffer;
-	node->buffer_locked = false;
+	node->buffer_locked = buffer != NULL;
 	if (buffer) {
-		wlr_buffer_lock(buffer);
-		node->buffer_locked = true;
 		node->w = buffer->width;
 		node->h = buffer->height;
 	} else {
@@ -1051,6 +1052,26 @@ static bool emit_surface_buffers(struct tp_scene_node *leaf,
 	return true;
 }
 
+static void bind_geometry_origin(const struct tp_surface_bind *bind, int *gx,
+	int *gy) {
+	*gx = bind->geom_x;
+	*gy = bind->geom_y;
+	if (bind->xdg) {
+		*gx = -bind->xdg->geometry.x;
+		*gy = -bind->xdg->geometry.y;
+	}
+}
+
+/* An xdg popup's tree sits at its configured geometry. */
+static void bind_place_popup(const struct tp_surface_bind *bind) {
+	if (bind->xdg && bind->xdg->role == WLR_XDG_SURFACE_ROLE_POPUP &&
+		bind->xdg->popup && bind->leaf->parent) {
+		tp_scene_node_set_position(bind->leaf->parent,
+			bind->xdg->popup->current.geometry.x,
+			bind->xdg->popup->current.geometry.y, NULL, NULL);
+	}
+}
+
 static void surface_bind_sync(struct tp_surface_bind *bind) {
 	if (!bind || !bind->leaf || !bind->surface)
 		return;
@@ -1063,18 +1084,9 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 		tp_scene_node_destroy(child);
 	leaf->main = NULL;
 
-	int gx = bind->geom_x;
-	int gy = bind->geom_y;
-	if (bind->xdg) {
-		gx = -bind->xdg->geometry.x;
-		gy = -bind->xdg->geometry.y;
-		if (bind->xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && bind->xdg->popup &&
-			leaf->parent) {
-			tp_scene_node_set_position(leaf->parent,
-				bind->xdg->popup->current.geometry.x,
-				bind->xdg->popup->current.geometry.y, NULL, NULL);
-		}
-	}
+	int gx, gy;
+	bind_geometry_origin(bind, &gx, &gy);
+	bind_place_popup(bind);
 
 	/* Match wlroots scene_xdg_surface: the whole subsurface tree (below,
 	 * main, above) sits at -geometry so the leaf origin is window geometry. */
@@ -1106,12 +1118,118 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 	node_sync_outputs(leaf);
 }
 
+/* ---- E1: incremental commits ----
+ * A commit that leaves the subsurface tree as it was (same surfaces, same
+ * order, same offsets) updates only the committed surface's buffer node in
+ * place and damages only the client's damage, as wlroots' scene surface
+ * does. Anything else takes the full rebuild in surface_bind_sync. */
+
+struct interior_match {
+	struct wl_list *head;
+	struct wl_list *pos;
+	bool ok;
+};
+
+static void match_surface_tree(struct interior_match *m,
+	struct wlr_surface *surface, int ox, int oy) {
+	struct wlr_subsurface *sub;
+	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
+		if (!m->ok)
+			return;
+		match_surface_tree(m, sub->surface, ox + sub->current.x,
+			oy + sub->current.y);
+	}
+	if (!m->ok)
+		return;
+	m->pos = m->pos->next;
+	struct tp_scene_node *node = wl_container_of(m->pos, node, link);
+	if (m->pos == m->head || node->surface != surface || node->x != ox ||
+		node->y != oy) {
+		m->ok = false;
+		return;
+	}
+	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
+		if (!m->ok)
+			return;
+		match_surface_tree(m, sub->surface, ox + sub->current.x,
+			oy + sub->current.y);
+	}
+}
+
+static void damage_surface_region(struct tp_scene_node *node,
+	struct wlr_surface *surface) {
+	if (!damager || !chain_enabled(node))
+		return;
+	pixman_region32_t damage;
+	pixman_region32_init(&damage);
+	wlr_surface_get_effective_damage(surface, &damage);
+	int ox = 0, oy = 0;
+	layout_origin(node, &ox, &oy);
+	ox += node->x;
+	oy += node->y;
+	int n = 0;
+	const pixman_box32_t *r = pixman_region32_rectangles(&damage, &n);
+	for (int i = 0; i < n; i++)
+		damager(node->server, ox + r[i].x1, oy + r[i].y1, r[i].x2 - r[i].x1,
+			r[i].y2 - r[i].y1);
+	pixman_region32_fini(&damage);
+}
+
+static bool surface_bind_update(struct tp_surface_bind *bind,
+	struct wlr_surface *committed) {
+	struct tp_scene_node *leaf = bind->leaf;
+	if (!leaf || !committed || wl_list_empty(&leaf->interior))
+		return false;
+	int gx, gy;
+	bind_geometry_origin(bind, &gx, &gy);
+	struct interior_match m = {
+		.head = &leaf->interior, .pos = &leaf->interior, .ok = true,
+	};
+	match_surface_tree(&m, bind->surface, gx, gy);
+	if (!m.ok || m.pos->next != m.head)
+		return false;
+
+	bind_place_popup(bind);
+
+	struct tp_scene_node *node;
+	wl_list_for_each(node, &leaf->interior, link) {
+		if (node->surface != committed)
+			continue;
+		struct wlr_buffer *buffer =
+			committed->buffer ? &committed->buffer->base : NULL;
+		int w = committed->current.width, h = committed->current.height;
+		bool same_geometry = node->enabled == committed->mapped &&
+			node->dst_w == w && node->dst_h == h && w > 0 && h > 0 &&
+			node->transform == committed->current.transform &&
+			(node->buffer != NULL) == (buffer != NULL);
+		if (!same_geometry) {
+			sync_buffer_from_surface(node, committed);
+			node_sync_outputs(node);
+			continue;
+		}
+		own_buffer(node, buffer);
+		struct wlr_fbox src_box;
+		wlr_surface_get_buffer_source_box(committed, &src_box);
+		if (memcmp(&node->src_box, &src_box, sizeof(src_box)) != 0) {
+			node->src_box = src_box;
+			struct tp_scene_box bounds;
+			if (tp_scene_node_bounds(node, &bounds))
+				damage_box(node, &bounds);
+		} else {
+			damage_surface_region(node, committed);
+		}
+	}
+	return true;
+}
+
 static void surface_watch_destroy(struct tp_surface_watch *watch) {
 	if (!watch)
 		return;
 	wl_list_remove(&watch->commit.link);
 	wl_list_remove(&watch->destroy.link);
 	wl_list_remove(&watch->new_subsurface.link);
+	wl_list_remove(&watch->map.link);
+	wl_list_remove(&watch->unmap.link);
 	wl_list_remove(&watch->link);
 	free(watch);
 }
@@ -1122,7 +1240,8 @@ static bool surface_bind_watch(struct tp_surface_bind *bind,
 static void on_surface_watch_commit(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_surface_watch *watch = wl_container_of(l, watch, commit);
-	surface_bind_sync(watch->bind);
+	if (!surface_bind_update(watch->bind, watch->surface))
+		surface_bind_sync(watch->bind);
 }
 
 static void on_surface_watch_destroy(struct wl_listener *l, void *data) {
@@ -1140,6 +1259,20 @@ static void on_surface_watch_destroy(struct wl_listener *l, void *data) {
 				tp_scene_node_destroy(child);
 		}
 	}
+}
+
+/* Map and unmap of any surface in the tree (a subsurface maps on its
+ * parent's commit, after that commit's own event) rebuild the leaf. */
+static void on_surface_watch_map(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_surface_watch *watch = wl_container_of(l, watch, map);
+	surface_bind_sync(watch->bind);
+}
+
+static void on_surface_watch_unmap(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_surface_watch *watch = wl_container_of(l, watch, unmap);
+	surface_bind_sync(watch->bind);
 }
 
 static void on_surface_watch_new_subsurface(struct wl_listener *l, void *data) {
@@ -1171,6 +1304,10 @@ static bool surface_bind_watch(struct tp_surface_bind *bind,
 	wl_signal_add(&surface->events.destroy, &watch->destroy);
 	watch->new_subsurface.notify = on_surface_watch_new_subsurface;
 	wl_signal_add(&surface->events.new_subsurface, &watch->new_subsurface);
+	watch->map.notify = on_surface_watch_map;
+	wl_signal_add(&surface->events.map, &watch->map);
+	watch->unmap.notify = on_surface_watch_unmap;
+	wl_signal_add(&surface->events.unmap, &watch->unmap);
 	wl_list_insert(bind->watches.prev, &watch->link);
 
 	struct wlr_subsurface *sub;
@@ -1194,8 +1331,6 @@ static void surface_bind_detach(struct tp_surface_bind *bind) {
 	wl_list_for_each_safe(watch, tmp, &bind->watches, link)
 		surface_watch_destroy(watch);
 	wl_list_remove(&bind->destroy.link);
-	wl_list_remove(&bind->map.link);
-	wl_list_remove(&bind->unmap.link);
 	free(bind);
 }
 
@@ -1210,18 +1345,6 @@ static void on_surface_bind_destroy(struct wl_listener *l, void *data) {
 			tp_scene_node_destroy(child);
 		leaf->main = NULL;
 	}
-}
-
-static void on_surface_bind_map(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_surface_bind *bind = wl_container_of(l, bind, map);
-	surface_bind_sync(bind);
-}
-
-static void on_surface_bind_unmap(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_surface_bind *bind = wl_container_of(l, bind, unmap);
-	surface_bind_sync(bind);
 }
 
 static bool surface_bind_attach(struct tp_scene_node *surface,
@@ -1239,10 +1362,6 @@ static bool surface_bind_attach(struct tp_scene_node *surface,
 	wl_list_init(&bind->watches);
 	bind->destroy.notify = on_surface_bind_destroy;
 	wl_signal_add(&wlr_surface->events.destroy, &bind->destroy);
-	bind->map.notify = on_surface_bind_map;
-	wl_signal_add(&wlr_surface->events.map, &bind->map);
-	bind->unmap.notify = on_surface_bind_unmap;
-	wl_signal_add(&wlr_surface->events.unmap, &bind->unmap);
 	surface->bind = bind;
 	if (!surface_bind_watch(bind, wlr_surface)) {
 		surface_bind_detach(bind);

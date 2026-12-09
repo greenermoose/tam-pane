@@ -98,7 +98,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_egl_renderer build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_node \
+	build/tests/test_scene_node build/tests/test_scene_surface \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend
 
@@ -521,6 +521,12 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_node: tests/test_scene_node.c \
+	build/backend/scene_node.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/scene_node.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_scene_surface: tests/test_scene_surface.c \
 	build/backend/scene_node.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
