@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "kms_internal.h"
+#include "tam-pane/buffer.h"
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
@@ -67,26 +68,27 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 	struct tp_kms_cached_fb *c =
 		addon ? wl_container_of(addon, c, addon) : NULL;
 	if (!c) {
-		struct wlr_dmabuf_attributes attribs;
-		if (!wlr_buffer_get_dmabuf(buf, &attribs)) {
+		struct tp_buffer view;
+		if (!tp_buffer_resolve(buf, &view) || !view.has_dmabuf) {
 			snprintf(err->message, sizeof(err->message),
 				"buffer does not expose DMABUF attributes");
 			err->code = TAM_KMS_UNSUPPORTED;
 			return false;
 		}
+		struct wlr_dmabuf_attributes *attribs = &view.dmabuf;
 		struct tam_kms_dmabuf db = {0};
-		db.width = (uint32_t)attribs.width;
-		db.height = (uint32_t)attribs.height;
-		db.fourcc = attribs.format;
-		db.has_modifier = (attribs.modifier != UINT64_C(0x00ffffffffffffff));
-		db.modifier = attribs.modifier;
-		db.num_planes = (size_t)attribs.n_planes;
+		db.width = (uint32_t)attribs->width;
+		db.height = (uint32_t)attribs->height;
+		db.fourcc = attribs->format;
+		db.has_modifier = (attribs->modifier != UINT64_C(0x00ffffffffffffff));
+		db.modifier = attribs->modifier;
+		db.num_planes = (size_t)attribs->n_planes;
 		for (size_t i = 0; i < 4; ++i)
 			db.fds[i] = -1;
 		for (size_t i = 0; i < db.num_planes && i < 4; ++i) {
-			db.fds[i] = attribs.fd[i];
-			db.strides[i] = attribs.stride[i];
-			db.offsets[i] = attribs.offset[i];
+			db.fds[i] = attribs->fd[i];
+			db.strides[i] = attribs->stride[i];
+			db.offsets[i] = attribs->offset[i];
 		}
 		c = calloc(1, sizeof(*c));
 		if (!c) {
@@ -100,7 +102,7 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 			return false;
 		}
 		c->backend = b;
-		c->fourcc = attribs.format;
+		c->fourcc = attribs->format;
 		wlr_addon_init(&c->addon, &buf->addons, b, &cached_fb_impl);
 		wl_list_insert(&b->fb_cache, &c->link);
 	}

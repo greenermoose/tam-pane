@@ -8,6 +8,8 @@
  */
 #include "egl_internal.h"
 
+#include "tam-pane/buffer.h"
+
 #include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -437,11 +439,11 @@ struct wlr_texture *tp_texture_from_buffer_impl(
 		return NULL;
 	}
 	if (!tb->is_data_ptr) {
-		struct wlr_dmabuf_attributes attribs;
-		if (!wlr_buffer_get_dmabuf(buffer, &attribs)) {
+		struct tp_buffer view;
+		if (!tp_buffer_resolve(buffer, &view) || !view.has_dmabuf) {
 			return NULL;
 		}
-		return texture_from_dmabuf_cached(renderer, tb, &attribs);
+		return texture_from_dmabuf_cached(renderer, tb, &view.dmabuf);
 	}
 	return texture_from_data_cached(renderer, tb);
 }

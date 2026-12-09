@@ -21,6 +21,7 @@
 #include "tam-pane/visuals_math.h"
 #include "tam-pane/workspace.h"
 #include "tam-pane/presentation.h"
+#include "tam-pane/tp_output.h"
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -447,29 +448,23 @@ static float requested_scale(void) {
 	return (float)scale;
 }
 
+/* Mode match over a tp_output snapshot (P6 0.7.56): the walk happens
+ * once into the fixed array; selection semantics are unchanged. */
 static struct wlr_output_mode *
 find_matching_mode(struct wlr_output *output, int32_t w, int32_t h,
 				   int32_t refresh_mhz) {
-	struct wlr_output_mode *best = NULL;
-	int32_t best_diff = 0;
-	struct wlr_output_mode *m;
-	wl_list_for_each(m, &output->modes, link) {
-		if (m->width != w || m->height != h)
-			continue;
-		if (refresh_mhz <= 0) {
-			if (!best || m->refresh > best->refresh)
-				best = m;
-		} else {
-			int32_t diff = m->refresh - refresh_mhz;
-			if (diff < 0)
-				diff = -diff;
-			if (!best || diff < best_diff) {
-				best = m;
-				best_diff = diff;
-			}
-		}
-	}
-	return best;
+	struct tp_output snap;
+	tp_output_snapshot(output, &snap);
+	const struct tp_mode *m = tp_output_find_mode(&snap, w, h, refresh_mhz);
+	return m ? m->wlr : NULL;
+}
+
+static struct wlr_output_mode *
+preferred_mode_of(struct wlr_output *output) {
+	struct tp_output snap;
+	tp_output_snapshot(output, &snap);
+	const struct tp_mode *m = tp_output_preferred_mode(&snap);
+	return m ? m->wlr : NULL;
 }
 
 static bool apply_monitor_rule_to_output(struct tp_server *s,
@@ -490,7 +485,7 @@ static bool apply_monitor_rule_to_output(struct tp_server *s,
 												 rule->mode_h,
 												 rule->mode_refresh_mhz);
 		} else {
-			struct wlr_output_mode *mode = wlr_output_preferred_mode(output);
+			struct wlr_output_mode *mode = preferred_mode_of(output);
 			if (mode)
 				wlr_output_state_set_mode(&state, mode);
 		}
@@ -786,11 +781,14 @@ bool tp_monitor_set_mode(struct tp_server *s, const char *name, int32_t w,
 	}
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	if (wl_list_empty(&m->output->modes)) {
+	struct tp_output snap;
+	tp_output_snapshot(m->output, &snap);
+	if (snap.modes_len == 0) {
 		wlr_output_state_set_custom_mode(&state, w, h, refresh_mhz);
 	} else {
-		struct wlr_output_mode *mode =
-			find_matching_mode(m->output, w, h, refresh_mhz);
+		const struct tp_mode *found =
+			tp_output_find_mode(&snap, w, h, refresh_mhz);
+		struct wlr_output_mode *mode = found ? found->wlr : NULL;
 		int32_t diff = mode ? mode->refresh - refresh_mhz : 0;
 		if (diff < 0)
 			diff = -diff;

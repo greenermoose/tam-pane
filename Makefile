@@ -99,6 +99,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
+	src/backend/tp_buffer.c src/backend/tp_output.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
 	src/backend/headless.c src/backend/nested.c src/backend/nested_wire.c \
 	src/backend/nested_seat.c
@@ -477,12 +478,12 @@ build/tests/test_visuals: tests/test_visuals.c $(CORE_OBJS) build/settings.o tes
 
 build/tests/test_kms_backend: tests/test_kms_backend.c \
 	build/backend/session.o build/color_transform.o \
-	build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
+	build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o build/backend/tp_buffer.o \
 	$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/session.o build/color_transform.o \
-		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
+		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o build/backend/tp_buffer.o \
 		$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_input_backend: tests/test_input_backend.c \
@@ -511,19 +512,19 @@ build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
 build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 	build/backend/gles2_renderer.o build/backend/egl_platform.o \
 	build/backend/egl_renderer.o build/backend/egl_texture.o \
-	build/backend/egl_pass.o build/backend/egl_format.o $(LIBTAM)
+	build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/gles2_renderer.o build/backend/egl_platform.o \
 		build/backend/egl_renderer.o build/backend/egl_texture.o \
-		build/backend/egl_pass.o build/backend/egl_format.o \
+		build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_swapchain: tests/test_swapchain.c \
-	build/backend/swapchain.o $(LIBTAM)
+	build/backend/swapchain.o build/backend/tp_buffer.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/swapchain.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/swapchain.o build/backend/tp_buffer.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_egl_format: tests/test_egl_format.c \
 	build/backend/egl_format.o $(LIBTAM)
@@ -594,12 +595,12 @@ build/tests/test_headless_backend: tests/test_headless_backend.c \
 
 build/tests/test_nested_backend: tests/test_nested_backend.c \
 	build/backend/nested.o build/backend/nested_wire.o \
-	build/backend/nested_seat.o build/backend/shm_allocator.o \
+	build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 	$(LIBTAM) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/nested.o build/backend/nested_wire.o \
-		build/backend/nested_seat.o build/backend/shm_allocator.o \
+		build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 		$(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm -pthread
 
 build/tests/test_output_layout: tests/test_output_layout.c \

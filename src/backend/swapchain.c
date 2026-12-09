@@ -4,6 +4,7 @@
  * types/output/swapchain.c including its test and implicit-modifier
  * retry. Format copy/intersect helpers are local reimplementations
  * of wlroots' private drm_format_set helpers. See UPSTREAM.md. */
+#include "tam-pane/buffer.h"
 #include "tam-pane/swapchain.h"
 
 #include <drm_fourcc.h>
@@ -28,7 +29,7 @@ void tp_swapchain_init(struct tp_swapchain *sc) {
 static void slot_reset(struct tp_swapchain_slot *slot) {
 	if (slot->acquired)
 		wl_list_remove(&slot->release.link);
-	wlr_buffer_drop(slot->buffer);
+	tp_buffer_drop(slot->buffer);
 	*slot = (struct tp_swapchain_slot){0};
 }
 
@@ -145,7 +146,7 @@ static struct wlr_buffer *slot_acquire(struct tp_swapchain *sc,
 	slot->release.notify = slot_handle_release;
 	wl_signal_add(&slot->buffer->events.release, &slot->release);
 	sc->cursor = (uint8_t)((index + 1) % TP_SWAPCHAIN_CAP);
-	return wlr_buffer_lock(slot->buffer);
+	return tp_buffer_lock(slot->buffer);
 }
 
 struct wlr_buffer *tp_swapchain_acquire(struct tp_swapchain *sc) {
@@ -253,7 +254,7 @@ static bool test_candidate(struct tp_swapchain *cand,
 	copy.committed |= WLR_OUTPUT_STATE_BUFFER;
 	copy.buffer = buffer;
 	bool ok = wlr_output_test_state(output, &copy);
-	wlr_buffer_unlock(buffer);
+	tp_buffer_unlock(buffer);
 	if (!state || state == &empty)
 		wlr_output_state_finish(&empty);
 	return ok;

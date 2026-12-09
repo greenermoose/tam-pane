@@ -9,6 +9,7 @@
  */
 #include "egl_internal.h"
 
+#include "tam-pane/buffer.h"
 #include "tam-pane/renderer.h"
 
 #include <drm_fourcc.h>
@@ -223,10 +224,12 @@ struct tp_egl_buffer *tp_buffer_get_or_create(
 	}
 	buffer->buffer = wlr_buffer;
 	buffer->renderer = renderer;
-	struct wlr_dmabuf_attributes dmabuf;
-	if (wlr_buffer_get_dmabuf(wlr_buffer, &dmabuf)) {
+	/* Resolve once (P6 0.7.56): DMABUF attributes are immutable. */
+	struct tp_buffer view;
+	tp_buffer_resolve(wlr_buffer, &view);
+	if (view.has_dmabuf) {
 		buffer->image = tp_egl_create_image_from_dmabuf(renderer->egl,
-			&dmabuf, &buffer->external_only);
+			&view.dmabuf, &buffer->external_only);
 		if (buffer->image == EGL_NO_IMAGE_KHR) {
 			free(buffer);
 			return NULL;

@@ -3,6 +3,7 @@
  * sole nested path (TAM_PANE_NESTED=wlr retired). SHM-only; each
  * wlr_output is an xdg-toplevel window on the parent compositor,
  * spoken to over libtam-wire.a client mode (arch/nested.md). */
+#include "tam-pane/buffer.h"
 #include "tam-pane/nested.h"
 #include "nested_internal.h"
 
@@ -168,10 +169,10 @@ static void buffer_handle_destroy(struct wl_listener *listener, void *data) {
 
 static bool test_shm_buffer(struct tp_nested_backend *backend,
 	struct wlr_buffer *wlr_buffer) {
-	struct wlr_shm_attributes shm;
-	if (!wlr_buffer_get_shm(wlr_buffer, &shm))
+	struct tp_buffer view;
+	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm)
 		return false;
-	return tp_nested_shm_format_supported(backend, shm.format);
+	return tp_nested_shm_format_supported(backend, view.shm.format);
 }
 
 struct tp_nested_buffer *tp_nested_get_or_create_buffer(
@@ -188,9 +189,12 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 	if (!test_shm_buffer(backend, wlr_buffer))
 		return NULL;
 
-	struct wlr_shm_attributes shm;
-	if (!wlr_buffer_get_shm(wlr_buffer, &shm))
+	/* Resolve once for the size checks (P6 0.7.56); test_shm_buffer
+	 * above already proved has_shm and a supported format. */
+	struct tp_buffer view;
+	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm)
 		return NULL;
+	struct wlr_shm_attributes shm = view.shm;
 	uint64_t pixels = (uint64_t)shm.stride * (uint64_t)shm.height;
 	uint64_t total = (uint64_t)shm.offset + pixels;
 	if (shm.fd < 0 || pixels == 0u || total > (uint64_t)INT32_MAX)
