@@ -1626,6 +1626,111 @@ static void configure_window(struct test_client *client,
 	configure_window_app(client, window, "tam-pane-test", title);
 }
 
+/* A client paced like Chromium and Electron: after mapping with a pre-tile
+ * buffer it draws (and acks) only inside a frame callback, and acks only
+ * the newest configure. Before 0.7.40 the deferred content surface got no
+ * frame callbacks, so such a client never acked and only the empty fill
+ * showed. */
+struct paced_window {
+	struct test_client *client;
+	struct wl_surface *surface;
+	struct xdg_surface *xdg_surface;
+	struct xdg_toplevel *toplevel;
+	struct wl_buffer *buffers[4];
+	size_t nbuffers;
+	int32_t width, height;
+	uint32_t pending_serial;
+	bool mapped, frame_pending;
+	bool hold; /* test holds the ack until a later configure arrives */
+	unsigned int frames, configures;
+};
+
+static void paced_frame_done(void *data, struct wl_callback *cb,
+		uint32_t time);
+
+static const struct wl_callback_listener paced_frame_listener = {
+	.done = paced_frame_done,
+};
+
+static void paced_draw(struct paced_window *pw, int32_t w, int32_t h) {
+	struct wl_buffer *b = NULL;
+	if (pw->nbuffers < sizeof(pw->buffers) / sizeof(pw->buffers[0])) {
+		b = create_sized_buffer(pw->client, w, h);
+		if (b)
+			pw->buffers[pw->nbuffers++] = b;
+	}
+	if (!b)
+		b = pw->client->buffer;
+	wl_surface_attach(pw->surface, b, 0, 0);
+	wl_surface_damage(pw->surface, 0, 0, w, h);
+	struct wl_callback *cb = wl_surface_frame(pw->surface);
+	wl_callback_add_listener(cb, &paced_frame_listener, pw);
+	pw->frame_pending = true;
+	wl_surface_commit(pw->surface);
+}
+
+static void paced_frame_done(void *data, struct wl_callback *cb,
+		uint32_t time) {
+	(void)time;
+	struct paced_window *pw = data;
+	wl_callback_destroy(cb);
+	pw->frame_pending = false;
+	pw->frames++;
+	if (pw->hold) {
+		/* Keep asking for frames, as an animating client would. */
+		struct wl_callback *next = wl_surface_frame(pw->surface);
+		wl_callback_add_listener(next, &paced_frame_listener, pw);
+		pw->frame_pending = true;
+		wl_surface_commit(pw->surface);
+		return;
+	}
+	if (!pw->pending_serial)
+		return;
+	xdg_surface_ack_configure(pw->xdg_surface, pw->pending_serial);
+	pw->pending_serial = 0;
+	paced_draw(pw, pw->width > 0 ? pw->width : 64,
+		pw->height > 0 ? pw->height : 48);
+}
+
+static void paced_configure(void *data, struct xdg_surface *surface,
+		uint32_t serial) {
+	struct paced_window *pw = data;
+	if (!pw->mapped) {
+		/* First configure: map with a pre-tile buffer, like Chromium. */
+		xdg_surface_ack_configure(surface, serial);
+		pw->mapped = true;
+		paced_draw(pw, 64, 48);
+		return;
+	}
+	pw->pending_serial = serial; /* newest wins; acked on next frame */
+	pw->configures++;
+}
+
+static void paced_toplevel_configure(void *data, struct xdg_toplevel *top,
+		int32_t width, int32_t height, struct wl_array *states) {
+	(void)top;
+	(void)states;
+	struct paced_window *pw = data;
+	if (width > 0)
+		pw->width = width;
+	if (height > 0)
+		pw->height = height;
+}
+
+static void paced_close(void *data, struct xdg_toplevel *top) {
+	(void)data;
+	(void)top;
+}
+
+static const struct xdg_surface_listener paced_surface_listener = {
+	.configure = paced_configure,
+};
+
+static const struct xdg_toplevel_listener paced_toplevel_listener = {
+	.configure = paced_toplevel_configure,
+	.close = paced_close,
+};
+
 static void destroy_window(struct test_window *window) {
 	if (window->toplevel) xdg_toplevel_destroy(window->toplevel);
 	if (window->xdg_surface) xdg_surface_destroy(window->xdg_surface);
@@ -9142,6 +9247,55 @@ int main(int argc, char **argv) {
 			pump(&client, &server);
 		if (wide)
 			wl_buffer_destroy(wide);
+	}
+
+	/* Chrome-first show must not starve a frame-paced client (0.7.40). */
+	{
+		struct paced_window pw = {.client = &client, .hold = true};
+		pw.surface = wl_compositor_create_surface(client.compositor);
+		pw.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, pw.surface);
+		xdg_surface_add_listener(pw.xdg_surface, &paced_surface_listener, &pw);
+		pw.toplevel = xdg_surface_get_toplevel(pw.xdg_surface);
+		xdg_toplevel_add_listener(pw.toplevel, &paced_toplevel_listener, &pw);
+		xdg_toplevel_set_app_id(pw.toplevel, "frame-paced");
+		wl_surface_commit(pw.surface);
+
+		struct tp_client *pc = NULL;
+		bool superseded = false;
+		for (unsigned int i = 0; i < 2000 && !(pc && pc->content_shown); i++) {
+			if (!pump(&client, &server))
+				goto fail;
+			if (!pc) {
+				struct tp_client *it;
+				wl_list_for_each(it, &server.clients, link) {
+					const char *id = tp_client_app_id(it);
+					if (id && strcmp(id, "frame-paced") == 0)
+						pc = it;
+				}
+			}
+			/* A later configure while the size one is unacked: the client
+			 * acks only the newest serial. */
+			if (pc && pc->await_configure && !superseded &&
+				pw.configures >= 1) {
+				wlr_xdg_surface_schedule_configure(pc->toplevel->base);
+				superseded = true;
+			}
+			if (superseded && pw.hold && pw.configures >= 2)
+				pw.hold = false;
+		}
+		CHECK(pc != NULL);
+		CHECK(superseded);
+		CHECK(pc && pc->content_shown);
+		CHECK(pc && pc->await_configure == 0);
+		CHECK(pw.frames >= 1);
+
+		xdg_toplevel_destroy(pw.toplevel);
+		xdg_surface_destroy(pw.xdg_surface);
+		wl_surface_destroy(pw.surface);
+		for (unsigned int i = 0; i < 20; i++)
+			pump(&client, &server);
+		for (size_t i = 0; i < pw.nbuffers; i++)
+			wl_buffer_destroy(pw.buffers[i]);
 	}
 
 	unlink(lua_cfg);

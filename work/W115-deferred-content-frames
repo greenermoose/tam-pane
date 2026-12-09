@@ -1,0 +1,55 @@
+W115 P6 0.7.40 FRAME CALLBACKS WHILE CONTENT IS DEFERRED
+
+Date: 2026-12-08
+AI harness: Claude Code
+AI model: Claude Opus 5.5
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "We just changed tam-pane to paint a dark grey fill right away
+  and then paint the actual app. But that is not working. Just the fill
+  is being painted. Find the root cause of the bug, fix, and install
+  working tam-pane in ~/.local/ so I can test again."
+
+ROOT CAUSE
+
+  0.7.38 shows chrome (border + fill) at once and keeps the app surface
+  off the scene until the size configure is acked. Off the scene, the
+  surface gets no frame callbacks: under tam nodes its track has no
+  outputs and is suspended; under wlr nodes wlr_scene skips disabled
+  buffers. Chromium and Electron (Cursor) draw, and so ack, only inside
+  a frame callback. They never acked, so content never showed. The
+  journal shows it: chromium await=11 and cursor await=39 never reach
+  configure-acked, while tam-last, which acks without waiting for a
+  frame, did.
+
+  Second fault on the same path: the ack test was
+  configure_serial == await_configure. A client may ack only its newest
+  configure, so a later configure (activated, tiled) before the ack
+  would also leave the window empty forever.
+
+DONE
+
+  - tp_client_frame_done_pending: each monitor frame sends frame done
+    to the surface tree of mapped XDG windows on that monitor whose
+    chrome shows and content waits. A commit that asks for a frame
+    while waiting schedules one on the window's monitor; idle clients
+    ask for none, so nothing spins.
+  - Ack accepted for any serial at or after the awaited one
+    (wrap-aware).
+  - test_input_headless: a frame-paced client (draws and acks only in
+    a frame callback, acks only the newest serial) must reach
+    content_shown. Fails with either fix reverted; passes on tam and
+    wlr nodes.
+  - VERSION 0.7.40; installed ~/.local/bin/tam-pane.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred: log out and in, start Chromium. Expect the fill, then the
+    app at full size. Journal: `show:` lines should reach
+    configure-acked and content visible for chromium.

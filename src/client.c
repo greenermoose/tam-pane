@@ -223,6 +223,35 @@ static bool client_content_ready(const struct tp_client *c) {
 	return surf && surf->buffer;
 }
 
+/* Chrome is up but the app surface is still off the scene. Neither scene
+ * path sends frame callbacks to a surface that is not on screen, and
+ * Chromium and Electron wait for one before drawing the acked size: without
+ * this they never ack and only the empty fill ever shows. */
+static bool client_content_pending(const struct tp_client *c) {
+	return c && c->mapped && c->kind == TP_CLIENT_XDG && c->toplevel &&
+		   !c->content_shown && tp_client_scene_is_enabled(c);
+}
+
+static void send_frame_done_iter(struct wlr_surface *surface, int sx, int sy,
+	void *data) {
+	(void)sx;
+	(void)sy;
+	wlr_surface_send_frame_done(surface, data);
+}
+
+void tp_client_frame_done_pending(struct tp_monitor *m,
+	const struct timespec *when) {
+	if (!m || !m->server || !when)
+		return;
+	struct tp_client *c;
+	wl_list_for_each(c, &m->server->clients, link) {
+		if (c->mon != m || !client_content_pending(c))
+			continue;
+		wlr_xdg_surface_for_each_surface(c->toplevel->base,
+			send_frame_done_iter, (void *)when);
+	}
+}
+
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;
@@ -601,8 +630,12 @@ static void on_commit(struct wl_listener *l, void *data) {
 		client_hint_output_scale(c);
 		return;
 	}
+	/* Clients may ack only the newest configure (a later activated or
+	 * tiled configure supersedes the size one), so any serial at or after
+	 * the awaited one clears the wait. */
 	if (c->await_configure &&
-		c->toplevel->base->current.configure_serial == c->await_configure) {
+		(int32_t)(c->toplevel->base->current.configure_serial -
+				  c->await_configure) >= 0) {
 		client_show_log(c, "configure-acked");
 		c->await_configure = 0;
 	}
@@ -613,6 +646,12 @@ static void on_commit(struct wl_listener *l, void *data) {
 		tp_client_set_scene_enabled(c, true);
 	else if (tp_client_visible(c) && !tp_client_scene_is_enabled(c))
 		tp_client_set_scene_enabled(c, true);
+	/* Still deferred and asking for a frame: run one on its monitor so
+	 * tp_client_frame_done_pending answers it. Idle clients ask for none. */
+	struct wlr_surface *surf = c->toplevel->base->surface;
+	if (client_content_pending(c) && c->mon && c->mon->output && surf &&
+		!wl_list_empty(&surf->current.frame_callback_list))
+		wlr_output_schedule_frame(c->mon->output);
 }
 
 static void on_map(struct wl_listener *l, void *data) {

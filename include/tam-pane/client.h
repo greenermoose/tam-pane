@@ -10,6 +10,7 @@
 #include "tam-pane/geom.h"
 #include "tam-pane/tags.h"
 #include <stdbool.h>
+#include <time.h>
 #include <wayland-server-core.h>
 
 struct tp_server;
@@ -118,6 +119,10 @@ void tp_client_destroy_scene(struct tp_client *c);
 void tp_client_place(struct tp_client *c, struct tp_rect box);
 bool tp_client_has_scene(const struct tp_client *c);
 bool tp_client_scene_is_enabled(const struct tp_client *c);
+/* Frame callbacks for windows whose chrome shows while app content waits
+ * for its size configure ack; called from the monitor's frame handler. */
+void tp_client_frame_done_pending(struct tp_monitor *m,
+	const struct timespec *when);
 /* layer is an enum tp_layer from server.h. */
 bool tp_client_on_layer(const struct tp_client *c, int layer);
 bool tp_client_border_is_enabled(const struct tp_client *c, size_t edge);

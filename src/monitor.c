@@ -95,6 +95,7 @@ static void on_frame(struct wl_listener *l, void *data) {
 	wlr_scene_output_send_frame_done(m->scene_output, &now);
 	/* Tam live surfaces sit outside wlr_scene; deliver frame-done here. */
 	tp_scene_nodes_send_frame_done(m->output, &now);
+	tp_client_frame_done_pending(m, &now);
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)
 		tam_log_warn("output %s: frame took %.0f ms to draw and commit",
