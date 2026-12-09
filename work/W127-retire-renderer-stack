@@ -1,0 +1,105 @@
+W127 P6 0.7.54 RETIRE WLROOTS RENDERER STACK SYMBOLS
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: implement 0.7.54 per ROADMAP: retire wlr_gles2_*,
+  wlr_egl_*, wlr_renderer_autocreate, wlr_allocator_autocreate,
+  wlr_swapchain, and wlr_color_transform; consult
+  ~/Code/wlroots as reference; improve on its data structures
+  and algorithms; ensure correctness; document decisions
+  in arch/.
+
+GUIDANCE
+
+  Fred: do 0.7.54 of tam-pane. Consult ~/Code/wlroots/ as a
+  reference. Improve over that in terms of data structures
+  and algorithms for our implementation. Ensure code
+  correctness. Document your design decisions in arch/.
+  The goal is to do Wayland compositing faster and better
+  with our own code than wlroots.
+  Fred (after live use): note hardware acceptance of
+  0.7.54; close that version out.
+
+DONE
+
+  - Plan first (bundled plan skill, Fred approved with "go"):
+    six work units, scope pinned to the mapped 0.7.54 row;
+    native tp_backend/tp_output/tp_buffer interfaces stay
+    0.7.56. Landed as six commits on dev (475c293..442ed7c),
+    not pushed.
+  - tp_color_transform (src/color_transform.c): single
+    allocation 3x1D LUT, refcounted. Golden vectors captured
+    from real libwlroots before removal (4500K ramps via
+    tp_gamma_fill_lut; eval bit patterns and 256/1024 grid
+    resamples). Bit-exact parity needed wlroots' float
+    position multiply and float division, not double.
+    Bulk resample shares one index per sample across
+    channels; Kelvin construction fills ramps in place
+    (1 allocation vs wlroots' 5). test_color_transform:
+    860 checks.
+  - Gamma/KMS on tp_color_transform: night light and client
+    gamma (ramps read from the public wlr_gamma_control_v1
+    table) reach the KMS backend through a per-output
+    pending-gamma side channel (tp_backend_set_pending_gamma)
+    instead of wlr_output_state color transform, which
+    tam-pane no longer sets. NULL pending clears the LUT;
+    serial gating and the gamma-free commit retry unchanged.
+  - tp_swapchain (src/backend/swapchain.c): embedded by
+    value per output (no heap object, no allocator-destroy
+    listener), rotating-cursor O(1) acquire preferring free
+    buffers. tp_swapchain_configure_output mirrors
+    wlr_output_configure_primary_swapchain: format intersect,
+    wlr_output_test_state probe, implicit-modifier retry,
+    old chain untouched on failure. Local format
+    copy/intersect (wlroots keeps them private);
+    wlr_renderer_get_render_formats declared extern (exported
+    but undeclared in installed headers). Scene, visuals,
+    and capture migrated; output->swapchain no longer used.
+    test_swapchain: 33 checks. Testing found and fixed a
+    double-free: wlr_drm_format_finish leaves a dangling
+    modifiers pointer and the picked format was reused
+    across candidates without re-zeroing.
+  - Own SHM allocator (src/backend/shm_allocator.c): memfd
+    MAP_SHARED buffers behind wlr_allocator; data-pointer
+    and get_shm fd alias one storage (nested import needs
+    this). Packed formats only, overflow-checked stride.
+    Allocator selection deterministic: GBM on a DMABUF fd,
+    else SHM; autocreate probing gone. test_gbm_allocator
+    96 -> 118 checks.
+  - Renderer fallback retired: TAM_PANE_RENDERER=tam
+    rejected (message + smoke check 11 third run), ops seam
+    trimmed to fd lookup + direct EGL creation, shared
+    accessors ours-only fail-closed, dual visuals runs
+    collapsed to the sole tam path. test_egl_renderer:
+    40 checks.
+  - Gates and records: make test-retirement gained the
+    six-family nm -u pattern; VERSION 0.7.54; decisions in
+    arch/renderer.md (new 0.7.54 section), arch/
+    data-structures.md, arch/dependencies.md, UPSTREAM.md;
+    ROADMAP and plans/P6 updated.
+  - Gates outside sandbox on final code: make test EXIT=0
+    (unit, retirement, headless incl. smoke check 11 with
+    tam rejection, visuals, nested pointer 1.0/1.25, input);
+    SANITIZE=1 make test-unit EXIT=0 (ASan/UBSan, all unit
+    suites incl. new test_color_transform/test_swapchain).
+  - Hardware acceptance on bosgame (boot d881cd60, session
+    09:43:17 EST, pid 337373): candidate SHA-256
+    a252ac07a7465d2bed4a9febaf74995ce8b186c882a68da309d883d78b5afa35
+    (installed ~/.local/bin/tam-pane, hash-identical to the
+    built binary): `renderer: tam egl (direct Mesa EGL/GLES2)`,
+    `allocator: tam gbm (scanout+rendering, backend fd)`,
+    startup total=604.3ms. Fred confirms live: "Everything
+    looks good", then hardware acceptance. Session journal
+    for the pid has zero ERROR lines.
+
+FAILED / OPEN
+
+  - Nested-backend live trial under the own SHM allocator
+    is covered by the automated nested pointer suite
+    (1.0/1.25) in make test; a nested session as the daily
+    desktop was not separately run this slice.
+
+NEXT
+
+  - 0.7.55: port nested backend onto libtam-wire.a;
+    unlink libwayland-client.so.0.

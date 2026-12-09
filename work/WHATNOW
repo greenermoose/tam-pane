@@ -3,10 +3,23 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W126 (P6 0.7.53 switch-back resume fix)
+Updated: 2026-12-09, with W127 (P6 0.7.54 renderer-stack retirement, accepted)
 
 
 STATE
+
+  0.7.54 on dev (W127): wlroots renderer stack retired.
+  Direct EGL renderer unconditional (TAM_PANE_RENDERER=tam
+  rejected); deterministic allocator selection (GBM, else own
+  memfd SHM allocator); embedded tp_swapchain replaces
+  wlr_output_configure_primary_swapchain; tp_color_transform
+  carries gamma through the KMS pending-gamma side channel.
+  Golden-vector colour tests (860 checks) bit-match wlroots.
+  Gates green outside sandbox: make test, SANITIZE=1 unit.
+  Bosgame acceptance: boot d881cd60, 09:43 EST, candidate
+  a252ac07..., total=604.3ms, Fred-confirmed live pass, zero
+  ERROR lines. Installed ~/.local/bin 0.7.54 (a252ac07...).
+  Next: 0.7.55 nested backend onto libtam-wire.a.
 
   0.7.53 on dev (W126): switch-back resume delay fixed (B42).
   Resume now takes DRM master itself (new tp_kms_ops.set_master,
