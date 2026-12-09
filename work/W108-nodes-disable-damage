@@ -1,0 +1,39 @@
+W108 P6 0.7.33 TAM-NODE DISABLE AND STACK DAMAGE
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane's plan P6."
+  Fred: "P6 0.7.33: fix tam-node disable damage (then re-trial)
+  — Implement the plan as specified."
+  Trial on 0.7.32: Meta+2 Set Mode left stale pixels; MSI (DP-2)
+  looked stuck on the wrong desktop.
+
+DONE
+
+  - tp_scene_node_set_enabled(false) damages the old union while
+    the chain is still enabled (damage_box refuses a disabled chain).
+  - place_above / place_below damage the moved node's bounds so
+    raise/lower repaint stacking.
+  - damage_box no longer requires node->server (tests); production
+    trees still carry a server.
+  - test_scene_node asserts one old-bounds callback on disable and
+    on raise_to_top (80 checks).
+  - VERSION 0.7.33; P6, ROADMAP, arch/scene.md, dependencies,
+    data-structures, WHATNOW updated. Default stays wlr.
+  - ~/nodes-on.sh and ~/nodes-off.sh retargeted to 0.7.33.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: hardware acceptance of TAM_PANE_NODES=tam on 0.7.33
+    (sh nodes-on.sh); Meta+1/2 must clear old sets on all outputs.
+    Then default flip, then retire the wlr node path. Surface-leaf
+    copy op for multi-output presentation. pixman waits for 0.8.x.

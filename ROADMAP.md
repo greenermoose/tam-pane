@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.32`, tam-node surface enter/leave/scale/frame-done under `TAM_PANE_NODES=tam`; nested `wlr` retired in `0.7.29`; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.33`, tam-node disable/stack damage fix; default still `wlr`; nested `wlr` retired in `0.7.29`; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
 
@@ -155,6 +155,7 @@ Fred decided these on 2026-11-17:
 | **0.7.30** | Scene nodes and the surface-leaf rule (`arch/scene.md`). `TAM_PANE_NODES=tam` opts in the freeze layer, the lock background, and overlay chrome. Live xdg, subsurface, and layer-surface trees stay on `wlr_scene` | Done (2026-12-08) |
 | **0.7.31** | Client cutover onto the surface leaf under `TAM_PANE_NODES=tam` (live bind, hit-with-surface, dual-path xdg/layer/lock/xwayland/IM); presentation copies skipped on tam; default stays `wlr` | Done (2026-12-08) |
 | **0.7.32** | Tam-node surface protocol delivery under `TAM_PANE_NODES=tam`: enter/leave, preferred scale, and frame-done for bound leaves; default stays `wlr` | Done (2026-12-08) |
+| **0.7.33** | Tam-node disable and stack-reorder damage: hide/show and raise damage the old union while the chain is still enabled (Meta+digit Set Mode repaint); default stays `wlr` | Done (2026-12-08) |
 | **0.7.x** | Hardware acceptance, default flip, and `wlr` node retirement for `TAM_PANE_NODES`; `pixman` stays until `0.8.x` | Planned |
 | **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
 

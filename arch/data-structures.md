@@ -13,7 +13,7 @@ the same commit as any change to them.
     and compositor;
   - the scene, with eight layer trees (`enum tp_layer`) from background
     to `TP_LAYER_LOCK` (above `TP_LAYER_OVERLAY`, 0.2.0). Present paints
-    that tree. `TAM_PANE_NODES=tam` (0.7.31–0.7.32) builds freeze, lock
+    that tree. `TAM_PANE_NODES=tam` (0.7.31–0.7.33) builds freeze, lock
     background, overlay chrome, and live client trees on `tp_scene_node`
     lists beside the wlroots children. Unset/`wlr` keep `wlr_scene`.
     The surface-leaf rule is `arch/scene.md`;
@@ -209,7 +209,7 @@ the same commit as any change to them.
   onto the screen. It is unconstrained again on each
   `xdg_popup.reposition`, which GTK 4 uses to move a popover (0.1.15,
   B7). Layer-surface popups do the same in `src/layer.c`, parented on
-  the overlay. Under `TAM_PANE_NODES=tam` (0.7.31–0.7.32) live clients use the
+  the overlay. Under `TAM_PANE_NODES=tam` (0.7.31–0.7.33) live clients use the
   surface leaf; unset/`wlr` keep those `wlr_scene` trees. The rule, one
   surface leaf per window and a shell-parented popup above it, is
   `arch/scene.md`.

@@ -3,10 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W107 (P6 0.7.32 tam-node protocol)
+Updated: 2026-12-08, with W108 (P6 0.7.33 disable damage)
 
 
 STATE
+
+  0.7.33 on dev (W108, P6 tam-node disable/stack damage): under
+  `TAM_PANE_NODES=tam`, disable damages the old union while the
+  chain is still enabled, and place_above/below (raise/lower)
+  damage the moved bounds. Fixes Meta+digit Set Mode leaving
+  stale pixels (seen on bosgame 0.7.32 trial, MSI/DP-2 stuck).
+  Default stays `wlr`. Trial: `sh ~/nodes-on.sh` then log out/in;
+  undo `sh ~/nodes-off.sh`. Next: hardware acceptance, default
+  flip, then retirement. `pixman` waits for 0.8.x.
 
   0.7.32 on dev (W107, P6 tam-node surface protocol): under
   `TAM_PANE_NODES=tam`, on-screen present syncs `wl_surface`
@@ -14,9 +23,8 @@ STATE
   `on_frame` sends frame-done on the pacing output. Live clients
   still parent through the surface leaf (0.7.31); presentation
   copies stay skipped until a copy op. Default stays `wlr`.
-  Trial: `sh ~/nodes-on.sh` then log out/in; undo `sh ~/nodes-off.sh`.
-  Next: hardware acceptance, default flip, then retirement.
-  `pixman` waits for 0.8.x.
+  Trial found Meta+2 Set Mode stale pixels (disable damage);
+  fixed in 0.7.33.
 
   0.7.31 on dev (W106, P6 client cutover): under `TAM_PANE_NODES=tam`,
   live xdg, subsurface, and layer-surface trees parent through the
@@ -579,8 +587,9 @@ STATE
 NEXT
 
   1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     hardware-accept `TAM_PANE_NODES=tam` (`sh ~/nodes-on.sh`),
-     flip the default, then retire the `wlr` node path.
+     re-trial `TAM_PANE_NODES=tam` on 0.7.33 (`sh ~/nodes-on.sh`);
+     Meta+1/2 must clear the old set on all outputs including MSI.
+     Then flip the default and retire the `wlr` node path.
      Surface-leaf copy op for secondary presentation copies.
      pixman waits for 0.8.x. Extension protocol XML stubs for
      libtam-wire.a follow as needed for the 0.8.x cutover.

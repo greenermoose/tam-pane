@@ -6,12 +6,23 @@
 
 static int destroy_count;
 static size_t children_at_destroy;
+static int damage_count;
+static int damage_x, damage_y, damage_w, damage_h;
 
 static void on_destroy(struct tp_scene_listener *listener,
 	struct tp_scene_node *node) {
 	(void)listener;
 	destroy_count++;
 	children_at_destroy = tp_scene_node_child_count(node);
+}
+
+static void on_damage(struct tp_server *server, int x, int y, int w, int h) {
+	(void)server;
+	damage_count++;
+	damage_x = x;
+	damage_y = y;
+	damage_w = w;
+	damage_h = h;
 }
 
 static void test_env(void) {
@@ -109,6 +120,42 @@ static void test_hit_and_destroy(void) {
 	CHECK(children_at_destroy == 2);
 }
 
+static void test_disable_and_raise_damage(void) {
+	const float color[4] = {0.0f, 1.0f, 0.0f, 1.0f};
+	tp_scene_node_set_damager(on_damage);
+
+	struct tp_scene_node *root = tp_scene_tree_create(NULL);
+	struct tp_scene_node *leaf = tp_scene_rect_create(root, 40, 30, color);
+	tp_scene_node_set_position(leaf, 10, 20, NULL, NULL);
+
+	damage_count = 0;
+	tp_scene_node_set_enabled(leaf, false);
+	CHECK(damage_count == 1);
+	CHECK(damage_x == 10 && damage_y == 20 && damage_w == 40 &&
+		damage_h == 30);
+	CHECK(!tp_scene_node_enabled(leaf));
+
+	damage_count = 0;
+	tp_scene_node_set_enabled(leaf, false);
+	CHECK(damage_count == 0);
+
+	tp_scene_node_set_enabled(leaf, true);
+	struct tp_scene_node *other = tp_scene_rect_create(root, 40, 30, color);
+	tp_scene_node_set_position(other, 10, 20, NULL, NULL);
+	CHECK(tp_scene_node_child_at(root, 0) == leaf);
+	CHECK(tp_scene_node_child_at(root, 1) == other);
+
+	damage_count = 0;
+	tp_scene_node_raise_to_top(leaf);
+	CHECK(tp_scene_node_child_at(root, 1) == leaf);
+	CHECK(damage_count == 1);
+	CHECK(damage_x == 10 && damage_y == 20 && damage_w == 40 &&
+		damage_h == 30);
+
+	tp_scene_node_set_damager(NULL);
+	tp_scene_node_destroy(root);
+}
+
 static void test_surface_leaf(void) {
 	const float color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 	struct tp_scene_node *window = tp_scene_tree_create(NULL);
@@ -192,6 +239,7 @@ int main(void) {
 	test_env();
 	test_order();
 	test_hit_and_destroy();
+	test_disable_and_raise_damage();
 	test_surface_leaf();
 	test_popup_sibling_and_hit_surface();
 	unsetenv("TAM_PANE_NODES");

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.32 scene nodes. List order matches wlroots: append is top. */
+/* P6 0.7.33 scene nodes. List order matches wlroots: append is top. */
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <math.h>
@@ -159,7 +159,7 @@ static void layout_origin(const struct tp_scene_node *node, int *x, int *y) {
 }
 
 static void damage_box(struct tp_scene_node *node, const struct tp_scene_box *box) {
-	if (!damager || !node || node->wlr || !node->server || !box || !box->valid)
+	if (!damager || !node || node->wlr || !box || !box->valid)
 		return;
 	if (!chain_enabled(node))
 		return;
@@ -571,13 +571,14 @@ void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled) {
 		}
 		return;
 	}
+	/* Damage while still enabled: damage_box refuses a disabled chain. */
 	struct tp_scene_box old;
 	bool had = !node->wlr && tp_scene_node_bounds(node, &old);
+	if (had)
+		damage_box(node, &old);
 	node->enabled = false;
 	if (node->wlr)
 		wlr_scene_node_set_enabled(node->wlr, false);
-	else if (had)
-		damage_box(node, &old);
 }
 
 void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
@@ -639,8 +640,12 @@ void tp_scene_node_place_above(struct tp_scene_node *node,
 	struct wl_list *link = sibling_link(node);
 	if (link->prev == sibling_link(sibling))
 		return;
+	struct tp_scene_box box;
+	bool had = !node->wlr && tp_scene_node_bounds(node, &box);
 	wl_list_remove(link);
 	wl_list_insert(sibling_link(sibling), link);
+	if (had)
+		damage_box(node, &box);
 }
 
 void tp_scene_node_place_below(struct tp_scene_node *node,
@@ -654,8 +659,12 @@ void tp_scene_node_place_below(struct tp_scene_node *node,
 	struct wl_list *link = sibling_link(node);
 	if (link->next == sibling_link(sibling))
 		return;
+	struct tp_scene_box box;
+	bool had = !node->wlr && tp_scene_node_bounds(node, &box);
 	wl_list_remove(link);
 	wl_list_insert(sibling_link(sibling)->prev, link);
+	if (had)
+		damage_box(node, &box);
 }
 
 static struct wl_list *order_list(struct tp_scene_node *node) {

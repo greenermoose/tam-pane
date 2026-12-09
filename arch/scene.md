@@ -14,9 +14,10 @@ those parts.
 The parent walker paints, hit-tests, and damages the leaf as one node.
 The implementation expands it. A hit names the particular surface or
 subsurface and the coordinates inside it, and it honors that surface's
-input region and the internal stacking. A move, reparent, or enable
-damages the old union and the new one, and updates output visibility,
-scale, opacity, and clip for every buffer inside.
+input region and the internal stacking. A move, reparent, enable,
+disable, or stack reorder damages the old union and the new one (disable
+and raise damage while the chain is still enabled), and updates output
+visibility, scale, opacity, and clip for every buffer inside.
 
 Popups are their own surface nodes, parented by the shell. The default
 parent is the window tree, above that window's surface leaf, so a popup
@@ -30,8 +31,10 @@ layer-surface trees through the surface leaf, and still builds the
 freeze layer, the lock background, and overlay chrome on our list.
 From `0.7.32`, on-screen present syncs `wl_surface` enter/leave,
 preferred scale, and frame-done for those leaves (wlroots
-scene-surface duties). Unset, empty, and `wlr` keep today's
-`wlr_scene` path. Hardware acceptance, the default flip, and
-retirement stay later. Shadows stay in the visuals pass. Per-output
-copies stay in `src/presentation.c` until the surface leaf grows a
-copy operation (under `tam` they are skipped for now).
+scene-surface duties). `0.7.33` fixes disable and stack-reorder
+damage so Set Mode tag switches clear the old desktop. Unset, empty,
+and `wlr` keep today's `wlr_scene` path. Hardware acceptance, the
+default flip, and retirement stay later. Shadows stay in the visuals
+pass. Per-output copies stay in `src/presentation.c` until the
+surface leaf grows a copy operation (under `tam` they are skipped for
+now).
