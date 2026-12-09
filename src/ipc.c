@@ -506,8 +506,9 @@ static tam_str_t build_devices(const struct tp_server *s) {
 	wl_list_for_each(d, &s->input_devices, link) {
 		if (!d->wlr)
 			continue;
-		const char *type = tp_input_device_type_name(d->wlr->type);
-		const char *name = d->wlr->name ? d->wlr->name : "";
+		const char *type = tp_input_device_kind_name(d->kind);
+		const char *name = d->name[0] ? d->name
+			: (d->wlr->name ? d->wlr->name : "");
 		out = tam_str_cat(out, "device\ttype=");
 		out = tp_ipc_escape_append(out, type);
 		out = tam_str_cat(out, "\tname=");

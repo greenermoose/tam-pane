@@ -64,8 +64,8 @@ static void apply_or_test(struct tp_server *s,
 		return;
 	}
 
-	bool ok = test_only ? wlr_backend_test(s->backend, states, states_len)
-						: wlr_backend_commit(s->backend, states, states_len);
+	bool ok = tp_backend_registry_test_or_commit(&s->backends, states,
+		states_len, !test_only);
 
 	if (ok && !test_only) {
 		s->output_mgmt_applying = true;

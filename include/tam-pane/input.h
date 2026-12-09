@@ -20,9 +20,29 @@ struct tp_keyboard {
 	bool grouped;
 };
 
+/*
+ * Native input-device view (P6 0.7.56). kind and name are snapshotted
+ * at track time so consumers (devices IPC, focus/caps updates) never
+ * dereference the wlroots device for type or name again. The payload
+ * stays a wlr_keyboard/wlr_pointer adapter object until the 0.8.4
+ * seat cutover replaces wlroots' seat types. Decisions:
+ * arch/backend.md.
+ */
+enum tp_input_device_kind {
+	TP_INPUT_DEVICE_KIND_KEYBOARD,
+	TP_INPUT_DEVICE_KIND_POINTER,
+	TP_INPUT_DEVICE_KIND_TOUCH,
+	TP_INPUT_DEVICE_KIND_TABLET,
+	TP_INPUT_DEVICE_KIND_TABLET_PAD,
+	TP_INPUT_DEVICE_KIND_SWITCH,
+	TP_INPUT_DEVICE_KIND_OTHER,
+};
+
 struct tp_input_device {
 	struct wl_list link; /* tp_server.input_devices */
 	struct wlr_input_device *wlr;
+	enum tp_input_device_kind kind;
+	char name[128];
 	struct wl_listener destroy;
 };
 
@@ -32,6 +52,8 @@ void tp_input_finish(struct tp_server *s);
 void tp_input_devices_finish(struct tp_server *s);
 void tp_input_update_caps(struct tp_server *s);
 const char *tp_input_device_type_name(int type);
+enum tp_input_device_kind tp_input_device_kind_from_wlr(int wlr_type);
+const char *tp_input_device_kind_name(enum tp_input_device_kind kind);
 uint32_t tp_wlr_mods_to_tp(uint32_t wlr_mods);
 
 /* Keyboards (keyboard.c). */

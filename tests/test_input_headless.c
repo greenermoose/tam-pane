@@ -8461,7 +8461,7 @@ int main(int argc, char **argv) {
 		{
 			struct wlr_pointer tp_dev = {0};
 			wlr_pointer_init(&tp_dev, &pointer_impl, "SynPS/2 Synaptics TouchPad");
-			wl_signal_emit_mutable(&server.backend->events.new_input,
+			wl_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
 								   &tp_dev.base);
 
 			struct wlr_input_device touch_dev = {
@@ -8469,7 +8469,7 @@ int main(int argc, char **argv) {
 				.name = "ELAN Touchscreen",
 			};
 			wl_signal_init(&touch_dev.events.destroy);
-			wl_signal_emit_mutable(&server.backend->events.new_input,
+			wl_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
 								   &touch_dev);
 
 			CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,

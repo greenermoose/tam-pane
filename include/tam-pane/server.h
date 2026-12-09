@@ -13,6 +13,7 @@
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/settings.h"
+#include "tam-pane/tp_backend.h"
 #include "tam-pane/workspace.h"
 #include <limits.h>
 #include <stdbool.h>
@@ -112,7 +113,8 @@ struct tp_server {
 
 	struct wl_display *display;
 	struct wl_event_loop *loop;
-	struct wlr_backend *backend;
+	/* Native backend registry (P6 0.7.56): fixed array, no multi-backend. */
+	struct tp_backend_registry backends;
 	struct tp_session *session;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
@@ -133,7 +135,6 @@ struct tp_server {
 	unsigned int desktop_outputs;
 	struct wl_list parked_monitors; /* tp_parked_monitor.link, newest first */
 	struct tp_monitor *selmon;	/* monitor that receives new windows */
-	struct wl_listener new_output;
 	struct wl_listener layout_change;
 
 	struct wlr_xdg_shell *xdg_shell;
@@ -236,7 +237,6 @@ struct tp_server {
 	uint32_t kb_last_layout_group;
 	struct wl_list keyboards;     /* tp_keyboard.link */
 	struct wl_list input_devices; /* tp_input_device.link */
-	struct wl_listener new_input;
 	struct wl_listener request_cursor;
 	struct wl_listener request_set_selection;
 	struct wl_listener request_set_primary_selection;

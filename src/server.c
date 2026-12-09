@@ -41,7 +41,6 @@
 #include <time.h>
 #include <tam.h>
 #include <wlr/backend.h>
-#include <wlr/backend/multi.h>
 #include "tam-pane/session.h"
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
@@ -61,6 +60,12 @@
 
 static void on_renderer_lost(struct wl_listener *l, void *data);
 
+/* The backend renderer/allocator/presentation creation sees: first
+ * backend with a DRM fd (KMS on DRM sessions), else the first. */
+static struct wlr_backend *primary_backend(struct tp_server *s) {
+	return tp_backend_registry_primary_wlr(&s->backends);
+}
+
 static void on_renderer_lost_idle(void *data) {
 	struct tp_server *s = data;
 	s->renderer_lost_idle = NULL;
@@ -69,7 +74,7 @@ static void on_renderer_lost_idle(void *data) {
 
 	tam_log_warn("renderer lost (GPU reset); recreating renderer and allocator");
 
-	struct wlr_renderer *renderer = tp_renderer_create(s->backend);
+	struct wlr_renderer *renderer = tp_renderer_create(primary_backend(s));
 	if (!renderer) {
 		tam_log_error("renderer recovery failed: cannot create a new renderer");
 		/* The lost listener was removed when the reset fired.
@@ -81,7 +86,7 @@ static void on_renderer_lost_idle(void *data) {
 		return;
 	}
 	struct wlr_allocator *allocator =
-		tp_allocator_create(s->backend, renderer);
+		tp_allocator_create(primary_backend(s), renderer);
 	if (!allocator) {
 		tam_log_error("renderer recovery failed: cannot create a new allocator");
 		wlr_renderer_destroy(renderer);
@@ -216,19 +221,23 @@ static bool wlr_backends_requests_drm(const char *val) {
 	return false;
 }
 
-static struct wlr_backend *create_backend(struct tp_server *s) {
+/* Register the session backends (P6 0.7.56): explicit selection only,
+ * no autocreate probing. DRM registers KMS + libinput; headless and
+ * nested register their single backend. On failure the registry is
+ * left empty and any created backend is destroyed here. */
+static bool create_backend(struct tp_server *s) {
 	const char *choice = getenv("TAM_PANE_BACKEND");
 	if (choice && *choice) {
 		if (strcmp(choice, "wlroots") == 0) {
 			tam_log_error("TAM_PANE_BACKEND=wlroots was retired in P8 K5; "
 						  "tam KMS is the only DRM backend");
-			return NULL;
+			return false;
 		}
 		if (strcmp(choice, "tam") != 0) {
 			tam_log_error("unknown TAM_PANE_BACKEND='%s' "
 						  "(wlroots DRM backend was retired in P8 K5)",
 						  choice);
-			return NULL;
+			return false;
 		}
 	}
 
@@ -237,88 +246,112 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 		if (strcmp(input_choice, "wlr") == 0) {
 			tam_log_error("TAM_PANE_INPUT=wlr was retired in P6 0.6.2; "
 						  "tam direct libinput is the only DRM input backend");
-			return NULL;
+			return false;
 		}
 		if (strcmp(input_choice, "tam") != 0) {
 			tam_log_error("unknown TAM_PANE_INPUT='%s' "
 						  "(wlroots libinput backend was retired in P6 0.6.2)",
 						  input_choice);
-			return NULL;
+			return false;
 		}
 	}
 
 	if (!tp_session_env_valid(NULL))
-		return NULL;
+		return false;
 	if (!tp_allocator_env_valid(NULL))
-		return NULL;
+		return false;
 	if (!tp_headless_env_valid(NULL))
-		return NULL;
+		return false;
 	if (!tp_nested_env_valid(NULL))
-		return NULL;
+		return false;
 
 	const char *wlr_backends = getenv("WLR_BACKENDS");
 	if (wlr_backends_requests_drm(wlr_backends)) {
 		tam_log_error("WLR_BACKENDS='%s' requests the retired wlroots DRM backend "
 					  "(P8 K5); unset WLR_BACKENDS to use tam KMS",
 					  wlr_backends);
-		return NULL;
+		return false;
 	}
 
 	/* P6 0.7.26: headless sessions always use the own tam backend. */
-	if (wlr_backends && strcmp(wlr_backends, "headless") == 0)
-		return tp_headless_backend_create(s->loop);
+	if (wlr_backends && strcmp(wlr_backends, "headless") == 0) {
+		struct wlr_backend *b = tp_headless_backend_create(s->loop);
+		if (!b)
+			return false;
+		if (!tp_backend_registry_add(&s->backends, b, TP_BACKEND_HEADLESS)) {
+			wlr_backend_destroy(b);
+			return false;
+		}
+		return true;
+	}
 
 	/* P6 0.7.29: nested Wayland sessions always use the own tam backend. */
 	bool nested_wayland =
 		(wlr_backends && strcmp(wlr_backends, "wayland") == 0) ||
 		((!wlr_backends || !*wlr_backends) && getenv("WAYLAND_DISPLAY"));
-	if (nested_wayland)
-		return tp_nested_backend_create(s->loop);
+	if (nested_wayland) {
+		struct wlr_backend *b = tp_nested_backend_create(s->loop);
+		if (!b)
+			return false;
+		if (!tp_backend_registry_add(&s->backends, b, TP_BACKEND_NESTED)) {
+			wlr_backend_destroy(b);
+			return false;
+		}
+		return true;
+	}
 
-	if ((wlr_backends && *wlr_backends) ||
-		getenv("WAYLAND_DISPLAY") || getenv("DISPLAY"))
-		return wlr_backend_autocreate(s->loop, NULL);
+	/* P6 0.7.56: wlr_backend_autocreate is retired. Anything that used
+	 * to fall through to probing (other WLR_BACKENDS values, X11 via
+	 * DISPLAY) is an explicit error instead of a guessed backend. */
+	if ((wlr_backends && *wlr_backends) || getenv("DISPLAY")) {
+		tam_log_error("backend autocreate was retired in P6 0.7.56; "
+					  "unset WLR_BACKENDS and DISPLAY for tam KMS, or use "
+					  "WLR_BACKENDS=headless / WAYLAND_DISPLAY (nested)");
+		return false;
+	}
 
 	s->session = tp_session_create(s->loop);
 	if (!s->session) {
 		tam_log_error("tam backend: cannot create session");
-		return NULL;
+		return false;
 	}
 	int drm_fd = -1;
 	int ngpus = tp_session_find_gpu(s->session, &drm_fd);
 	if (ngpus <= 0 || drm_fd < 0) {
 		tp_session_destroy(s->session);
 		s->session = NULL;
-		return NULL;
+		return false;
 	}
 
-	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
 	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, drm_fd);
-	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
-	bool kms_added = multi && kms && wlr_multi_backend_add(multi, kms);
-	bool input_added = kms_added && input && wlr_multi_backend_add(multi, input);
-	if (!input_added) {
-		tam_log_error("tam backend: cannot assemble KMS + input multi backend");
-		if (multi)
-			wlr_backend_destroy(multi);
-		if (!kms_added) {
-			if (kms)
-				wlr_backend_destroy(kms);
-			else
-				tp_session_close_file(s->session, drm_fd);
-		}
-		if (!input_added && input)
-			wlr_backend_destroy(input);
+	if (!kms) {
+		tp_session_close_file(s->session, drm_fd);
 		tp_session_destroy(s->session);
 		s->session = NULL;
-		return NULL;
+		return false;
+	}
+	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
+	bool kms_added = tp_backend_registry_add(&s->backends, kms, TP_BACKEND_KMS);
+	bool input_added = kms_added && input &&
+		tp_backend_registry_add(&s->backends, input, TP_BACKEND_INPUT);
+	if (!input_added) {
+		tam_log_error("tam backend: cannot register KMS + input backends");
+		if (input && !input_added)
+			wlr_backend_destroy(input);
+		if (!kms_added)
+			wlr_backend_destroy(kms);
+		tp_backend_registry_destroy(&s->backends);
+		tp_session_destroy(s->session);
+		s->session = NULL;
+		return false;
 	}
 	tam_log_info("backend: tam KMS + tam libinput (%s session)",
 		tp_session_is_tam(s->session) ? "tam" : "wlr");
-	return multi;
+	return true;
 }
 
 bool tp_server_init(struct tp_server *s) {
+	tp_backend_registry_init(&s->backends);
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
 	tp_scene_slots_init(s);
@@ -362,14 +395,13 @@ bool tp_server_init(struct tp_server *s) {
 	s->sigint = wl_event_loop_add_signal(s->loop, SIGINT, on_signal, s);
 	s->sighup = wl_event_loop_add_signal(s->loop, SIGHUP, on_signal, s);
 
-	s->backend = create_backend(s);
-	if (!s->backend) {
+	if (!create_backend(s)) {
 		tam_log_error("cannot create a backend");
 		return false;
 	}
 	if (s->session)
 		s->change_vt = session_change_vt;
-	s->renderer = tp_renderer_create(s->backend);
+	s->renderer = tp_renderer_create(primary_backend(s));
 	if (!s->renderer) {
 		tam_log_error("cannot create a renderer");
 		return false;
@@ -377,7 +409,7 @@ bool tp_server_init(struct tp_server *s) {
 	s->renderer_lost.notify = on_renderer_lost;
 	wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
 	wlr_renderer_init_wl_display(s->renderer, s->display);
-	s->allocator = tp_allocator_create(s->backend, s->renderer);
+	s->allocator = tp_allocator_create(primary_backend(s), s->renderer);
 	if (!s->allocator) {
 		tam_log_error("cannot create an allocator");
 		return false;
@@ -402,7 +434,7 @@ bool tp_server_init(struct tp_server *s) {
 	/* The scene sends the feedback. GTK 4 needs it: without it, GTK times
 	 * frames from the output's refresh, and divides by zero on a nested
 	 * output, whose refresh is 0 (B6). */
-	wlr_presentation_create(s->display, s->backend, 2);
+	wlr_presentation_create(s->display, primary_backend(s), 2);
 
 	if (!tp_scene_env_valid(NULL))
 		return false;
@@ -445,7 +477,7 @@ bool tp_server_start(struct tp_server *s) {
 		tam_log_error("cannot open a Wayland socket");
 		return false;
 	}
-	if (!wlr_backend_start(s->backend)) {
+	if (!tp_backend_registry_start(&s->backends)) {
 		tam_log_error("cannot start the backend");
 		return false;
 	}
@@ -640,8 +672,7 @@ void tp_server_finish(struct tp_server *s) {
 	tp_foreign_toplevel_finish(s);
 	tp_security_finish(s);
 
-	if (s->backend)
-		wlr_backend_destroy(s->backend); /* outputs and devices go here */
+	tp_backend_registry_destroy(&s->backends); /* outputs and devices go here */
 	tp_keyboards_finish(s);
 	tp_input_devices_finish(s);
 	if (s->sigterm)

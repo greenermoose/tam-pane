@@ -48,7 +48,8 @@ struct tp_kms_ops {
 };
 
 /* Create the Tamlinux KMS output backend for a single DRM GPU opened via
- * tp_session. Plugs into wlr_multi_backend alongside tp_input_backend. */
+ * tp_session. Registered alongside tp_input_backend in the native
+ * tp_backend registry (P6 0.7.56; see tp_backend.h). */
 struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
 	struct tp_session *session, int drm_fd);
 

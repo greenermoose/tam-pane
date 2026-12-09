@@ -506,9 +506,9 @@ static bool apply_monitor_rule_to_output(struct tp_server *s,
 	return ok;
 }
 
-static void on_new_output(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_output);
-	struct wlr_output *output = data;
+/* Registry new-output callback (P6 0.7.56): data is the server. */
+static void on_new_output(void *data, struct wlr_output *output) {
+	struct tp_server *s = data;
 
 	if (!wlr_output_init_render(output, s->allocator, s->renderer)) {
 		tam_log_error("output %s: cannot start rendering", output->name);
@@ -617,18 +617,15 @@ static void on_layout_change(struct wl_listener *l, void *data) {
 }
 
 void tp_monitors_init(struct tp_server *s) {
-	s->new_output.notify = on_new_output;
-	wl_signal_add(&s->backend->events.new_output, &s->new_output);
+	tp_backend_registry_set_new_output_callback(&s->backends, on_new_output, s);
 	s->layout_change.notify = on_layout_change;
 	wl_signal_add(&s->output_layout->events.change, &s->layout_change);
 }
 
 void tp_monitors_finish(struct tp_server *s) {
-	if (s->new_output.notify)
-		wl_list_remove(&s->new_output.link);
 	if (s->layout_change.notify)
 		wl_list_remove(&s->layout_change.link);
-	s->new_output.notify = s->layout_change.notify = NULL;
+	s->layout_change.notify = NULL;
 	while (!wl_list_empty(&s->parked_monitors)) {
 		struct tp_parked_monitor *p =
 			wl_container_of(s->parked_monitors.next, p, link);

@@ -99,7 +99,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
-	src/backend/tp_buffer.c src/backend/tp_output.c \
+	src/backend/tp_buffer.c src/backend/tp_output.c src/backend/tp_backend.c \
 	src/backend/input_backend.c src/backend/input_device.c src/backend/input_uevent.c \
 	src/backend/headless.c src/backend/nested.c src/backend/nested_wire.c \
 	src/backend/nested_seat.c
@@ -119,6 +119,7 @@ TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
 	build/tests/test_geom build/tests/test_color_transform \
+	build/tests/test_tp_backend \
 	build/tests/test_swapchain
 
 PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
@@ -592,6 +593,15 @@ build/tests/test_headless_backend: tests/test_headless_backend.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/headless.o $(LIBTAM) $(PKG_LIBS) -lm
+
+build/tests/test_tp_backend: tests/test_tp_backend.c \
+	build/backend/tp_backend.o build/backend/tp_buffer.o build/backend/tp_output.o \
+	build/backend/headless.o build/backend/shm_allocator.o $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+		build/backend/tp_backend.o build/backend/tp_buffer.o build/backend/tp_output.o \
+		build/backend/headless.o build/backend/shm_allocator.o \
+		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_nested_backend: tests/test_nested_backend.c \
 	build/backend/nested.o build/backend/nested_wire.o \
