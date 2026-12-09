@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <wlr/util/addon.h>
 
 static uint16_t float_to_u16(float v) {
 	if (v <= 0.0f)
@@ -31,34 +32,91 @@ static double mode_hz(const struct tam_kms_mode *m) {
 	return ((double)m->clock * 1000.0) / den;
 }
 
+struct tp_kms_cached_fb {
+	struct wlr_addon addon;
+	struct wl_list link; /* tp_kms_backend.fb_cache */
+	struct tp_kms_backend *backend;
+	struct tam_kms_fb fb;
+	uint32_t fourcc;
+};
+
+static void cached_fb_free(struct tp_kms_cached_fb *c) {
+	struct tp_kms_backend *b = c->backend;
+	struct tam_kms_error err = {0};
+	if (c->fb.owned && b->ops.fb_destroy)
+		b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &c->fb, &err);
+	wlr_addon_finish(&c->addon);
+	wl_list_remove(&c->link);
+	free(c);
+}
+
+static void cached_fb_addon_destroy(struct wlr_addon *addon) {
+	struct tp_kms_cached_fb *c = wl_container_of(addon, c, addon);
+	cached_fb_free(c);
+}
+
+static const struct wlr_addon_interface cached_fb_impl = {
+	.name = "tp_kms_fb",
+	.destroy = cached_fb_addon_destroy,
+};
+
+void tp_kms_fb_cache_finish(struct tp_kms_backend *b) {
+	struct tp_kms_cached_fb *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &b->fb_cache, link)
+		cached_fb_free(c);
+}
+
+/* The framebuffer for buf: imported once (PRIME + ADDFB2) and reused on
+ * every later flip of the same buffer. *out_fb is a non-owned copy. */
 static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 	struct tam_kms_fb *out_fb, uint32_t *out_fourcc,
 	struct tam_kms_error *err) {
-	struct wlr_dmabuf_attributes attribs;
-	if (!wlr_buffer_get_dmabuf(buf, &attribs)) {
-		snprintf(err->message, sizeof(err->message),
-			"buffer does not expose DMABUF attributes");
-		err->code = TAM_KMS_UNSUPPORTED;
-		return false;
+	struct wlr_addon *addon = wlr_addon_find(&buf->addons, b, &cached_fb_impl);
+	struct tp_kms_cached_fb *c =
+		addon ? wl_container_of(addon, c, addon) : NULL;
+	if (!c) {
+		struct wlr_dmabuf_attributes attribs;
+		if (!wlr_buffer_get_dmabuf(buf, &attribs)) {
+			snprintf(err->message, sizeof(err->message),
+				"buffer does not expose DMABUF attributes");
+			err->code = TAM_KMS_UNSUPPORTED;
+			return false;
+		}
+		struct tam_kms_dmabuf db = {0};
+		db.width = (uint32_t)attribs.width;
+		db.height = (uint32_t)attribs.height;
+		db.fourcc = attribs.format;
+		db.has_modifier = (attribs.modifier != UINT64_C(0x00ffffffffffffff));
+		db.modifier = attribs.modifier;
+		db.num_planes = (size_t)attribs.n_planes;
+		for (size_t i = 0; i < 4; ++i)
+			db.fds[i] = -1;
+		for (size_t i = 0; i < db.num_planes && i < 4; ++i) {
+			db.fds[i] = attribs.fd[i];
+			db.strides[i] = attribs.stride[i];
+			db.offsets[i] = attribs.offset[i];
+		}
+		c = calloc(1, sizeof(*c));
+		if (!c) {
+			snprintf(err->message, sizeof(err->message), "out of memory");
+			err->code = TAM_KMS_IO;
+			return false;
+		}
+		if (b->ops.fb_import_dmabuf(b->ops_ctx, b->drm_fd, &db, &c->fb,
+				err) != TAM_KMS_OK) {
+			free(c);
+			return false;
+		}
+		c->backend = b;
+		c->fourcc = attribs.format;
+		wlr_addon_init(&c->addon, &buf->addons, b, &cached_fb_impl);
+		wl_list_insert(&b->fb_cache, &c->link);
 	}
-	struct tam_kms_dmabuf db = {0};
-	db.width = (uint32_t)attribs.width;
-	db.height = (uint32_t)attribs.height;
-	db.fourcc = attribs.format;
-	db.has_modifier = (attribs.modifier != UINT64_C(0x00ffffffffffffff));
-	db.modifier = attribs.modifier;
-	db.num_planes = (size_t)attribs.n_planes;
-	for (size_t i = 0; i < 4; ++i)
-		db.fds[i] = -1;
-	for (size_t i = 0; i < db.num_planes && i < 4; ++i) {
-		db.fds[i] = attribs.fd[i];
-		db.strides[i] = attribs.stride[i];
-		db.offsets[i] = attribs.offset[i];
-	}
+	*out_fb = c->fb;
+	out_fb->owned = false;
 	if (out_fourcc)
-		*out_fourcc = attribs.format;
-	return b->ops.fb_import_dmabuf(b->ops_ctx, b->drm_fd, &db, out_fb, err) ==
-		TAM_KMS_OK;
+		*out_fourcc = c->fourcc;
+	return true;
 }
 
 static bool create_gamma_blob_from_transform(struct tp_kms_backend *b,
@@ -517,19 +575,19 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				.has_gamma_lut = gamma_changed,
 				.gamma_lut_blob_id = gamma_changed ? new_gamma.id : 0,
 			};
+			/* An atomic commit is all-or-nothing, so a flip commits
+			 * directly; only output_test() asks the kernel to test (E2). */
+			uint32_t serial = out->flip_serial + 1;
+			if (serial == 0)
+				serial = 1;
 			struct tam_kms_request *req = calloc(1, sizeof(*req));
 			bool ok = req &&
 				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
 				b->ops.apply(b->ops_ctx, b->drm_fd, req,
-					TAM_KMS_APPLY_TEST_ONLY, 0, &err) == TAM_KMS_OK;
-			uint32_t serial = out->flip_serial + 1;
-			if (serial == 0)
-				serial = 1;
-			if (ok && commit) {
-				ok = b->ops.apply(b->ops_ctx, b->drm_fd, req,
-					TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT,
-					flip_user_data(out, serial), &err) == TAM_KMS_OK;
-			}
+					commit ? TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT
+						: TAM_KMS_APPLY_TEST_ONLY,
+					commit ? flip_user_data(out, serial) : 0,
+					&err) == TAM_KMS_OK;
 			free(req);
 			if (!ok) {
 				tam_log_warn("tam_kms: pageflip %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u fmt=0x%08x",
@@ -549,7 +607,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &new_gamma, &err);
 				return true;
 			}
-			if (new_fb.owned) {
+			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
 				tp_kms_output_release_pending(out);
 				out->pending_fb = new_fb;
 				out->pending_buf = wlr_buffer_lock(st->buffer);

@@ -203,6 +203,7 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	}
 
 	wlr_backend_finish(&b->wlr);
+	tp_kms_fb_cache_finish(b);
 
 	if (b->drm_event)
 		wl_event_source_remove(b->drm_event);
@@ -275,6 +276,7 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	b->ops_ctx = ops_ctx;
 	b->active = session ? session->active : true;
 	wl_list_init(&b->outputs);
+	wl_list_init(&b->fb_cache);
 
 	b->loop_destroy.notify = on_loop_destroy;
 	wl_event_loop_add_destroy_listener(loop, &b->loop_destroy);

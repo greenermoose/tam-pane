@@ -521,6 +521,34 @@ int main(void) {
 	tp_kms_backend_handle_flip(be, &fresh);
 	assert(h.frame_count == frames_before_stale + 1);
 	assert(!h.outs[0]->frame_pending);
+	/* E2: each flip commits once (no TEST_ONLY first), and a buffer's
+	 * framebuffer is imported once and reused on later flips. */
+	{
+		struct wlr_buffer *flip_b = fake_buf_create(1920, 1080);
+		int imports0 = fk.fb_imports, tests0 = fk.test_calls;
+		int commits0 = fk.commit_calls;
+		struct wlr_buffer *seq[3] = {flip_b, bufs[0], flip_b};
+		for (size_t i = 0; i < 3; ++i) {
+			struct wlr_output_state fs;
+			wlr_output_state_init(&fs);
+			wlr_output_state_set_buffer(&fs, seq[i]);
+			assert(wlr_output_commit_state(h.outs[0], &fs));
+			wlr_output_state_finish(&fs);
+			struct tam_kms_flip_event ev = {
+				.crtc_id = 108, .sequence = 20 + (uint32_t)i,
+				.tv_sec = 102, .user_data = fk.last_flip_user_data,
+			};
+			tp_kms_backend_handle_flip(be, &ev);
+			wl_event_loop_dispatch(loop, 0);
+		}
+		assert(fk.fb_imports == imports0 + 1); /* bufs[0] already cached */
+		assert(fk.test_calls == tests0);
+		assert(fk.commit_calls == commits0 + 3);
+		/* flip_b is on screen: dropping our reference keeps its FB. */
+		int destroys0 = fk.fb_destroys;
+		wlr_buffer_drop(flip_b);
+		assert(fk.fb_destroys == destroys0);
+	}
 	/* Turn outs[2] back on for the tests below. */
 	struct wlr_output_state b17_on;
 	wlr_output_state_init(&b17_on);
@@ -596,6 +624,8 @@ int main(void) {
 	wl_list_remove(&h.new_output.link);
 	wlr_backend_destroy(be);
 	assert(h.destroy_count == 3);
+	/* Every cached framebuffer is removed with its buffer or backend. */
+	assert(fk.fb_destroys == fk.fb_imports);
 	wl_display_destroy(dpy);
 	printf("test_kms_backend: all assertions passed\n");
 	return 0;

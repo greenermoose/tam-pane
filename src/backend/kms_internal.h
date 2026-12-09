@@ -93,6 +93,10 @@ struct tp_kms_backend {
 	bool destroying;
 
 	struct wl_list outputs; /* tp_kms_output.link */
+	/* E2: one KMS framebuffer per wlr_buffer, kept on the buffer as an
+	 * addon and removed with it (as wlroots' drm_fb). Front and pending
+	 * hold buffer locks; their tam_kms_fb copies are not owned. */
+	struct wl_list fb_cache; /* tp_kms_cached_fb.link */
 
 	struct wl_event_source *drm_event;
 	struct wl_event_source *uevent_source;
@@ -128,6 +132,7 @@ void tp_kms_rescan_connectors(struct tp_kms_backend *b);
 bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	const struct wlr_backend_output_state *states, size_t states_len,
 	bool commit);
+void tp_kms_fb_cache_finish(struct tp_kms_backend *b);
 void tp_kms_on_pause(struct tp_kms_backend *b);
 void tp_kms_on_resume(struct tp_kms_backend *b);
 void tp_kms_on_hotplug(struct tp_kms_backend *b);
