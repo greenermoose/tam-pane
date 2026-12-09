@@ -84,5 +84,10 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 	int32_t hotspot_x, int32_t hotspot_y, float scale);
 void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	int32_t hotspot_x, int32_t hotspot_y);
+/* Frame done for a client cursor surface shown on output (B28); call once
+ * per output frame. */
+struct timespec;
+void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
+	const struct timespec *when);
 
 #endif

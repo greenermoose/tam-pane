@@ -91,6 +91,8 @@ static void on_frame(struct wl_listener *l, void *data) {
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	tp_scene_nodes_send_frame_done(m->output, &now);
+	if (s)
+		tp_cursor_send_frame_done(s->cursor, m->output, &now);
 	tp_client_frame_done_pending(m, &now);
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)

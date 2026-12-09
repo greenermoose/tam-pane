@@ -36,6 +36,7 @@ struct tp_cursor_output {
 	struct wl_listener destroy;
 	bool active;
 	bool image_applied;
+	bool surface_entered; /* st->surface has had wl_surface.enter here */
 	struct wlr_buffer *applied_buf;
 	int32_t applied_hx, applied_hy;
 };
@@ -146,6 +147,31 @@ static void signal_init_all(struct tp_cursor *cur) {
 	wl_signal_init(&cur->events.frame);
 }
 
+/* B28: a client cursor surface enters the outputs showing it and leaves
+ * the rest, as in wlroots' wlr_cursor. */
+static void sync_surface_output(struct tp_cursor_state *st,
+	struct tp_cursor_output *o) {
+	bool shown = st->surface && o->image_applied;
+	if (shown == o->surface_entered)
+		return;
+	o->surface_entered = shown;
+	if (!st->surface)
+		return;
+	if (shown)
+		wlr_surface_send_enter(st->surface, o->output);
+	else
+		wlr_surface_send_leave(st->surface, o->output);
+}
+
+static void leave_surface_outputs(struct tp_cursor_state *st) {
+	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
+		struct tp_cursor_output *o = &st->outputs[i];
+		if (o->active && o->surface_entered && st->surface)
+			wlr_surface_send_leave(st->surface, o->output);
+		o->surface_entered = false;
+	}
+}
+
 static void clear_surface_listeners(struct tp_cursor_state *st) {
 	if (st->surface_commit.notify) {
 		wl_list_remove(&st->surface_commit.link);
@@ -180,6 +206,7 @@ static void hide_output_cursors(struct tp_cursor *cur) {
 			continue;
 		st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc, NULL, 0, 0);
 		clear_output_cursor_image(o);
+		sync_surface_output(st, o);
 	}
 }
 
@@ -210,6 +237,7 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 				st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc,
 					NULL, 0, 0);
 				clear_output_cursor_image(o);
+				sync_surface_output(st, o);
 			}
 			continue;
 		}
@@ -225,6 +253,7 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 			o->applied_hx = hx;
 			o->applied_hy = hy;
 		}
+		sync_surface_output(st, o);
 	}
 }
 
@@ -242,6 +271,7 @@ static void finish_output_slot(struct tp_cursor_output *o) {
 	o->output = NULL;
 	o->cursor = NULL;
 	o->active = false;
+	o->surface_entered = false;
 	o->image_applied = false;
 	o->applied_buf = NULL;
 	o->applied_hx = 0;
@@ -422,6 +452,8 @@ static void on_surface_commit(struct wl_listener *l, void *data) {
 static void on_surface_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_cursor_state *st = wl_container_of(l, st, surface_destroy);
+	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++)
+		st->outputs[i].surface_entered = false;
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	hide_output_cursors(st->cursor);
@@ -468,6 +500,7 @@ void tp_cursor_destroy(struct tp_cursor *cur) {
 		return;
 	struct tp_cursor_state *st = cur->state;
 	if (st) {
+		leave_surface_outputs(st);
 		clear_surface_listeners(st);
 		drop_buffer(st);
 		for (size_t i = 0; i < TP_CURSOR_MAX_DEVICES; i++)
@@ -661,6 +694,7 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
+	leave_surface_outputs(st);
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	st->hotspot_x = hotspot_x;
@@ -681,6 +715,7 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
+	leave_surface_outputs(st);
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	st->hotspot_x = hotspot_x;
@@ -698,4 +733,13 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	if (surface->current.scale > 0)
 		st->buffer_scale = (float)surface->current.scale;
 	present_on_outputs(cur, true);
+}
+
+void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
+	const struct timespec *when) {
+	if (!cur || !cur->state || !cur->state->surface || !output || !when)
+		return;
+	struct tp_cursor_output *o = find_output_slot(cur->state, output);
+	if (o && o->surface_entered)
+		wlr_surface_send_frame_done(cur->state->surface, when);
 }
