@@ -4,7 +4,7 @@
 written in C17 on top of `libtam`.
 
 - **Current version:** `0.7.41` (branch `dev`)
-- **Progress:** 5 of 8 phases done (P1–P3, P5, P8 done; P4 hardware Test pending)
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.42`–`0.8.15` mapped to `wlroots` exit)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -12,14 +12,14 @@ written in C17 on top of `libtam`.
 
 | Phase | Versions | Goal | Plan | Status |
 | --- | --- | --- | --- | --- |
-| **P1** | 0.0.x | Foundation: headless/nested compositor, tags, dwindle tiling, layer-shell, multi-monitor | [P1-foundation.md](plans/P1-foundation.md) | Done |
-| **P2** | 0.1.x | Embedded Lua 5.5 config, bindings, hooks, window rules, live reload, and R1 hardening | [P2-lua.md](plans/P2-lua.md) | Done (2026-11-22) |
-| **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | [P3-daily-parity.md](plans/P3-daily-parity.md) | Done (2026-11-26) |
-| **P4** | 0.3.x | Dogfood in Tamlinux 0.7 with Quickshell, `fred.*` plugins, and headless desktop tests | [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md) | In progress |
-| **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | [P5-visuals.md](plans/P5-visuals.md) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace xkbcommon, libwayland-server, and wlroots via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.41`, surface-leaf presentation copies; B19 first-paint flash open; `TAM_PANE_NODES` default `tam`; nested `wlr` retired in `0.7.29`; `libtam-wire.a` + XML scanner in `libtam 0.28.0`) |
-| **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor (only on Fred's word) | [P7-retire-hyprland.md](plans/P7-retire-hyprland.md) | Planned |
-| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | [P8-kms-backend.md](plans/P8-kms-backend.md) | Done (2026-12-07; `0.5.4`) |
+| **P1** | 0.0.x | Foundation: headless/nested compositor, tags, dwindle tiling, layer-shell, multi-monitor | Retired (in Git) | Done |
+| **P2** | 0.1.x | Embedded Lua 5.5 config, bindings, hooks, window rules, live reload, and R1 hardening | Retired (in Git) | Done (2026-11-22) |
+| **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
+| **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
+| **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.41`; `0.7.42`–`0.8.15` mapped) |
+| **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
+| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
 ## Decided
 
@@ -32,9 +32,20 @@ Fred decided these on 2026-11-17:
 - Removing dependencies (Phase P6) continues while `tam-pane` is in daily
   use.
 
+Fred decided these on 2026-12-07 and 2026-12-08:
+
+- Keep `libinput` permanently alongside Mesa (`libEGL`, `libGLESv2`,
+  `libgbm`) in the dependency goal (2026-12-07).
+- No X11 apps or XWayland support are needed for Tamlinux; retire
+  `XWAYLAND=1` in `0.7.42` (2026-12-08).
+- Drop legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` in
+  `0.8.2` unless a real client requires explicit sync (2026-12-08).
+- End this roadmap at `0.8.15` (wlroots retired, closing Northern Torch)
+  for now (2026-12-08).
+
 ## Phases and milestones
 
-### Phase P1: Foundation (0.0.x) — [P1-foundation.md](plans/P1-foundation.md)
+### Phase P1: Foundation (0.0.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -44,7 +55,7 @@ Fred decided these on 2026-11-17:
 | **0.0.4** | Dynamic dwindle tiling, keyboard/mouse resize, floating windows, fullscreen | Done |
 | **0.0.5** | `layer-shell` and multiple monitors (Quickshell bar and cross-monitor moves) | Done |
 
-### Phase P2: Lua and R1 hardening (0.1.x) — [P2-lua.md](plans/P2-lua.md)
+### Phase P2: Lua and R1 hardening (0.1.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -55,7 +66,7 @@ Fred decided these on 2026-11-17:
 | **0.1.4** | Live config reload with error reporting and last-good config preservation | Done |
 | **0.1.5–0.1.19** | Review R1 hardening (`reviews/R1-code-review-0.1.4.md`): B1–B9 fixes, privileged-protocol filter, explicit focused window | Done (2026-11-22) |
 
-### Phase P3: Daily-driver parity (0.2.x) — [P3-daily-parity.md](plans/P3-daily-parity.md)
+### Phase P3: Daily-driver parity (0.2.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -78,15 +89,14 @@ Fred decided these on 2026-11-17:
 | **0.2.16** | `lock_state`/events, DPMS-while-locked, native gamma LUTs, screen freeze, and pixel sampling | Done (2026-11-27) |
 | **0.2.17** | Monitor enable/disable, `devices` IPC, window pinning/targeting/pop geometry, and themeable focused/unfocused borders | Done (2026-11-27) |
 
-### Phase P4: Dogfood in Tamlinux 0.7 (0.3.x) — [P4-dogfood-tamlinux-0.7.md](plans/P4-dogfood-tamlinux-0.7.md)
+### Phase P4: Dogfood in Tamlinux 0.7 (0.3.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| **0.3.0** | P4 dogfood baseline & R1-17 hardening (keyboard grouping, full Lua pattern validation, UTF-8 truncation, async nested scale, NULL checks); packaged with login session entry and Hyprland fallback in Tamlinux 0.7 | Done (2026-11-27) |
-| **0.3.1** | Quickshell and `fred.*` plugins operate through `tam-pane` IPC; headless desktop tests switch from Sway (wired in Tamlinux 0.7.x; hardware Test pending) | In progress |
-| **0.3.x** | Fixes from daily use, recorded in `bugs/` | Planned |
+| **0.3.0** | P4 dogfood baseline & R1-17 hardening (keyboard grouping, full Lua pattern validation, UTF-8 truncation, async nested scale, NULL checks); packaged with login session entry in Tamlinux 0.7 | Done (2026-11-27) |
+| **0.3.1** | Replaced by native `tam-dock` over `tam-pane` IPC (Quickshell and Hyprland fallback retired under D287; `tam-pane` in daily Run across `bosgame`, `slowhp`, `toughbook`) | Done / superseded (D287) |
 
-### Phase P5: Visuals (0.4.x) — [P5-visuals.md](plans/P5-visuals.md)
+### Phase P5: Visuals (0.4.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -102,7 +112,7 @@ Fred decided these on 2026-11-17:
 | **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
 | **0.4.12** | Configurable native idle blanking, input wake and suspend | Implemented |
 
-### Phase P8: Own the KMS output backend (0.5.x) — [P8-kms-backend.md](plans/P8-kms-backend.md)
+### Phase P8: Own the KMS output backend (0.5.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -164,14 +174,33 @@ Fred decided these on 2026-11-17:
 | **0.7.39** | Themeable `window_fill_color` for empty chrome fill (default dark grey) | Done (2026-12-08) |
 | **0.7.40** | Frame callbacks for windows whose content waits on the size ack (Chromium/Electron showed only the fill); ack accepts newer serials | Done (2026-12-08) |
 | **0.7.41** | Surface-leaf presentation copies on tam nodes; desktop-selector without `TAM_PANE_NODES=wlr` | Done (2026-12-08) |
-| **0.7.x** | GLES2 visuals tam-path; `wlr` node retirement for `TAM_PANE_NODES`; `pixman` stays until `0.8.x` | Planned |
-| **0.8.x** | Port protocols & main loop onto `libtam-wire.a`; unlink `wlroots`, `libwayland-server`, and `libxkbcommon` (goal: libc, `libtam`, Mesa, `libinput`) | Planned |
-
-### Phase P7: Retire Hyprland (1.0.0) — [P7-retire-hyprland.md](plans/P7-retire-hyprland.md)
-
-| Version | Milestone | Status |
-| --- | --- | --- |
-| **1.0.0** | `tam-pane` becomes the only Tamlinux compositor and Hyprland is removed (only on Fred's word) | Planned |
+| **0.7.42** | Retire opt-in XWayland (`src/xwayland.c`, `include/tam-pane/xwayland.h`, `XWAYLAND=1` / `TP_XWAYLAND`, `xwayland_shell_v1` global, `xcb`/`xcb-icccm` Makefile option); no X11 apps needed (Fred, 2026-12-08) | Planned |
+| **0.7.43** | Port GLES2 visuals (`src/visuals.c`: rounded corners, borders, shadows, blur, animations) onto `tp_scene_node` / `tp_scene_list`; run `test_visuals_gles2` on `TAM_PANE_NODES=tam` | Planned |
+| **0.7.44** | Retire `TAM_PANE_NODES=wlr` and `wlr_scene` (`s->scene`, `s->scene_layout`, and all `wlr_scene_*` dual paths removed; zero `wlr_scene_*` symbols via `nm -u`) | Planned |
+| **0.7.45** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; retire `wlr_output_layout_*` (`nm -u`) | Planned |
+| **0.7.46** | Own per-output cursor compositing in `src/backend/cursor.c` + `src/backend/scene.c`; retire `wlr_output_cursor_*` (`nm -u`) | Planned |
+| **0.7.47** | Replace remaining `wlr_damage_ring` (in `visuals.c`), `wlr_box_*`, `wlr_fbox_transform`, and `wlr_output_transform_*` with `tam-pane` geometry/damage helpers (`nm -u` zero checks) | Planned |
+| **0.7.48** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=wlr-gles2\|tam-egl` | Planned |
+| **0.7.49** | Hardware acceptance of direct Mesa EGL/GLES2 renderer on `bosgame` (visuals, blur, shadows, night-light gamma, capture/readback, GPU-reset recovery) and default flip | Planned |
+| **0.7.50** | Retire `wlr_gles2_renderer`, `wlr_egl`, `wlr_renderer_autocreate`, `wlr_allocator_autocreate`, `wlr_swapchain`, and `wlr_color_transform` (`nm -u` zero checks) | Planned |
+| **0.7.51** | Port nested test backend (`src/backend/nested.c`) from `libwayland-client` onto `libtam-wire.a` client mode; unlink `libwayland-client.so.0` from `build/tam-pane` (`readelf -d`) | Planned |
+| **0.7.52** | Native `tp_backend`, `tp_output`, `tp_buffer`, and `tp_input_device` interfaces; retire `wlr_multi_backend` and `wlr_backend_autocreate` (`nm -u` zero checks) | Planned |
+| **0.8.0** | Extension protocol XML inventory + checked-in `tam_wire_interface` C tables generated by `libtam` `tools/gen-wire-protocol` + `make check-protocols` drift gate | Planned |
+| **0.8.1** | Native Wayland server core (`src/wire/{display,registry,security}.c`) on `libtam-wire.a` + `tam_loop`: `wl_display`, `wl_registry`, `wl_callback`, `wl_fixes`, `wp_security_context_manager_v1`, global filter + UID/role grants, with `libwayland-client` interop tests | Planned |
+| **0.8.2** | Core buffer & surface protocols on `libtam-wire.a`: `wl_compositor`, `wl_surface`, `wl_region`, `wl_subcompositor`, `wl_subsurface`, `wl_shm`, `wl_shm_pool`, `wl_buffer`, `zwp_linux_dmabuf_v1`, `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_presentation` (drops legacy `wl_drm`; omits `wp_linux_drm_syncobj_manager_v1` unless a real client requires explicit sync) | Planned |
+| **0.8.3** | Core output & seat protocols on `libtam-wire.a`: `wl_output`, `zxdg_output_manager_v1`, `wl_seat`, `wl_keyboard` (emitting `libtam-keymap.a` `XKB_V1` memfd directly), `wl_pointer`, `wp_cursor_shape_manager_v1` | Planned |
+| **0.8.4** | Window shell protocols on `libtam-wire.a`: `xdg_wm_base` (`xdg_surface`, `xdg_toplevel`, `xdg_popup`, `xdg_positioner`), `zxdg_decoration_manager_v1`, `xdg_activation_v1` | Planned |
+| **0.8.5** | Layer-shell protocol on `libtam-wire.a`: `zwlr_layer_shell_v1` (`zwlr_layer_surface_v1`, exclusive zones, keyboard interactivity, overlay focus gating, layer popups) | Planned |
+| **0.8.6** | Clipboard & drag-and-drop protocols on `libtam-wire.a`: `wl_data_device_manager`, `zwp_primary_selection_device_manager_v1`, `zwlr_data_control_manager_v1`, `ext_data_control_manager_v1` | Planned |
+| **0.8.7** | Desktop shell & bar protocols on `libtam-wire.a`: `zwlr_foreign_toplevel_manager_v1`, `ext_foreign_toplevel_list_v1`, `ext_workspace_manager_v1` (drives `tam-dock`) | Planned |
+| **0.8.8** | Lock, idle, and shortcut-inhibition protocols on `libtam-wire.a`: `ext_session_lock_manager_v1`, `ext_idle_notifier_v1`, `zwp_idle_inhibit_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1` (drives `tam-hide`) | Planned |
+| **0.8.9** | Output management, power, and gamma protocols on `libtam-wire.a`: `zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1` | Planned |
+| **0.8.10** | Screen capture protocols on `libtam-wire.a`: `zwlr_screencopy_manager_v1`, `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` (drives `tam-shot` & capture portal) | Planned |
+| **0.8.11** | Text-input and input-method protocols on `libtam-wire.a`: `zwp_text_input_manager_v3`, `zwp_input_method_manager_v2` (input popups + keyboard grab) | Planned |
+| **0.8.12** | Own region algebra (`src/region.c`, `tp_region`) replacing all 14 `pixman_region32_*` functions with ASan/UBSan unit tests | Planned |
+| **0.8.13** | Cut over compositor core (`server.c`, `main.c`, `ipc.c`, `events.c`, backends, managers) onto `libtam-wire.a` + `tam_loop` + `tp_region`; delete all `wlr_*` adapter shims and `xkbcommon` bridge | Planned |
+| **0.8.14** | Hardware acceptance on `bosgame` (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | Planned |
+| **0.8.15** | Final unlink & P6 closure: remove `wlroots-0.20`, `wayland-server`, `xkbcommon`, `pixman-1`, and `wayland-scanner` from `Makefile`; enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`; retire `wlroots0.20` from Tamlinux Northern Torch | Planned |
 
 ## How a milestone is done
 

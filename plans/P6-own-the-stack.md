@@ -1,8 +1,8 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
 **Status:** in progress (`0.7.41` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `0.7.16`–`0.7.18` own `tp_cursor` (experimental, hardware-accepted default `tam`, then `wlr_cursor` retired); `0.7.19`–`0.7.23` scene present (experimental, hardware-accepted default `tam`, gamma/freeze/transform fallbacks, then plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr` retired); `0.7.24`–`0.7.26` own headless test backend (default flipped to `tam`, then `TAM_PANE_HEADLESS=wlr` / `wlr_headless_*` retired); `0.7.27`–`0.7.29` own nested Wayland test backend (experimental, default flipped to `tam`, then `TAM_PANE_NESTED=wlr` / `wlr_wl_*` retired); `0.7.30`–`0.7.33` scene nodes, client cutover, surface protocol, and disable/stack damage (a surface node is a leaf to its parent and a tree only to its own implementation, [arch/scene.md](../arch/scene.md)); `0.7.34` hardware-accepted default flip of `TAM_PANE_NODES` to `tam` (`wlr` still accepted until retirement); `libtam-wire.a` core in `libtam 0.27.0` and XML protocol scanner in `libtam 0.28.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
-on 2026-12-07 when [P8-kms-backend.md](P8-kms-backend.md) took `0.5.x`
-and retired wlroots' DRM backend in `0.5.4`).
+on 2026-12-07 when P8 (retired in Git) took `0.5.x`
+and retired wlroots' DRM backend in `0.5.4`; remaining slices `0.7.42`–`0.8.15` mapped in [ROADMAP.md](../ROADMAP.md) on 2026-12-08).
 
 ## Goal
 
@@ -18,6 +18,14 @@ physics in `libtam`. `libinput` has no dependency on `wlroots`,
 carries 12+ years of touchpad hysteresis, palm rejection,
 disable-while-typing, clickpad zones, tap-to-click, and device quirks
 across laptops (`slowhp`, `toughbook`, and future targets).
+
+Decisions (Fred, 2026-12-08):
+- No X11 apps or XWayland support are needed for Tamlinux; retire
+  `XWAYLAND=1` (`src/xwayland.c`) in `0.7.42`.
+- Drop legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` in
+  `0.8.2` unless a real client requires explicit sync.
+- End the roadmap at `0.8.15` (final `wlroots` unlink and Northern Torch
+  closure) for now.
 
 ## Model: `libtam-kms.a` (reviewed 2026-12-07)
 
@@ -104,7 +112,7 @@ input or wire modules:
   `libwayland-server` types (`wl_display`, `wl_client`, `wl_resource`,
   `wl_event_loop`), `libwayland-server` cannot be unlinked from
   `tam-pane` before `wlroots` is removed. With KMS outputs (`0.5.x`,
-  [P8-kms-backend.md](P8-kms-backend.md)), GLES2 effects (`0.4.x`,
+  P8, retired in Git), GLES2 effects (`0.4.x`,
   `src/visuals.c`), and direct `libinput` (`0.6.x`) owned, `0.7.x`
   replaces `wlroots`'s remaining non-protocol core while building the
   wire layer in `libtam`:
@@ -167,6 +175,7 @@ input or wire modules:
     - `0.7.39` (Done, 2026-12-08): `window_fill_color` Lua setting for the empty chrome fill; default remains dark grey (`#1e1e1e` / 0.12). `pixman` waits for `0.8.x`.
     - `0.7.40` (Done, 2026-12-08): frame callbacks for windows whose content waits on the size ack; ack accepts newer serials. Chromium/Cursor small-then-correct-size first paint remains open as B19 (low).
     - `0.7.41` (Done, 2026-12-08): surface-leaf presentation copies under `TAM_PANE_NODES=tam` — secondary outputs mirror the primary tree (source_box + input map); desktop-selector runs on tam without forcing `wlr`. GLES2 visuals and `TAM_PANE_NODES=wlr` retirement stay later. `pixman` waits for `0.8.x`.
+    - `0.7.42`–`0.7.52` (Planned; full per-version checklist in [ROADMAP.md](../ROADMAP.md)): retire opt-in `XWAYLAND=1` (`0.7.42`), port GLES2 visuals onto `tp_scene_node` (`0.7.43`), retire `wlr_scene` (`0.7.44`), own `tp_output_layout` (`0.7.45`), own per-output cursor compositing (`0.7.46`), replace `wlr_damage_ring`/`wlr_box`/`wlr_output_transform` (`0.7.47`), direct Mesa EGL/GLES2 renderer + software SHM renderer/allocator (`0.7.48` opt-in, `0.7.49` bosgame hardware acceptance & default flip, `0.7.50` retire `wlr_gles2_*`/`wlr_egl_*`/`wlr_swapchain`/`wlr_color_transform`/`wlr_renderer_autocreate`/`wlr_allocator_autocreate`), port nested backend onto `libtam-wire.a` to unlink `libwayland-client.so.0` (`0.7.51`), and native `tp_backend`/`tp_output`/`tp_buffer`/`tp_input_device` interfaces retiring `wlr_multi_backend` and `wlr_backend_autocreate` (`0.7.52`).
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus
@@ -196,15 +205,19 @@ input or wire modules:
       because `wlroots`'s public headers and types embed
       `pixman_region32_t`.
 
-- **0.8.x Protocol state machines and final `wlroots` /
-  `libwayland-server` / `libxkbcommon` exit.** Port `tam-pane`'s
-  classified protocol globals (`arch/protocols.md`, `src/security.c`)
-  and main loop (`tam_loop`) from `wlr_*` protocol implementations and
-  `libwayland-server` onto our checked-in scanner stubs and
-  `libtam-wire.a`, and switch `src/backend/{kms,input}_*.c` directly
-  onto `tam-pane`'s native output and input types. Once the last
-  `wlr_*` type is removed, unlink `libwlroots-0.20`,
-  `libwayland-server`, and `libxkbcommon` together.
+- **0.8.x Protocol state machines, `tp_region`, and final `wlroots` /
+  `libwayland-server` / `libxkbcommon` / `libpixman-1` exit (`0.8.0`–`0.8.15`;
+  full per-version checklist in [ROADMAP.md](../ROADMAP.md)).** Generate
+  checked-in `tam_wire_interface` stubs for all extension protocols (`0.8.0`),
+  build the native `libtam-wire.a` + `tam_loop` server core (`0.8.1`), port
+  all classified Wayland globals in grouped milestones (`0.8.2`–`0.8.11`;
+  dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
+  unless a real client requires explicit sync), replace `pixman_region32_*`
+  with `tp_region` (`0.8.12`), cut over the compositor core and delete all
+  `wlr_*` shims and the `xkbcommon` bridge (`0.8.13`), complete `bosgame`
+  hardware acceptance (`0.8.14`), and unlink `libwlroots-0.20`,
+  `libwayland-server`, `libxkbcommon`, `libpixman-1`, and `wayland-scanner`
+  (`0.8.15`).
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
@@ -251,11 +264,10 @@ and terminal primitives first.
 
 ## Open points
 
-- Confirming the `0.7.x` vs. `0.8.x` staging above (retiring non-protocol
-  `wlroots` subsystems and landing `libtam-wire.a` + XML scanner in
-  `0.7.x`, then cutting protocols and the main loop over to
-  `libtam-wire.a` in `0.8.x` so `libwlroots`, `libwayland-server`, and
-  `libxkbcommon` drop cleanly).
+- Closed (Fred, 2026-12-08): `0.7.42`–`0.8.15` staging confirmed and
+  mapped in [ROADMAP.md](../ROADMAP.md); no X11/XWayland needed; drop
+  legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` unless a
+  real client requires explicit sync; end roadmap at `0.8.15`.
 - Closed (Fred, 2026-12-08): `libtam` owns `libtam-wire.a` as an
   experimental archive; `tam-atom` migrates later.
 - Session environment/scope ownership (`arch/session-ownership.md`, W54)

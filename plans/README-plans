@@ -8,12 +8,13 @@ their version numbers, and each plan says how to reach them.
 NAMING
 
   P<n>-<name>.md, numbered in the order the phases run, for example
-  P1-foundation.md for 0.0.x. IN THIS REPOSITORY, below, lists the
-  plans with their version ranges.
+  P6-own-the-stack.md for 0.6.x to 0.8.x. IN THIS REPOSITORY, below,
+  lists active plans with their version ranges.
 
   Numbers are never reused. A new phase gets the next number, even when
   it runs between two existing ones; its version range says where it
-  fits.
+  fits. Completed and superseded plans are removed with git rm; Git
+  history keeps them, and no done/ directory is kept.
 
 
 WHAT A PLAN HOLDS
@@ -43,11 +44,17 @@ KEEPING PLANS CURRENT
 
 IN THIS REPOSITORY
 
-  P1-foundation.md                 0.0.x
-  P2-lua.md                        0.1.x
-  P3-daily-parity.md               0.2.x
-  P4-dogfood-tamlinux-0.7.md       0.3.x
-  P5-visuals.md                    0.4.x
   P6-own-the-stack.md              0.6.x to 0.8.x
-  P7-retire-hyprland.md            1.0.0
-  P8-kms-backend.md                0.5.x (runs before P6's input step)
+
+
+RETIRED IDS
+
+  These plan numbers are retired (never reused) and live in Git history:
+
+  P1-foundation.md                 0.0.x — Done (2026-11-21)
+  P2-lua.md                        0.1.x — Done (2026-11-22)
+  P3-daily-parity.md               0.2.x — Done (2026-11-26)
+  P4-dogfood-tamlinux-0.7.md       0.3.x — Done / superseded (Quickshell & Hyprland retired, D287)
+  P5-visuals.md                    0.4.x — Done (2026-11-28)
+  P7-retire-hyprland.md            1.0.0 — Superseded (Hyprland already retired, D287)
+  P8-kms-backend.md                0.5.x — Done (2026-12-07; 0.5.4)
