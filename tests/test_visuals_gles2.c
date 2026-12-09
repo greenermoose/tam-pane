@@ -9,6 +9,7 @@
 #include "tam-pane/client.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/visuals_math.h"
@@ -255,9 +256,9 @@ int main(void) {
 	CHECK(tp_server_start(&s));
 
 	if (!wlr_renderer_is_gles2(s.renderer)) {
-		fprintf(stderr, "SKIP: renderer is not GLES2\n");
+		fprintf(stderr, "FAIL: renderer is not GLES2 (not a silent skip)\n");
 		tp_server_finish(&s);
-		return 0;
+		return 1;
 	}
 
 	pump(&s, NULL, 10);
@@ -321,6 +322,16 @@ int main(void) {
 	CHECK(!wl_list_empty(&s.clients));
 	struct tp_client *c = wl_container_of(s.clients.next, c, link);
 	CHECK(c->mapped);
+	/* 0.7.43: default/tam nodes use tp_tree; explicit wlr keeps legacy trees. */
+	if (tp_scene_nodes_use_tam()) {
+		CHECK(c->tp_tree != NULL);
+		CHECK(c->tp_content != NULL);
+		CHECK(c->tree == NULL);
+	} else {
+		CHECK(c->tree != NULL);
+		CHECK(c->content != NULL);
+		CHECK(c->tp_tree == NULL);
+	}
 
 	/* 2. Enable P5 visuals: rounded corners + green border + drop shadow. */
 	s.settings.border_width = 4;
@@ -368,6 +379,25 @@ int main(void) {
 	/* Drop shadow below bottom edge (200, 266): darkened over white background. */
 	get_px(&cap, 200, 266, px);
 	CHECK(px[0] < 220 && px[1] < 220 && px[2] < 220);
+
+	/* Live tam buffers carry viewport source_box (wlroots surface_reconfigure). */
+	if (tp_scene_nodes_use_tam() && c->tp_content) {
+		bool saw_src = false;
+		size_t ni = tp_scene_surface_interior_count(c->tp_content);
+		for (size_t i = 0; i < ni; i++) {
+			struct tp_scene_node *leaf =
+				tp_scene_surface_interior_at(c->tp_content, i);
+			if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
+				continue;
+			struct wlr_fbox src = {0};
+			tp_scene_buffer_source_box(leaf, &src);
+			if (src.width > 0.0 && src.height > 0.0) {
+				saw_src = true;
+				break;
+			}
+		}
+		CHECK(saw_src);
+	}
 
 	/* 3. Idle desktop draws 0 frames. */
 	uint64_t vis_before = st.frames_visual;

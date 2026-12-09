@@ -3,8 +3,8 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.42` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.43`–`0.8.15` mapped to `wlroots` exit)
+- **Current version:** `0.7.43` (branch `dev`)
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.44`–`0.8.15` mapped to `wlroots` exit)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.42`; `0.7.43`–`0.8.15` mapped) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.43`; `0.7.44`–`0.8.15` mapped) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -175,7 +175,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.7.40** | Frame callbacks for windows whose content waits on the size ack (Chromium/Electron showed only the fill); ack accepts newer serials | Done (2026-12-08) |
 | **0.7.41** | Surface-leaf presentation copies on tam nodes; desktop-selector without `TAM_PANE_NODES=wlr` | Done (2026-12-08) |
 | **0.7.42** | Retire opt-in XWayland (`src/xwayland.c`, `include/tam-pane/xwayland.h`, `XWAYLAND=1` / `TP_XWAYLAND`, `xwayland_shell_v1` global, `xcb`/`xcb-icccm` Makefile option); no X11 apps needed (Fred, 2026-12-08) | Done (2026-12-08) |
-| **0.7.43** | Port GLES2 visuals (`src/visuals.c`: rounded corners, borders, shadows, blur, animations) onto `tp_scene_node` / `tp_scene_list`; run `test_visuals_gles2` on `TAM_PANE_NODES=tam` | Planned |
+| **0.7.43** | Port GLES2 visuals (`src/visuals.c`: rounded corners, borders, shadows, blur, animations) onto `tp_scene_node`; run `test_visuals_gles2` on `TAM_PANE_NODES=tam` and `wlr` | Done (2026-12-08) |
 | **0.7.44** | Retire `TAM_PANE_NODES=wlr` and `wlr_scene` (`s->scene`, `s->scene_layout`, and all `wlr_scene_*` dual paths removed; zero `wlr_scene_*` symbols via `nm -u`) | Planned |
 | **0.7.45** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; retire `wlr_output_layout_*` (`nm -u`) | Planned |
 | **0.7.46** | Own per-output cursor compositing in `src/backend/cursor.c` + `src/backend/scene.c`; retire `wlr_output_cursor_*` (`nm -u`) | Planned |

@@ -637,7 +637,8 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
-	@# GLES2 visuals pixel proofs (corners/shadow/blur) still need wlr scene trees.
+	@# GLES2 visuals pixel proofs on both node backends (0.7.43 dual-path).
+	@TAM_PANE_NODES=tam sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 	@TAM_PANE_NODES=wlr sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 	@TAM_PANE_NODES=tam sh tests/run-input-headless.sh build/tests/test_input_headless
 

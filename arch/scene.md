@@ -43,3 +43,8 @@ Shadows stay in the visuals pass. From `0.7.41`, per-output presentation
 copies in `src/presentation.c` mirror the primary tam tree (rects and
 surface-leaf interiors) onto a slotted secondary tree with source-box
 crop and input projection; desktop-selector runs on the default tam path.
+From `0.7.43`, the GLES2 visuals pass visits anchored roots: a primary
+`tp_tree` gets shadow, blur, rounded clip, and border; live buffers carry
+viewport `source_box` from `wlr_surface_get_buffer_source_box`; the whole
+subsurface tree (below/main/above) shares the `-geometry` origin; presentation
+copies keep their cropped leaves without re-running window effects.

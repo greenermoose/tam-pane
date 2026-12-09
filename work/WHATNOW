@@ -3,16 +3,21 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W117 (P6 0.7.42 retire XWayland)
+Updated: 2026-12-08, with W118 (P6 0.7.43 GLES2 visuals on tam nodes)
 
 
 STATE
 
+  0.7.43 on dev (W118): GLES2 visuals paint primary `tp_tree` clients
+  (shadow, blur, rounded clip, border); live buffers carry viewport
+  `source_box`; subsurface tree shares `-geometry`; presentation copies
+  keep cropped leaves; `test_visuals_gles2` on `tam` and `wlr`. Next:
+  retire `TAM_PANE_NODES=wlr` / `wlr_scene` (0.7.44). Hardware day for
+  this slice pending. B19 still open. `pixman` waits for 0.8.x.
+
   0.7.42 on dev (W117): opt-in XWayland retired — no `XWAYLAND=1`, no
   `xwayland_shell_v1`, no `xcb`/`xcb-icccm`, clients are xdg-only; IPC
-  keeps `xwayland=0` and empty `display=`. Next: GLES2 visuals onto
-  `tp_scene_node` (0.7.43), then retire `TAM_PANE_NODES=wlr`. `pixman`
-  waits for 0.8.x.
+  keeps `xwayland=0` and empty `display=`.
 
   0.7.41 on dev (W116): surface-leaf presentation copies under default
   `TAM_PANE_NODES=tam` — secondary outputs mirror the primary tree with

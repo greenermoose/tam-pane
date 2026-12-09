@@ -244,6 +244,47 @@ static void test_source_box_and_input_map(void) {
 	tp_scene_node_destroy(copy_root);
 }
 
+static int visit_leaf_count;
+static int visit_leaf_xs[8];
+static int visit_leaf_ys[8];
+
+static void on_visit_leaf(struct tp_scene_node *leaf, int lx, int ly,
+	void *user) {
+	(void)leaf;
+	(void)user;
+	if (visit_leaf_count < 8) {
+		visit_leaf_xs[visit_leaf_count] = lx;
+		visit_leaf_ys[visit_leaf_count] = ly;
+	}
+	visit_leaf_count++;
+}
+
+static void test_visit_node(void) {
+	const float color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+	struct tp_scene_node *window = tp_scene_tree_create(NULL);
+	struct tp_scene_node *surface = tp_scene_surface_create(window);
+	struct tp_scene_node *scratch = tp_scene_tree_create(NULL);
+	struct tp_scene_node *below = tp_scene_rect_create(scratch, 4, 4, color);
+	struct tp_scene_node *main = tp_scene_rect_create(scratch, 20, 20, color);
+	struct tp_scene_node *above = tp_scene_rect_create(scratch, 2, 2, color);
+	tp_scene_node_set_position(below, -4, -5, NULL, NULL);
+	tp_scene_node_set_position(above, 6, 5, NULL, NULL);
+	CHECK(tp_scene_surface_add_below(surface, below) == below);
+	CHECK(tp_scene_surface_set_main(surface, main, -4, -5) == main);
+	CHECK(tp_scene_surface_add_above(surface, above) == above);
+	tp_scene_node_set_position(window, 10, 20, NULL, NULL);
+
+	visit_leaf_count = 0;
+	tp_scene_visit_node(window, 0, 0, on_visit_leaf, NULL);
+	CHECK(visit_leaf_count == 3);
+	CHECK(visit_leaf_xs[0] == 6 && visit_leaf_ys[0] == 15);
+	CHECK(visit_leaf_xs[1] == 6 && visit_leaf_ys[1] == 15);
+	CHECK(visit_leaf_xs[2] == 16 && visit_leaf_ys[2] == 25);
+
+	tp_scene_node_destroy(window);
+	tp_scene_node_destroy(scratch);
+}
+
 static void test_popup_sibling_and_hit_surface(void) {
 	const float color[4] = {0.2f, 0.2f, 0.2f, 1.0f};
 	struct tp_scene_node *window = tp_scene_tree_create(NULL);
@@ -294,6 +335,7 @@ int main(void) {
 	test_disable_and_raise_damage();
 	test_surface_leaf();
 	test_source_box_and_input_map();
+	test_visit_node();
 	test_popup_sibling_and_hit_surface();
 	unsetenv("TAM_PANE_NODES");
 	CHECK_DONE("test_scene_node");

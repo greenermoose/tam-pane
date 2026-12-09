@@ -1,0 +1,36 @@
+W118 P6 0.7.43 GLES2 VISUALS ON TAM NODES
+
+Date: 2026-12-08
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: Do 0.7.43 of tam-pane.
+  Plan: port GLES2 visuals onto tp_scene_node, grounded in wlroots
+  surface_reconfigure / subsurface_tree / scene_entry_render contracts.
+
+DONE
+
+  - sync_buffer_from_surface stores viewport source_box via
+    wlr_surface_get_buffer_source_box; below/main/above share -geometry.
+  - tp_scene_visit_node / tp_scene_visit_anchored_roots for effects
+    dispatch; test_scene_node covers visit order.
+  - visuals.c: primary tp_tree gets shadow/blur/rounded clip/border;
+    fill and popup siblings; presentation copies keep cropped leaves;
+    panel layers blur on tam AFTER anchors; ghosts after live clients.
+  - Leaf draw borrows surface/client textures and honors source_box.
+  - Makefile runs test_visuals_gles2 on tam and wlr; non-GLES2 is FAIL.
+  - Full make test green outside the sandbox.
+  - VERSION 0.7.43; ROADMAP / P6 / arch / WHATNOW updated.
+
+NEXT
+
+  0.7.44: retire TAM_PANE_NODES=wlr and wlr_scene dual paths.
+
+FAILED
+
+  (none). Hardware working-day trial not run this session.
+
+Transcript: Retained privately by the author.

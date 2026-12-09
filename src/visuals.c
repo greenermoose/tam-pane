@@ -30,6 +30,7 @@
 #include <wlr/render/swapchain.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
@@ -589,6 +590,65 @@ static bool tree_has_transparent_buffer(struct wlr_scene_node *node) {
 	return false;
 }
 
+static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
+	int dh) {
+	if (!leaf || dw <= 0 || dh <= 0)
+		return false;
+	if (tp_scene_node_opacity(leaf) < 0.999f)
+		return true;
+	struct wlr_surface *surf = tp_scene_node_surface(leaf);
+	if (!surf)
+		return true;
+	pixman_box32_t box = {0, 0, dw, dh};
+	return pixman_region32_contains_rectangle(&surf->opaque_region, &box) !=
+		PIXMAN_REGION_IN;
+}
+
+static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
+	if (!surface || !tp_scene_node_enabled(surface))
+		return false;
+	size_t n = tp_scene_surface_interior_count(surface);
+	for (size_t i = 0; i < n; i++) {
+		struct tp_scene_node *leaf = tp_scene_surface_interior_at(surface, i);
+		if (!leaf || !tp_scene_node_enabled(leaf))
+			continue;
+		if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
+			continue;
+		struct wlr_surface *surf = tp_scene_node_surface(leaf);
+		if (surf && wlr_xdg_popup_try_from_wlr_surface(surf))
+			continue;
+		int dw = 0, dh = 0;
+		tp_scene_node_wh(leaf, &dw, &dh);
+		if (dw <= 0 || dh <= 0) {
+			struct wlr_buffer *buf = tp_scene_node_buffer(leaf);
+			if (surf) {
+				dw = surf->current.width;
+				dh = surf->current.height;
+			} else if (buf) {
+				dw = buf->width;
+				dh = buf->height;
+			}
+		}
+		if (tp_buffer_is_transparent(leaf, dw, dh))
+			return true;
+	}
+	return false;
+}
+
+static bool tp_leaf_is_border(struct tp_client *c, struct tp_scene_node *leaf) {
+	if (!c || !leaf)
+		return false;
+	for (size_t i = 0; i < 4; i++) {
+		if (c->tp_border[i] == leaf)
+			return true;
+	}
+	return false;
+}
+
+static bool tp_surface_is_popup(struct wlr_surface *surf) {
+	return surf && wlr_xdg_popup_try_from_wlr_surface(surf) != NULL;
+}
+
 static void run_blur_pass(const struct tp_blur_prog *prog, GLuint dst_fbo,
 						  int dst_w, int dst_h, GLuint src_tex, int src_w,
 						  int src_h, int src_cap_w, int src_cap_h,
@@ -1119,9 +1179,299 @@ static void draw_close_ghost(const struct tp_frame_ctx *fc,
 	}
 }
 
+struct tp_leaf_paint {
+	const struct tp_frame_ctx *fc;
+	const struct tp_clip_box *clip;
+	const struct tp_node_xform *xf;
+	struct tp_client *skip_borders;
+	bool blur_backdrop;
+	bool popup_context;
+};
+
+static void draw_tp_buffer(const struct tp_frame_ctx *fc,
+	struct tp_scene_node *leaf, int lx, int ly, const struct tp_clip_box *clip,
+	const struct tp_node_xform *xf, bool blur_backdrop, bool popup_context) {
+	if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
+		return;
+	struct wlr_surface *surf = tp_scene_node_surface(leaf);
+	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
+	bool is_popup = popup_context || tp_surface_is_popup(surf);
+
+	int dw = 0, dh = 0;
+	tp_scene_node_wh(leaf, &dw, &dh);
+	if (dw <= 0 || dh <= 0) {
+		if (surf) {
+			dw = surf->current.width;
+			dh = surf->current.height;
+		} else if (buffer) {
+			dw = buffer->width;
+			dh = buffer->height;
+		}
+	}
+	if (dw <= 0 || dh <= 0)
+		return;
+
+	double dlx = lx, dly = ly, dlw = dw, dlh = dh;
+	xform_logical_rect(xf, is_popup, lx, ly, dw, dh, &dlx, &dly, &dlw, &dlh);
+	float alpha = tp_scene_node_opacity(leaf) *
+		((xf && xf->enabled) ? xf->alpha : 1.0f);
+	if (alpha <= 0.001f)
+		return;
+
+	float x0, y0, x1, y1;
+	logical_rect_to_fb(fc, dlx, dly, dlw, dlh, &x0, &y0, &x1, &y1);
+	if (!fb_rect_visible(fc, x0, y0, x1, y1))
+		return;
+
+	if (blur_backdrop && !is_popup && tp_buffer_is_transparent(leaf, dw, dh))
+		apply_backdrop_blur(fc, x0, y0, x1, y1, clip);
+
+	struct wlr_texture *tex = NULL;
+	bool owned_tex = false;
+	if (surf)
+		tex = wlr_surface_get_texture(surf);
+	if (!tex && buffer) {
+		struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
+		if (client && client->texture)
+			tex = client->texture;
+		else {
+			tex = wlr_texture_from_buffer(fc->s->renderer, buffer);
+			owned_tex = tex != NULL;
+			if (owned_tex)
+				restore_frame_state(fc);
+		}
+	}
+	if (!tex || !wlr_texture_is_gles2(tex)) {
+		if (owned_tex && tex)
+			wlr_texture_destroy(tex);
+		return;
+	}
+
+	struct wlr_gles2_texture_attribs attribs;
+	wlr_gles2_texture_get_attribs(tex, &attribs);
+	const struct tp_tex_prog *p = NULL;
+	if (attribs.target == GL_TEXTURE_2D)
+		p = &fc->v->tex_2d;
+	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES &&
+			 fc->v->ext_oes_supported)
+		p = &fc->v->tex_ext;
+	if (!p || !p->id) {
+		if (owned_tex)
+			wlr_texture_destroy(tex);
+		return;
+	}
+
+	float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+	struct wlr_fbox src_box;
+	tp_scene_buffer_source_box(leaf, &src_box);
+	if (src_box.width > 0.0 && src_box.height > 0.0 && tex->width > 0 &&
+		tex->height > 0) {
+		u0 = (float)(src_box.x / (double)tex->width);
+		v0 = (float)(src_box.y / (double)tex->height);
+		u1 = (float)((src_box.x + src_box.width) / (double)tex->width);
+		v1 = (float)((src_box.y + src_box.height) / (double)tex->height);
+	}
+
+	GLfloat pos[8];
+	quad_ndc(fc, x0, y0, x1, y1, pos);
+	GLfloat uv[8] = {u0, v0, u1, v0, u0, v1, u1, v1};
+
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(attribs.target, attribs.tex);
+	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+	glUseProgram(p->id);
+	glUniform1i(p->u_tex, 0);
+	glUniform1f(p->u_alpha, alpha);
+	bool apply_clip = clip && clip->enabled && clip->radius > 0.0f && !is_popup;
+	if (apply_clip) {
+		glUniform1f(p->u_clip_enabled, 1.0f);
+		glUniform2f(p->u_clip_center, clip->cx, clip->cy);
+		glUniform2f(p->u_clip_half, clip->hw, clip->hh);
+		glUniform1f(p->u_clip_radius, clip->radius);
+	} else {
+		glUniform1f(p->u_clip_enabled, 0.0f);
+	}
+
+	glVertexAttribPointer((GLuint)p->a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
+	glEnableVertexAttribArray((GLuint)p->a_pos);
+	glVertexAttribPointer((GLuint)p->a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
+	glEnableVertexAttribArray((GLuint)p->a_uv);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	glDisableVertexAttribArray((GLuint)p->a_uv);
+	glDisableVertexAttribArray((GLuint)p->a_pos);
+	glBindTexture(attribs.target, 0);
+
+	if (owned_tex)
+		wlr_texture_destroy(tex);
+}
+
+static void render_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
+	void *user) {
+	struct tp_leaf_paint *paint = user;
+	const struct tp_frame_ctx *fc = paint->fc;
+	if (paint->skip_borders && tp_leaf_is_border(paint->skip_borders, leaf))
+		return;
+
+	int w = 0, h = 0;
+	tp_scene_node_wh(leaf, &w, &h);
+	if (tp_scene_node_kind(leaf) == TP_SNODE_RECT) {
+		if (w <= 0 || h <= 0)
+			return;
+		double dlx = lx, dly = ly, dlw = w, dlh = h;
+		xform_logical_rect(paint->xf, false, lx, ly, w, h, &dlx, &dly, &dlw,
+			&dlh);
+		float a = (paint->xf && paint->xf->enabled) ? paint->xf->alpha : 1.0f;
+		float col[4];
+		tp_scene_rect_color(leaf, col);
+		col[0] *= a;
+		col[1] *= a;
+		col[2] *= a;
+		col[3] *= a;
+		float x0, y0, x1, y1;
+		logical_rect_to_fb(fc, dlx, dly, dlw, dlh, &x0, &y0, &x1, &y1);
+		draw_solid_rect(fc, x0, y0, x1, y1, col);
+		return;
+	}
+	if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
+		return;
+	draw_tp_buffer(fc, leaf, lx, ly, paint->clip, paint->xf,
+		paint->blur_backdrop, paint->popup_context);
+}
+
+static void render_tp_subtree(const struct tp_frame_ctx *fc,
+	struct tp_scene_node *node, int parent_x, int parent_y,
+	const struct tp_clip_box *clip, const struct tp_node_xform *xf,
+	struct tp_client *skip_borders, bool blur_backdrop, bool popup_context) {
+	struct tp_leaf_paint paint = {
+		.fc = fc,
+		.clip = clip,
+		.xf = xf,
+		.skip_borders = skip_borders,
+		.blur_backdrop = blur_backdrop,
+		.popup_context = popup_context,
+	};
+	tp_scene_visit_node(node, parent_x, parent_y, render_tp_leaf, &paint);
+}
+
+static void render_tp_client_tree(const struct tp_frame_ctx *fc,
+	struct tp_client *c) {
+	if (!c || !c->tp_tree || !tp_scene_node_enabled(c->tp_tree))
+		return;
+	int tree_x = 0, tree_y = 0;
+	tp_scene_node_position(c->tp_tree, &tree_x, &tree_y);
+
+	if (c->fullscreen) {
+		render_tp_subtree(fc, c->tp_tree, 0, 0, NULL, NULL, NULL, false,
+			false);
+		return;
+	}
+
+	const struct tp_settings *cfg = &fc->s->settings;
+	bool active = (fc->s->focused_client == c && !fc->s->locked);
+
+	struct tp_anim_transform tr = {0};
+	tp_visuals_anim_client_transform(fc->s, fc->v, c, fc->now_ms, &tr);
+	struct tp_rect geom = tr.active ? tr.geom : c->geom;
+	float alpha = tr.active ? tr.alpha : 1.0f;
+	if (alpha <= 0.001f)
+		return;
+
+	float outer_r =
+		tp_visuals_clamp_radius(cfg->corner_radius, geom.w, geom.h);
+	int32_t border_w = c->content_geom.x - c->geom.x;
+	if (border_w < 0)
+		border_w = 0;
+	struct tp_rect content_geom =
+		tr.active ? tp_rect_inset(geom, border_w) : c->content_geom;
+
+	const float *base_scol =
+		active ? cfg->shadow_color : cfg->shadow_inactive_color;
+	float scol[4] = {
+		base_scol[0] * alpha,
+		base_scol[1] * alpha,
+		base_scol[2] * alpha,
+		base_scol[3] * alpha,
+	};
+	draw_shadow(fc, geom, outer_r, scol);
+
+	struct tp_clip_box clip = {0};
+	float inner_r = tp_visuals_inner_radius(outer_r, border_w);
+	float cx0 = 0.0f, cy0 = 0.0f, cx1 = 0.0f, cy1 = 0.0f;
+	if (content_geom.w > 0 && content_geom.h > 0) {
+		logical_rect_to_fb(fc, content_geom.x, content_geom.y, content_geom.w,
+			content_geom.h, &cx0, &cy0, &cx1, &cy1);
+		if (inner_r > 0.0f) {
+			clip.enabled = true;
+			clip.cx = 0.5f * (cx0 + cx1);
+			clip.cy = 0.5f * (cy0 + cy1);
+			clip.hw = 0.5f * (cx1 - cx0);
+			clip.hh = 0.5f * (cy1 - cy0);
+			clip.radius = inner_r * fc->scale;
+		}
+	}
+	struct tp_node_xform xf = {
+		.enabled = tr.active,
+		.src = c->content_geom,
+		.dst = content_geom,
+		.alpha = alpha,
+	};
+	const struct tp_clip_box *clip_ptr = clip.enabled ? &clip : NULL;
+	const struct tp_node_xform *xf_ptr = tr.active ? &xf : NULL;
+
+	if (c->tp_content && tp_visuals_blur_active(cfg) && content_geom.w > 0 &&
+		content_geom.h > 0 && fb_rect_visible(fc, cx0, cy0, cx1, cy1) &&
+		tp_surface_has_transparent_buffer(c->tp_content)) {
+		apply_backdrop_blur(fc, cx0, cy0, cx1, cy1, clip_ptr);
+	}
+
+	/* Fill + content (rounded clip); skip the four border rects. Popups are
+	 * sibling trees under tp_tree and stay unclipped / translation-only. */
+	size_t n = tp_scene_node_child_count(c->tp_tree);
+	for (size_t i = 0; i < n; i++) {
+		struct tp_scene_node *child = tp_scene_node_child_at(c->tp_tree, i);
+		if (!child || !tp_scene_node_enabled(child))
+			continue;
+		if (tp_leaf_is_border(c, child))
+			continue;
+		if (child == c->tp_fill) {
+			render_tp_subtree(fc, child, tree_x, tree_y, clip_ptr, xf_ptr,
+				NULL, false, false);
+			continue;
+		}
+		if (child == c->tp_content) {
+			render_tp_subtree(fc, child, tree_x, tree_y, clip_ptr, xf_ptr,
+				NULL, false, false);
+			continue;
+		}
+		/* Popup sibling (or other chrome tree): no rounded clip. */
+		render_tp_subtree(fc, child, tree_x, tree_y, NULL, xf_ptr, NULL, false,
+			true);
+	}
+
+	const float *base_bcol =
+		active ? cfg->border_color_focused : cfg->border_color_unfocused;
+	if (border_w > 0 && base_bcol[3] > 0.0f) {
+		float bcol[4] = {
+			base_bcol[0] * alpha,
+			base_bcol[1] * alpha,
+			base_bcol[2] * alpha,
+			base_bcol[3] * alpha,
+		};
+		draw_rounded_border(fc, geom, border_w, outer_r, bcol);
+	}
+}
+
 static void render_client_tree(const struct tp_frame_ctx *fc,
 							   struct tp_client *c) {
-	if (!c || !c->tree || !c->tree->node.enabled)
+	if (!c)
+		return;
+	if (c->tp_tree) {
+		render_tp_client_tree(fc, c);
+		return;
+	}
+	if (!c->tree || !c->tree->node.enabled)
 		return;
 	if (c->fullscreen) {
 		render_node_tree(fc, &c->tree->node, 0, 0, NULL, NULL, false, false);
@@ -1205,116 +1555,88 @@ static void render_client_tree(const struct tp_frame_ctx *fc,
 	}
 }
 
-static void render_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
+struct tp_anchor_paint {
+	const struct tp_frame_ctx *fc;
+	int layer_idx;
+	bool blur_panels;
+	bool effects_layer;
+};
+
+static void render_anchored_root(struct tp_scene_node *root, int lx, int ly,
 	void *user) {
-	const struct tp_frame_ctx *fc = user;
-	int w = 0, h = 0;
-	tp_scene_node_wh(leaf, &w, &h);
-	if (w <= 0 || h <= 0)
-		return;
-	float x0, y0, x1, y1;
-	logical_rect_to_fb(fc, lx, ly, w, h, &x0, &y0, &x1, &y1);
-	if (tp_scene_node_kind(leaf) == TP_SNODE_RECT) {
-		float col[4];
-		tp_scene_rect_color(leaf, col);
-		draw_solid_rect(fc, x0, y0, x1, y1, col);
+	struct tp_anchor_paint *ctx = user;
+	(void)lx;
+	(void)ly;
+	struct tp_client *client = tp_scene_node_data(root);
+	if (ctx->effects_layer && client && root == client->tp_tree) {
+		render_tp_client_tree(ctx->fc, client);
 		return;
 	}
-	if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
-		return;
-	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
-	if (!buffer || !fb_rect_visible(fc, x0, y0, x1, y1))
-		return;
-	struct wlr_texture *tex = wlr_texture_from_buffer(fc->s->renderer, buffer);
-	restore_frame_state(fc);
-	if (!tex || !wlr_texture_is_gles2(tex)) {
-		if (tex)
-			wlr_texture_destroy(tex);
-		return;
-	}
-	float alpha = tp_scene_node_opacity(leaf);
-	if (alpha <= 0.001f) {
-		wlr_texture_destroy(tex);
-		return;
-	}
-	struct wlr_gles2_texture_attribs attribs;
-	wlr_gles2_texture_get_attribs(tex, &attribs);
-	const struct tp_tex_prog *p = NULL;
-	if (attribs.target == GL_TEXTURE_2D)
-		p = &fc->v->tex_2d;
-	else if (attribs.target == GL_TEXTURE_EXTERNAL_OES &&
-			 fc->v->ext_oes_supported)
-		p = &fc->v->tex_ext;
-	if (!p || !p->id) {
-		wlr_texture_destroy(tex);
-		return;
-	}
-	GLfloat pos[8];
-	quad_ndc(fc, x0, y0, x1, y1, pos);
-	static const GLfloat uv[8] = {
-		0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f,
-	};
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(attribs.target, attribs.tex);
-	glTexParameteri(attribs.target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(attribs.target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glUseProgram(p->id);
-	glUniform1i(p->u_tex, 0);
-	glUniform1f(p->u_alpha, alpha);
-	glUniform1f(p->u_clip_enabled, 0.0f);
-	glVertexAttribPointer((GLuint)p->a_pos, 2, GL_FLOAT, GL_FALSE, 0, pos);
-	glEnableVertexAttribArray((GLuint)p->a_pos);
-	glVertexAttribPointer((GLuint)p->a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
-	glEnableVertexAttribArray((GLuint)p->a_uv);
-	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	glDisableVertexAttribArray((GLuint)p->a_uv);
-	glDisableVertexAttribArray((GLuint)p->a_pos);
-	glBindTexture(attribs.target, 0);
-	wlr_texture_destroy(tex);
+	/* Presentation copies share client data but are not the primary tree;
+	 * paint their cropped leaves without re-running window effects. */
+	render_tp_subtree(ctx->fc, root, 0, 0, NULL, NULL, NULL, ctx->blur_panels,
+		false);
 }
 
 static void render_anchored(const struct tp_frame_ctx *fc, int layer,
-	enum tp_scene_anchor anchor) {
+	enum tp_scene_anchor anchor, bool effects_layer, bool blur_panels) {
 	if (!tp_scene_nodes_use_tam())
 		return;
-	tp_scene_visit_anchored(fc->s, layer, anchor, render_tp_leaf,
-		(void *)fc);
+	struct tp_anchor_paint ctx = {
+		.fc = fc,
+		.layer_idx = layer,
+		.blur_panels = blur_panels,
+		.effects_layer = effects_layer,
+	};
+	tp_scene_visit_anchored_roots(fc->s, layer, anchor, render_anchored_root,
+		&ctx);
+}
+
+static void draw_layer_ghosts(const struct tp_frame_ctx *fc, int layer_idx) {
+	for (int i = 0; i < TP_CLOSE_GHOST_MAX; i++) {
+		const struct tp_close_ghost *g = &fc->v->close_ghosts[i];
+		if (g->in_use && g->mon == fc->m && g->layer == layer_idx)
+			draw_close_ghost(fc, g);
+	}
 }
 
 static void render_layer(const struct tp_frame_ctx *fc, int layer_idx) {
 	struct wlr_scene_tree *layer = fc->s->layer[layer_idx];
 	if (!layer || !layer->node.enabled)
 		return;
-	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_BEFORE);
-	if (layer_idx != TP_LAYER_TILE && layer_idx != TP_LAYER_FLOAT) {
-		bool blur_panel_layer =
-			tp_visuals_blur_active(&fc->s->settings) &&
-			fc->s->settings.blur_panels &&
-			(layer_idx == TP_LAYER_BOTTOM || layer_idx == TP_LAYER_TOP ||
-			 layer_idx == TP_LAYER_OVERLAY);
+	bool effects_layer =
+		(layer_idx == TP_LAYER_TILE || layer_idx == TP_LAYER_FLOAT);
+	bool blur_panel_layer =
+		tp_visuals_blur_active(&fc->s->settings) &&
+		fc->s->settings.blur_panels &&
+		(layer_idx == TP_LAYER_BOTTOM || layer_idx == TP_LAYER_TOP ||
+		 layer_idx == TP_LAYER_OVERLAY);
+
+	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_BEFORE, false, false);
+	if (!effects_layer) {
 		render_node_tree(fc, &layer->node, 0, 0, NULL, NULL, false,
 						 blur_panel_layer);
-		render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER);
+		render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER, false,
+			blur_panel_layer);
 		return;
 	}
 	struct wlr_scene_node *child;
 	wl_list_for_each(child, &layer->children, link) {
 		if (!child->enabled)
 			continue;
-		struct tp_client *client = child->type == WLR_SCENE_NODE_TREE ? child->data : NULL;
-		if (client && child == &client->tree->node) {
+		struct tp_client *client =
+			child->type == WLR_SCENE_NODE_TREE ? child->data : NULL;
+		if (client && client->tree && child == &client->tree->node) {
 			render_client_tree(fc, client);
 		} else {
 			render_node_tree(fc, child, layer->node.x, layer->node.y, NULL,
 							 NULL, false, false);
 		}
 	}
-	for (int i = 0; i < TP_CLOSE_GHOST_MAX; i++) {
-		const struct tp_close_ghost *g = &fc->v->close_ghosts[i];
-		if (g->in_use && g->mon == fc->m && g->layer == layer_idx)
-			draw_close_ghost(fc, g);
-	}
-	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER);
+	/* Tam clients sit on AFTER anchors; paint them before close ghosts so
+	 * ghosts stack above live windows (same relative order as wlr). */
+	render_anchored(fc, layer_idx, TP_SCENE_ANCHOR_AFTER, true, false);
+	draw_layer_ghosts(fc, layer_idx);
 }
 
 /* ---- Public API ---- */

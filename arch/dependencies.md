@@ -59,7 +59,9 @@ any dependency change.
     `0.7.33` damages old unions on disable and stack reorder;
     default `tam` since `0.7.34` (`TAM_PANE_NODES=wlr` still accepted);
     from `0.7.41` secondary-output presentation copies use the surface-leaf
-    copy op (desktop-selector on tam; GLES2 visuals still force `wlr`).
+    copy op (desktop-selector on tam); from `0.7.43` GLES2 visuals paint
+    primary `tp_tree` clients with the same effects path (`TAM_PANE_NODES=wlr`
+    kept until retirement).
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

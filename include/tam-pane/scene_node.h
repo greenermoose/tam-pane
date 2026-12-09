@@ -2,14 +2,16 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.41. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.43. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
  * compositor trees: unset, "", and "tam" use this list; "wlr" keeps wlroots
  * until retirement. Under tam: freeze, lock, chrome, live clients;
  * wl_surface enter/leave, preferred scale, and frame-done (synced on
  * enable/move/bind, not only on first present); disable and stack reorder
  * damage the old union while the chain is still enabled; secondary-output
- * presentation copies share buffers with source_box + input map.
+ * presentation copies share buffers with source_box + input map; GLES2
+ * visuals visit anchored roots for client effects and live buffers carry
+ * viewport source_box from wlr_surface_get_buffer_source_box.
  */
 
 #include <stdbool.h>
@@ -62,6 +64,8 @@ struct tp_scene_listener {
 };
 
 typedef void (*tp_scene_leaf_fn)(struct tp_scene_node *leaf, int lx, int ly,
+	void *user);
+typedef void (*tp_scene_root_fn)(struct tp_scene_node *root, int lx, int ly,
 	void *user);
 typedef void (*tp_scene_damage_fn)(struct tp_server *server, int x, int y,
 	int w, int h);
@@ -169,9 +173,17 @@ struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node);
 float tp_scene_node_opacity(const struct tp_scene_node *node);
 enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node);
 
+/* Bottom-to-top leaves under node. parent_x/y are the parent's layout
+ * origin; node->x/y are added. Surface interiors expand; trees recurse. */
+void tp_scene_visit_node(struct tp_scene_node *node, int parent_x, int parent_y,
+	tp_scene_leaf_fn fn, void *user);
 /* Bottom-to-top leaves of every node anchored to this layer. */
 void tp_scene_visit_anchored(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, tp_scene_leaf_fn fn, void *user);
+/* Bottom-to-top anchored roots (not flattened). Root lx/ly include the
+ * slotted root's own position. */
+void tp_scene_visit_anchored_roots(struct tp_server *server, int layer,
+	enum tp_scene_anchor anchor, tp_scene_root_fn fn, void *user);
 /* Top-down hit of those same nodes. */
 bool tp_scene_anchored_at(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, double x, double y, struct tp_scene_hit *hit);

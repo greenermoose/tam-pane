@@ -1144,12 +1144,16 @@ static void sync_buffer_from_surface(struct tp_scene_node *buf,
 		surface && surface->buffer ? &surface->buffer->base : NULL;
 	tp_scene_buffer_set_buffer(buf, buffer);
 	if (surface) {
+		struct wlr_fbox src_box;
+		wlr_surface_get_buffer_source_box(surface, &src_box);
+		tp_scene_buffer_set_source_box(buf, &src_box);
 		tp_scene_buffer_set_dest_size(buf, surface->current.width,
 			surface->current.height);
 		tp_scene_buffer_set_transform(buf, surface->current.transform);
 		tp_scene_buffer_set_surface(buf, surface);
 		tp_scene_node_set_enabled(buf, surface->mapped);
 	} else {
+		tp_scene_buffer_set_source_box(buf, NULL);
 		tp_scene_buffer_set_dest_size(buf, 0, 0);
 		tp_scene_buffer_set_surface(buf, NULL);
 		tp_scene_node_set_enabled(buf, false);
@@ -1211,11 +1215,13 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 		}
 	}
 
+	/* Match wlroots scene_xdg_surface: the whole subsurface tree (below,
+	 * main, above) sits at -geometry so the leaf origin is window geometry. */
 	struct wlr_surface *surface = bind->surface;
 	struct wlr_subsurface *sub;
 	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
-		if (!emit_surface_buffers(leaf, sub->surface, sub->current.x,
-				sub->current.y, tp_scene_surface_add_below))
+		if (!emit_surface_buffers(leaf, sub->surface, gx + sub->current.x,
+				gy + sub->current.y, tp_scene_surface_add_below))
 			break;
 	}
 
@@ -1226,8 +1232,8 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 	}
 
 	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
-		if (!emit_surface_buffers(leaf, sub->surface, sub->current.x,
-				sub->current.y, tp_scene_surface_add_above))
+		if (!emit_surface_buffers(leaf, sub->surface, gx + sub->current.x,
+				gy + sub->current.y, tp_scene_surface_add_above))
 			break;
 	}
 
@@ -1420,6 +1426,11 @@ static void visit_node(struct tp_scene_node *node, int lx, int ly,
 	fn(node, lx, ly, user);
 }
 
+void tp_scene_visit_node(struct tp_scene_node *node, int parent_x, int parent_y,
+	tp_scene_leaf_fn fn, void *user) {
+	visit_node(node, parent_x, parent_y, fn, user);
+}
+
 void tp_scene_visit_anchored(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, tp_scene_leaf_fn fn, void *user) {
 	if (!server || !fn || layer < 0 || layer >= TP_LAYER_COUNT)
@@ -1432,6 +1443,23 @@ void tp_scene_visit_anchored(struct tp_server *server, int layer,
 	struct tp_scene_node *root;
 	wl_list_for_each(root, list, slot_link)
 		visit_node(root, 0, 0, fn, user);
+}
+
+void tp_scene_visit_anchored_roots(struct tp_server *server, int layer,
+	enum tp_scene_anchor anchor, tp_scene_root_fn fn, void *user) {
+	if (!server || !fn || layer < 0 || layer >= TP_LAYER_COUNT)
+		return;
+	if (!tp_scene_nodes_use_tam())
+		return;
+	struct wl_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
+		? &server->scene_before[layer]
+		: &server->scene_after[layer];
+	struct tp_scene_node *root;
+	wl_list_for_each(root, list, slot_link) {
+		if (!root->enabled)
+			continue;
+		fn(root, root->x, root->y, user);
+	}
 }
 
 bool tp_scene_anchored_at(struct tp_server *server, int layer,
