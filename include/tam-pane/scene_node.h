@@ -24,7 +24,9 @@ struct tp_scene_node;
 struct tp_server;
 struct wlr_buffer;
 struct wlr_output;
+struct wlr_renderer;
 struct wlr_surface;
+struct wlr_texture;
 struct wlr_xdg_surface;
 
 /* Optional hit remap for presentation copies: rewrite surface-local
@@ -166,6 +168,10 @@ struct tp_scene_node *tp_scene_surface_interior_at(
 void tp_scene_rect_color(const struct tp_scene_node *node, float out[4]);
 void tp_scene_node_wh(const struct tp_scene_node *node, int *width, int *height);
 struct wlr_buffer *tp_scene_node_buffer(const struct tp_scene_node *node);
+/* Cached texture for a non-client TP_SNODE_BUFFER (0.7.58): avoids per-frame
+ * SHM upload and heap-allocated deferred destroy churn. GPU-reset safe. */
+struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
+	struct wlr_renderer *renderer);
 struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node);
 float tp_scene_node_opacity(const struct tp_scene_node *node);
 enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node);

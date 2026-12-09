@@ -22,6 +22,10 @@ struct tp_egl_render_pass {
 	struct tp_egl_buffer *buffer;
 	float projection[9];
 	struct tp_saved_ctx prev_ctx;
+	GLuint active_program;
+	int blend_state; /* -1 unknown, 0 disabled, 1 enabled */
+	GLenum active_target;
+	GLuint active_tex;
 	bool logged_foreign;
 	bool logged_timeline;
 	float verts[TP_MAX_QUADS * 6 * 2];
@@ -111,13 +115,15 @@ static enum wl_output_transform transform_invert(
 	return transform;
 }
 
-static void set_proj_matrix(GLint loc, float proj[9],
+static void set_proj_matrix(GLint loc, const float proj[9],
 		const struct wlr_box *box) {
-	float gl_matrix[9];
-	mat_identity(gl_matrix);
-	mat_translate(gl_matrix, (float)box->x, (float)box->y);
-	mat_scale(gl_matrix, (float)box->width, (float)box->height);
-	mat_multiply(gl_matrix, proj, gl_matrix);
+	/* Closed form of proj * translate(x, y) * scale(w, h) since proj is
+	 * diagonal + translation (4 muls, 2 adds vs 81 muls, 54 adds). */
+	float gl_matrix[9] = {
+		proj[0] * (float)box->width, 0.0f, proj[0] * (float)box->x + proj[2],
+		0.0f, proj[4] * (float)box->height, proj[4] * (float)box->y + proj[5],
+		0.0f, 0.0f, 1.0f,
+	};
 	glUniformMatrix3fv(loc, 1, GL_FALSE, gl_matrix);
 }
 
@@ -137,17 +143,51 @@ static void set_tex_matrix(GLint loc, enum wl_output_transform transform,
 	glUniformMatrix3fv(loc, 1, GL_FALSE, tex_matrix);
 }
 
-static void setup_blending(enum wlr_render_blend_mode mode) {
-	if (mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED) {
+static void setup_blending(struct tp_egl_render_pass *pass,
+		enum wlr_render_blend_mode mode) {
+	int want = (mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED) ? 1 : 0;
+	if (pass->blend_state == want)
+		return;
+	pass->blend_state = want;
+	if (want) {
 		glEnable(GL_BLEND);
 	} else {
 		glDisable(GL_BLEND);
 	}
 }
 
+static void use_program_cached(struct tp_egl_render_pass *pass,
+		GLuint program) {
+	if (pass->active_program == program)
+		return;
+	pass->active_program = program;
+	glUseProgram(program);
+}
+
+static void bind_texture_cached(struct tp_egl_render_pass *pass,
+		GLenum target, GLuint tex) {
+	if (pass->active_target == target && pass->active_tex == tex)
+		return;
+	pass->active_target = target;
+	pass->active_tex = tex;
+	glBindTexture(target, tex);
+}
+
 static void render_clipped(struct tp_egl_render_pass *pass,
 		const struct wlr_box *box, const pixman_region32_t *clip,
 		GLint attrib) {
+	if (box->width <= 0 || box->height <= 0)
+		return;
+	struct tp_egl_renderer *renderer = pass->buffer->renderer;
+	if (!clip && renderer->unit_quad_vbo != 0) {
+		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
+		glEnableVertexAttribArray((GLuint)attrib);
+		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glDisableVertexAttribArray((GLuint)attrib);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		return;
+	}
 	pixman_region32_t region;
 	pixman_region32_init_rect(&region, box->x, box->y, box->width,
 		box->height);
@@ -161,6 +201,21 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 		pixman_region32_fini(&region);
 		return;
 	}
+	if (rects_len == 1 && renderer->unit_quad_vbo != 0 &&
+			rects[0].x1 == box->x && rects[0].y1 == box->y &&
+			rects[0].x2 == box->x + box->width &&
+			rects[0].y2 == box->y + box->height) {
+		pixman_region32_fini(&region);
+		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
+		glEnableVertexAttribArray((GLuint)attrib);
+		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, NULL);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glDisableVertexAttribArray((GLuint)attrib);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		return;
+	}
+	float inv_w = 1.0f / (float)box->width;
+	float inv_h = 1.0f / (float)box->height;
 	glEnableVertexAttribArray((GLuint)attrib);
 	for (int i = 0; i < rects_len;) {
 		int remaining = rects_len - i;
@@ -169,30 +224,22 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 		size_t vert_index = 0;
 		for (; i < batch_end; i++) {
 			const pixman_box32_t *rect = &rects[i];
-			pass->verts[vert_index++] =
-				(float)(rect->x1 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y1 - box->y) / (float)box->height;
-			pass->verts[vert_index++] =
-				(float)(rect->x2 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y1 - box->y) / (float)box->height;
-			pass->verts[vert_index++] =
-				(float)(rect->x1 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y2 - box->y) / (float)box->height;
-			pass->verts[vert_index++] =
-				(float)(rect->x2 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y1 - box->y) / (float)box->height;
-			pass->verts[vert_index++] =
-				(float)(rect->x2 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y2 - box->y) / (float)box->height;
-			pass->verts[vert_index++] =
-				(float)(rect->x1 - box->x) / (float)box->width;
-			pass->verts[vert_index++] =
-				(float)(rect->y2 - box->y) / (float)box->height;
+			float x1 = (float)(rect->x1 - box->x) * inv_w;
+			float y1 = (float)(rect->y1 - box->y) * inv_h;
+			float x2 = (float)(rect->x2 - box->x) * inv_w;
+			float y2 = (float)(rect->y2 - box->y) * inv_h;
+			pass->verts[vert_index++] = x1;
+			pass->verts[vert_index++] = y1;
+			pass->verts[vert_index++] = x2;
+			pass->verts[vert_index++] = y1;
+			pass->verts[vert_index++] = x1;
+			pass->verts[vert_index++] = y2;
+			pass->verts[vert_index++] = x2;
+			pass->verts[vert_index++] = y1;
+			pass->verts[vert_index++] = x2;
+			pass->verts[vert_index++] = y2;
+			pass->verts[vert_index++] = x1;
+			pass->verts[vert_index++] = y2;
 		}
 		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0,
 			pass->verts);
@@ -258,21 +305,21 @@ static void pass_add_texture(struct wlr_render_pass *wlr_pass,
 		src_fbox.y /= (double)options->texture->height;
 		src_fbox.height /= (double)options->texture->height;
 	}
-	setup_blending(!texture->has_alpha && alpha == 1.0f ?
+	setup_blending(pass, !texture->has_alpha && alpha == 1.0f ?
 		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
-	glUseProgram(shader->program);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(texture->target, texture->tex);
+	use_program_cached(pass, shader->program);
+	bind_texture_cached(pass, texture->target, texture->tex);
 	GLenum filter = options->filter_mode == WLR_SCALE_FILTER_NEAREST ?
 		GL_NEAREST : GL_LINEAR;
-	glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, filter);
-	glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, filter);
-	glUniform1i(shader->tex, 0);
+	if (texture->last_filter != filter) {
+		glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, filter);
+		glTexParameteri(texture->target, GL_TEXTURE_MAG_FILTER, filter);
+		texture->last_filter = filter;
+	}
 	glUniform1f(shader->alpha, alpha);
 	set_proj_matrix(shader->proj, pass->projection, &dst_box);
 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
 	render_clipped(pass, &dst_box, options->clip, shader->pos_attrib);
-	glBindTexture(texture->target, 0);
 }
 
 static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
@@ -296,8 +343,8 @@ static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
 		glClear(GL_COLOR_BUFFER_BIT);
 		return;
 	}
-	setup_blending(blend_mode);
-	glUseProgram(renderer->shaders.quad.program);
+	setup_blending(pass, blend_mode);
+	use_program_cached(pass, renderer->shaders.quad.program);
 	set_proj_matrix(renderer->shaders.quad.proj, pass->projection, &box);
 	glUniform4f(renderer->shaders.quad.color, color->r, color->g,
 		color->b, color->a);
@@ -305,8 +352,7 @@ static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
 		renderer->shaders.quad.pos_attrib);
 }
 
-static bool pass_submit_data_ptr(struct tp_egl_render_pass *pass) {
-	struct tp_egl_buffer *tb = pass->buffer;
+bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {
 	const struct tp_gl_format *fmt = tp_format_from_drm(tb->data_ptr_format);
 	if (!fmt) {
 		return false;
@@ -319,16 +365,29 @@ static bool pass_submit_data_ptr(struct tp_egl_render_pass *pass) {
 		return false;
 	}
 	bool ok = false;
-	if (format == tb->data_ptr_format &&
-			stride >= (size_t)tb->buffer->width * (size_t)fmt->bpp) {
+	size_t row_bytes = (size_t)tb->buffer->width * (size_t)fmt->bpp;
+	if (format == tb->data_ptr_format && stride >= row_bytes) {
 		glBindFramebuffer(GL_FRAMEBUFFER, tb->fbo);
 		glFinish();
 		glPixelStorei(GL_PACK_ALIGNMENT, 1);
 		glGetError();
-		for (int32_t y = 0; y < tb->buffer->height; y++) {
-			glReadPixels(0, y, tb->buffer->width, 1, fmt->gl_format,
-				fmt->gl_type,
-				(unsigned char *)data + (size_t)y * stride);
+		if (stride == row_bytes) {
+			glReadPixels(0, 0, tb->buffer->width, tb->buffer->height,
+				fmt->gl_format, fmt->gl_type, data);
+		} else if (tb->renderer->exts.nv_pack_subimage &&
+				stride % (size_t)fmt->bpp == 0 &&
+				stride / (size_t)fmt->bpp <= (size_t)INT32_MAX) {
+			glPixelStorei(GL_PACK_ROW_LENGTH_NV,
+				(GLint)(stride / (size_t)fmt->bpp));
+			glReadPixels(0, 0, tb->buffer->width, tb->buffer->height,
+				fmt->gl_format, fmt->gl_type, data);
+			glPixelStorei(GL_PACK_ROW_LENGTH_NV, 0);
+		} else {
+			for (int32_t y = 0; y < tb->buffer->height; y++) {
+				glReadPixels(0, y, tb->buffer->width, 1, fmt->gl_format,
+					fmt->gl_type,
+					(unsigned char *)data + (size_t)y * stride);
+			}
 		}
 		ok = glGetError() == GL_NO_ERROR;
 	}
@@ -341,9 +400,15 @@ static bool pass_submit(struct wlr_render_pass *wlr_pass) {
 	if (!pass) {
 		return false;
 	}
+	if (pass->active_tex != 0) {
+		glBindTexture(pass->active_target, 0);
+	}
+	if (pass->active_program != 0) {
+		glUseProgram(0);
+	}
 	bool ok = true;
 	if (pass->buffer->is_data_ptr) {
-		ok = pass_submit_data_ptr(pass);
+		ok = tp_buffer_readback_current(pass->buffer);
 		if (!ok) {
 			tam_log_error("tam egl: SHM readback on submit failed");
 		}
@@ -398,9 +463,11 @@ struct wlr_render_pass *tp_begin_buffer_pass(
 	wlr_buffer_lock(wlr_buffer);
 	pass->buffer = buffer;
 	pass->prev_ctx = prev;
+	pass->blend_state = -1;
 	mat_projection(pass->projection, wlr_buffer->width, wlr_buffer->height);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	glViewport(0, 0, wlr_buffer->width, wlr_buffer->height);
+	glActiveTexture(GL_TEXTURE0);
 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glDisable(GL_SCISSOR_TEST);
 	return &pass->base;

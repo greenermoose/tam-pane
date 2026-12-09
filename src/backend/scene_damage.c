@@ -110,6 +110,17 @@ static struct tp_damage_slot *claim_slot(struct tp_damage_ring *ring,
 	return slot;
 }
 
+/* Cap fragmented damage regions (wlroots WLR_DAMAGE_RING_MAX_RECTS = 20)
+ * so scissor/clip rect loops stay bounded on older GPUs. */
+#define TP_DAMAGE_RING_MAX_RECTS 20
+
+static void collapse_if_fragmented(pixman_region32_t *region) {
+	if (pixman_region32_n_rects(region) > TP_DAMAGE_RING_MAX_RECTS) {
+		pixman_box32_t *ext = pixman_region32_extents(region);
+		pixman_region32_reset(region, ext);
+	}
+}
+
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
 	struct wlr_buffer *buffer, pixman_region32_t *damage) {
 	struct tp_damage_slot *slot = find_slot(ring, buffer);
@@ -130,6 +141,7 @@ void tp_damage_ring_rotate(struct tp_damage_ring *ring,
 		pixman_region32_intersect_rect(damage, damage, 0, 0,
 			(unsigned)ring->width, (unsigned)ring->height);
 	}
+	collapse_if_fragmented(damage);
 
 	if (!current_empty) {
 		for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
@@ -138,6 +150,7 @@ void tp_damage_ring_rotate(struct tp_damage_ring *ring,
 				continue;
 			pixman_region32_union(&other->damage, &other->damage,
 				&ring->current);
+			collapse_if_fragmented(&other->damage);
 		}
 	}
 

@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
@@ -44,6 +46,8 @@ struct tp_scene_node {
 	tp_scene_point_accepts_fn point_accepts;
 	struct wlr_buffer *buffer;
 	bool buffer_locked;
+	struct wlr_texture *cached_tex;
+	struct wlr_renderer *cached_tex_renderer;
 	struct wlr_surface *surface;
 	struct tp_surface_bind *bind;
 	void *data;
@@ -226,10 +230,20 @@ bool tp_scene_node_bounds(const struct tp_scene_node *node,
 	return box->valid;
 }
 
+static void drop_cached_texture(struct tp_scene_node *node) {
+	if (!node || !node->cached_tex)
+		return;
+	if (!node->server || node->server->renderer == node->cached_tex_renderer)
+		wlr_texture_destroy(node->cached_tex);
+	node->cached_tex = NULL;
+	node->cached_tex_renderer = NULL;
+}
+
 static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
 	/* Lock before unlock: the same buffer may be set again. */
 	if (buffer)
 		wlr_buffer_lock(buffer);
+	drop_cached_texture(node);
 	if (node->buffer_locked && node->buffer)
 		wlr_buffer_unlock(node->buffer);
 	node->buffer = buffer;
@@ -241,6 +255,22 @@ static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
 		node->w = 0;
 		node->h = 0;
 	}
+}
+
+struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
+	struct wlr_renderer *renderer) {
+	if (!node || node->kind != TP_SNODE_BUFFER || !node->buffer || !renderer)
+		return NULL;
+	if (node->cached_tex && node->cached_tex_renderer == renderer)
+		return node->cached_tex;
+	if (node->cached_tex) {
+		/* Previous renderer was replaced on GPU reset; drop without destroy. */
+		node->cached_tex = NULL;
+		node->cached_tex_renderer = NULL;
+	}
+	node->cached_tex = wlr_texture_from_buffer(renderer, node->buffer);
+	node->cached_tex_renderer = node->cached_tex ? renderer : NULL;
+	return node->cached_tex;
 }
 
 static void surface_bind_detach(struct tp_surface_bind *bind);
@@ -276,6 +306,7 @@ void tp_scene_node_destroy(struct tp_scene_node *node) {
 	}
 	if (node->slotted)
 		wl_list_remove(&node->slot_link);
+	drop_cached_texture(node);
 	if (node->buffer_locked && node->buffer)
 		wlr_buffer_unlock(node->buffer);
 	free(node);
@@ -1501,6 +1532,7 @@ struct tp_surf_track {
 	struct wlr_surface *surface;
 	struct wlr_addon addon;
 	struct wl_list outs;
+	struct wlr_output *pacing_output; /* cached highest-refresh visible output */
 	uint64_t mark; /* sync_epoch when last painted on the syncing output */
 	bool suspended;
 };
@@ -1524,7 +1556,22 @@ static void surf_out_destroy(struct tp_surf_out *o) {
 	free(o);
 }
 
+static void surf_track_update_pacing(struct tp_surf_track *track) {
+	if (track->suspended || wl_list_empty(&track->outs)) {
+		track->pacing_output = NULL;
+		return;
+	}
+	struct wlr_output *best = NULL;
+	struct tp_surf_out *o;
+	wl_list_for_each(o, &track->outs, link) {
+		if (!best || o->output->refresh > best->refresh)
+			best = o->output;
+	}
+	track->pacing_output = best;
+}
+
 static void surf_track_apply_scale(struct tp_surf_track *track) {
+	surf_track_update_pacing(track);
 	if (track->suspended || wl_list_empty(&track->outs))
 		return;
 	double scale = 1.0;
@@ -1542,6 +1589,7 @@ static void surf_track_apply_scale(struct tp_surf_track *track) {
 static void surf_track_apply_membership(struct tp_surf_track *track) {
 	if (wl_list_empty(&track->outs)) {
 		track->suspended = true;
+		track->pacing_output = NULL;
 		return;
 	}
 	track->suspended = false;
@@ -1562,10 +1610,12 @@ static void on_surf_out_destroy(struct wl_listener *l, void *data) {
 	struct tp_surf_out *o = wl_container_of(l, o, destroy);
 	struct tp_surf_track *track = o->track;
 	surf_out_destroy(o);
-	if (wl_list_empty(&track->outs))
+	if (wl_list_empty(&track->outs)) {
 		track->suspended = true;
-	else
+		track->pacing_output = NULL;
+	} else {
 		surf_track_apply_scale(track);
+	}
 }
 
 static bool surf_track_add_out(struct tp_surf_track *track,
@@ -1756,17 +1806,9 @@ void tp_scene_surface_outputs_end(struct wlr_output *output) {
 	}
 }
 
-/* Frame callbacks are paced by the highest-refresh visible output. */
+/* Frame callbacks are paced by the highest-refresh visible output (cached). */
 static struct wlr_output *surf_track_pacing(const struct tp_surf_track *track) {
-	if (track->suspended)
-		return NULL;
-	struct wlr_output *best = NULL;
-	struct tp_surf_out *o;
-	wl_list_for_each(o, &track->outs, link) {
-		if (!best || o->output->refresh > best->refresh)
-			best = o->output;
-	}
-	return best;
+	return track->suspended ? NULL : track->pacing_output;
 }
 
 void tp_scene_nodes_send_frame_done(struct wlr_output *output,

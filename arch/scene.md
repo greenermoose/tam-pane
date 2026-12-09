@@ -50,3 +50,32 @@ keep their cropped leaves without re-running window effects. From
 `0.7.44`, `TAM_PANE_NODES=wlr` and all `wlr_scene_*` dual paths are
 retired; layers are slot lists only, present collects anchored leaves,
 and output teardown abandons surface membership before destroy (B12).
+
+## Lazy front-to-back opaque occlusion and damage coalescing (0.7.58)
+
+- **Why lazy at paint time (vs wlroots eager visibility):** wlroots
+  maintains a persistent `pixman_region32_t visible` on every scene
+  node and recomputes visibility on every scene mutation—even when
+  multiple mutations happen before a vblank. tam-pane instead computes
+  visibility lazily at paint time directly against `buffer_damage` in
+  `paint_entries_culled()` (`src/backend/scene.c`), reusing a scratch
+  `items[]` array on `tp_scene_output_state` (zero steady-state heap
+  allocations).
+- **Fill-rate & shared-RAM bandwidth:** Walking collected entries
+  top-to-bottom subtracts opaque rects (`a >= 1.0`), opaque
+  single-pixel buffers, opaque buffers (`wlr_buffer_is_opaque`), and
+  `wl_surface.opaque_region` (shrunk inward by 1 px under fractional
+  scale to avoid over-culling seams) from `remaining`. The loop exits
+  early as soon as `remaining` is empty, skips the black background
+  clear whenever `remaining` is empty, and paints surviving opaque
+  items with `WLR_RENDER_BLEND_MODE_NONE` (eliminating framebuffer
+  read-modify-write on 2008–2018 iGPUs sharing DDR2/DDR3 RAM).
+- **Per-node texture cache & single-pixel fast path:** Non-client
+  `TP_SNODE_BUFFER` nodes cache their `wlr_texture` (GPU-reset safe
+  via `cached_tex_renderer`), removing per-frame SHM re-uploads and
+  `deferred_texture` heap churn. `wlr_single_pixel_buffer_v1` buffers
+  paint directly as colored rects with no texture allocation.
+- **Damage coalescing & pacing cache:** `tp_damage_ring_rotate`
+  collapses fragmented regions over 20 rects to their extents, and
+  `tp_surf_track` caches `pacing_output` so frame-done dispatch is
+  O(1) per tracked surface.

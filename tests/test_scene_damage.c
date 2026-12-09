@@ -133,11 +133,37 @@ static void test_add_region(void) {
 	tp_damage_ring_finish(&ring);
 }
 
+static void test_max_rects_coalesce(void) {
+	struct tp_damage_ring ring;
+	tp_damage_ring_init(&ring);
+	tp_damage_ring_set_size(&ring, 500, 500);
+
+	struct wlr_buffer buf = {0};
+	wl_signal_init(&buf.events.destroy);
+	pixman_region32_t dmg;
+	pixman_region32_init(&dmg);
+	tp_damage_ring_rotate(&ring, &buf, &dmg);
+
+	/* Add 25 disjoint 2x2 rects (> TP_DAMAGE_RING_MAX_RECTS = 20). */
+	for (int i = 0; i < 25; i++) {
+		struct tp_rect b = {.x = i * 10, .y = i * 10, .w = 2, .h = 2};
+		tp_damage_ring_add_box(&ring, &b);
+	}
+	tp_damage_ring_rotate(&ring, &buf, &dmg);
+	CHECK(pixman_region32_n_rects(&dmg) == 1);
+	pixman_box32_t *ext = pixman_region32_extents(&dmg);
+	CHECK(ext->x1 == 0 && ext->y1 == 0 && ext->x2 == 242 && ext->y2 == 242);
+
+	tp_damage_ring_finish(&ring);
+	pixman_region32_fini(&dmg);
+}
+
 int main(void) {
 	test_add_box_and_whole();
 	test_rotate_across_slots();
 	test_empty_and_failure_redamage();
 	test_destroyed_buffer_forgotten();
 	test_add_region();
+	test_max_rects_coalesce();
 	CHECK_DONE("test_scene_damage");
 }

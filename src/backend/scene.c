@@ -27,6 +27,18 @@ struct tp_scene_entry {
 	int lx, ly;
 };
 
+/* Per-frame scratch item for lazy front-to-back opaque occlusion culling
+ * (0.7.58): reused across frames on tp_scene_output_state (zero steady-state
+ * heap allocation). */
+struct tp_scene_paint_item {
+	struct tp_rect dst;
+	pixman_region32_t clip;
+	bool visible;
+	bool blend_none;
+	bool is_single_pixel;
+	float sp_color[4];
+};
+
 struct tp_scene_output_state {
 	struct wl_list link;
 	struct tp_monitor *monitor;
@@ -35,6 +47,8 @@ struct tp_scene_output_state {
 	struct tp_scene_entry *entries;
 	size_t entry_len;
 	size_t entry_cap;
+	struct tp_scene_paint_item *items;
+	size_t items_cap;
 	struct wl_listener damage_listener;
 	struct wl_listener needs_frame;
 	struct wl_listener commit;
@@ -82,6 +96,7 @@ static void free_output_state(struct tp_scene_output_state *st) {
 	tp_swapchain_finish(&st->swapchain);
 	tp_damage_ring_finish(&st->damage);
 	free(st->entries);
+	free(st->items);
 	free(st);
 }
 
@@ -242,75 +257,261 @@ static void collect_anchored(struct tp_scene_output_state *st,
 	tp_scene_visit_anchored(server, layer, anchor, collect_tp_leaf, &ctx);
 }
 
-/* Owned textures acquired during paint, destroyed only after the
- * pass submits. Immediate-draw GLES2 passes would tolerate an
- * earlier destroy, but the accumulative pass contract keeps ops
- * alive until submit; holding to submit is correct for both. */
-struct deferred_texture {
-	struct wlr_texture *tex;
-	struct wl_list link;
-};
-
-static void destroy_deferred_textures(struct wl_list *deferred) {
-	struct deferred_texture *dt, *tmp;
-	wl_list_for_each_safe(dt, tmp, deferred, link) {
-		wl_list_remove(&dt->link);
-		wlr_texture_destroy(dt->tex);
-		free(dt);
-	}
+static bool ensure_paint_items(struct tp_scene_output_state *st, size_t need) {
+	if (need <= st->items_cap)
+		return true;
+	size_t cap = st->items_cap ? st->items_cap * 2 : 32;
+	while (cap < need)
+		cap *= 2;
+	struct tp_scene_paint_item *p = realloc(st->items, cap * sizeof(*p));
+	if (!p)
+		return false;
+	st->items = p;
+	st->items_cap = cap;
+	return true;
 }
 
-static void paint_entries(struct tp_scene_output_state *st,
+static bool single_pixel_color(struct wlr_buffer *buffer, float alpha,
+	float out[4]) {
+	if (!buffer)
+		return false;
+	struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
+	struct wlr_buffer *src = (client && client->source) ? client->source : buffer;
+	struct wlr_single_pixel_buffer_v1 *sp =
+		wlr_single_pixel_buffer_v1_try_from_buffer(src);
+	if (!sp)
+		return false;
+	float a = ((float)sp->a / (float)UINT32_MAX) * alpha;
+	out[0] = ((float)sp->r / (float)UINT32_MAX) * a;
+	out[1] = ((float)sp->g / (float)UINT32_MAX) * a;
+	out[2] = ((float)sp->b / (float)UINT32_MAX) * a;
+	out[3] = a;
+	return true;
+}
+
+/* Subtract a surface's opaque region (translated to buffer coords) from
+ * remaining, and report whether it completely covers clip. */
+static bool surface_opaque_cull(struct wlr_surface *surf,
+	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
+	const pixman_region32_t *clip, pixman_region32_t *remaining) {
+	if (!surf || !pixman_region32_not_empty(&surf->opaque_region))
+		return false;
+	/* Only subtract surface-local opaque rects when scale is integral or
+	 * exact: fractional scale rounds outward for damage, so shrink inward
+	 * by 1px to never over-cull at fractional seams. */
+	bool frac = floorf(ctx->scale) != ctx->scale;
+	pixman_region32_t opq;
+	pixman_region32_init(&opq);
+	int nrects = 0;
+	const pixman_box32_t *rects =
+		pixman_region32_rectangles(&surf->opaque_region, &nrects);
+	for (int i = 0; i < nrects; i++) {
+		struct tp_rect b = {
+			.x = e->lx + rects[i].x1,
+			.y = e->ly + rects[i].y1,
+			.w = rects[i].x2 - rects[i].x1,
+			.h = rects[i].y2 - rects[i].y1,
+		};
+		if (b.w <= 0 || b.h <= 0)
+			continue;
+		tp_scene_layout_to_buffer_box(&b, ctx->so_x, ctx->so_y, ctx->scale,
+			ctx->transform, ctx->trans_width, ctx->trans_height);
+		if (frac) {
+			b.x += 1;
+			b.y += 1;
+			b.w -= 2;
+			b.h -= 2;
+		}
+		if (b.w > 0 && b.h > 0)
+			pixman_region32_union_rect(&opq, &opq, b.x, b.y,
+				(unsigned)b.w, (unsigned)b.h);
+	}
+	bool covers_clip = false;
+	if (pixman_region32_not_empty(&opq)) {
+		pixman_region32_subtract(remaining, remaining, &opq);
+		pixman_region32_t diff;
+		pixman_region32_init(&diff);
+		pixman_region32_subtract(&diff, (pixman_region32_t *)clip, &opq);
+		covers_clip = !pixman_region32_not_empty(&diff);
+		pixman_region32_fini(&diff);
+	}
+	pixman_region32_fini(&opq);
+	return covers_clip;
+}
+
+/* Lazy frame-time front-to-back opaque occlusion culling + bottom-to-top paint
+ * (0.7.58): computes visibility directly against buffer_damage so occluded
+ * wallpaper/windows and the background clear are skipped completely, and
+ * opaque draws run with WLR_RENDER_BLEND_MODE_NONE (no framebuffer readback). */
+static void paint_entries_culled(struct tp_scene_output_state *st,
 	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
 	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
-	const pixman_region32_t *damage, bool track_own_damage,
-	struct wl_list *deferred) {
-	/* Entries are bottom-to-top. Paint forward so overlay popups stay above. */
-	for (size_t i = 0; i < st->entry_len; i++) {
-		struct tp_scene_entry *e = &st->entries[i];
-		int w = 0, h = 0;
-		tp_scene_node_wh(e->tp, &w, &h);
-		if (w <= 0 || h <= 0)
+	const pixman_region32_t *buffer_damage, int buf_w, int buf_h,
+	bool track_own_damage) {
+	pixman_region32_t remaining;
+	pixman_region32_init(&remaining);
+	pixman_region32_copy(&remaining, (pixman_region32_t *)buffer_damage);
+
+	size_t n = st->entry_len;
+	size_t first_touched = n;
+	bool use_cull = n > 0 && ensure_paint_items(st, n);
+
+	if (use_cull) {
+		for (size_t rev = n; rev > 0; rev--) {
+			if (!pixman_region32_not_empty(&remaining))
+				break;
+			size_t i = rev - 1;
+			first_touched = i;
+			struct tp_scene_entry *e = &st->entries[i];
+			struct tp_scene_paint_item *it = &st->items[i];
+			it->visible = false;
+			it->blend_none = false;
+			it->is_single_pixel = false;
+			pixman_region32_init(&it->clip);
+
+			int w = 0, h = 0;
+			tp_scene_node_wh(e->tp, &w, &h);
+			if (w <= 0 || h <= 0)
+				continue;
+			it->dst = (struct tp_rect){
+				.x = e->lx, .y = e->ly, .w = w, .h = h,
+			};
+			tp_scene_layout_to_buffer_box(&it->dst, ctx->so_x, ctx->so_y,
+				ctx->scale, ctx->transform, ctx->trans_width, ctx->trans_height);
+			if (it->dst.w <= 0 || it->dst.h <= 0)
+				continue;
+
+			pixman_region32_union_rect(&it->clip, &it->clip,
+				it->dst.x, it->dst.y, (unsigned)it->dst.w, (unsigned)it->dst.h);
+			pixman_region32_intersect(&it->clip, &it->clip, &remaining);
+			if (!pixman_region32_not_empty(&it->clip))
+				continue;
+
+			it->visible = true;
+			if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
+				float color[4];
+				tp_scene_rect_color(e->tp, color);
+				if (color[3] >= 1.0f) {
+					it->blend_none = true;
+					pixman_region32_t box_reg;
+					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
+						(unsigned)it->dst.w, (unsigned)it->dst.h);
+					pixman_region32_subtract(&remaining, &remaining, &box_reg);
+					pixman_region32_fini(&box_reg);
+				}
+				continue;
+			}
+
+			struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
+			struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+			float alpha = tp_scene_node_opacity(e->tp);
+			if (single_pixel_color(buffer, alpha, it->sp_color)) {
+				it->is_single_pixel = true;
+				if (it->sp_color[3] >= 1.0f) {
+					it->blend_none = true;
+					pixman_region32_t box_reg;
+					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
+						(unsigned)it->dst.w, (unsigned)it->dst.h);
+					pixman_region32_subtract(&remaining, &remaining, &box_reg);
+					pixman_region32_fini(&box_reg);
+				}
+				continue;
+			}
+
+			if (alpha >= 1.0f && buffer) {
+				if (wlr_buffer_is_opaque(buffer)) {
+					it->blend_none = true;
+					pixman_region32_t box_reg;
+					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
+						(unsigned)it->dst.w, (unsigned)it->dst.h);
+					pixman_region32_subtract(&remaining, &remaining, &box_reg);
+					pixman_region32_fini(&box_reg);
+				} else if (surf) {
+					it->blend_none = surface_opaque_cull(surf, e, ctx,
+						&it->clip, &remaining);
+				}
+			}
+		}
+	}
+
+	/* Clear black background ONLY for uncovered damage. */
+	if (pixman_region32_not_empty(&remaining)) {
+		wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+			.box = {.width = buf_w, .height = buf_h},
+			.color = {.r = 0, .g = 0, .b = 0, .a = 1},
+			.clip = &remaining,
+			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+		});
+	}
+	pixman_region32_fini(&remaining);
+
+	if (!use_cull)
+		return;
+
+	/* Paint surviving entries bottom-to-top. */
+	for (size_t i = first_touched; i < n; i++) {
+		struct tp_scene_paint_item *it = &st->items[i];
+		if (!it->visible) {
+			pixman_region32_fini(&it->clip);
 			continue;
-		struct tp_rect dst = {
-			.x = e->lx, .y = e->ly, .w = w, .h = h,
-		};
-		tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y, ctx->scale,
-			ctx->transform, ctx->trans_width, ctx->trans_height);
+		}
+		struct tp_scene_entry *e = &st->entries[i];
+		enum wlr_render_blend_mode blend = it->blend_none ?
+			WLR_RENDER_BLEND_MODE_NONE : WLR_RENDER_BLEND_MODE_PREMULTIPLIED;
 		if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
 			float color[4];
 			tp_scene_rect_color(e->tp, color);
 			wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
-				.box = {.x = dst.x, .y = dst.y,
-					.width = dst.w, .height = dst.h},
+				.box = {.x = it->dst.x, .y = it->dst.y,
+					.width = it->dst.w, .height = it->dst.h},
 				.color = {
 					.r = color[0],
 					.g = color[1],
 					.b = color[2],
 					.a = color[3],
 				},
-				.clip = damage,
+				.clip = &it->clip,
+				.blend_mode = blend,
 			});
+			pixman_region32_fini(&it->clip);
+			continue;
+		}
+		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+		if (it->is_single_pixel) {
+			if (it->sp_color[3] > 0.0f) {
+				wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+					.box = {.x = it->dst.x, .y = it->dst.y,
+						.width = it->dst.w, .height = it->dst.h},
+					.color = {
+						.r = it->sp_color[0],
+						.g = it->sp_color[1],
+						.b = it->sp_color[2],
+						.a = it->sp_color[3],
+					},
+					.clip = &it->clip,
+					.blend_mode = blend,
+				});
+			}
+			if (surf)
+				wlr_presentation_surface_textured_on_output(surf, output);
+			pixman_region32_fini(&it->clip);
 			continue;
 		}
 		struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
-		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
 		struct wlr_texture *tex = NULL;
-		bool owned = false;
 		if (surf)
 			tex = wlr_surface_get_texture(surf);
 		if (!tex && buffer) {
 			struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
 			if (client && client->texture)
 				tex = client->texture;
-			else {
-				tex = wlr_texture_from_buffer(renderer, buffer);
-				owned = tex != NULL;
-			}
+			else
+				tex = tp_scene_node_cached_texture(e->tp, renderer);
 		}
 		if (!tex) {
 			if (track_own_damage)
-				tp_damage_ring_add_box(&st->damage, &dst);
+				tp_damage_ring_add_box(&st->damage, &it->dst);
+			pixman_region32_fini(&it->clip);
 			continue;
 		}
 		float alpha = tp_scene_node_opacity(e->tp);
@@ -323,23 +524,16 @@ static void paint_entries(struct tp_scene_output_state *st,
 			.texture = tex,
 			.src_box = {.x = src_box.x, .y = src_box.y,
 				.width = src_box.w, .height = src_box.h},
-			.dst_box = {.x = dst.x, .y = dst.y,
-				.width = dst.w, .height = dst.h},
+			.dst_box = {.x = it->dst.x, .y = it->dst.y,
+				.width = it->dst.w, .height = it->dst.h},
 			.alpha = alpha < 1.0f ? &alpha : NULL,
-			.clip = damage,
+			.clip = &it->clip,
 			.transform = transform,
+			.blend_mode = blend,
 		});
 		if (surf)
 			wlr_presentation_surface_textured_on_output(surf, output);
-		if (owned) {
-			struct deferred_texture *dt = malloc(sizeof(*dt));
-			if (dt) {
-				dt->tex = tex;
-				wl_list_insert(deferred, &dt->link);
-			} else {
-				wlr_texture_destroy(tex);
-			}
-		}
+		pixman_region32_fini(&it->clip);
 	}
 }
 
@@ -411,21 +605,13 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		return false;
 	}
 
-	wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
-		.box = {.width = buf->width, .height = buf->height},
-		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
-		.clip = &buffer_damage,
-	});
-	struct wl_list deferred;
-	wl_list_init(&deferred);
-	paint_entries(st, pass, m->server->renderer, output, &ctx, &buffer_damage,
-		rotate_damage, &deferred);
+	paint_entries_culled(st, pass, m->server->renderer, output, &ctx,
+		&buffer_damage, buf->width, buf->height, rotate_damage);
 	if (software_cursors && m->server && m->server->cursor)
 		tp_cursor_add_to_render_pass(m->server->cursor, pass, output,
 			&buffer_damage);
 
 	bool submitted = wlr_render_pass_submit(pass);
-	destroy_deferred_textures(&deferred);
 	if (!submitted) {
 		log_commit_step_fail("pass submit", output);
 		if (rotate_damage)

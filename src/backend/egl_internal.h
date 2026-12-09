@@ -20,6 +20,9 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#ifndef GL_PACK_ROW_LENGTH_NV
+#define GL_PACK_ROW_LENGTH_NV 0x0D02
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server-core.h>
@@ -132,6 +135,7 @@ struct tp_egl_texture {
 	GLenum target;
 	GLuint tex;
 	GLuint fbo;
+	GLenum last_filter;
 	bool has_alpha;
 	uint32_t drm_format; /* INVALID for immutable DMABUF imports */
 	struct tp_egl_buffer *buffer; /* NULL once the buffer died */
@@ -165,7 +169,9 @@ struct tp_egl_renderer {
 		bool ext_texture_type_2_10_10_10_rev;
 		bool oes_texture_half_float_linear;
 		bool ext_texture_norm16;
+		bool nv_pack_subimage;
 	} exts;
+	GLuint unit_quad_vbo;
 	PFNGLEGLIMAGETARGETTEXTURE2DOESPROC glEGLImageTargetTexture2DOES;
 	PFNGLEGLIMAGETARGETRENDERBUFFERSTORAGEOESPROC
 		glEGLImageTargetRenderbufferStorageOES;
@@ -193,6 +199,7 @@ const struct wlr_texture_impl *tp_texture_impl(void);
 /* Render pass entry (src/backend/egl_pass.c). */
 struct wlr_render_pass *tp_begin_buffer_pass(
 	struct tp_egl_renderer *renderer, struct wlr_buffer *buffer);
+bool tp_buffer_readback_current(struct tp_egl_buffer *tb);
 
 /* ---- Pixel formats (src/backend/egl_format.c) ---- */
 

@@ -242,3 +242,35 @@ We link wlroots 0.20.2 and read the clone at `~/Code/wlroots/`
 correctness (`gles2.h`) and a syncobj wait field, so the 0.21
 structure applies to 0.20. Code compiles against the installed
 0.20 headers only.
+
+## EGL/GLES2 state cache, unit-quad VBO & fast readback (0.7.58)
+
+Targeting 2008–2018 laptop iGPUs (Intel Gen4–Gen9 `crocus`/`iris`,
+AMD `radeonsi`) under a 4 GB shared-RAM ceiling:
+
+- **GL state cache (`src/backend/egl_pass.c`):** `tp_egl_render_pass`
+  tracks `active_program`, `blend_state`, `active_target`, and
+  `active_tex`, eliding redundant `glUseProgram`, `glEnable/Disable`,
+  and `glBindTexture` calls between draws and unbinding once on
+  `pass_submit`. Attribute `pos` is bound to location `0` at link
+  time, sampler `tex` is set to `0` once at link time,
+  `glActiveTexture(GL_TEXTURE0)` runs once per pass, and
+  `tp_egl_texture.last_filter` skips redundant `glTexParameteri`
+  sampler-state dirties.
+- **Static 32-byte unit-quad VBO & closed-form projection:** A
+  4-vertex `GL_TRIANGLE_STRIP` VBO created once at renderer init
+  handles unclipped draws (and single-full-rect clips) with zero CPU
+  vertex writes and zero Mesa client-array upload-buffer copies.
+  Clipped draws precompute `inv_w`/`inv_h` once per call, and
+  `set_proj_matrix` uses the 4-mul / 2-add closed form instead of
+  three 3×3 matrix multiplies.
+- **Single-call SHM readback & collapsed upload:** Both
+  `tp_buffer_readback_current` and `texture_read_pixels` use a single
+  `glReadPixels` call when `stride == width * bpp` or when
+  `GL_NV_pack_subimage` (`GL_PACK_ROW_LENGTH_NV`) is supported,
+  replacing row-by-row loops (up to 1080 calls/frame). First SHM
+  upload collapses into one `eglMakeCurrent` + `glTexImage2D(..., data)`.
+  Cached DMABUF hits skip `tp_buffer_resolve()` and `external_only`
+  hits skip `eglMakeCurrent`. `tp_renderer_readback_buffer` reads
+  back directly under one `eglMakeCurrent` without allocating a
+  `tp_egl_render_pass`.

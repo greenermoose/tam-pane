@@ -128,6 +128,7 @@ static GLuint link_program(const GLchar *vert, const GLchar *frag) {
 	GLuint prog = glCreateProgram();
 	glAttachShader(prog, vs);
 	glAttachShader(prog, fs);
+	glBindAttribLocation(prog, 0, "pos");
 	glLinkProgram(prog);
 	glDetachShader(prog, vs);
 	glDetachShader(prog, fs);
@@ -170,12 +171,16 @@ static bool load_tex_shader(struct tp_egl_tex_shader *shader,
 		shader->program = 0;
 		return false;
 	}
+	glUseProgram(shader->program);
+	glUniform1i(shader->tex, 0);
+	glUseProgram(0);
 	return true;
 }
 
 /* ---- Per-buffer GL cache ---- */
 
-void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
+static void buffer_destroy_impl(struct tp_egl_buffer *buffer,
+		bool caller_has_current) {
 	struct tp_egl_renderer *renderer = buffer->renderer;
 	wl_list_remove(&buffer->link);
 	wlr_addon_finish(&buffer->addon);
@@ -190,17 +195,27 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
 		buffer->cached_texture->buffer = NULL;
 		buffer->cached_texture = NULL;
 	}
-	struct tp_saved_ctx prev;
-	if (tp_egl_make_current(renderer->egl, &prev)) {
+	if (caller_has_current) {
 		glDeleteFramebuffers(1, &buffer->fbo);
 		glDeleteRenderbuffers(1, &buffer->rbo);
 		glDeleteTextures(1, &buffer->tex);
-		tp_egl_restore_context(&prev);
+	} else {
+		struct tp_saved_ctx prev;
+		if (tp_egl_make_current(renderer->egl, &prev)) {
+			glDeleteFramebuffers(1, &buffer->fbo);
+			glDeleteRenderbuffers(1, &buffer->rbo);
+			glDeleteTextures(1, &buffer->tex);
+			tp_egl_restore_context(&prev);
+		}
 	}
 	if (buffer->image && buffer->image != EGL_NO_IMAGE_KHR) {
 		tp_egl_destroy_image(renderer->egl, buffer->image);
 	}
 	free(buffer);
+}
+
+void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
+	buffer_destroy_impl(buffer, false);
 }
 
 static void handle_buffer_destroy(struct wlr_addon *addon) {
@@ -433,9 +448,12 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 	}
 	struct tp_egl_buffer *buffer, *buffer_tmp;
 	wl_list_for_each_safe(buffer, buffer_tmp, &renderer->buffers, link) {
-		tp_buffer_destroy(buffer);
+		buffer_destroy_impl(buffer, current);
 	}
 	if (current) {
+		if (renderer->unit_quad_vbo) {
+			glDeleteBuffers(1, &renderer->unit_quad_vbo);
+		}
 		glDeleteProgram(renderer->shaders.quad.program);
 		glDeleteProgram(renderer->shaders.tex_rgba.program);
 		glDeleteProgram(renderer->shaders.tex_rgbx.program);
@@ -544,6 +562,8 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		"GL_OES_texture_half_float_linear");
 	renderer->exts.ext_texture_norm16 =
 		check_gl_ext(exts_str, "GL_EXT_texture_norm16");
+	renderer->exts.nv_pack_subimage =
+		check_gl_ext(exts_str, "GL_NV_pack_subimage");
 	bool has_oes_egl_image_ext =
 		check_gl_ext(exts_str, "GL_OES_EGL_image_external");
 	bool has_oes_egl_image = check_gl_ext(exts_str, "GL_OES_EGL_image");
@@ -601,6 +621,21 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		}
 	}
 	tp_fill_shm_formats(renderer, &renderer->shm_texture_formats);
+	/* Static 32-byte unit-quad VBO for unclipped draws (0.7.58): avoids
+	 * Mesa client-side array upload buffer copies on every quad. */
+	static const GLfloat unit_quad[8] = {
+		0.0f, 0.0f,
+		1.0f, 0.0f,
+		0.0f, 1.0f,
+		1.0f, 1.0f,
+	};
+	glGenBuffers(1, &renderer->unit_quad_vbo);
+	if (renderer->unit_quad_vbo) {
+		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
+		glBufferData(GL_ARRAY_BUFFER, sizeof(unit_quad), unit_quad,
+			GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+	}
 	const char *gl_rend = (const char *)glGetString(GL_RENDERER);
 	tam_log_info("tam egl: GLES2 renderer (%s)",
 		gl_rend ? gl_rend : "unknown");
@@ -696,20 +731,13 @@ bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
 		return false;
 	}
 	struct tp_egl_buffer *tb = tp_buffer_get_or_create(r, buffer);
-	bool data_ptr = tb && tb->is_data_ptr;
-	tp_egl_restore_context(&prev);
+	bool ok = true;
 	if (!tb) {
-		return false;
+		ok = false;
+	} else if (tb->is_data_ptr && tb->fbo != 0) {
+		ok = tp_buffer_readback_current(tb);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	}
-	if (!data_ptr) {
-		return true;
-	}
-	/* Direct-GL draws (visuals) bypass pass submit, so the SHM
-	 * texture/FBO pixels would never reach the buffer. An empty
-	 * pass submit performs the readback. */
-	struct wlr_render_pass *pass = tp_begin_buffer_pass(r, buffer);
-	if (!pass) {
-		return false;
-	}
-	return wlr_render_pass_submit(pass);
+	tp_egl_restore_context(&prev);
+	return ok;
 }
