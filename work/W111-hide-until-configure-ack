@@ -1,0 +1,35 @@
+W111 P6 0.7.36 HIDE UNTIL SIZE CONFIGURE ACK
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred (after 0.7.35): "Still happens. Window paints. Chromium paints
+  small in top left. Then repaints to fill whole window. Very
+  noticeable and annoying."
+
+DONE
+
+  - Root cause was a size race, not only late preferred scale: arrange
+    enabled the scene and painted Chromium's pre-tile buffer inside the
+    new window before the size configure was acked.
+  - Place before enable; await first size configure serial before the
+    first show (shown_once); hint enter/preferred scale from the
+    window's monitor while still hidden.
+  - Test clients commit after every configure ack so the gate can clear.
+  - VERSION 0.7.36; P6, ROADMAP, arch/scene.md, WHATNOW updated.
+  - Installed plain ~/.local/bin/tam-pane 0.7.36
+    (SHA-256 8783de2d…).
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred: log out/in and start Chromium; first paint should fill the
+    window with no small-then-expand flash. Next P6: retire
+    TAM_PANE_NODES=wlr; surface-leaf copy op.

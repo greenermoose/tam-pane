@@ -91,8 +91,10 @@ static void arrange_monitor(struct tp_monitor *m) {
 	struct tp_client *c;
 	wl_list_for_each(c, &s->clients, link) {
 		bool show = tp_client_visible_on(c, m);
-		if (c->mon == m)
-			tp_client_set_scene_enabled(c, show);
+		/* Hide first; show only after place so size configure and scale
+		 * hint land before the first paint. */
+		if (c->mon == m && !show)
+			tp_client_set_scene_enabled(c, false);
 		if (!show)
 			continue;
 		if (c->fullscreen)

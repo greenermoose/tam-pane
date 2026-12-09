@@ -257,8 +257,10 @@ void tp_presentations_sync(struct tp_server *s) {
 void tp_presentation_place(struct tp_client *c, struct tp_monitor *m,
                            struct tp_rect box, bool visible) {
 	if (c->mon == m) {
-		tp_client_set_scene_enabled(c, visible);
+		/* Place (and size-configure) before enable so enter/scale and the
+		 * await-configure gate see the real geometry. */
 		tp_client_place(c, box);
+		tp_client_set_scene_enabled(c, visible);
 		return;
 	}
 	if (!c->tree || c->tp_tree)

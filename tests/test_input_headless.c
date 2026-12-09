@@ -213,13 +213,14 @@ static void window_configure(void *data, struct xdg_surface *surface,
 		uint32_t serial) {
 	struct test_window *window = data;
 	xdg_surface_ack_configure(surface, serial);
-	if (!window->configured) {
-		window->configured = true;
-		wl_surface_attach(window->surface,
-			window->buffer ? window->buffer : window->client->buffer, 0, 0);
-		wl_surface_damage(window->surface, 0, 0, 2, 2);
-		wl_surface_commit(window->surface);
-	}
+	/* Commit after every ack so the compositor's await-configure gate (hide
+	 * until first show matches the tiled size) can clear. Real clients do
+	 * the same; attaching only on the first configure left windows hidden. */
+	wl_surface_attach(window->surface,
+		window->buffer ? window->buffer : window->client->buffer, 0, 0);
+	wl_surface_damage(window->surface, 0, 0, 2, 2);
+	wl_surface_commit(window->surface);
+	window->configured = true;
 }
 
 static void window_toplevel_configure(void *data, struct xdg_toplevel *top,

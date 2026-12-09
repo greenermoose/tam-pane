@@ -142,6 +142,10 @@ static void xdg_surf_configure(void *data, struct xdg_surface *xs,
 	struct vis_client *vc = data;
 	xdg_surface_ack_configure(xs, serial);
 	vc->configured = true;
+	/* Commit after ack so first-show await-configure can clear. Keep the
+	 * current buffer; do not re-attach vc->buf (later steps swap buffers). */
+	if (vc->surface)
+		wl_surface_commit(vc->surface);
 }
 static const struct xdg_surface_listener xdg_surf_listener = {
 	.configure = xdg_surf_configure,

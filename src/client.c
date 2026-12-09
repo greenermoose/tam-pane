@@ -16,10 +16,12 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/xwayland.h"
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -122,10 +124,29 @@ void tp_client_border_color(const struct tp_client *c, size_t edge, float out[4]
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;
+	/* Keep the scene off until the size configure is acked so the first
+	 * paint uses the buffer that matches the window. */
+	if (enabled && c->await_configure)
+		enabled = false;
 	if (c->tp_tree)
 		tp_scene_node_set_enabled(c->tp_tree, enabled);
 	else if (c->tree)
 		wlr_scene_node_set_enabled(&c->tree->node, enabled);
+	if (enabled)
+		c->shown_once = true;
+}
+
+/* Enter + preferred scale for the window's monitor even while the scene is
+ * still hidden waiting for a configure ack. */
+static void client_hint_output_scale(struct tp_client *c) {
+	struct wlr_surface *surf = tp_client_surface(c);
+	if (!surf || !c->mon || !c->mon->output)
+		return;
+	struct wlr_output *out = c->mon->output;
+	wlr_surface_send_enter(surf, out);
+	double scale = out->scale > 0.0 ? out->scale : 1.0;
+	wlr_fractional_scale_v1_notify_scale(surf, scale);
+	wlr_surface_set_preferred_buffer_scale(surf, (int32_t)ceil(scale));
 }
 
 void tp_client_raise_scene(struct tp_client *c) {
@@ -393,6 +414,8 @@ void tp_client_apply_unmap(struct tp_client *c) {
 
 	tp_visuals_notify_client_close(s, c);
 	c->mapped = false;
+	c->await_configure = 0;
+	c->shown_once = false;
 	tp_presentations_client_finish(c);
 	tp_client_set_scene_enabled(c, false);
 	c->fullscreen = false;
@@ -433,6 +456,14 @@ static void on_commit(struct wl_listener *l, void *data) {
 	if (c->toplevel->base->initial_commit) {
 		wlr_xdg_toplevel_set_size(c->toplevel, 0, 0);
 		tp_decoration_update(c);
+		client_hint_output_scale(c);
+		return;
+	}
+	if (c->await_configure &&
+		c->toplevel->base->current.configure_serial == c->await_configure) {
+		c->await_configure = 0;
+		if (tp_client_visible(c))
+			tp_client_set_scene_enabled(c, true);
 	}
 }
 
@@ -776,9 +807,17 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		tp_xwayland_place(c, content);
 	} else if (resized && c->toplevel) {
 		/* Each size request costs the client a configure and a redraw, so
-		 * send one only when the size really changes. */
-		wlr_xdg_toplevel_set_size(c->toplevel, content.w, content.h);
+		 * send one only when the size really changes. On first show, hide
+		 * until ack so the pre-tile buffer is not painted in the corner;
+		 * live resizes keep the current buffer visible. */
+		uint32_t serial =
+			wlr_xdg_toplevel_set_size(c->toplevel, content.w, content.h);
+		if (serial && !c->shown_once) {
+			c->await_configure = serial;
+			tp_client_set_scene_enabled(c, false);
+		}
 	}
+	client_hint_output_scale(c);
 	tp_presentations_schedule(c->server);
 }
 

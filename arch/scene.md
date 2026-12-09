@@ -35,8 +35,9 @@ scene-surface duties). `0.7.33` fixes disable and stack-reorder
 damage so Set Mode tag switches clear the old desktop. From `0.7.34`,
 unset/`""` default to `tam`; explicit `wlr` stays until retirement.
 `0.7.35` also syncs enter and preferred scale on enable, move, and
-surface bind — before the first present — so clients like Chromium
-do not paint at scale 1 and then expand. Shadows stay in the visuals
-pass. Per-output copies stay in `src/presentation.c` until the
+surface bind — before the first present. `0.7.36` keeps a new window
+hidden until its first size configure is acked (place before enable,
+hint monitor scale early) so Chromium does not paint a small buffer
+in the corner of the tile. Shadows stay in the visuals pass. Per-output copies stay in `src/presentation.c` until the
 surface leaf grows a copy operation (under `tam` they are skipped for
 now).

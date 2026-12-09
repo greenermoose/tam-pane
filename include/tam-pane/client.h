@@ -52,6 +52,12 @@ struct tp_client {
 	struct tp_scene_node *tp_content;
 	struct tp_scene_node *tp_border[4];
 	struct tp_rect content_geom;
+	/* Non-zero while waiting for the client to ack a size configure before
+	 * the first scene show. Avoids painting the pre-tile buffer in the
+	 * corner of the new window (Chromium on map). Later hide/show cycles
+	 * (monocle, scratchpad) enable immediately. */
+	uint32_t await_configure;
+	bool shown_once;
 	tp_tags_t tags;
 	bool mapped;
 	bool associated; /* XWayland: surface map/unmap listeners attached */
