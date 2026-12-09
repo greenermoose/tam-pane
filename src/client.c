@@ -121,19 +121,69 @@ void tp_client_border_color(const struct tp_client *c, size_t edge, float out[4]
 	memset(out, 0, sizeof(float) * 4);
 }
 
+/* Journal-visible order of first show (map → place → configure → ack →
+ * enable). Grep: show: */
+static unsigned int show_seq;
+
+static void client_surface_size(const struct tp_client *c, int *w, int *h) {
+	struct wlr_surface *surf = tp_client_surface(c);
+	if (w)
+		*w = surf ? surf->current.width : 0;
+	if (h)
+		*h = surf ? surf->current.height : 0;
+}
+
+static bool client_buffer_matches_place(const struct tp_client *c) {
+	int w = 0, h = 0;
+	client_surface_size(c, &w, &h);
+	return w == c->content_geom.w && h == c->content_geom.h;
+}
+
+static void client_show_log(const struct tp_client *c, const char *step) {
+	int bw = 0, bh = 0;
+	client_surface_size(c, &bw, &bh);
+	const char *app = tp_client_app_id(c);
+	tam_log_info(
+		"show: #%u %s id=%llu app=%s scene=%s once=%d await=%u "
+		"buf=%dx%d win=%dx%d content=%dx%d mon=%s",
+		++show_seq, step, (unsigned long long)c->id, app ? app : "-",
+		tp_client_scene_is_enabled(c) ? "on" : "off", c->shown_once ? 1 : 0,
+		c->await_configure, bw, bh, c->geom.w, c->geom.h, c->content_geom.w,
+		c->content_geom.h,
+		c->mon && c->mon->output && c->mon->output->name ? c->mon->output->name
+														 : "-");
+}
+
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;
+	bool tracing = !c->shown_once || c->await_configure != 0;
 	/* Keep the scene off until the size configure is acked so the first
 	 * paint uses the buffer that matches the window. */
-	if (enabled && c->await_configure)
+	if (enabled && c->await_configure) {
+		if (tracing)
+			client_show_log(c, "defer-enable (await configure)");
 		enabled = false;
+	}
+	/* After configure ack the protocol size is accepted; a still-small
+	 * buffer means the client has not replaced it yet — that is the flash
+	 * Fred never wants. Log it loud when we first show anyway. */
+	if (enabled && !c->shown_once && c->kind == TP_CLIENT_XDG &&
+		c->content_geom.w > 0 && c->content_geom.h > 0 &&
+		!client_buffer_matches_place(c)) {
+		tam_log_warn(
+			"show: first paint buffer does not fill window (flash risk)");
+		client_show_log(c, "enable-with-size-mismatch");
+	}
+	bool before = tp_client_scene_is_enabled(c);
 	if (c->tp_tree)
 		tp_scene_node_set_enabled(c->tp_tree, enabled);
 	else if (c->tree)
 		wlr_scene_node_set_enabled(&c->tree->node, enabled);
 	if (enabled)
 		c->shown_once = true;
+	if (tracing && enabled && !before)
+		client_show_log(c, "enable (first paint allowed)");
 }
 
 /* Enter + preferred scale for the window's monitor even while the scene is
@@ -147,6 +197,10 @@ static void client_hint_output_scale(struct tp_client *c) {
 	double scale = out->scale > 0.0 ? out->scale : 1.0;
 	wlr_fractional_scale_v1_notify_scale(surf, scale);
 	wlr_surface_set_preferred_buffer_scale(surf, (int32_t)ceil(scale));
+	if (!c->shown_once)
+		tam_log_info("show: #%u hint-scale id=%llu out=%s scale=%.2f",
+			++show_seq, (unsigned long long)c->id,
+			out->name ? out->name : "-", scale);
 }
 
 void tp_client_raise_scene(struct tp_client *c) {
@@ -406,6 +460,7 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 				  app_id ? app_id : "(no app id)",
 				  c->kind == TP_CLIENT_XWAYLAND ? "xwayland" : "xdg", c->tags,
 				  c->floating ? "floating" : "tiled");
+	client_show_log(c, c->floating ? "mapped (floating)" : "mapped (tiled)");
 }
 
 void tp_client_apply_unmap(struct tp_client *c) {
@@ -456,11 +511,13 @@ static void on_commit(struct wl_listener *l, void *data) {
 	if (c->toplevel->base->initial_commit) {
 		wlr_xdg_toplevel_set_size(c->toplevel, 0, 0);
 		tp_decoration_update(c);
+		client_show_log(c, "initial-commit");
 		client_hint_output_scale(c);
 		return;
 	}
 	if (c->await_configure &&
 		c->toplevel->base->current.configure_serial == c->await_configure) {
+		client_show_log(c, "configure-acked");
 		c->await_configure = 0;
 		if (tp_client_visible(c))
 			tp_client_set_scene_enabled(c, true);
@@ -814,8 +871,13 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 			wlr_xdg_toplevel_set_size(c->toplevel, content.w, content.h);
 		if (serial && !c->shown_once) {
 			c->await_configure = serial;
+			client_show_log(c, "place-configure (await ack)");
 			tp_client_set_scene_enabled(c, false);
+		} else if (!c->shown_once) {
+			client_show_log(c, "place");
 		}
+	} else if (!c->shown_once) {
+		client_show_log(c, "place");
 	}
 	client_hint_output_scale(c);
 	tp_presentations_schedule(c->server);

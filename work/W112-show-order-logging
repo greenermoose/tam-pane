@@ -1,0 +1,30 @@
+W112 P6 0.7.37 SHOW-ORDER JOURNAL LOGS
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Add logging so you can see order of events and repainting.
+  I never want things to repaint like this."
+
+DONE
+
+  - INFO `show: #N …` sequence on first show: initial-commit, mapped,
+    place / place-configure (await ack), hint-scale, defer-enable,
+    configure-acked, enable (first paint allowed).
+  - WARN if first paint buffer size does not fill window content
+    (flash risk), with a matching `show:` line.
+  - Grep: `journalctl -b 0 | grep 'show:'`
+  - VERSION 0.7.37; installed plain ~/.local/bin/tam-pane.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred: log out/in, start Chromium once; agent reads `show:` lines
+    for order and any size-mismatch WARN.

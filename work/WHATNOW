@@ -3,17 +3,21 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-08, with W111 (P6 0.7.36 hide until size configure ack)
+Updated: 2026-12-08, with W112 (P6 0.7.37 show-order journal logs)
 
 
 STATE
 
+  0.7.37 on dev (W112, P6 show-order journal logs): INFO `show: #N`
+  lines for first-show order (map → place/configure → scale hint →
+  ack → enable) and WARN if first paint buffer does not fill the
+  window. Built on 0.7.36 hide-until-ack. Grep journal for `show:`.
+  Next: retire the wlr node path; surface-leaf copy op. `pixman`
+  waits for 0.8.x.
+
   0.7.36 on dev (W111, P6 hide until first size configure ack):
   new windows stay scene-disabled until the size configure is acked;
-  place before enable; hint monitor enter/scale while hidden. Stops
-  Chromium painting small in the tile corner then filling. Default
-  remains `tam`. Next: retire the wlr node path; surface-leaf copy
-  op. `pixman` waits for 0.8.x.
+  place before enable; hint monitor enter/scale while hidden.
 
   0.7.35 on dev (W110, P6 preferred scale before first present):
   tam-node enter/preferred scale sync on enable, move, reparent, and
