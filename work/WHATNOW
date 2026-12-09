@@ -16,8 +16,9 @@ STATE
   instruction (retire-symbols is now 0.7.54; roadmap ends
   0.8.16). Gates green outside sandbox (make test,
   SANITIZE=1 unit). Installed ~/.local/bin 0.7.53
-  (50a1a9d2...). Live VT cycle verified prompt on bosgame
-  (09:10 switch; deferrals :28/:33, restored ~:34).
+  (50a1a9d2...). Live VT cycles verified prompt on bosgame
+  (09:10 deferrals :28/:33 restored ~:34; 09:15 first-attempt
+  restore, zero deferrals).
 
   0.7.52 on dev (W125): direct Mesa EGL/GLES2 renderer is the
   default (unset TAM_PANE_RENDERER); `tam` keeps the wlroots

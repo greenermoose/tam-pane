@@ -56,6 +56,14 @@ DONE
     timer retries leave no trace, so a follow-up adds a
     one-line restore summary (attempts, elapsed ms,
     took_master) to measure the next cycle.
+  - Final live cycle (session 09:15:43 via tam-desktop,
+    summary build 50a1a9d2...): switch-back needed no retry.
+    Journal has zero deferral lines and no summary line
+    (first-attempt restore, attempts=1, kernel-held master);
+    only the known transition-frame lines at 09:16:13.
+    Fred confirms switching still fast. tam-desktop verified
+    to launch ~/.local/bin via the session wrapper PATH rule;
+    egl-on.sh no longer needed.
 
 FAILED / OPEN
 
