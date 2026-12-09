@@ -436,8 +436,12 @@ static const struct wlr_renderer_impl tp_renderer_impl_obj = {
 /* ---- Creation ---- */
 
 static void load_gl_proc_tolerant(void **slot, const char *name) {
-	void *proc = (void *)eglGetProcAddress(name); /* pedantic warns; wlroots does the same */
-	*slot = proc;
+	/* Byte-copy like load_proc in egl_platform.c: ISO C forbids
+	 * casting between function and object pointers. */
+	__eglMustCastToProperFunctionPointerType fn = eglGetProcAddress(name);
+	_Static_assert(sizeof(fn) == sizeof(void *),
+		"function and object pointer sizes differ");
+	memcpy(slot, &fn, sizeof(fn));
 }
 
 struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
