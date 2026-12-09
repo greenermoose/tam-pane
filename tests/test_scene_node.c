@@ -2,6 +2,7 @@
 #include "check.h"
 #include "tam-pane/scene_node.h"
 #include <stdlib.h>
+#include <wlr/util/box.h>
 #include <string.h>
 
 static int destroy_count;
@@ -324,6 +325,31 @@ static void test_popup_sibling_and_hit_surface(void) {
 	tp_scene_node_destroy(scratch);
 }
 
+/* E3: setting a value a node already has adds no damage. */
+static void test_unchanged_setters_no_damage(void) {
+	const float color[4] = {0.2f, 0.3f, 0.4f, 1.0f};
+	tp_scene_node_set_damager(on_damage);
+	struct tp_scene_node *root = tp_scene_tree_create(NULL);
+	struct tp_scene_node *rect = tp_scene_rect_create(root, 10, 10, color);
+	struct tp_scene_node *buf = tp_scene_buffer_create(root, NULL);
+	tp_scene_buffer_set_dest_size(buf, 8, 8);
+	struct wlr_fbox box = {.x = 0, .y = 0, .width = 8, .height = 8};
+	tp_scene_buffer_set_source_box(buf, &box);
+
+	damage_count = 0;
+	tp_scene_rect_set_color(rect, color);
+	tp_scene_rect_set_size(rect, 10, 10);
+	tp_scene_node_set_position(rect, 0, 0, NULL, NULL);
+	tp_scene_buffer_set_source_box(buf, &box);
+	tp_scene_buffer_set_dest_size(buf, 8, 8);
+	CHECK(damage_count == 0);
+
+	const float other[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+	tp_scene_rect_set_color(rect, other);
+	CHECK(damage_count == 1);
+	tp_scene_node_destroy(root);
+}
+
 int main(void) {
 	test_env();
 	test_order();
@@ -333,6 +359,7 @@ int main(void) {
 	test_source_box_and_input_map();
 	test_visit_node();
 	test_popup_sibling_and_hit_surface();
+	test_unchanged_setters_no_damage();
 	unsetenv("TAM_PANE_NODES");
 	CHECK_DONE("test_scene_node");
 }

@@ -15,6 +15,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/addon.h>
 
 struct tp_surface_bind;
 
@@ -733,6 +734,8 @@ void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
 		}
 		return;
 	}
+	if (memcmp(&node->src_box, box, sizeof(*box)) == 0)
+		return;
 	node->src_box = *box;
 	struct tp_scene_box bounds;
 	if (tp_scene_node_bounds(node, &bounds))
@@ -773,7 +776,8 @@ void tp_scene_rect_set_size(struct tp_scene_node *node, int width, int height) {
 }
 
 void tp_scene_rect_set_color(struct tp_scene_node *node, const float color[4]) {
-	if (!node || node->kind != TP_SNODE_RECT || !color)
+	if (!node || node->kind != TP_SNODE_RECT || !color ||
+		memcmp(node->color, color, sizeof(node->color)) == 0)
 		return;
 	memcpy(node->color, color, sizeof(node->color));
 	struct tp_scene_box box;
@@ -1343,272 +1347,153 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
 
 /* ---- Output membership and frame-done for tam-bound surfaces ------------ */
 
-#define TP_SURF_OUT_MAX 16
-
-struct tp_surf_track;
-
+/* One track per tam-bound surface, found through the surface's addon set.
+ * outs is the set of outputs the surface is visible on. With no visible
+ * output the track is suspended: it keeps the entered outputs and scale
+ * (as wlroots does for hidden scene surfaces) until it shows again. */
 struct tp_surf_out {
+	struct wl_list link; /* tp_surf_track.outs */
 	struct tp_surf_track *track;
 	struct wlr_output *output;
 	struct wl_listener destroy;
 };
 
 struct tp_surf_track {
-	struct wl_list link;
+	struct wl_list link; /* surf_tracks */
 	struct wlr_surface *surface;
-	struct wl_listener destroy;
-	struct tp_surf_out outs[TP_SURF_OUT_MAX];
+	struct wlr_addon addon;
+	struct wl_list outs;
+	uint64_t mark; /* sync_epoch when last painted on the syncing output */
 	bool suspended;
 };
 
 static struct wl_list surf_tracks = { .prev = &surf_tracks, .next = &surf_tracks };
-static bool surf_tracks_inited;
+static uint64_t sync_epoch;
 
-static void surf_tracks_ensure(void) {
-	if (surf_tracks_inited)
-		return;
-	wl_list_init(&surf_tracks);
-	surf_tracks_inited = true;
+static struct tp_surf_out *surf_track_find_out(const struct tp_surf_track *track,
+	const struct wlr_output *output) {
+	struct tp_surf_out *o;
+	wl_list_for_each(o, &track->outs, link) {
+		if (o->output == output)
+			return o;
+	}
+	return NULL;
 }
 
-static void surf_out_clear(struct tp_surf_out *slot) {
-	if (!slot || !slot->output)
-		return;
-	if (slot->destroy.notify) {
-		wl_list_remove(&slot->destroy.link);
-		slot->destroy.notify = NULL;
-	}
-	slot->output = NULL;
-	slot->track = NULL;
-}
-
-static size_t surf_track_count(const struct tp_surf_track *track) {
-	size_t n = 0;
-	if (!track)
-		return 0;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (track->outs[i].output)
-			n++;
-	}
-	return n;
-}
-
-static void surf_track_remove_out(struct tp_surf_track *track,
-	struct wlr_output *output) {
-	if (!track || !output)
-		return;
-	/* Clear in place; never move a live wl_listener. */
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (track->outs[i].output != output)
-			continue;
-		surf_out_clear(&track->outs[i]);
-		return;
-	}
-}
-
-static void surf_track_apply_scale(struct tp_surf_track *track);
-
-static void on_surf_out_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_surf_out *slot = wl_container_of(l, slot, destroy);
-	struct tp_surf_track *track = slot->track;
-	wl_list_remove(&slot->destroy.link);
-	slot->destroy.notify = NULL;
-	slot->output = NULL;
-	slot->track = NULL;
-	if (!track)
-		return;
-	if (surf_track_count(track) == 0)
-		track->suspended = true;
-	else
-		surf_track_apply_scale(track);
-}
-
-static bool surf_track_has_out(const struct tp_surf_track *track,
-	struct wlr_output *output) {
-	if (!track || !output)
-		return false;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (track->outs[i].output == output)
-			return true;
-	}
-	return false;
-}
-
-static bool surf_track_add_out(struct tp_surf_track *track,
-	struct wlr_output *output) {
-	if (!track || !output)
-		return false;
-	if (surf_track_has_out(track, output))
-		return true;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (track->outs[i].output)
-			continue;
-		struct tp_surf_out *slot = &track->outs[i];
-		slot->track = track;
-		slot->output = output;
-		slot->destroy.notify = on_surf_out_destroy;
-		wl_signal_add(&output->events.destroy, &slot->destroy);
-		return true;
-	}
-	return false;
-}
-
-static void surf_track_snapshot(const struct tp_surf_track *track,
-	struct wlr_output **out, size_t *n_out) {
-	size_t n = 0;
-	if (!track || !out || !n_out) {
-		if (n_out)
-			*n_out = 0;
-		return;
-	}
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (!track->outs[i].output)
-			continue;
-		out[n++] = track->outs[i].output;
-	}
-	*n_out = n;
+static void surf_out_destroy(struct tp_surf_out *o) {
+	wl_list_remove(&o->destroy.link);
+	wl_list_remove(&o->link);
+	free(o);
 }
 
 static void surf_track_apply_scale(struct tp_surf_track *track) {
-	if (!track || !track->surface || track->suspended)
-		return;
-	if (surf_track_count(track) == 0)
+	if (track->suspended || wl_list_empty(&track->outs))
 		return;
 	double scale = 1.0;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		struct wlr_output *o = track->outs[i].output;
-		if (o && o->scale > scale)
-			scale = o->scale;
+	struct tp_surf_out *o;
+	wl_list_for_each(o, &track->outs, link) {
+		if (o->output->scale > scale)
+			scale = o->output->scale;
 	}
 	wlr_fractional_scale_v1_notify_scale(track->surface, scale);
 	wlr_surface_set_preferred_buffer_scale(track->surface, (int32_t)ceil(scale));
 }
 
-static void surf_track_apply_membership(struct tp_surf_track *track,
-	bool was_suspended, size_t prev_n, struct wlr_output *const *prev) {
-	if (!track || !track->surface)
-		return;
-
-	if (surf_track_count(track) == 0) {
-		/* Transition to zero visible outputs: keep entered list and scale. */
+/* After outs changed: leave entered outputs that are no longer visible,
+ * enter the visible ones, and refresh the preferred scale. */
+static void surf_track_apply_membership(struct tp_surf_track *track) {
+	if (wl_list_empty(&track->outs)) {
 		track->suspended = true;
 		return;
 	}
-
-	if (was_suspended || track->suspended) {
-		/* Reappearing: leave entered outputs that are no longer active. */
-		struct wlr_surface_output *entered, *tmp;
-		wl_list_for_each_safe(entered, tmp, &track->surface->current_outputs,
-			link) {
-			bool active = surf_track_has_out(track, entered->output);
-			if (!active)
-				wlr_surface_send_leave(track->surface, entered->output);
-		}
-		track->suspended = false;
-	} else {
-		/* Still visible: leave outputs that dropped out of the active set. */
-		for (size_t i = 0; i < prev_n; i++) {
-			if (!prev[i])
-				continue;
-			if (!surf_track_has_out(track, prev[i]))
-				wlr_surface_send_leave(track->surface, prev[i]);
-		}
+	track->suspended = false;
+	struct wlr_surface_output *entered, *tmp;
+	wl_list_for_each_safe(entered, tmp, &track->surface->current_outputs,
+		link) {
+		if (!surf_track_find_out(track, entered->output))
+			wlr_surface_send_leave(track->surface, entered->output);
 	}
-
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		if (track->outs[i].output)
-			wlr_surface_send_enter(track->surface, track->outs[i].output);
-	}
+	struct tp_surf_out *o;
+	wl_list_for_each(o, &track->outs, link)
+		wlr_surface_send_enter(track->surface, o->output);
 	surf_track_apply_scale(track);
 }
 
-static void surf_track_destroy(struct tp_surf_track *track) {
-	if (!track)
-		return;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++)
-		surf_out_clear(&track->outs[i]);
-	if (track->destroy.notify) {
-		wl_list_remove(&track->destroy.link);
-		track->destroy.notify = NULL;
-	}
+static void on_surf_out_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_surf_out *o = wl_container_of(l, o, destroy);
+	struct tp_surf_track *track = o->track;
+	surf_out_destroy(o);
+	if (wl_list_empty(&track->outs))
+		track->suspended = true;
+	else
+		surf_track_apply_scale(track);
+}
+
+static bool surf_track_add_out(struct tp_surf_track *track,
+	struct wlr_output *output) {
+	if (surf_track_find_out(track, output))
+		return false;
+	struct tp_surf_out *o = calloc(1, sizeof(*o));
+	if (!o)
+		return false;
+	o->track = track;
+	o->output = output;
+	o->destroy.notify = on_surf_out_destroy;
+	wl_signal_add(&output->events.destroy, &o->destroy);
+	wl_list_insert(track->outs.prev, &o->link);
+	return true;
+}
+
+static void surf_track_addon_destroy(struct wlr_addon *addon) {
+	struct tp_surf_track *track = wl_container_of(addon, track, addon);
+	struct tp_surf_out *o, *tmp;
+	wl_list_for_each_safe(o, tmp, &track->outs, link)
+		surf_out_destroy(o);
+	wlr_addon_finish(&track->addon);
 	wl_list_remove(&track->link);
 	free(track);
 }
 
-static void on_surf_track_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_surf_track *track = wl_container_of(l, track, destroy);
-	surf_track_destroy(track);
-}
+static const struct wlr_addon_interface surf_track_addon_impl = {
+	.name = "tp_surf_track",
+	.destroy = surf_track_addon_destroy,
+};
 
 static struct tp_surf_track *surf_track_get(struct wlr_surface *surface,
 	bool create) {
 	if (!surface)
 		return NULL;
-	surf_tracks_ensure();
-	struct tp_surf_track *track;
-	wl_list_for_each(track, &surf_tracks, link) {
-		if (track->surface == surface)
-			return track;
+	struct wlr_addon *addon = wlr_addon_find(&surface->addons, &surf_tracks,
+		&surf_track_addon_impl);
+	if (addon) {
+		struct tp_surf_track *track = wl_container_of(addon, track, addon);
+		return track;
 	}
 	if (!create)
 		return NULL;
-	track = calloc(1, sizeof(*track));
+	struct tp_surf_track *track = calloc(1, sizeof(*track));
 	if (!track)
 		return NULL;
 	track->surface = surface;
-	track->destroy.notify = on_surf_track_destroy;
-	wl_signal_add(&surface->events.destroy, &track->destroy);
+	track->suspended = true;
+	wl_list_init(&track->outs);
+	wlr_addon_init(&track->addon, &surface->addons, &surf_tracks,
+		&surf_track_addon_impl);
 	wl_list_insert(&surf_tracks, &track->link);
 	return track;
 }
 
-static bool surface_in_visible(struct wlr_surface *surface,
-	struct wlr_surface *const *visible, size_t n_visible) {
-	if (!surface || !visible)
+static bool monitor_shows_box(const struct tp_server *server,
+	const struct wlr_output *output, int x, int y, int w, int h) {
+	const struct tp_monitor *m = output ? output->data : NULL;
+	if (!m || m->output != output || m->server != server || m->disabled)
 		return false;
-	for (size_t i = 0; i < n_visible; i++) {
-		if (visible[i] == surface)
-			return true;
-	}
-	return false;
-}
-
-static bool rect_overlap(int x, int y, int w, int h, const struct tp_rect *r) {
-	if (!r || w <= 0 || h <= 0 || r->w <= 0 || r->h <= 0)
+	if (!wlr_output_layout_get(server->output_layout, m->output))
 		return false;
-	return x < r->x + r->w && x + w > r->x && y < r->y + r->h && y + h > r->y;
-}
-
-static void surf_track_set_outputs(struct tp_surf_track *track,
-	struct wlr_output *const *outs, size_t n) {
-	if (!track)
-		return;
-	bool was_suspended = track->suspended || surf_track_count(track) == 0;
-	struct wlr_output *prev[TP_SURF_OUT_MAX];
-	size_t prev_n = 0;
-	surf_track_snapshot(track, prev, &prev_n);
-
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		struct wlr_output *cur = track->outs[i].output;
-		if (!cur)
-			continue;
-		bool keep = false;
-		for (size_t j = 0; j < n; j++) {
-			if (outs[j] == cur) {
-				keep = true;
-				break;
-			}
-		}
-		if (!keep)
-			surf_track_remove_out(track, cur);
-	}
-	for (size_t j = 0; j < n; j++) {
-		if (outs[j])
-			surf_track_add_out(track, outs[j]);
-	}
-	surf_track_apply_membership(track, was_suspended, prev_n, prev);
+	const struct tp_rect *r = &m->area;
+	return w > 0 && h > 0 && r->w > 0 && r->h > 0 && x < r->x + r->w &&
+		x + w > r->x && y < r->y + r->h && y + h > r->y;
 }
 
 static void sync_buffer_outputs(struct tp_scene_node *leaf, int lx, int ly,
@@ -1620,24 +1505,23 @@ static void sync_buffer_outputs(struct tp_scene_node *leaf, int lx, int ly,
 	if (!track)
 		return;
 
-	struct wlr_output *active[TP_SURF_OUT_MAX];
-	size_t n = 0;
-	if (chain_enabled(leaf)) {
-		int w = 0, h = 0;
+	int w = 0, h = 0;
+	bool shown = chain_enabled(leaf);
+	if (shown)
 		tp_scene_node_wh(leaf, &w, &h);
+	struct tp_surf_out *o, *tmp;
+	wl_list_for_each_safe(o, tmp, &track->outs, link) {
+		if (!shown || !monitor_shows_box(server, o->output, lx, ly, w, h))
+			surf_out_destroy(o);
+	}
+	if (shown) {
 		struct tp_monitor *m;
 		wl_list_for_each(m, &server->monitors, link) {
-			if (!m->output || m->disabled)
-				continue;
-			if (!wlr_output_layout_get(server->output_layout, m->output))
-				continue;
-			if (!rect_overlap(lx, ly, w, h, &m->area))
-				continue;
-			if (n < TP_SURF_OUT_MAX)
-				active[n++] = m->output;
+			if (monitor_shows_box(server, m->output, lx, ly, w, h))
+				surf_track_add_out(track, m->output);
 		}
 	}
-	surf_track_set_outputs(track, active, n);
+	surf_track_apply_membership(track);
 }
 
 static void sync_outputs_walk(struct tp_scene_node *node, int lx, int ly,
@@ -1665,17 +1549,10 @@ static void node_sync_outputs(struct tp_scene_node *node) {
 	if (!node)
 		return;
 	struct tp_server *server = node->server;
-	if (!server) {
-		for (struct tp_scene_node *n = node; n; n = n->parent) {
-			if (n->server) {
-				server = n->server;
-				break;
-			}
-		}
-	}
+	for (struct tp_scene_node *n = node; !server && n; n = n->parent)
+		server = n->server;
 	if (!server || !server->output_layout)
 		return;
-	surf_tracks_ensure();
 	/* Bounds are relative to this node; monitor areas are layout-absolute.
 	 * Start from the parent origin the same way damage_box does. */
 	int ox = 0, oy = 0;
@@ -1686,92 +1563,70 @@ static void node_sync_outputs(struct tp_scene_node *node) {
 void tp_scene_surface_outputs_abandon(struct wlr_output *output) {
 	if (!output)
 		return;
-	surf_tracks_ensure();
 	struct tp_surf_track *track, *tmp;
 	wl_list_for_each_safe(track, tmp, &surf_tracks, link) {
-		if (!surf_track_has_out(track, output) && track->surface) {
-			/* Still send leave if wlroots retained membership without our slot. */
-			struct wlr_surface_output *entered;
-			bool has = false;
-			wl_list_for_each(entered, &track->surface->current_outputs, link) {
-				if (entered->output == output) {
-					has = true;
-					break;
-				}
+		/* Leave even when wlroots kept membership without our entry. */
+		struct wlr_surface_output *entered;
+		wl_list_for_each(entered, &track->surface->current_outputs, link) {
+			if (entered->output == output) {
+				wlr_surface_send_leave(track->surface, output);
+				break;
 			}
-			if (!has)
-				continue;
-			wlr_surface_send_leave(track->surface, output);
-			continue;
 		}
-		if (!surf_track_has_out(track, output))
+		struct tp_surf_out *o = surf_track_find_out(track, output);
+		if (!o)
 			continue;
-		if (track->surface)
-			wlr_surface_send_leave(track->surface, output);
-		surf_track_remove_out(track, output);
-		if (surf_track_count(track) == 0)
+		surf_out_destroy(o);
+		if (wl_list_empty(&track->outs))
 			track->suspended = true;
-		else if (!track->suspended)
+		else
 			surf_track_apply_scale(track);
 	}
 }
 
-void tp_scene_surface_outputs_sync(struct wlr_output *output,
-	struct wlr_surface *const *visible, size_t n_visible) {
+void tp_scene_surface_outputs_begin(struct wlr_output *output) {
+	(void)output;
+	sync_epoch++;
+}
+
+void tp_scene_surface_outputs_mark(struct wlr_output *output,
+	struct wlr_surface *surface) {
+	if (!output || !surface)
+		return;
+	struct tp_surf_track *track = surf_track_get(surface, true);
+	if (!track || track->mark == sync_epoch)
+		return;
+	track->mark = sync_epoch;
+	if (surf_track_add_out(track, output) || track->suspended)
+		surf_track_apply_membership(track);
+	else
+		surf_track_apply_scale(track); /* scales may change elsewhere */
+}
+
+void tp_scene_surface_outputs_end(struct wlr_output *output) {
 	if (!output)
 		return;
-	surf_tracks_ensure();
-
-	/* Drop this output from tracks that are no longer visible here. */
-	struct tp_surf_track *track, *tmp;
-	wl_list_for_each_safe(track, tmp, &surf_tracks, link) {
-		if (!surf_track_has_out(track, output))
+	struct tp_surf_track *track;
+	wl_list_for_each(track, &surf_tracks, link) {
+		if (track->mark == sync_epoch)
 			continue;
-		if (surface_in_visible(track->surface, visible, n_visible))
+		struct tp_surf_out *o = surf_track_find_out(track, output);
+		if (!o)
 			continue;
-		bool was_suspended = track->suspended;
-		struct wlr_output *prev[TP_SURF_OUT_MAX];
-		size_t prev_n = 0;
-		surf_track_snapshot(track, prev, &prev_n);
-		surf_track_remove_out(track, output);
-		surf_track_apply_membership(track, was_suspended, prev_n, prev);
-	}
-
-	/* Ensure visible surfaces enter this output. */
-	for (size_t i = 0; i < n_visible; i++) {
-		struct wlr_surface *surface = visible[i];
-		if (!surface)
-			continue;
-		track = surf_track_get(surface, true);
-		if (!track)
-			continue;
-		if (surf_track_has_out(track, output)) {
-			/* Still visible here; refresh preferred scale in case scales
-			 * changed on other outputs. */
-			if (!track->suspended)
-				surf_track_apply_scale(track);
-			continue;
-		}
-		bool was_suspended = track->suspended || surf_track_count(track) == 0;
-		struct wlr_output *prev[TP_SURF_OUT_MAX];
-		size_t prev_n = 0;
-		surf_track_snapshot(track, prev, &prev_n);
-		if (!surf_track_add_out(track, output))
-			continue;
-		surf_track_apply_membership(track, was_suspended, prev_n, prev);
+		surf_out_destroy(o);
+		surf_track_apply_membership(track);
 	}
 }
 
+/* Frame callbacks are paced by the highest-refresh visible output. */
 static struct wlr_output *surf_track_pacing(const struct tp_surf_track *track) {
-	if (!track || track->suspended || surf_track_count(track) == 0)
+	if (track->suspended)
 		return NULL;
 	struct wlr_output *best = NULL;
-	for (size_t i = 0; i < TP_SURF_OUT_MAX; i++) {
-		struct wlr_output *o = track->outs[i].output;
-		if (!o)
-			continue;
-		if (!best || o->refresh > best->refresh)
-			best = o;
+	struct tp_surf_out *o;
+	wl_list_for_each(o, &track->outs, link) {
+		if (!best || o->output->refresh > best->refresh)
+			best = o->output;
 	}
 	return best;
 }
@@ -1780,11 +1635,9 @@ void tp_scene_nodes_send_frame_done(struct wlr_output *output,
 	const struct timespec *when) {
 	if (!output || !when)
 		return;
-	surf_tracks_ensure();
 	struct tp_surf_track *track;
 	wl_list_for_each(track, &surf_tracks, link) {
-		if (surf_track_pacing(track) != output)
-			continue;
-		wlr_surface_send_frame_done(track->surface, when);
+		if (surf_track_pacing(track) == output)
+			wlr_surface_send_frame_done(track->surface, when);
 	}
 }

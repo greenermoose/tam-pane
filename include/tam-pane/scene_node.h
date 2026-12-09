@@ -191,13 +191,15 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
 bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 	struct tp_scene_hit *hit);
 
-/* Sync output membership for painted surfaces on one output. visible
- * are the surfaces collected for this output this frame (may be empty).
+/* Sync output membership for the surfaces painted on one output this
+ * frame: begin, mark each painted surface (duplicates are free), end.
  * Matches wlroots scene-surface enter/leave and preferred-scale policy.
  * Enable/move/bind also sync immediately so preferred scale arrives before
- * the client's first buffer (Chromium). */
-void tp_scene_surface_outputs_sync(struct wlr_output *output,
-	struct wlr_surface *const *visible, size_t n_visible);
+ * the client's first buffer (Chromium). O(surfaces), no allocation. */
+void tp_scene_surface_outputs_begin(struct wlr_output *output);
+void tp_scene_surface_outputs_mark(struct wlr_output *output,
+	struct wlr_surface *surface);
+void tp_scene_surface_outputs_end(struct wlr_output *output);
 /* Before an output is destroyed: leave every tracked surface and drop
  * destroy listeners so nothing can enter it during teardown (B12). */
 void tp_scene_surface_outputs_abandon(struct wlr_output *output);
