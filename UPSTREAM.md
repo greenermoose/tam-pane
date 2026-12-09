@@ -190,6 +190,30 @@ updated with `tools/pull-references` (see `ideas/sources`):
 - **Why:** P6 0.7.55 unlinks `libwayland-client.so.0` from
   the compositor while keeping proven wlroots semantics.
 
+### Native backend registry, output modes, buffer attributes
+
+- **tam-pane files:** `src/backend/tp_backend.c`,
+  `src/backend/tp_output.c`, `src/backend/tp_buffer.c`,
+  `include/tam-pane/tp_backend.h`, `include/tam-pane/tp_output.h`,
+  `include/tam-pane/buffer.h`, `tests/test_tp_backend.c`
+- **Source:** wlroots 0.20 `backend/multi/backend.c` (grouped
+  commit semantics), `include/wlr/types/wlr_output.h`
+  (`wlr_output_preferred_mode` semantics, mode list),
+  `include/wlr/types/wlr_buffer.h` (attribute lifetime contract),
+  `include/wlr/types/wlr_input_device.h` (device types)
+  (`~/Code/wlroots`, 0.20.0-rc4-221-g42c5c04d), MIT (see COPYRIGHT).
+- **How:** Rewritten for P6 0.7.56: fixed registry replaces the
+  multi-backend heap state, child scan, and per-commit
+  malloc/qsort; mode snapshot replaces repeated mode-list walks;
+  resolve-once replaces repeated virtual attribute getters. Kept:
+  grouped test/commit order and failure behavior, preferred-mode
+  and closest-refresh selection, buffer lock discipline. Left out:
+  autocreate probing (explicit selection instead), native output
+  state and damage (0.8.4/0.8.13). Details in `arch/backend.md`.
+- **Why:** P6 0.7.56 retires `wlr_multi_backend` and
+  `wlr_backend_autocreate` while keeping proven wlroots semantics
+  on the paths compositing runs every frame.
+
 ### Lua 5.5.1 interpreter
 
 - **tam-pane files:** `third_party/lua/*.[ch]`

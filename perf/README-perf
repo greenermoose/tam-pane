@@ -60,3 +60,6 @@ IN THIS REPOSITORY
     PR02-tam-desktop-launch-follow-up.md
                                       Four desktop launches on one boot,
                                       startup stages and short-session resources
+    PR03-backend-registry.md         0.7.56 registry vs multi-backend:
+                                      retired symbols and structural costs
+                                      (no live-session timing yet)

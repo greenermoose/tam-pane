@@ -738,6 +738,9 @@ test-retirement: build/tam-pane
 	@if nm -u build/tam-pane | grep -Eq ' wl_display_connect| wl_display_roundtrip| wl_display_dispatch| wl_display_prepare_read| wl_registry_bind'; then \
 		echo "ERROR: build/tam-pane still references libwayland-client symbols (P6 0.7.55)"; exit 1; \
 	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_multi_| wlr_backend_autocreate'; then \
+		echo "ERROR: build/tam-pane still references retired P6 0.7.56 backend symbols"; exit 1; \
+	fi
 
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)

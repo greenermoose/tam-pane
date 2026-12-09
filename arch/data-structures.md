@@ -9,8 +9,10 @@ the same commit as any change to them.
   created on `main`'s stack and passed to every module. There are no
   globals.
 - **It holds:**
-  - the wlroots core: display, event loop, backend, renderer, allocator
-    and compositor;
+  - the wlroots core: display, event loop, renderer, allocator
+    and compositor, plus the native backend registry (`backends`,
+    `struct tp_backend_registry`, 0.7.56; see `arch/backend.md`)
+    in place of a single `wlr_backend *`;
   - the scene, with eight layer trees (`enum tp_layer`) from background
     to `TP_LAYER_LOCK` (above `TP_LAYER_OVERLAY`, 0.2.0). Present paints
     that tree. `TAM_PANE_NODES` default `tam` (0.7.34; since 0.7.31)
@@ -371,3 +373,31 @@ libtam-wire client; `src/backend/nested_internal.h` holds:
 - **`tp_monitor` host fields** shrink to values only
   (`host_scale`, `host_w`, `host_h`); the wire objects moved
   into the nested backend in 0.7.55.
+
+## Native backend registry, output and buffer views (0.7.56)
+
+Decisions in `arch/backend.md`. The structures:
+
+- **`tp_backend_registry` / `tp_backend`**
+  (`include/tam-pane/tp_backend.h`, `src/backend/tp_backend.c`):
+  fixed array of at most 4 entries embedded in `tp_server`. Each
+  entry owns one `wlr_backend *`, its kind, cached `drm_fd` and
+  `buffer_caps`, a started flag, two forwarder listeners, and direct
+  new-output/new-input callbacks. The registry must not be copied
+  after the first add. Grouped test/commit collects per-backend
+  states in registry order into a 16-entry stack array (zero heap);
+  oversized or unregistered batches fall back to one-by-one calls.
+- **`tp_output` / `tp_mode`** (`include/tam-pane/tp_output.h`,
+  `src/backend/tp_output.c`): stack snapshot of one `wlr_output`:
+  copied name, up to 32 modes by value with their `wlr_output_mode`
+  pointers, and the preferred index. Preferred lookup is O(1) with
+  wlroots semantics; mode match keeps monitor semantics.
+- **`tp_buffer`** (`include/tam-pane/buffer.h`,
+  `src/backend/tp_buffer.c`): stack view of one `wlr_buffer` with
+  DMABUF and SHM attributes resolved once by value, plus caps and
+  lock/unlock/drop forwarding wrappers. No heap object.
+- **`tp_input_device`** (`include/tam-pane/input.h`): server-side
+  device record gains native `kind` and `name[128]` snapshots at
+  track time; the `wlr_input_device *` payload remains until the
+  0.8.4 seat cutover. Kind translation lives in
+  `src/backend/tp_backend.c`.

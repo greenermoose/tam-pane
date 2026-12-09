@@ -788,4 +788,31 @@ else
 	report bad "rc17a=$rc17a rc17b=$rc17b (expected non-zero and retirement/unknown TAM_PANE_NODES diagnostics)"
 fi
 
+# 18. Retired backend autocreate: other WLR_BACKENDS values and DISPLAY
+# probing are rejected instead of guessed (P6 0.7.56).
+name=retired-backend-autocreate
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	WLR_BACKENDS=bogus WLR_RENDERER=pixman \
+	"$bin" >"$dir/log1" 2>&1
+rc18a=$?
+env -u WAYLAND_DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	DISPLAY=:99 WLR_RENDERER=pixman \
+	"$bin" >"$dir/log2" 2>&1
+rc18b=$?
+log1=$(cat "$dir/log1")
+log2=$(cat "$dir/log2")
+rm -rf "$dir"
+if [ "$rc18a" -ne 0 ] && [ "$rc18b" -ne 0 ] \
+	&& printf '%s\n' "$log1" | grep -q "backend autocreate was retired" \
+	&& printf '%s\n' "$log2" | grep -q "backend autocreate was retired"; then
+	report ok
+else
+	log=$(printf '%s\n%s\n' "$log1" "$log2")
+	report bad "rc18a=$rc18a rc18b=$rc18b (expected non-zero and autocreate retirement diagnostic)"
+fi
+
 exit "$fail"

@@ -1,0 +1,144 @@
+# Native backends (0.7.56)
+
+Decisions for the native `tp_backend`, `tp_output`, `tp_buffer`, and
+`tp_input_device` interfaces that retire `wlr_multi_backend` and
+`wlr_backend_autocreate`. Reference implementation: wlroots 0.20 at
+`~/Code/wlroots` (0.20.0-rc4-221-g42c5c04d), read for
+`backend/multi/backend.c`, `include/wlr/backend.h`,
+`include/wlr/interfaces/wlr_output.h`, `include/wlr/types/wlr_output.h`,
+`include/wlr/types/wlr_buffer.h`, and
+`include/wlr/types/wlr_input_device.h`. Semantics we keep are stated
+as wlroots semantics; everything else is ours. Slices: `(1/3)`
+`tp_buffer`/`tp_output`, `(2/3)` registry and wiring, `(3/3)` this
+record and gates. Tests: `tests/test_tp_backend.c` (71 checks).
+
+## Backend registry (`include/tam-pane/tp_backend.h`)
+
+- **Shape.** `struct tp_backend_registry` is a fixed array of at most
+  `TP_BACKEND_MAX` (4) `struct tp_backend` entries embedded by value
+  in `tp_server`. A DRM session registers two (KMS outputs, direct
+  libinput); headless and nested register one. There is no heap
+  object and no selector heuristic.
+- **Why not the multi-backend.** wlroots' `wlr_multi_backend` heap-
+  allocates a `subbackend_state` per child, re-emits `new_output` and
+  `new_input` through its own signals, scans children linearly in
+  `get_drm_fd`, and copies plus `qsort`s the state array on every
+  grouped test/commit. Our registry caches `drm_fd` and `buffer_caps`
+  once at registration, which removes the per-query scan.
+- **Events.** Each entry holds one forwarder `wl_listener` per signal
+  (backends still emit wlroots signals until 0.8.x) feeding a direct
+  callback stored on the entry. Monitor and input modules set the
+  callbacks (`on_new_output`, `on_new_input`); there is no server
+  listener pair and no multi-backend re-emit layer. The registry
+  stores the last callbacks set so entries added later inherit them.
+- **Lifetime.** The registry must not be copied or moved after the
+  first add, because forwarders point at entries. `tp_server` lives
+  at one address for the session, so this holds by construction.
+  Destroy removes every forwarder first, then destroys backends in
+  reverse registration order.
+- **Primary backend.** `tp_backend_registry_primary_wlr` returns the
+  first entry with a cached DRM fd, else the first entry. Renderer,
+  allocator, and presentation creation see that backend, which on DRM
+  is KMS: exactly what the multi-backend scan returned.
+- **Grouped test/commit.** `tp_backend_registry_test_or_commit`
+  collects states per registered backend, in registry order, into a
+  fixed stack array (`TP_BACKEND_STATES_MAX`, 16) and calls
+  `wlr_backend_test`/`wlr_backend_commit` once per backend: one pass,
+  zero heap. Groups run sequentially and the first failure stops the
+  rest, matching `wlr_multi_backend` ordering by registration
+  instead of pointer sort. Batches over 16 states, and states naming
+  an unregistered backend, fall back to one-by-one calls against the
+  owning backend, so correctness never depends on the cap. A state
+  with no output or no backend is refused before anything commits.
+- **Selection, no autocreate.** `create_backend` in `src/server.c`
+  registers exactly one explicit choice: headless
+  (`WLR_BACKENDS=headless`), nested (`WLR_BACKENDS=wayland` or unset
+  with `WAYLAND_DISPLAY`), or KMS plus libinput (unset). Other
+  `WLR_BACKENDS` values and `DISPLAY`-only X11 probing are refused
+  with a diagnostic (smoke check 18). Retired selector values keep
+  their existing rejections (`TAM_PANE_BACKEND=wlroots`,
+  `WLR_BACKENDS=drm`, `TAM_PANE_INPUT=wlr`, and the rest).
+
+## Output view (`include/tam-pane/tp_output.h`)
+
+- **Snapshot.** `tp_output_snapshot` walks `wlr_output.modes` once
+  into a fixed array (`TP_OUTPUT_MAX_MODES`, 32) of values plus the
+  `wlr_output_mode` pointer, copies the name into a fixed buffer, and
+  records the preferred index. Past the cap it keeps the first
+  entries in backend order and flags `truncated`; it never allocates.
+  Real backends expose at most a handful of modes, and headless and
+  nested expose none.
+- **Queries.** Preferred mode keeps wlroots
+  `wlr_output_preferred_mode` semantics (first flagged-preferred,
+  else first mode, else NULL) in O(1). Mode match keeps the monitor
+  semantics: exact size, highest refresh for `refresh_mhz <= 0`,
+  closest refresh otherwise; the caller applies its tolerance
+  (`tp_monitor_set_mode` refuses over 10 mHz). Consumers:
+  `tp_monitor_set_mode` and the monitor-rule path in `src/monitor.c`.
+- **Left for 0.8.x.** `struct wlr_output` remains the protocol object
+  (`wl_output` global, damage and state machine) until the 0.8.4
+  cutover, and damage stays `pixman_region32_t` inside
+  `wlr_output_state` until `tp_region` in 0.8.13. A native
+  `tp_output_state` now would duplicate both migrations.
+
+## Buffer view (`include/tam-pane/buffer.h`)
+
+- **Resolve once.** `tp_buffer_resolve` calls `wlr_buffer_get_dmabuf`
+  and `wlr_buffer_get_shm` once into a stack value. Buffer attributes
+  are immutable for a buffer's lifetime (wlroots contract), so the
+  cached copy cannot go stale. Hot consumers now read fields instead
+  of virtual getters per use: EGL buffer creation and texture import
+  (`egl_renderer.c`, `egl_texture.c`), KMS framebuffer import
+  (`kms_state.c`), nested SHM upload (`nested.c`). The nested path
+  previously called `get_shm` twice per new buffer; it now resolves
+  once per test and once for the size checks.
+- **Caps.** `caps` records only what the getters proved (DMABUF,
+  SHM). Data-pointer access is never probed during resolve because
+  probing maps memory; callers keep using `begin_data_ptr_access`.
+- **Locking.** `tp_buffer_lock`/`unlock`/`drop` forward to the wlroots
+  lock discipline (swapchain slots use them). Lifetime ownership
+  stays with `struct wlr_buffer` until native buffers in 0.8.3.
+- **Rejected: typed cache slots on the buffer.** Storing the EGL and
+  KMS cache pointers directly on `struct wlr_buffer` is impossible
+  for client buffers, whose storage wlroots owns; the existing
+  `wlr_addon` lookup walks at most the two addons a buffer carries in
+  practice. Revisit when 0.8.3 makes buffers ours.
+
+## Input devices (`include/tam-pane/input.h`)
+
+- **Snapshot.** `struct tp_input_device` gains a native `kind`
+  (`enum tp_input_device_kind`) and a fixed `name[128]`, both copied
+  at track time in `track_input_device`. Consumers stop dereferencing
+  the wlroots device for type or name: the `devices` IPC reply reads
+  kind and name from the snapshot, and `on_new_input` switches on
+  kind.
+- **Translation.** `tp_input_device_kind_from_wlr` in
+  `src/backend/tp_backend.c` is the one place wlroots device types
+  become native kinds; `tp_input_device_type_name` is kept as a
+  wrapper over it for existing callers.
+- **Left for 0.8.x.** Keyboard and pointer payloads stay
+  `wlr_keyboard`/`wlr_pointer` adapter objects because wlroots' seat
+  owns those types until the 0.8.4 seat cutover. Backend event
+  dispatch was verified already O(1): libinput events reach their
+  slot through `libinput_device_get_user_data`, so no lookup change
+  was needed or made.
+
+## Correctness and cost evidence
+
+- Gates: `make test-retirement` rejects `wlr_multi_backend_*` and
+  `wlr_backend_autocreate` in `nm -u build/tam-pane`. Other
+  `wlr_backend_*` symbols (start, destroy, test, commit, get_drm_fd)
+  remain because our backends still implement wlroots' backend
+  interface until 0.8.14; `readelf -d` still lists wlroots.
+- Tests: `test_tp_backend` covers the empty registry, resolve and
+  lock wrappers over the SHM allocator, snapshot mode selection,
+  kind translation, registry callbacks over the headless backend,
+  interleaved two-backend grouped commit, and the registration cap.
+  Existing suites (`test_egl_renderer`, `test_kms_backend`,
+  `test_swapchain`, `test_nested_backend`, headless smoke, input
+  headless) cover the migrated callers.
+- Cost: grouped commit drops one `malloc`, one `qsort`, and one
+  array copy per output-management apply; DRM-fd queries drop a
+  child scan; buffer imports drop repeated virtual getter calls.
+  No steady-state heap allocation was added on commit, present,
+  lock, or input paths. Timings live in `perf/PR03-*.md`.

@@ -82,8 +82,13 @@ any dependency change.
     (`src/color_transform.c`), and deterministic allocator selection
     ending in the own SHM allocator (`src/backend/shm_allocator.c`)
     replace them, gated by zero `nm -u` symbols in
-    `Makefile` `test-retirement`. Wlroots stays linked for buffers,
-    outputs, and protocols until 0.7.56/0.8.x.
+    `Makefile` `test-retirement`. Since P6 `0.7.56` the native
+    `tp_backend` registry (`src/backend/tp_backend.c`, see
+    `arch/backend.md`) replaces `wlr_multi_backend` and
+    `wlr_backend_autocreate` (zero `nm -u` symbols, gated in
+    `test-retirement`); backend selection is explicit (KMS, headless,
+    or nested) with no probing. Wlroots stays linked for buffers,
+    outputs, and protocols until 0.8.x.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with
