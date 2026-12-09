@@ -93,6 +93,17 @@ static bool prod_is_master(void *ctx, int fd) {
 	return errno == EINVAL;
 }
 
+static bool prod_set_master(void *ctx, int fd) {
+	(void)ctx;
+	if (fd < 0)
+		return false;
+	/* Take master if unowned (kernel auto-grants on open at startup,
+	 * but after a VT switch nothing re-grants it to our already-open
+	 * fd; session compositors normally do this on resume). Fails
+	 * EBUSY when another master exists; never displaces one. */
+	return ioctl(fd, DRM_IOCTL_SET_MASTER, NULL) == 0;
+}
+
 const struct tp_kms_ops tp_kms_prod_ops = {
 	.snapshot_read = prod_snapshot_read,
 	.snapshot_free = prod_snapshot_free,
@@ -106,6 +117,7 @@ const struct tp_kms_ops tp_kms_prod_ops = {
 	.uevent_open = prod_uevent_open,
 	.uevent_read = prod_uevent_read,
 	.is_master = prod_is_master,
+	.set_master = prod_set_master,
 };
 
 /* ---- wlr_backend_impl ---- */
@@ -211,6 +223,8 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_event_source_remove(b->uevent_source);
 	if (b->resume_idle)
 		wl_event_source_remove(b->resume_idle);
+	if (b->resume_timer)
+		wl_event_source_remove(b->resume_timer);
 	if (b->uevent_fd >= 0)
 		close(b->uevent_fd);
 

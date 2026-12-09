@@ -1,0 +1,58 @@
+W126 P6 0.7.53 SWITCH-BACK RESUME DELAY (B42) + MILESTONE RENUMBER
+
+Date: 2026-12-09
+AI harness: Muse Code (muse-ember-1.1)
+Task: find and fix the root cause of the switch-back delay seen
+  during B41 live verification; then, on Fred's instruction,
+  create 0.7.53 for this fix, increment all remaining ROADMAP
+  milestones by one, and install 0.7.53 in ~/.local/bin.
+
+GUIDANCE
+
+  Fred: find and fix the root cause of the switch-back delay.
+  Fred: create a 0.7.53 and increment all remaining milestones
+  in ROADMAP; install 0.7.53 in ~/.local/bin/ so I can use it.
+
+DONE
+
+  - Root cause (two stacked defects, bugs/B42): (1) nothing in
+    the logind session stack took DRM master on resume — kernel
+    auto-grants on open at startup only; session compositors
+    normally SET_MASTER on resume (libseat does), and tp_kms_ops
+    had no such op. Observed: probe false at 08:57:46 and :50
+    after session-active, master only seconds later via
+    logind/kernel sequencing. (2) A deferred resume rearmed
+    nothing: retries depended on the spent resume idle or a
+    coincidental commit attempt, so recovery waited for an
+    unrelated frame event after the grant.
+  - Fix: tp_kms_ops.set_master (production DRM_IOCTL_SET_MASTER;
+    cannot displace an existing master) tried at the top of
+    attempt_resume_restore; on any deferral (not-master,
+    snapshot refresh, restore EACCES) a 100 ms event-loop timer
+    retries until the restore completes, disarmed on completion,
+    pause, and destroy. test_kms_backend covers take-master
+    deterministically (fake grants on second cycle).
+  - Renumber: new 0.7.53 = B42 fix; former 0.7.53/0.7.54/0.7.55
+    and 0.8.0-0.8.15 incremented to 0.7.54-0.7.56 / 0.8.1-0.8.16
+    across ROADMAP, plans/P6, arch/, and code comments
+    (renderer.h, gles2_renderer.c, input_internal.h, capture.c,
+    Makefile). End-of-roadmap decision now 0.8.16 (noted as
+    renumbered 2026-12-09).
+  - Gates outside sandbox on final code: make test EXIT=0
+    (visuals 78/78 both renderers, nested pointer 1.0/1.25),
+    SANITIZE=1 make test-unit EXIT=0 leak-clean,
+    test_kms_backend assertions pass.
+  - Installed ~/.local/bin/tam-pane 0.7.53
+    (SHA-256 c2bf53cf...). Prior 0.7.52 kept at
+    ~/tam-pane-0.7.52.bak.
+
+FAILED / OPEN
+
+  - Live VT-cycle verification of B42 pending Fred's relogin
+    with 0.7.53 (journal should show at most brief deferrals
+    then "took DRM master" or a timer-powered restore).
+
+NEXT
+
+  - 0.7.54: retire wlr_gles2_*/wlr_egl_*/autocreate/swapchain/
+    color_transform symbols.

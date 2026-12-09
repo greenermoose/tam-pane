@@ -66,11 +66,11 @@ any dependency change.
     A direct Mesa EGL/GLES2 renderer
     (`src/backend/egl_*.c`, P6 `0.7.51` opt-in, default since
     `0.7.52` after `bosgame` acceptance; `TAM_PANE_RENDERER=tam`
-    keeps the wlroots GLES2 fallback until `0.7.53`; see
+    keeps the wlroots GLES2 fallback until `0.7.54`; see
     `arch/renderer.md`) implements the renderer/texture/pass
     interfaces without new libraries (Mesa EGL/GLES2 were already
     direct); wlroots stays linked for buffers, outputs, and
-    protocols until 0.7.53/0.8.x.
+    protocols until 0.7.54/0.8.x.
     Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with

@@ -213,3 +213,6 @@ IN THIS REPOSITORY
     B41-frame-commit-failed-while-paused.md
                                       frame commit failed fires per
                                       output while the session is paused
+    B42-switch-back-resume-retry-delay.md
+                                      switch-back sits black waiting
+                                      to retry deferred resume

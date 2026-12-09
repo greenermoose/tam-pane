@@ -33,7 +33,7 @@ bool tp_renderer_env_use_egl(void);
 /* Create a renderer: the direct Mesa EGL/GLES2 renderer from the
  * backend DRM fd (surfaceless when there is none) by default;
  * explicit wlroots GLES2 selection on DRM sessions only under
- * TAM_PANE_RENDERER=tam (fallback until 0.7.53), with
+ * TAM_PANE_RENDERER=tam (fallback until 0.7.54), with
  * wlr_renderer_autocreate only for non-DRM (headless/nested test)
  * backends on that path. Returns NULL on error. */
 struct wlr_renderer *tp_renderer_create(struct wlr_backend *backend);

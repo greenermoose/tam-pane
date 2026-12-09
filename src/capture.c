@@ -46,7 +46,7 @@ bool tp_capture_init(struct tp_server *s) {
 		return false;
 	}
 	/* B36: ext_foreign_toplevel_image_capture_source_manager_v1 is not
-	 * offered until a window capture source exists (roadmap 0.8.10);
+	 * offered until a window capture source exists (roadmap 0.8.11);
 	 * advertising it made window capture fail silently. */
 	return true;
 }

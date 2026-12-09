@@ -77,6 +77,8 @@ struct fake_kms {
 	int fail_next_tests;
 	int fail_errno;
 	bool is_master;
+	bool set_master_grants;
+	int set_master_calls;
 	int gamma_blobs_created;
 	int fb_imports;
 	int fb_destroys;
@@ -248,6 +250,16 @@ static bool f_is_master(void *ctx, int fd) {
 	return f->is_master;
 }
 
+static bool f_set_master(void *ctx, int fd) {
+	(void)fd;
+	struct fake_kms *f = ctx;
+	f->set_master_calls++;
+	if (!f->set_master_grants)
+		return false;
+	f->is_master = true;
+	return true;
+}
+
 static const struct tp_kms_ops fake_ops = {
 	.snapshot_read = f_snapshot_read,
 	.snapshot_free = f_snapshot_free,
@@ -258,6 +270,7 @@ static const struct tp_kms_ops fake_ops = {
 	.fb_import_dmabuf = f_fb_import,
 	.fb_destroy = f_fb_destroy,
 	.is_master = f_is_master,
+	.set_master = f_set_master,
 };
 
 struct test_harness {
@@ -601,6 +614,19 @@ int main(void) {
 	tp_kms_backend_handle_hotplug(be); /* Next deterministic event completes resume. */
 	assert(h.destroy_count == 0);
 	assert(fk.commit_calls == commits_before_nomaster + 1);
+
+	/* B42: resume takes master itself when the kernel has not
+	 * re-granted it, completing in the same attempt. */
+	tp_kms_backend_set_active(be, false);
+	fk.is_master = false;
+	fk.set_master_grants = true;
+	int commits_before_setmaster = fk.commit_calls;
+	tp_kms_backend_set_active(be, true);
+	wl_event_loop_dispatch(loop, 0);
+	assert(h.destroy_count == 0);
+	assert(fk.set_master_calls >= 1);
+	assert(fk.is_master);
+	assert(fk.commit_calls == commits_before_setmaster + 1);
 
 	/* DPMS off (enabled=false) on output 2. */
 	struct wlr_output_state off;

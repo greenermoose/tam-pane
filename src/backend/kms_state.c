@@ -800,6 +800,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	return true;
 }
 
+static void disarm_resume_retry(struct tp_kms_backend *b);
+
 void tp_kms_on_pause(struct tp_kms_backend *b) {
 	if (!b || !b->active)
 		return;
@@ -809,6 +811,7 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 		wl_event_source_remove(b->resume_idle);
 		b->resume_idle = NULL;
 	}
+	disarm_resume_retry(b);
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
 	 * R6: Keep wlr_outputs alive across the pause. */
 	b->snapshot_valid = false;
@@ -837,19 +840,65 @@ static void on_resume_idle(void *data) {
 		attempt_resume_restore(b);
 }
 
+/* B42: a deferred resume (DRM master not yet held when the session
+ * became active again) must retry on its own. Before this timer the
+ * only retries were the one-shot resume idle and coincidental commit
+ * attempts, so switch-back could sit black for seconds waiting for
+ * an unrelated frame event after logind granted master. Retry every
+ * 100 ms while resume_pending; attempt_resume_restore re-arms on
+ * each deferral and disarms on completion. */
+static int on_resume_retry_timer(void *data) {
+	struct tp_kms_backend *b = data;
+	if (!b->destroying && b->active && b->resume_pending)
+		attempt_resume_restore(b);
+	return 0;
+}
+
+static void arm_resume_retry(struct tp_kms_backend *b) {
+	if (!b->loop || b->destroying)
+		return;
+	if (!b->resume_timer) {
+		b->resume_timer = wl_event_loop_add_timer(b->loop,
+			on_resume_retry_timer, b);
+		if (!b->resume_timer)
+			return;
+	}
+	wl_event_source_timer_update(b->resume_timer, 100);
+}
+
+static void disarm_resume_retry(struct tp_kms_backend *b) {
+	if (b->resume_timer) {
+		wl_event_source_remove(b->resume_timer);
+		b->resume_timer = NULL;
+	}
+}
+
 static void attempt_resume_restore(struct tp_kms_backend *b) {
 	if (!backend_is_master(b)) {
-		/* Deterministically defer until DRM master is actually held;
-		 * never destroy outputs while master is absent. */
-		tam_log_info("tam_kms: resume deferred: DRM master not yet held");
-		b->resume_pending = true;
-		return;
+		/* Take master ourselves first (B42): nothing in the logind
+		 * session stack re-grants it to our already-open fd after
+		 * a VT switch, and SET_MASTER cannot displace an existing
+		 * master, so this is safe to try on every attempt. */
+		if (b->ops.set_master && b->ops.set_master(b->ops_ctx, b->drm_fd) &&
+				backend_is_master(b)) {
+			tam_log_info("tam_kms: resume: took DRM master");
+		} else {
+			/* Deterministically defer until DRM master is held;
+			 * never destroy outputs while master is absent.
+			 * Retry on a timer (B42): no frame event may
+			 * arrive to notice the grant. */
+			tam_log_info("tam_kms: resume deferred: DRM master not yet held");
+			b->resume_pending = true;
+			arm_resume_retry(b);
+			return;
+		}
 	}
 
 	/* R1: Discard cached routing and read kernel state fresh. */
 	b->snapshot_valid = false;
 	if (!tp_kms_refresh_snapshot(b)) {
 		tam_log_warn("tam_kms: resume failed to read fresh kernel snapshot");
+		arm_resume_retry(b);
 		return;
 	}
 
@@ -924,6 +973,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		} else if (last_errno == EACCES) {
 			/* Master dropped between probe and ioctl; keep outputs intact. */
 			b->resume_pending = true;
+			arm_resume_retry(b);
 			staged_cleanup_temps(b, staged, n);
 			return;
 		} else {
@@ -948,6 +998,8 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		tp_kms_refresh_snapshot(b);
 		tp_kms_rescan_connectors(b);
 	}
+	if (!b->resume_pending)
+		disarm_resume_retry(b);
 }
 
 void tp_kms_on_resume(struct tp_kms_backend *b) {

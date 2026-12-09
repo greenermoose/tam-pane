@@ -1,8 +1,8 @@
 # P6: Own the stack (0.6.x to 0.8.x)
 
-**Status:** in progress (`0.7.52` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `0.7.16`–`0.7.18` own `tp_cursor` (experimental, hardware-accepted default `tam`, then `wlr_cursor` retired); `0.7.19`–`0.7.23` scene present (experimental, hardware-accepted default `tam`, gamma/freeze/transform fallbacks, then plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr` retired); `0.7.24`–`0.7.26` own headless test backend (default flipped to `tam`, then `TAM_PANE_HEADLESS=wlr` / `wlr_headless_*` retired); `0.7.27`–`0.7.29` own nested Wayland test backend (experimental, default flipped to `tam`, then `TAM_PANE_NESTED=wlr` / `wlr_wl_*` retired); `0.7.30`–`0.7.33` scene nodes, client cutover, surface protocol, and disable/stack damage (a surface node is a leaf to its parent and a tree only to its own implementation, [arch/scene.md](../arch/scene.md)); `0.7.34` hardware-accepted default flip of `TAM_PANE_NODES` to `tam` (`wlr` still accepted until retirement); `0.7.42` retired opt-in XWayland; `0.7.44` retired `wlr_scene`; `0.7.45` stopped per-motion Xcursor reload; `0.7.46` fixed mouse cursor damage/frame scheduling + per-motion texture thrash + codebase audit fixes (B20–B24); `0.7.49` own per-output cursor compositing and `wlr_output_cursor_*` retired; `0.7.50` own `tp_rect`/`tp_frect`/transform helpers and `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`/`wlr_damage_ring_*` retired; `libtam-wire.a` core in `libtam 0.27.0` and XML protocol scanner in `libtam 0.28.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
+**Status:** in progress (`0.7.53` on `dev`; `0.6.x` complete; `0.7.0`–`0.7.2` device session `libtam-session.a` done and `wlr_session` retired; `0.7.3`–`0.7.5` direct Mesa `libgbm` DMABUF allocator done and `TAM_PANE_ALLOCATOR=wlr` retired on DMABUF/DRM sessions; `0.7.6`–`0.7.8` direct Mesa GLES2 renderer selection done and `TAM_PANE_RENDERER=wlr` retired; `0.7.9`–`0.7.13` own Xcursor theme loader, GBM CPU mapping, `wlr_xcursor_manager` retirement, and per-output cursor scale done; `0.7.16`–`0.7.18` own `tp_cursor` (experimental, hardware-accepted default `tam`, then `wlr_cursor` retired); `0.7.19`–`0.7.23` scene present (experimental, hardware-accepted default `tam`, gamma/freeze/transform fallbacks, then plain `wlr_scene_output_commit` / `TAM_PANE_SCENE=wlr` retired); `0.7.24`–`0.7.26` own headless test backend (default flipped to `tam`, then `TAM_PANE_HEADLESS=wlr` / `wlr_headless_*` retired); `0.7.27`–`0.7.29` own nested Wayland test backend (experimental, default flipped to `tam`, then `TAM_PANE_NESTED=wlr` / `wlr_wl_*` retired); `0.7.30`–`0.7.33` scene nodes, client cutover, surface protocol, and disable/stack damage (a surface node is a leaf to its parent and a tree only to its own implementation, [arch/scene.md](../arch/scene.md)); `0.7.34` hardware-accepted default flip of `TAM_PANE_NODES` to `tam` (`wlr` still accepted until retirement); `0.7.42` retired opt-in XWayland; `0.7.44` retired `wlr_scene`; `0.7.45` stopped per-motion Xcursor reload; `0.7.46` fixed mouse cursor damage/frame scheduling + per-motion texture thrash + codebase audit fixes (B20–B24); `0.7.49` own per-output cursor compositing and `wlr_output_cursor_*` retired; `0.7.50` own `tp_rect`/`tp_frect`/transform helpers and `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`/`wlr_damage_ring_*` retired; `libtam-wire.a` core in `libtam 0.27.0` and XML protocol scanner in `libtam 0.28.0`; shifted from `0.5.x`–`0.7.x` to `0.6.x`–`0.8.x`
 on 2026-12-07 when P8 (retired in Git) took `0.5.x`
-and retired wlroots' DRM backend in `0.5.4`; remaining slices `0.7.53`–`0.8.15` mapped in [ROADMAP.md](../ROADMAP.md)).
+and retired wlroots' DRM backend in `0.5.4`; remaining slices `0.7.54`–`0.8.16` mapped in [ROADMAP.md](../ROADMAP.md)).
 
 ## Goal
 
@@ -23,8 +23,8 @@ Decisions (Fred, 2026-12-08):
 - No X11 apps or XWayland support are needed for Tamlinux; retire
   `XWAYLAND=1` (`src/xwayland.c`) in `0.7.42`.
 - Drop legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` in
-  `0.8.2` unless a real client requires explicit sync.
-- End the roadmap at `0.8.15` (final `wlroots` unlink and Northern Torch
+  `0.8.3` unless a real client requires explicit sync.
+- End the roadmap at `0.8.16` (final `wlroots` unlink and Northern Torch
   closure) for now.
 
 ## Model: `libtam-kms.a` (reviewed 2026-12-07)
@@ -181,12 +181,14 @@ input or wire modules:
     - `0.7.45` (Done, 2026-12-09): stop per-motion Xcursor reload — live named-image short-circuit in `pointer.c` (invalidate on `wl_pointer.set_cursor`), named buffer cache in `xcursor.c`, demote `tam xcursor: loaded` to debug; `test_xcursor` cache coverage.
     - `0.7.46` (Done, 2026-12-09): fix software mouse cursor (`output->events.damage`/`needs_frame`/`commit` in `scene.c`, stop per-motion `wlr_output_cursor_set_buffer` texture re-import & fix hotspot scaling in `cursor.c`, fix `0.7.45` reload/GPU-reset cache bugs), codebase audit bugfixes (B20–B24), and maintainability refactors.
     - `0.7.47` (Done, 2026-12-09): review R3 fixes B25–B36 (input hotplug through the udev monitor, VT-switch ghost devices, damage-ring buffer tracking and GPU-reset repaint, client cursor frame callbacks and enter/leave, nested layer popups, disabled-monitor layers, lock and power, scroll value120, seat-bound activation, IPC limits, window-capture global withdrawn); commit damage from client surface damage, KMS framebuffer cache with one commit per flip, no damage from unchanged setters, `wlr_addon` surface membership with no per-frame allocation; `make test-unit`/`test-retirement`/`test-headless`/`test-input` and `SANITIZE=1`.
-    - `0.7.48` (Done, 2026-12-09): own `tp_output_layout` (`include/tam-pane/output_layout.h`, `src/backend/output_layout.c`) mirroring wlroots 0.20 semantics — entry lookup via `wlr_addon`, auto-pack right of the rightmost manual output, globals exposed only with a mode, commit-driven reconfigure — plus own `zxdg_output_manager_v1` (`src/xdg_output.c`, server-header generated from system `wayland-protocols`) on the tp layout; `test_output_layout` (55 checks); zero `wlr_output_layout_*` symbols (`nm -u`). The xdg-output port is interim until the `0.8.3` `libtam-wire.a` cutover.
+    - `0.7.48` (Done, 2026-12-09): own `tp_output_layout` (`include/tam-pane/output_layout.h`, `src/backend/output_layout.c`) mirroring wlroots 0.20 semantics — entry lookup via `wlr_addon`, auto-pack right of the rightmost manual output, globals exposed only with a mode, commit-driven reconfigure — plus own `zxdg_output_manager_v1` (`src/xdg_output.c`, server-header generated from system `wayland-protocols`) on the tp layout; `test_output_layout` (55 checks); zero `wlr_output_layout_*` symbols (`nm -u`). The xdg-output port is interim until the `0.8.4` `libtam-wire.a` cutover.
     - `0.7.49` (Done, 2026-12-09): own per-output cursor compositing in `src/backend/cursor.c` (per-output image, scaled position, hotspot, visibility; whole-box damage on move/image change through the output damage signal; texture cached per output, dropped without destroy across a GPU reset) with paint through `tp_cursor_add_to_render_pass` from `scene.c` and the `visuals.c` pass; `tp_cursor_ops` seam recut (texture/damage/schedule hooks); `test_cursor` extended (49 checks); zero `wlr_output_cursor_*` / `wlr_output_add_software_cursors_to_render_pass` symbols (`nm -u`).
     - `0.7.50` (Done, 2026-12-09): own rectangle/transform helpers in `include/tam-pane/geom.h` (`tp_rect`/`tp_frect` empty/intersection/closest-point/transform, `tp_transform_invert/compose/coords`, `tp_transformed_size`; wlroots 0.20 semantics reimplemented, see UPSTREAM.md) with `test_geom` (71 checks, all eight output transforms); all call sites and the `scene.h`/`cursor.h`/`output_layout.h`/`scene_node.h` APIs speak `tp_rect`/`tp_frect`, converting `wlr_box`/`wlr_fbox` only at xdg-geometry, buffer-source-box, positioner, popup-unconstrain, and `wlr_render_*_options` boundaries; own `tp_damage_ring` sole-path (stray `<wlr/types/wlr_damage_ring.h>` include dropped); zero `wlr_damage_ring_*`/`wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*` symbols (`nm -u` gate).
     - `0.7.51` (Landed on `dev`, 2026-12-09; awaiting Fred trial): experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_{platform,renderer,texture,pass,format}.c`) behind `wlr_renderer_impl`/`wlr_texture_impl`/`wlr_render_pass_impl`, selected by `TAM_PANE_RENDERER=tam-egl` (opt-in; default stayed explicit wlroots GLES2 until 0.7.52): device/GBM/surfaceless EGL platforms, DMABUF EGLImage import, SHM upload textures, refcounted per-buffer texture/FBO cache, immediate rect/texture pass with SHM-target readback on submit (`arch/renderer.md`); shared `tp_renderer_*`/`tp_texture_*` accessors in `visuals.c`/`visuals_anim.c`/tests; empty-current damage-ring early-out; `test_egl_format` (26 checks) + `test_egl_renderer` tam-egl dispatch (36 checks); `test_visuals_gles2` 78/78 on both renderers; also fixed the pre-existing `test_output_layout` ASan leak (undestroyed `wl_display`).
-    - `0.7.52` (Done, 2026-12-09): wlroots correctness audit of the direct renderer (B37–B40: teardown lock/GL leaks, bogus render-node construction replaced by sysfs sibling matching, cursor stale-texture read, visuals SHM readback), then hardware acceptance on `bosgame` (boot `d881cd60`, 08:08:55 EST, candidate SHA-256 `ccf6eee3…10678`: `renderer: tam egl (direct Mesa EGL/GLES2)` on AMD Renoir, startup `total=596.1ms`; Fred-confirmed live pass; session journal zero ERROR lines) and default flip (unset/empty `TAM_PANE_RENDERER` selects `tam-egl`; `tam` stays accepted until 0.7.53).
-    - `0.7.53`–`0.7.55` (Planned; full per-version checklist in [ROADMAP.md](../ROADMAP.md)): retire `wlr_gles2_*`/`wlr_egl_*`/`wlr_swapchain`/`wlr_color_transform`/`wlr_renderer_autocreate`/`wlr_allocator_autocreate` (`0.7.53`), port nested backend onto `libtam-wire.a` to unlink `libwayland-client.so.0` (`0.7.54`), and native `tp_backend`/`tp_output`/`tp_buffer`/`tp_input_device` interfaces retiring `wlr_multi_backend` and `wlr_backend_autocreate` (`0.7.55`).
+    - `0.7.52` (Done, 2026-12-09): wlroots correctness audit of the direct renderer (B37–B40: teardown lock/GL leaks, bogus render-node construction replaced by sysfs sibling matching, cursor stale-texture read, visuals SHM readback), then hardware acceptance on `bosgame` (boot `d881cd60`, 08:08:55 EST, candidate SHA-256 `ccf6eee3…10678`: `renderer: tam egl (direct Mesa EGL/GLES2)` on AMD Renoir, startup `total=596.1ms`; Fred-confirmed live pass; session journal zero ERROR lines) and default flip (unset/empty `TAM_PANE_RENDERER` selects `tam-egl`; `tam` stays accepted until 0.7.54).
+    - `0.7.53` (Done, 2026-12-09): switch-back resume delay fix (B42): a deferred KMS resume (DRM master not yet held after VT switch-back) now retries on a 100 ms event-loop timer until the restore completes, instead of waiting for a coincidental commit or idle event. Later
+      milestones were incremented by one on 2026-12-09 to insert this version.
+    - `0.7.54`–`0.7.56` (Planned; full per-version checklist in [ROADMAP.md](../ROADMAP.md)): retire `wlr_gles2_*`/`wlr_egl_*`/`wlr_swapchain`/`wlr_color_transform`/`wlr_renderer_autocreate`/`wlr_allocator_autocreate` (`0.7.54`), port nested backend onto `libtam-wire.a` to unlink `libwayland-client.so.0` (`0.7.55`), and native `tp_backend`/`tp_output`/`tp_buffer`/`tp_input_device` interfaces retiring `wlr_multi_backend` and `wlr_backend_autocreate` (`0.7.56`).
   - **Wayland wire and XML scanner in `libtam` (`libtam-wire.a`):**
     socket, message framing, object IDs, and `SCM_RIGHTS` fd passing
     exposed to `tam_loop` (seeded from `tam-atom/src/wl/conn.c`), plus
@@ -217,18 +219,18 @@ input or wire modules:
       `pixman_region32_t`.
 
 - **0.8.x Protocol state machines, `tp_region`, and final `wlroots` /
-  `libwayland-server` / `libxkbcommon` / `libpixman-1` exit (`0.8.0`–`0.8.15`;
+  `libwayland-server` / `libxkbcommon` / `libpixman-1` exit (`0.8.1`–`0.8.16`;
   full per-version checklist in [ROADMAP.md](../ROADMAP.md)).** Generate
-  checked-in `tam_wire_interface` stubs for all extension protocols (`0.8.0`),
-  build the native `libtam-wire.a` + `tam_loop` server core (`0.8.1`), port
-  all classified Wayland globals in grouped milestones (`0.8.2`–`0.8.11`;
+  checked-in `tam_wire_interface` stubs for all extension protocols (`0.8.1`),
+  build the native `libtam-wire.a` + `tam_loop` server core (`0.8.2`), port
+  all classified Wayland globals in grouped milestones (`0.8.3`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
-  with `tp_region` (`0.8.12`), cut over the compositor core and delete all
-  `wlr_*` shims and the `xkbcommon` bridge (`0.8.13`), complete `bosgame`
-  hardware acceptance (`0.8.14`), and unlink `libwlroots-0.20`,
+  with `tp_region` (`0.8.13`), cut over the compositor core and delete all
+  `wlr_*` shims and the `xkbcommon` bridge (`0.8.14`), complete `bosgame`
+  hardware acceptance (`0.8.15`), and unlink `libwlroots-0.20`,
   `libwayland-server`, `libxkbcommon`, `libpixman-1`, and `wayland-scanner`
-  (`0.8.15`).
+  (`0.8.16`).
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
@@ -275,10 +277,10 @@ and terminal primitives first.
 
 ## Open points
 
-- Closed (Fred, 2026-12-08): `0.7.42`–`0.8.15` staging confirmed and
+- Closed (Fred, 2026-12-08): `0.7.42`–`0.8.16` staging confirmed and
   mapped in [ROADMAP.md](../ROADMAP.md); no X11/XWayland needed; drop
   legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` unless a
-  real client requires explicit sync; end roadmap at `0.8.15`.
+  real client requires explicit sync; end roadmap at `0.8.16`.
 - Closed (Fred, 2026-12-08): `libtam` owns `libtam-wire.a` as an
   experimental archive; `tam-atom` migrates later.
 - Session environment/scope ownership (`arch/session-ownership.md`, W54)

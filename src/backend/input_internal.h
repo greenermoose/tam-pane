@@ -11,7 +11,7 @@
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
 
-/* Fixed bounds, by design until 0.7.55 replaces wlr_input_device with
+/* Fixed bounds, by design until 0.7.56 replaces wlr_input_device with
  * tp_input_device (R2 finding 1): a seat with more than 64 evdev nodes is
  * far past any real desk, and a device past the bound is logged at warn
  * level and ignored whole (its fd is closed), never half-registered. */

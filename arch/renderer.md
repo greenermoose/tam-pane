@@ -6,8 +6,8 @@ its Mesa EGL/GLES2 renderer behind the existing `wlr_renderer` seam.
 the default to it after `bosgame` hardware acceptance (boot
 `d881cd60`, startup `total=596.1ms`, Fred-confirmed live pass).
 `TAM_PANE_RENDERER=tam` keeps the explicit wlroots GLES2 path as a
-fallback until 0.7.53 retires `wlr_gles2_*`/`wlr_egl_*`/autocreate/
-swapchain symbols. A native `tp_*` renderer API waits for the 0.7.55
+fallback until 0.7.54 retires `wlr_gles2_*`/`wlr_egl_*`/autocreate/
+swapchain symbols. A native `tp_*` renderer API waits for the 0.7.56
 backend interfaces, so 0.7.51 implements `wlr_renderer_impl`,
 `wlr_texture_impl`, and `wlr_render_pass_impl` (the transition shim
 the roadmap names). Callers in `scene.c`, `visuals.c`,
@@ -104,7 +104,7 @@ render into a cached GL texture/FBO and are read back into the
 buffer on pass submit. That is the whole "software SHM renderer"
 need for 0.7.51: no CPU rasterizer, because the GLES2 renderer
 already covers SHM sources by upload. Pixman clip regions are
-accepted as-is until `tp_region` arrives in 0.8.12.
+accepted as-is until `tp_region` arrives in 0.8.13.
 
 The pass draws immediately in add-texture/add-rect (wlroots does
 the same while it holds the context current) instead of

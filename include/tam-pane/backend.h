@@ -42,6 +42,9 @@ struct tp_kms_ops {
 		struct tam_kms_error *err);
 	/* Direct DRM master probe (optional; defaults to true when NULL). */
 	bool (*is_master)(void *ctx, int fd);
+	/* Take DRM master (optional; NULL means never try). Cannot
+	 * displace an existing master. Used on resume (B42). */
+	bool (*set_master)(void *ctx, int fd);
 };
 
 /* Create the Tamlinux KMS output backend for a single DRM GPU opened via

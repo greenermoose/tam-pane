@@ -101,6 +101,7 @@ struct tp_kms_backend {
 	struct wl_event_source *drm_event;
 	struct wl_event_source *uevent_source;
 	struct wl_event_source *resume_idle;
+	struct wl_event_source *resume_timer; /* B42: deferred-resume retry */
 	bool resume_pending;
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;

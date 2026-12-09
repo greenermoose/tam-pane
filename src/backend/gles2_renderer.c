@@ -5,7 +5,7 @@
  * unset/"tam-egl" (default): direct Mesa EGL/GLES2 renderer from
  * src/backend/egl_*.c.
  * "tam": explicit Mesa GLES2 selection through wlroots, accepted
- * as a fallback until the 0.7.53 symbol retirement.
+ * as a fallback until the 0.7.54 symbol retirement.
  * "wlr" was retired in 0.7.8. */
 #include "tam-pane/renderer.h"
 #include <stdlib.h>
