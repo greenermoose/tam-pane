@@ -16,6 +16,26 @@ struct tp_kms_output *tp_kms_output_from_wlr(struct wlr_output *wlr) {
 	return out;
 }
 
+bool tp_backend_set_pending_gamma(struct wlr_output *output,
+		struct tp_color_transform *tr) {
+	struct tp_kms_output *out = tp_kms_output_from_wlr(output);
+	if (!out)
+		return false;
+	tp_color_transform_unref(out->pending_gamma);
+	out->pending_gamma = tp_color_transform_ref(tr);
+	out->pending_gamma_active = true;
+	return true;
+}
+
+void tp_backend_clear_pending_gamma(struct wlr_output *output) {
+	struct tp_kms_output *out = tp_kms_output_from_wlr(output);
+	if (!out)
+		return;
+	tp_color_transform_unref(out->pending_gamma);
+	out->pending_gamma = NULL;
+	out->pending_gamma_active = false;
+}
+
 struct tp_kms_output *tp_kms_find_output(struct tp_kms_backend *b,
 	uint32_t connector_id) {
 	struct tp_kms_output *out;
@@ -315,6 +335,7 @@ static void output_destroy(struct wlr_output *wlr_out) {
 		struct tam_kms_error err;
 		b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &out->gamma_blob, &err);
 	}
+	tp_color_transform_unref(out->pending_gamma);
 	wlr_drm_format_set_finish(&out->primary_formats);
 	clear_modes(out);
 	free(out);

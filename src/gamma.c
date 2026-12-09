@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Compositor-owned color temperature / gamma LUT control (0.2.16).
+ * P6 0.7.54: own tp_color_transform replaces wlr_color_transform;
+ * the pending LUT reaches the KMS backend through
+ * tp_backend_set_pending_gamma instead of wlr_output_state.
  */
+#include "tam-pane/backend.h"
+#include "tam-pane/color_transform.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
@@ -9,7 +14,6 @@
 #include "tam-pane/server_events.h"
 #include <stdlib.h>
 #include <tam.h>
-#include <wlr/render/color.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
 
@@ -20,6 +24,20 @@ static void schedule_all_outputs(struct tp_server *s) {
 	wl_list_for_each(m, &s->monitors, link) {
 		tp_scene_damage_output(m);
 	}
+}
+
+/* Build a transform straight from Kelvin at the given LUT size: one
+ * allocation, ramps filled in place (no temporary ramp buffers). */
+static struct tp_color_transform *transform_from_kelvin(uint32_t kelvin,
+		size_t size) {
+	struct tp_color_transform *tr = tp_color_transform_alloc(size);
+	if (!tr)
+		return NULL;
+	tp_gamma_fill_lut(kelvin, size,
+		tp_color_transform_lut(tr, 0),
+		tp_color_transform_lut(tr, 1),
+		tp_color_transform_lut(tr, 2));
+	return tr;
 }
 
 void tp_gamma_init(struct tp_server *s) {
@@ -34,10 +52,8 @@ void tp_gamma_init(struct tp_server *s) {
 void tp_gamma_finish(struct tp_server *s) {
 	if (!s)
 		return;
-	if (s->gamma_transform) {
-		wlr_color_transform_unref(s->gamma_transform);
-		s->gamma_transform = NULL;
-	}
+	tp_color_transform_unref(s->gamma_transform);
+	s->gamma_transform = NULL;
 	s->gamma_temp = TP_GAMMA_TEMP_IDENTITY;
 	s->gamma_serial = 0;
 	s->gamma_fallback_warned = false;
@@ -49,13 +65,9 @@ bool tp_gamma_set(struct tp_server *s, uint32_t kelvin) {
 	if (kelvin < TP_GAMMA_TEMP_MIN || kelvin > TP_GAMMA_TEMP_MAX)
 		return false;
 
-	struct wlr_color_transform *next = NULL;
+	struct tp_color_transform *next = NULL;
 	if (kelvin != TP_GAMMA_TEMP_IDENTITY) {
-		uint16_t r[TP_GAMMA_LUT_SIZE];
-		uint16_t g[TP_GAMMA_LUT_SIZE];
-		uint16_t b[TP_GAMMA_LUT_SIZE];
-		tp_gamma_fill_lut(kelvin, TP_GAMMA_LUT_SIZE, r, g, b);
-		next = wlr_color_transform_init_lut_3x1d(TP_GAMMA_LUT_SIZE, r, g, b);
+		next = transform_from_kelvin(kelvin, TP_GAMMA_LUT_SIZE);
 		if (!next) {
 			tam_log_error("gamma: cannot create color transform for %uK",
 						  kelvin);
@@ -64,8 +76,7 @@ bool tp_gamma_set(struct tp_server *s, uint32_t kelvin) {
 	}
 
 	uint32_t prev = s->gamma_temp;
-	if (s->gamma_transform)
-		wlr_color_transform_unref(s->gamma_transform);
+	tp_color_transform_unref(s->gamma_transform);
 	s->gamma_transform = next;
 	s->gamma_temp = kelvin;
 	s->gamma_serial++;
@@ -83,29 +94,30 @@ void tp_gamma_reset(struct tp_server *s) {
 	tp_gamma_set(s, TP_GAMMA_TEMP_IDENTITY);
 }
 
-struct wlr_color_transform *tp_gamma_transform_for_output(
+struct tp_color_transform *tp_gamma_transform_for_output(
 	struct tp_server *s, struct wlr_output *output) {
 	if (!s || !s->gamma_transform || s->gamma_temp == TP_GAMMA_TEMP_IDENTITY)
 		return NULL;
 	size_t lut_size = output ? wlr_output_get_gamma_size(output) : 0;
 	if (lut_size < 2 || lut_size == TP_GAMMA_LUT_SIZE || lut_size > 65536)
-		return wlr_color_transform_ref(s->gamma_transform);
-	uint16_t *r = malloc(lut_size * sizeof(uint16_t));
-	uint16_t *g = malloc(lut_size * sizeof(uint16_t));
-	uint16_t *b = malloc(lut_size * sizeof(uint16_t));
-	if (!r || !g || !b) {
-		free(r);
-		free(g);
-		free(b);
-		return wlr_color_transform_ref(s->gamma_transform);
-	}
-	tp_gamma_fill_lut(s->gamma_temp, lut_size, r, g, b);
-	struct wlr_color_transform *tr =
-		wlr_color_transform_init_lut_3x1d(lut_size, r, g, b);
-	free(r);
-	free(g);
-	free(b);
-	return tr ? tr : wlr_color_transform_ref(s->gamma_transform);
+		return tp_color_transform_ref(s->gamma_transform);
+	/* Rebuild at the output's native size from Kelvin (more accurate
+	 * than resampling the 256-entry ramp); one allocation. */
+	struct tp_color_transform *tr =
+		transform_from_kelvin(s->gamma_temp, lut_size);
+	return tr ? tr : tp_color_transform_ref(s->gamma_transform);
+}
+
+/* Client gamma ramps live in the public wlr_gamma_control_v1 table
+ * (3 * ramp_size entries). NULL when the client set no ramp yet. */
+static struct tp_color_transform *transform_from_client(
+	struct wlr_gamma_control_v1 *control) {
+	if (!control || !control->table || control->ramp_size < 2)
+		return NULL;
+	const uint16_t *r = control->table;
+	const uint16_t *g = r + control->ramp_size;
+	const uint16_t *b = g + control->ramp_size;
+	return tp_color_transform_new(control->ramp_size, r, g, b);
 }
 
 bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
@@ -117,17 +129,19 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
 			output) : NULL;
 	bool applying_gamma = !client_gamma && m->gamma_serial != s->gamma_serial;
-	struct wlr_color_transform *gamma_tr = NULL;
+	struct tp_color_transform *gamma_tr = NULL;
+	bool gamma_pushed = false;
 	if (client_gamma) {
-		wlr_gamma_control_v1_apply(client_gamma, state);
+		gamma_tr = transform_from_client(client_gamma);
+		/* NULL clears the LUT, as wlr_gamma_control_v1_apply did. */
+		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
 	} else if (applying_gamma) {
 		gamma_tr = tp_gamma_transform_for_output(s, output);
-		wlr_output_state_set_color_transform(state, gamma_tr);
+		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
 	}
 	bool ok = wlr_output_commit_state(output, state);
 	if (!ok && applying_gamma) {
-		wlr_output_state_set_color_transform(state, NULL);
-		state->committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+		tp_backend_clear_pending_gamma(output);
 		ok = wlr_output_commit_state(output, state);
 		if (!s->gamma_fallback_warned) {
 			tam_log_warn("gamma: output %s rejected color transform; "
@@ -138,7 +152,8 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	}
 	if (applying_gamma)
 		m->gamma_serial = s->gamma_serial;
-	if (gamma_tr)
-		wlr_color_transform_unref(gamma_tr);
+	if (gamma_pushed)
+		tp_backend_clear_pending_gamma(output);
+	tp_color_transform_unref(gamma_tr);
 	return ok;
 }

@@ -8,14 +8,6 @@
 #include <tam.h>
 #include <wlr/util/addon.h>
 
-static uint16_t float_to_u16(float v) {
-	if (v <= 0.0f)
-		return 0;
-	if (v >= 1.0f)
-		return 65535u;
-	return (uint16_t)lroundf(v * 65535.0f);
-}
-
 static bool modes_equal(const struct tam_kms_mode *a,
 	const struct tam_kms_mode *b) {
 	return a->clock == b->clock && a->hdisplay == b->hdisplay &&
@@ -120,7 +112,7 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 }
 
 static bool create_gamma_blob_from_transform(struct tp_kms_backend *b,
-	struct wlr_color_transform *tr, size_t gamma_size,
+	const struct tp_color_transform *tr, size_t gamma_size,
 	struct tam_kms_blob *out_blob, struct tam_kms_error *err) {
 	*out_blob = (struct tam_kms_blob){0};
 	if (!tr)
@@ -131,21 +123,27 @@ static bool create_gamma_blob_from_transform(struct tp_kms_backend *b,
 		return false;
 	}
 	struct tam_kms_gamma_lut_entry *lut = calloc(gamma_size, sizeof(*lut));
-	if (!lut) {
+	uint16_t *ramps = calloc(3 * gamma_size, sizeof(uint16_t));
+	if (!lut || !ramps) {
+		free(lut);
+		free(ramps);
 		err->code = TAM_KMS_NOMEM;
 		err->system_errno = ENOMEM;
 		return false;
 	}
-	float denom = (gamma_size > 1) ? (float)(gamma_size - 1) : 1.0f;
-	for (size_t i = 0; i < gamma_size; ++i) {
-		float t = (float)i / denom;
-		float in[3] = {t, t, t};
-		float out[3] = {t, t, t};
-		wlr_color_transform_eval(tr, out, in);
-		lut[i].red = float_to_u16(out[0]);
-		lut[i].green = float_to_u16(out[1]);
-		lut[i].blue = float_to_u16(out[2]);
+	if (!tp_color_transform_resample_u16(tr, gamma_size, ramps,
+			ramps + gamma_size, ramps + 2 * gamma_size)) {
+		free(lut);
+		free(ramps);
+		err->code = TAM_KMS_UNSUPPORTED;
+		return false;
 	}
+	for (size_t i = 0; i < gamma_size; ++i) {
+		lut[i].red = ramps[i];
+		lut[i].green = ramps[gamma_size + i];
+		lut[i].blue = ramps[2 * gamma_size + i];
+	}
+	free(ramps);
 	enum tam_kms_result rc =
 		b->ops.blob_create_gamma(b->ops_ctx, b->drm_fd, lut, gamma_size,
 			out_blob, err);
@@ -521,7 +519,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			 * forever and its screen freezes (B16). Leave a flip already
 			 * in flight to deliver it. */
 			if (!(st->committed &
-					(WLR_OUTPUT_STATE_BUFFER | WLR_OUTPUT_STATE_COLOR_TRANSFORM))) {
+					(WLR_OUTPUT_STATE_BUFFER | WLR_OUTPUT_STATE_COLOR_TRANSFORM)) &&
+					!out->pending_gamma_active) {
 				if (commit && !out->flip_pending)
 					schedule_idle_frame(out, false);
 				return true;
@@ -553,9 +552,12 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			}
 
 			struct tam_kms_blob new_gamma = {0};
-			bool gamma_changed = (st->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0;
+			bool gamma_changed = out->pending_gamma_active ||
+				(st->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0;
 			if (gamma_changed) {
-				if (!create_gamma_blob_from_transform(b, st->color_transform,
+				const struct tp_color_transform *gamma_tr =
+					out->pending_gamma_active ? out->pending_gamma : NULL;
+				if (!create_gamma_blob_from_transform(b, gamma_tr,
 						out->gamma_size, &new_gamma, &err)) {
 					if (new_fb.owned)
 						b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &new_fb, &err);
@@ -674,10 +676,13 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 
 		st->has_gamma = out->has_gamma;
 		st->gamma_blob_id = out->gamma_blob.id;
-		if (st->req_state &&
-			(st->req_state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM)) {
+		if (out->pending_gamma_active ||
+			(st->req_state &&
+			(st->req_state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM))) {
 			st->gamma_changed = true;
-			if (!create_gamma_blob_from_transform(b, st->req_state->color_transform,
+			const struct tp_color_transform *gamma_tr =
+				out->pending_gamma_active ? out->pending_gamma : NULL;
+			if (!create_gamma_blob_from_transform(b, gamma_tr,
 					out->gamma_size, &st->temp_gamma_blob, &err)) {
 				staged_cleanup_temps(b, staged, n);
 				return false;

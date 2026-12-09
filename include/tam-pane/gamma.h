@@ -3,7 +3,7 @@
  * Native color temperature / gamma LUT control (0.2.16).
  *
  * Pure Planckian color-temperature math lives in src/gamma_math.c (no wlroots,
- * unit-tested without a display). Compositor state and wlr_color_transform
+ * unit-tested without a display). Compositor state and tp_color_transform
  * integration live in src/gamma.c.
  */
 #ifndef TAM_PANE_GAMMA_H
@@ -13,11 +13,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct tp_color_transform;
 struct tp_monitor;
 struct tp_server;
 struct wlr_output;
 struct wlr_output_state;
-struct wlr_color_transform;
 
 enum {
 	TP_GAMMA_TEMP_MIN = 1000,
@@ -44,7 +44,7 @@ void tp_gamma_init(struct tp_server *s);
 void tp_gamma_finish(struct tp_server *s);
 bool tp_gamma_set(struct tp_server *s, uint32_t kelvin);
 void tp_gamma_reset(struct tp_server *s);
-struct wlr_color_transform *tp_gamma_transform_for_output(
+struct tp_color_transform *tp_gamma_transform_for_output(
 	struct tp_server *s, struct wlr_output *output);
 /* Apply pending client or night-light gamma to `state` and commit `m->output`,
  * falling back to a gamma-free commit if the output rejects the LUT. */

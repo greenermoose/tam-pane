@@ -8,7 +8,7 @@
 #include <tam.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/interfaces/wlr_output.h>
-#include <wlr/render/color.h>
+#include "tam-pane/color_transform.h"
 
 /* ---- Minimal fake DMABUF wlr_buffer ---- */
 
@@ -387,8 +387,8 @@ int main(void) {
 	uint16_t ramp[256];
 	for (size_t i = 0; i < 256; ++i)
 		ramp[i] = (uint16_t)(i * 257u);
-	struct wlr_color_transform *tr =
-		wlr_color_transform_init_lut_3x1d(256, ramp, ramp, ramp);
+	struct tp_color_transform *tr =
+		tp_color_transform_new(256, ramp, ramp, ramp);
 	assert(tr != NULL);
 
 	struct wlr_backend_output_state batch[3];
@@ -400,10 +400,10 @@ int main(void) {
 		wlr_output_state_set_mode(&batch[i].base, wlr_output_preferred_mode(h.outs[i]));
 		bufs[i] = fake_buf_create(1920, 1080);
 		wlr_output_state_set_buffer(&batch[i].base, bufs[i]);
-		if (i == 0)
-			wlr_output_state_set_color_transform(&batch[i].base, tr);
 	}
+	assert(tp_backend_set_pending_gamma(h.outs[0], tr));
 	assert(wlr_backend_commit(be, batch, 3));
+	tp_backend_clear_pending_gamma(h.outs[0]);
 	assert(fk.commit_calls == 1);
 	assert(fk.gamma_blobs_created == 1);
 	assert(fk.last_commit_req.allow_modeset == true);
@@ -646,7 +646,7 @@ int main(void) {
 		wlr_output_state_finish(&batch[i].base);
 		wlr_buffer_drop(bufs[i]);
 	}
-	wlr_color_transform_unref(tr);
+	tp_color_transform_unref(tr);
 	wl_list_remove(&h.new_output.link);
 	wlr_backend_destroy(be);
 	assert(h.destroy_count == 3);

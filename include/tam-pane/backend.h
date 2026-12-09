@@ -59,6 +59,18 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 
 bool tp_backend_is_tam(const struct wlr_backend *backend);
 
+struct tp_color_transform;
+
+/* Pending gamma side channel (P6 0.7.54): set the gamma LUT the next
+ * commit or test on a tam KMS output must apply. tr may be NULL to
+ * clear the LUT. The backend takes its own reference. Returns false
+ * when output is not a tam KMS output (nothing was pushed). Pair every
+ * successful set with tp_backend_clear_pending_gamma after the commit
+ * attempt, or the LUT reapplies on later commits. */
+bool tp_backend_set_pending_gamma(struct wlr_output *output,
+	struct tp_color_transform *tr);
+void tp_backend_clear_pending_gamma(struct wlr_output *output);
+
 /* Test helpers for driving session pause/resume, hotplugs, and flip events. */
 void tp_kms_backend_set_active(struct wlr_backend *backend, bool active);
 void tp_kms_backend_handle_hotplug(struct wlr_backend *backend);

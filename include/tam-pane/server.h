@@ -19,9 +19,9 @@
 #include <tam_keymap.h>
 #include <wayland-server-core.h>
 
+struct tp_color_transform;
 struct wlr_allocator;
 struct wlr_backend;
-struct wlr_color_transform;
 struct wlr_compositor;
 struct tp_cursor;
 struct wlr_keyboard_group;
@@ -204,7 +204,7 @@ struct tp_server {
 	struct wl_listener gamma_set;
 	uint32_t gamma_temp;
 	uint64_t gamma_serial;
-	struct wlr_color_transform *gamma_transform;
+	struct tp_color_transform *gamma_transform;
 	bool gamma_fallback_warned;
 	struct tp_scene_node *freeze_tree;
 	bool frozen;

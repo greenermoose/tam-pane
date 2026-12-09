@@ -471,12 +471,12 @@ build/tests/test_visuals: tests/test_visuals.c $(CORE_OBJS) build/settings.o tes
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) build/settings.o -lm
 
 build/tests/test_kms_backend: tests/test_kms_backend.c \
-	build/backend/session.o \
+	build/backend/session.o build/color_transform.o \
 	build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
 	$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/session.o \
+		build/backend/session.o build/color_transform.o \
 		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o \
 		$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
 

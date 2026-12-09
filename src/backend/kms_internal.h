@@ -10,7 +10,7 @@
 #include <wayland-server-core.h>
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_output.h>
-#include <wlr/render/color.h>
+#include "tam-pane/color_transform.h"
 #include <wlr/render/drm_format_set.h>
 
 struct tp_kms_backend;
@@ -42,6 +42,13 @@ struct tp_kms_output {
 
 	bool has_gamma;
 	struct tam_kms_blob gamma_blob;
+
+	/* Pending gamma side channel (0.7.54): when active, the next
+	 * test/commit stages pending_gamma (NULL clears the LUT) instead
+	 * of the wlr_output_state color transform, which tam-pane no
+	 * longer sets. Owned reference; cleared by the committer. */
+	bool pending_gamma_active;
+	struct tp_color_transform *pending_gamma;
 
 	struct wlr_buffer *front_buf;
 	struct tam_kms_fb front_fb;
