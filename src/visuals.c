@@ -1554,6 +1554,14 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		tp_visuals_egl_leave(s, &saved);
 	}
 
+	/* Direct-GL draws bypass pass submit, so on the tam renderer a
+	 * data-pointer (SHM) target would present stale pixels: flush
+	 * its GL texture back to the buffer now. DMABUF is unaffected. */
+	if (need_draw && !tp_renderer_readback_buffer(s->renderer, buf)) {
+		tam_log_error("visuals: SHM target readback failed");
+		tp_damage_ring_add_whole(ring);
+	}
+
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
 	if (pixman_region32_not_empty(&buffer_damage) && s->cursor) {
 		struct wlr_buffer_pass_options pass_opts = {0};
@@ -1562,7 +1570,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		if (pass) {
 			tp_cursor_add_to_render_pass(s->cursor, pass, m->output,
 				&buffer_damage);
-			wlr_render_pass_submit(pass);
+			if (!wlr_render_pass_submit(pass))
+				tp_damage_ring_add_whole(ring);
 		}
 	}
 

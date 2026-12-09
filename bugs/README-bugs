@@ -198,3 +198,15 @@ IN THIS REPOSITORY
     B36-window-capture-global-does-nothing.md
                                       the window-capture global is offered
                                       but does nothing
+    B37-renderer-teardown-leaks-locks-and-gl.md
+                                      renderer teardown leaks buffer
+                                      locks and owned SHM GL objects
+    B38-render-node-name-constructed-not-looked-up.md
+                                      render node path built by string
+                                      surgery (card1 becomes render1)
+    B39-cursor-reads-freed-texture-after-reset.md
+                                      cursor holder dereferences a
+                                      texture freed by renderer teardown
+    B40-visuals-shm-target-stale-on-tam-renderer.md
+                                      visuals SHM targets present stale
+                                      pixels on the tam renderer

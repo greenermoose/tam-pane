@@ -216,10 +216,29 @@ static void collect_anchored(struct tp_scene_output_state *st,
 	tp_scene_visit_anchored(server, layer, anchor, collect_tp_leaf, &ctx);
 }
 
+/* Owned textures acquired during paint, destroyed only after the
+ * pass submits. Immediate-draw GLES2 passes would tolerate an
+ * earlier destroy, but the accumulative pass contract keeps ops
+ * alive until submit; holding to submit is correct for both. */
+struct deferred_texture {
+	struct wlr_texture *tex;
+	struct wl_list link;
+};
+
+static void destroy_deferred_textures(struct wl_list *deferred) {
+	struct deferred_texture *dt, *tmp;
+	wl_list_for_each_safe(dt, tmp, deferred, link) {
+		wl_list_remove(&dt->link);
+		wlr_texture_destroy(dt->tex);
+		free(dt);
+	}
+}
+
 static void paint_entries(struct tp_scene_output_state *st,
 	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
 	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
-	const pixman_region32_t *damage, bool track_own_damage) {
+	const pixman_region32_t *damage, bool track_own_damage,
+	struct wl_list *deferred) {
 	/* Entries are bottom-to-top. Paint forward so overlay popups stay above. */
 	for (size_t i = 0; i < st->entry_len; i++) {
 		struct tp_scene_entry *e = &st->entries[i];
@@ -286,8 +305,15 @@ static void paint_entries(struct tp_scene_output_state *st,
 		});
 		if (surf)
 			wlr_presentation_surface_textured_on_output(surf, output);
-		if (owned)
-			wlr_texture_destroy(tex);
+		if (owned) {
+			struct deferred_texture *dt = malloc(sizeof(*dt));
+			if (dt) {
+				dt->tex = tex;
+				wl_list_insert(deferred, &dt->link);
+			} else {
+				wlr_texture_destroy(tex);
+			}
+		}
 	}
 }
 
@@ -363,13 +389,17 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
 		.clip = &buffer_damage,
 	});
+	struct wl_list deferred;
+	wl_list_init(&deferred);
 	paint_entries(st, pass, m->server->renderer, output, &ctx, &buffer_damage,
-		rotate_damage);
+		rotate_damage, &deferred);
 	if (software_cursors && m->server && m->server->cursor)
 		tp_cursor_add_to_render_pass(m->server->cursor, pass, output,
 			&buffer_damage);
 
-	if (!wlr_render_pass_submit(pass)) {
+	bool submitted = wlr_render_pass_submit(pass);
+	destroy_deferred_textures(&deferred);
+	if (!submitted) {
 		if (rotate_damage)
 			tp_damage_ring_add_whole(&st->damage);
 		pixman_region32_fini(&buffer_damage);

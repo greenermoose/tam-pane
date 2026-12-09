@@ -68,6 +68,13 @@ bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
 GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
 	struct wlr_buffer *buffer);
 
+/* Flush a data-pointer (SHM) render target's pixels back to the buffer
+ * after direct-GL draws into its FBO (visuals.c). DMABUF targets and
+ * foreign renderers need nothing and succeed trivially. False when the
+ * readback submit fails. */
+bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
+	struct wlr_buffer *buffer);
+
 /* Direct Mesa EGL/GLES2 renderer construction (src/backend/egl_renderer.c).
  * drm_fd may be -1, selecting a surfaceless display for tests. */
 struct wlr_renderer *tp_egl_renderer_create(int drm_fd);

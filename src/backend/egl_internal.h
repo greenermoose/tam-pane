@@ -63,13 +63,17 @@ struct tp_egl {
 	PFNEGLQUERYDMABUFFORMATSEXTPROC eglQueryDmaBufFormatsEXT;
 	PFNEGLQUERYDMABUFMODIFIERSEXTPROC eglQueryDmaBufModifiersEXT;
 	PFNEGLQUERYDEVICESTRINGEXTPROC eglQueryDeviceStringEXT;
-	PFNEGLQUERYDEVICEATTRIBEXTPROC eglQueryDeviceAttribEXT;
 	PFNEGLQUERYDEVICESEXTPROC eglQueryDevicesEXT;
 	PFNEGLQUERYDISPLAYATTRIBEXTPROC eglQueryDisplayAttribEXT;
 
 	struct wlr_drm_format_set dmabuf_texture_formats;
 	struct wlr_drm_format_set dmabuf_render_formats;
 };
+
+/* All /dev/dri node paths of one DRM device via sysfs (see
+ * egl_platform.c). Exposed for tests. */
+int tp_dri_sibling_paths(const char *sysfs_drm_root, const char *node,
+	char ***out_paths);
 
 struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd);
 void tp_egl_destroy(struct tp_egl *egl);
@@ -110,7 +114,16 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer);
  * hold one buffer lock per returned reference; data-pointer wrappers
  * own their GL texture (a copy). refcount counts outstanding
  * from_buffer returns: cached hits bump it, wlr_texture_destroy
- * drops it, and GL resources go away only at zero. */
+ * drops it, and GL resources go away only at zero.
+ *
+ * Ownership contract (0.7.52 audit): unlike wlroots, one wrapper
+ * object is shared by every from_buffer caller for a buffer, so
+ * holders must destroy exactly once per acquire and must never
+ * dereference the wrapper after its renderer is destroyed (a GPU
+ * reset frees wrappers in teardown; holders compare a renderer
+ * pointer they stored themselves, as cursor.c now does). The
+ * refcount is a plain int: compositing is single-main-thread and
+ * EGL current is thread-local, so no atomic is needed today. */
 struct tp_egl_texture {
 	struct wlr_texture wlr_texture;
 	struct tp_egl_renderer *renderer;

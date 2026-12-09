@@ -49,6 +49,11 @@ static struct tp_egl_texture *texture_create(
 void tp_texture_free_gl(struct tp_egl_texture *texture) {
 	struct tp_saved_ctx prev;
 	if (!tp_egl_make_current(texture->renderer->egl, &prev)) {
+		/* The GL names leak until context destroy; zero the
+		 * fields so no caller can reuse the dead ids. */
+		tam_log_warn("tam egl: cannot make current to delete texture GL");
+		texture->tex = 0;
+		texture->fbo = 0;
 		return;
 	}
 	glDeleteTextures(1, &texture->tex);
@@ -249,8 +254,9 @@ static uint32_t texture_preferred_read_format(
 	if (!tp_egl_make_current(texture->renderer->egl, &prev)) {
 		return DRM_FORMAT_INVALID;
 	}
-	uint32_t result = DRM_FORMAT_ABGR8888;
+	uint32_t result = DRM_FORMAT_INVALID;
 	if (texture_bind_fbo(texture)) {
+		result = DRM_FORMAT_ABGR8888;
 		GLint gl_format = -1, gl_type = -1, alpha_size = -1;
 		glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &gl_format);
 		glGetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &gl_type);
@@ -275,9 +281,11 @@ static const struct wlr_texture_impl tp_texture_impl_obj = {
 
 static bool format_has_alpha(uint32_t drm_format) {
 	const struct tp_gl_format *fmt = tp_format_from_drm(drm_format);
-	/* DMABUF formats outside the GL table (video planes) report no
-	 * alpha; the external shader path handles them. */
-	return fmt ? fmt->has_alpha : false;
+	/* Wlroots parity: alpha comes from the DRM format's opaque
+	 * list, and every opaque format is in the GL table above, so
+	 * formats outside the table (video planes on the external
+	 * shader path) report alpha rather than forcing opaque. */
+	return fmt ? fmt->has_alpha : true;
 }
 
 /* Point the buffer's GL texture at its EGLImage. Caller holds current. */
@@ -292,7 +300,11 @@ static bool buffer_target_image(struct tp_egl_renderer *renderer,
 	}
 	bool invalid = fresh || !buffer->external_only;
 	if (!invalid) {
-		return glGetError() == GL_NO_ERROR;
+		/* Cached external image: nothing to re-point. Clear (do
+		 * not test) any stale error from unrelated earlier GL
+		 * work, or a valid texture would fail spuriously. */
+		glGetError();
+		return true;
 	}
 	glGetError();
 	glBindTexture(target, buffer->tex);
@@ -385,6 +397,10 @@ static struct wlr_texture *texture_from_data_cached(
 			fmt->gl_type, NULL);
 		glBindTexture(GL_TEXTURE_2D, 0);
 		bool ok = glGetError() == GL_NO_ERROR;
+		if (!ok) {
+			glDeleteTextures(1, &texture->tex);
+			texture->tex = 0;
+		}
 		tp_egl_restore_context(&prev);
 		if (!ok) {
 			wl_list_remove(&texture->link);

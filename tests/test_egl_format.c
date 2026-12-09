@@ -57,6 +57,10 @@ static void test_stride(void) {
 	CHECK(!tp_format_check_stride(fmt, 399, 100));
 	CHECK(!tp_format_check_stride(fmt, 0, 100));
 	CHECK(!tp_format_check_stride(NULL, 400, 100));
+	/* 0.7.52 audit: wlroots min-stride overflow guard. */
+	CHECK(!tp_format_check_stride(fmt, 400, 0));
+	CHECK(!tp_format_check_stride(fmt, (size_t)-1,
+		(uint32_t)INT32_MAX / 4 + 1));
 }
 
 static void test_shm_formats(void) {

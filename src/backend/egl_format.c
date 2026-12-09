@@ -201,7 +201,12 @@ void tp_fill_shm_formats(struct tp_egl_renderer *renderer,
 
 bool tp_format_check_stride(const struct tp_gl_format *format, size_t stride,
 		uint32_t width) {
-	if (!format || format->bpp <= 0) {
+	if (!format || format->bpp <= 0 || width == 0) {
+		return false;
+	}
+	/* Mirror wlroots' min-stride overflow guard: widths past what a
+	 * signed GL coordinate can address are invalid, not just wide. */
+	if (width > (uint32_t)INT32_MAX / (uint32_t)format->bpp) {
 		return false;
 	}
 	return stride >= (size_t)width * (size_t)format->bpp;

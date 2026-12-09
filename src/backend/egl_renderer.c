@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <wlr/render/egl.h>
 #include <wlr/render/gles2.h>
+#include <wlr/render/pass.h>
 #include <wlr/types/wlr_buffer.h>
 
 static const char *const vert_src =
@@ -161,6 +162,15 @@ static bool load_tex_shader(struct tp_egl_tex_shader *shader,
 	}
 	shader->alpha = glGetUniformLocation(shader->program, "alpha");
 	shader->pos_attrib = glGetAttribLocation(shader->program, "pos");
+	/* A pruned location (-1) would silently no-op uniforms or
+	 * enable attrib array -1; fail creation instead. */
+	if (shader->proj < 0 || shader->tex_proj < 0 || shader->tex < 0 ||
+			shader->alpha < 0 || shader->pos_attrib < 0) {
+		tam_log_error("tam egl: texture shader locations missing");
+		glDeleteProgram(shader->program);
+		shader->program = 0;
+		return false;
+	}
 	return true;
 }
 
@@ -171,7 +181,11 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
 	wl_list_remove(&buffer->link);
 	wlr_addon_finish(&buffer->addon);
 	if (buffer->cached_texture) {
+		/* The wrapper's GL id dies with this buffer below; zero
+		 * it so an orphaned wrapper can never report or bind a
+		 * deleted (possibly reissued) name. */
 		buffer->cached_texture->buffer = NULL;
+		buffer->cached_texture->tex = 0;
 		buffer->cached_texture = NULL;
 	}
 	struct tp_saved_ctx prev;
@@ -299,6 +313,10 @@ GLuint tp_buffer_get_fbo(struct tp_egl_buffer *buffer) {
 		tam_log_error("tam egl: FBO incomplete");
 		glDeleteFramebuffers(1, &buffer->fbo);
 		buffer->fbo = 0;
+		if (buffer->is_data_ptr && buffer->tex) {
+			glDeleteTextures(1, &buffer->tex);
+			buffer->tex = 0;
+		}
 	}
 	return buffer->fbo;
 }
@@ -367,8 +385,15 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 		free(wlr_renderer);
 		return;
 	}
+	/* One make-current for the whole teardown, as in wlroots. GL
+	 * deletes run only when it succeeded; after a GPU reset a
+	 * failed make-current must not delete names in a foreign
+	 * context (ids can collide). The caller's previous context
+	 * is restored at the end unless it was ours. */
 	struct tp_saved_ctx prev;
 	bool current = tp_egl_make_current(renderer->egl, &prev);
+	bool restore_prev = current && prev.display != EGL_NO_DISPLAY &&
+		prev.context != renderer->egl->context;
 	struct tp_egl_texture *tex, *tex_tmp;
 	wl_list_for_each_safe(tex, tex_tmp, &renderer->textures, link) {
 		wl_list_remove(&tex->link);
@@ -377,34 +402,46 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 		if (tex->buffer && tex->buffer->cached_texture == tex) {
 			tex->buffer->cached_texture = NULL;
 		}
-		if (tex->buffer == NULL) {
-			glDeleteTextures(1, &tex->tex);
-			glDeleteFramebuffers(1, &tex->fbo);
+		if (tex->dmabuf_borrowed) {
+			/* The GL texture belongs to the buffer cache and is
+			 * deleted with the buffer below; never delete it
+			 * here (the name may already be gone). Release
+			 * one buffer lock per outstanding reference, as
+			 * wlroots texture destroy does per wrapper. */
+			if (tex->buffer) {
+				struct wlr_buffer *buf = tex->buffer->buffer;
+				int refs = tex->refcount;
+				tex->buffer = NULL;
+				for (int i = 0; i < refs; i++) {
+					wlr_buffer_unlock(buf);
+				}
+			}
+		} else {
+			/* Owned SHM texture: delete its GL objects whatever
+			 * the buffer state, or they leak to context end. */
+			if (current) {
+				glDeleteTextures(1, &tex->tex);
+				glDeleteFramebuffers(1, &tex->fbo);
+			}
+			tex->buffer = NULL;
 		}
-		tex->buffer = NULL;
-		/* DMABUF GL textures belong to the buffer cache below;
-		 * mutable textures were deleted above. */
 		free(tex);
-	}
-	if (current) {
-		tp_egl_restore_context(&prev);
 	}
 	struct tp_egl_buffer *buffer, *buffer_tmp;
 	wl_list_for_each_safe(buffer, buffer_tmp, &renderer->buffers, link) {
 		tp_buffer_destroy(buffer);
 	}
 	if (current) {
-		tp_egl_make_current(renderer->egl, &prev);
-	}
-	glDeleteProgram(renderer->shaders.quad.program);
-	glDeleteProgram(renderer->shaders.tex_rgba.program);
-	glDeleteProgram(renderer->shaders.tex_rgbx.program);
-	glDeleteProgram(renderer->shaders.tex_ext.program);
-	if (current) {
-		tp_egl_restore_context(&prev);
+		glDeleteProgram(renderer->shaders.quad.program);
+		glDeleteProgram(renderer->shaders.tex_rgba.program);
+		glDeleteProgram(renderer->shaders.tex_rgbx.program);
+		glDeleteProgram(renderer->shaders.tex_ext.program);
 	}
 	tp_egl_unset_current(renderer->egl);
 	tp_egl_destroy(renderer->egl);
+	if (restore_prev) {
+		tp_egl_restore_context(&prev);
+	}
 	wlr_drm_format_set_finish(&renderer->shm_texture_formats);
 	if (renderer->drm_fd >= 0) {
 		close(renderer->drm_fd);
@@ -532,6 +569,12 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 		glGetUniformLocation(renderer->shaders.quad.program, "color");
 	renderer->shaders.quad.pos_attrib =
 		glGetAttribLocation(renderer->shaders.quad.program, "pos");
+	if (renderer->shaders.quad.proj < 0 ||
+			renderer->shaders.quad.color < 0 ||
+			renderer->shaders.quad.pos_attrib < 0) {
+		tam_log_error("tam egl: quad shader locations missing");
+		goto fail_programs;
+	}
 	if (!load_tex_shader(&renderer->shaders.tex_rgba, tex_rgba_frag_src)) {
 		goto fail_programs;
 	}
@@ -621,6 +664,11 @@ bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
 		if (!t) {
 			return false;
 		}
+		/* A borrowed texture whose buffer died had its GL id
+		 * deleted and zeroed; never report it. */
+		if (t->dmabuf_borrowed && t->tex == 0) {
+			return false;
+		}
 		if (target) {
 			*target = t->target;
 		}
@@ -669,4 +717,33 @@ GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
 		return wlr_gles2_renderer_get_buffer_fbo(renderer, buffer);
 	}
 	return 0;
+}
+
+bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
+		struct wlr_buffer *buffer) {
+	if (!renderer || !buffer || !tp_renderer_is_ours(renderer)) {
+		return true;
+	}
+	struct tp_egl_renderer *r = tp_get_renderer(renderer);
+	struct tp_saved_ctx prev;
+	if (!tp_egl_make_current(r->egl, &prev)) {
+		return false;
+	}
+	struct tp_egl_buffer *tb = tp_buffer_get_or_create(r, buffer);
+	bool data_ptr = tb && tb->is_data_ptr;
+	tp_egl_restore_context(&prev);
+	if (!tb) {
+		return false;
+	}
+	if (!data_ptr) {
+		return true;
+	}
+	/* Direct-GL draws (visuals) bypass pass submit, so the SHM
+	 * texture/FBO pixels would never reach the buffer. An empty
+	 * pass submit performs the readback. */
+	struct wlr_render_pass *pass = tp_begin_buffer_pass(r, buffer);
+	if (!pass) {
+		return false;
+	}
+	return wlr_render_pass_submit(pass);
 }

@@ -72,6 +72,12 @@ static void on_renderer_lost_idle(void *data) {
 	struct wlr_renderer *renderer = tp_renderer_create(s->backend);
 	if (!renderer) {
 		tam_log_error("renderer recovery failed: cannot create a new renderer");
+		/* The lost listener was removed when the reset fired.
+		 * Re-arm it on the old renderer so the next lost
+		 * emission (the reset status persists until recreation)
+		 * retries recovery instead of never trying again. */
+		s->renderer_lost.notify = on_renderer_lost;
+		wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
 		return;
 	}
 	struct wlr_allocator *allocator =
@@ -79,6 +85,8 @@ static void on_renderer_lost_idle(void *data) {
 	if (!allocator) {
 		tam_log_error("renderer recovery failed: cannot create a new allocator");
 		wlr_renderer_destroy(renderer);
+		s->renderer_lost.notify = on_renderer_lost;
+		wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
 		return;
 	}
 

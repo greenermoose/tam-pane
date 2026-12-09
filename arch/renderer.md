@@ -21,9 +21,14 @@ back to the wlroots call on the old path.
   DMA-BUF format/modifier queries. Platform order follows wlroots
   0.20 `render/egl.c`: EGL device platform for the backend DRM fd,
   then GBM platform, then surfaceless when there is no DRM fd
-  (headless tests). Device matching compares the fd's
-  `/proc/self/fd` path with `EGL_DRM_DEVICE_FILE_EXT`, which avoids
-  linking libdrm directly.
+  (headless tests). Device matching resolves the fd's
+  `/proc/self/fd` path, enumerates every node of the same DRM device
+  through `/sys/class/drm/<node>/device/drm/`, and accepts a match on
+  the primary or the render name (0.7.52, B38) — the same any-node
+  rule wlroots gets from libdrm, with no libdrm link. A failed
+  device-query fails display init, as in wlroots, so the
+  software-device refusal cannot be bypassed. A failed device-platform
+  attempt resets device and format-set state before the GBM retry.
 - `src/backend/egl_renderer.c`: renderer ops, shaders (linked once
   at creation), the per-buffer GL cache, the software-rendering
   refusal on real DRM fds, and the shared accessors above.
@@ -120,6 +125,39 @@ pass struct, not wlroots' 4 KiB stack array.
   on our drivers; shader and link failures still log through
   `tam_log_error`.
 - `WLR_EGL_NO_MODIFIERS`: modifiers are always queried.
+
+## 0.7.52 audit fixes
+
+The pre-flip audit against wlroots (0.21 clone, 0.20 headers)
+confirmed the pass, matrices, shaders, format table, and DMABUF
+query logic are faithful ports. It found and 0.7.52 fixes:
+
+- Teardown (B37): borrowed textures unlock once per outstanding
+  reference and never GL-delete (their GL dies with the buffer
+  cache); owned SHM textures always GL-delete. All deletes are
+  guarded on one successful make-current, and the caller's context
+  is restored. Orphaned borrowed wrappers report no GL id.
+- Device matching (B38): sysfs sibling enumeration replaces string
+  surgery for render node paths; matching accepts any node.
+- Holder safety (B39): the cursor records its texture's renderer
+  itself instead of dereferencing a wrapper the old renderer freed.
+  The shared-wrapper ownership contract is stated in
+  `egl_internal.h`. Scene paint now also holds owned textures until
+  after pass submit, matching the accumulative pass contract.
+- SHM readback (B40): `tp_renderer_readback_buffer` flushes SHM
+  targets after visuals' direct-GL draws, which bypass pass submit.
+- Small parity items: cached external textures no longer fail on a
+  stale GL error; `preferred_read_format` reports INVALID until a
+  bind succeeds; alpha for formats outside the GL table follows
+  wlroots' opaque-list rule; shader locations are validated at
+  creation; unknown-proc and stride-overflow guards fail cleanly;
+  server GPU-reset recovery re-arms its lost listener when recreation
+  fails so recovery retries.
+
+Still omitted, by the 2026-12-08 decision: explicit-sync fence procs
+and the syncobj manager. Implicit sync covers our producers; no
+in-tree caller supplies timelines. Revisit only with a real client
+that requires explicit sync.
 
 ## Damage and layout hardening
 

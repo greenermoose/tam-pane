@@ -1,9 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Hardware-free unit tests for src/backend/gles2_renderer.c via tp_egl_ops. */
 #include "check.h"
+#include "../src/backend/egl_internal.h"
 #include "tam-pane/renderer.h"
+#include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/render/wlr_renderer.h>
 
@@ -201,7 +206,82 @@ static void test_egl_path_dispatches_direct(void) {
 	unsetenv("TAM_PANE_RENDERER");
 }
 
+static void touch_at(const char *path) {
+	FILE *f = fopen(path, "w");
+	if (f)
+		fclose(f);
+}
+
+static void test_dri_siblings(void) {
+	/* 0.7.52 audit: cardN <-> renderDN comes from sysfs siblings,
+	 * never from name arithmetic (render nodes start at 128). */
+	char root[128];
+	snprintf(root, sizeof(root), "/tmp/tam-pane-dri-%ld", (long)getpid());
+	char dir[256];
+	snprintf(dir, sizeof(dir), "%s/card2/device/drm", root);
+	CHECK(mkdir(root, 0700) == 0 || errno == EEXIST);
+	char sub[256];
+	snprintf(sub, sizeof(sub), "%s/card2", root);
+	mkdir(sub, 0700);
+	snprintf(sub, sizeof(sub), "%s/card2/device", root);
+	mkdir(sub, 0700);
+	CHECK(mkdir(dir, 0700) == 0);
+	char entry[512];
+	snprintf(entry, sizeof(entry), "%s/card2", dir);
+	touch_at(entry);
+	snprintf(entry, sizeof(entry), "%s/renderD129", dir);
+	touch_at(entry);
+	snprintf(entry, sizeof(entry), "%s/controlD64", dir);
+	touch_at(entry);
+	/* Real sysfs: the renderD129 class entry resolves to the same
+	 * device directory as card2, so it lists the same siblings. */
+	char linkpath[256];
+	snprintf(linkpath, sizeof(linkpath), "%s/renderD129", root);
+	CHECK(symlink("card2", linkpath) == 0);
+
+	char **paths = NULL;
+	int count = tp_dri_sibling_paths(root, "card2", &paths);
+	CHECK(count == 2);
+	bool have_card = false, have_render = false;
+	for (int i = 0; i < count; i++) {
+		have_card = have_card ||
+			strcmp(paths[i], "/dev/dri/card2") == 0;
+		have_render = have_render ||
+			strcmp(paths[i], "/dev/dri/renderD129") == 0;
+		free(paths[i]);
+	}
+	free(paths);
+	CHECK(have_card && have_render);
+
+	/* Starting from the render node finds the same device. */
+	paths = NULL;
+	count = tp_dri_sibling_paths(root, "/dev/dri/renderD129", &paths);
+	CHECK(count == 2);
+	for (int i = 0; i < count; i++)
+		free(paths[i]);
+	free(paths);
+
+	/* Unknown node: no paths, no crash. */
+	paths = NULL;
+	CHECK(tp_dri_sibling_paths(root, "card9", &paths) == 0 && !paths);
+
+	snprintf(entry, sizeof(entry), "%s/card2", dir);
+	unlink(entry);
+	snprintf(entry, sizeof(entry), "%s/renderD129", dir);
+	unlink(entry);
+	snprintf(entry, sizeof(entry), "%s/controlD64", dir);
+	unlink(entry);
+	unlink(linkpath);
+	rmdir(dir);
+	snprintf(sub, sizeof(sub), "%s/card2/device", root);
+	rmdir(sub);
+	snprintf(sub, sizeof(sub), "%s/card2", root);
+	rmdir(sub);
+	rmdir(root);
+}
+
 int main(void) {
+	test_dri_siblings();
 	test_env_validation();
 	test_retired_wlr_path_rejected();
 	test_tam_path_selects_gles2_on_drm();

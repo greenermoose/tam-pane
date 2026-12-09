@@ -41,7 +41,8 @@ updated with `tools/pull-references` (see `ideas/sources`):
   batches are 32 quads on the heap instead of 86 on the stack;
   stride/alpha rules are restated for the table's packed formats
   instead of the generated format-info table; no libdrm link
-  (device matching by `/proc/self/fd` path). Left out: render
+  (device matching by `/proc/self/fd` path plus sysfs sibling nodes,
+  0.7.52). Left out: render
   timers, syncobj timelines, color transforms, KHR_debug logging,
   context priority, and the `WLR_EGL_NO_MODIFIERS` toggle.
 - **Why:** P6 0.7.51 retires wlroots' renderer behind the seam

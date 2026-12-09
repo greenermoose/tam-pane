@@ -54,6 +54,11 @@ struct tp_cursor_output {
 	bool tex_owned;
 	struct wlr_buffer *applied_buf;
 	struct wlr_texture *texture;
+	/* Renderer that handed us `texture`, recorded by the holder.
+	 * After a GPU reset the old renderer frees its texture
+	 * wrappers, so staleness must be judged from this pointer,
+	 * never by dereferencing the (possibly freed) texture. */
+	struct wlr_renderer *texture_renderer;
 	double x, y;
 	int32_t width, height;
 	int32_t applied_hx, applied_hy;
@@ -288,9 +293,10 @@ static void release_texture(struct tp_cursor_state *st,
 	struct tp_cursor_output *o) {
 	if (o->texture && o->tex_owned &&
 		(!o->output || !o->output->renderer ||
-			o->texture->renderer == o->output->renderer))
+			o->texture_renderer == o->output->renderer))
 		st->ops->texture_destroy(st->ops_ctx, o->texture);
 	o->texture = NULL;
+	o->texture_renderer = NULL;
 	o->tex_owned = false;
 }
 
@@ -360,6 +366,7 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 			release_texture(st, o);
 			o->texture = st->ops->texture_from_buffer(st->ops_ctx,
 				o->output, buf, &o->tex_owned);
+			o->texture_renderer = o->texture ? o->output->renderer : NULL;
 			o->x = nx;
 			o->y = ny;
 			o->width = buf->width;
@@ -887,14 +894,17 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	struct tp_cursor_output *o = find_output_slot(st, output);
 	if (!o || !o->image_applied || o->width <= 0 || o->height <= 0)
 		return false;
-	/* A GPU reset replaces the renderer; release_texture drops a
-	 * stale-renderer texture without destroying it. */
+	/* A GPU reset replaces the renderer and frees the old
+	 * renderer's texture wrappers; judge staleness from the
+	 * holder-recorded renderer, never by dereferencing the
+	 * texture. release_texture drops it without destroying. */
 	if (o->texture && output->renderer &&
-		o->texture->renderer != output->renderer)
+		o->texture_renderer != output->renderer)
 		release_texture(st, o);
 	if (!o->texture) {
 		o->texture = st->ops->texture_from_buffer(st->ops_ctx,
 			output, o->applied_buf, &o->tex_owned);
+		o->texture_renderer = o->texture ? output->renderer : NULL;
 		if (!o->texture)
 			return false;
 	}

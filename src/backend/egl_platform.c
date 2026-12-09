@@ -9,10 +9,12 @@
  */
 #include "egl_internal.h"
 
+#include <dirent.h>
 #include <drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gbm.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,7 +116,7 @@ static void init_dmabuf_formats(struct tp_egl *egl) {
 static char *fd_path(int fd) {
 	char link_path[64];
 	snprintf(link_path, sizeof(link_path), "/proc/self/fd/%d", fd);
-	char buf[256];
+	char buf[PATH_MAX];
 	ssize_t n = readlink(link_path, buf, sizeof(buf) - 1);
 	if (n < 0) {
 		return NULL;
@@ -123,26 +125,154 @@ static char *fd_path(int fd) {
 	return strdup(buf);
 }
 
-/* /dev/dri/cardN -> /dev/dri/renderDN (malloc'd), or NULL. */
-static char *render_node_name(const char *primary_name) {
-	const char *slash = strrchr(primary_name, '/');
-	if (!slash) {
-		return NULL;
+static const char *base_name_of(const char *path) {
+	const char *slash = strrchr(path, '/');
+	return slash ? slash + 1 : path;
+}
+
+/* All /dev/dri node paths belonging to the same DRM device as `node`
+ * (a cardN or renderDN name or path), found through sysfs:
+ * <root>/<node>/device/drm/ lists every node of the device. The
+ * cardN <-> renderDN numbering correspondence cannot be derived from
+ * the names (render nodes start at 128), so wlroots asks libdrm;
+ * sysfs gives the same answer with no extra dependency. Returns the
+ * count and a malloc'd array of malloc'd "/dev/dri/<name>" strings,
+ * or 0 with *out_paths NULL. Caller frees strings and array. */
+int tp_dri_sibling_paths(const char *sysfs_drm_root, const char *node,
+		char ***out_paths) {
+	if (!out_paths) {
+		return 0;
 	}
-	const char *base = slash + 1;
-	if (strncmp(base, "card", 4) != 0) {
-		return NULL;
+	*out_paths = NULL;
+	if (!sysfs_drm_root || !node) {
+		return 0;
 	}
-	const char *num = base + 4;
-	size_t dir_len = (size_t)(slash - primary_name) + 1;
-	char *out = malloc(dir_len + strlen("render") + strlen(num) + 1);
-	if (!out) {
-		return NULL;
+	const char *base = base_name_of(node);
+	char dir[PATH_MAX];
+	int n = snprintf(dir, sizeof(dir), "%s/%s/device/drm",
+		sysfs_drm_root, base);
+	if (n < 0 || (size_t)n >= sizeof(dir)) {
+		return 0;
 	}
-	memcpy(out, primary_name, dir_len);
-	strcpy(out + dir_len, "render");
-	strcpy(out + dir_len + strlen("render"), num);
-	return out;
+	DIR *d = opendir(dir);
+	if (!d) {
+		return 0;
+	}
+	char **paths = NULL;
+	int count = 0, cap = 0;
+	struct dirent *ent;
+	while ((ent = readdir(d)) != NULL) {
+		if (strncmp(ent->d_name, "card", 4) != 0 &&
+				strncmp(ent->d_name, "renderD", 7) != 0) {
+			continue;
+		}
+		if (count == cap) {
+			cap = cap ? cap * 2 : 4;
+			char **grown = realloc(paths, (size_t)cap * sizeof(*paths));
+			if (!grown) {
+				break;
+			}
+			paths = grown;
+		}
+		char path[PATH_MAX];
+		snprintf(path, sizeof(path), "/dev/dri/%s", ent->d_name);
+		paths[count] = strdup(path);
+		if (!paths[count]) {
+			break;
+		}
+		count++;
+	}
+	closedir(d);
+	if (count == 0) {
+		free(paths);
+		return 0;
+	}
+	*out_paths = paths;
+	return count;
+}
+
+static void free_paths(char **paths, int count) {
+	for (int i = 0; i < count; i++) {
+		free(paths[i]);
+	}
+	free(paths);
+}
+
+/* /dev/dri/cardN -> sibling /dev/dri/renderDN (malloc'd), or NULL. */
+static char *render_node_path(const char *primary_path) {
+	char **paths = NULL;
+	int count = tp_dri_sibling_paths("/sys/class/drm", primary_path, &paths);
+	char *found = NULL;
+	for (int i = 0; i < count && !found; i++) {
+		if (strncmp(base_name_of(paths[i]), "renderD", 7) == 0) {
+			found = strdup(paths[i]);
+		}
+	}
+	free_paths(paths, count);
+	return found;
+}
+
+/* Node paths for an fd's DRM device: its own /dev/dri path plus all
+ * sysfs siblings. Returns count, or 0 with *out_paths NULL. */
+static int fd_device_paths(int fd, char ***out_paths) {
+	*out_paths = NULL;
+	char *own = fd_path(fd);
+	if (!own) {
+		return 0;
+	}
+	int count = tp_dri_sibling_paths("/sys/class/drm", own, out_paths);
+	char **paths = *out_paths;
+	bool present = false;
+	for (int i = 0; i < count; i++) {
+		if (strcmp(paths[i], own) == 0) {
+			present = true;
+			break;
+		}
+	}
+	if (!present) {
+		char **grown = realloc(paths, (size_t)(count + 1) * sizeof(*paths));
+		if (!grown) {
+			free_paths(paths, count);
+			*out_paths = NULL;
+			free(own);
+			return 0;
+		}
+		paths = grown;
+		paths[count] = strdup(own);
+		if (!paths[count]) {
+			free_paths(paths, count);
+			*out_paths = NULL;
+			free(own);
+			return 0;
+		}
+		count++;
+	}
+	*out_paths = paths;
+	free(own);
+	return count;
+}
+
+static bool path_list_contains(char **paths, int count, const char *name) {
+	for (int i = 0; i < count; i++) {
+		if (strcmp(paths[i], name) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static int dup_cloexec(int fd) {
+	int nfd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+	if (nfd < 0 && errno == EINVAL) {
+		nfd = dup(fd);
+		if (nfd >= 0) {
+			int flags = fcntl(nfd, F_GETFD);
+			if (flags >= 0) {
+				fcntl(nfd, F_SETFD, flags | FD_CLOEXEC);
+			}
+		}
+	}
+	return nfd;
 }
 
 static bool device_is_software(struct tp_egl *egl, EGLDeviceEXT device,
@@ -172,7 +302,12 @@ static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
 		free(devices);
 		return EGL_NO_DEVICE_EXT;
 	}
-	char *want_path = drm_fd >= 0 ? fd_path(drm_fd) : NULL;
+	/* Match against every node of the fd's device (primary and
+	 * render), as wlroots does through libdrm: Mesa reports the
+	 * primary path even when the backend fd is the render node. */
+	char **want_paths = NULL;
+	int want_count = drm_fd >= 0 ? fd_device_paths(drm_fd, &want_paths) : 0;
+	bool search_software = drm_fd < 0;
 	EGLDeviceEXT found = EGL_NO_DEVICE_EXT;
 	for (int i = 0; i < nb_devices; i++) {
 		if (!egl->eglQueryDeviceStringEXT) {
@@ -185,15 +320,26 @@ static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
 		}
 		bool software = device_is_software(egl, devices[i], exts);
 		bool match;
-		if (want_path) {
+		if (search_software) {
+			match = software;
+		} else if (want_count == 0) {
+			match = false;
+		} else {
+			match = false;
 			const char *name = NULL;
 			if (check_ext(exts, "EGL_EXT_device_drm")) {
 				name = egl->eglQueryDeviceStringEXT(devices[i],
 					EGL_DRM_DEVICE_FILE_EXT);
+				match = name != NULL &&
+					path_list_contains(want_paths, want_count, name);
 			}
-			match = name != NULL && strcmp(name, want_path) == 0;
-		} else {
-			match = software;
+			if (!match &&
+					check_ext(exts, "EGL_EXT_device_drm_render_node")) {
+				name = egl->eglQueryDeviceStringEXT(devices[i],
+					EGL_DRM_RENDER_NODE_FILE_EXT);
+				match = name != NULL &&
+					path_list_contains(want_paths, want_count, name);
+			}
 		}
 		if (match) {
 			found = devices[i];
@@ -201,7 +347,7 @@ static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
 			break;
 		}
 	}
-	free(want_path);
+	free_paths(want_paths, want_count);
 	free(devices);
 	return found;
 }
@@ -233,31 +379,41 @@ static bool egl_init_display(struct tp_egl *egl, EGLDisplay display,
 			"eglQueryDmaBufModifiersEXT");
 	}
 	/* Device query: learn the device and refuse software rendering
-	 * on a real DRM fd (the caller may still fall back to GBM). */
+	 * on a real DRM fd (the caller may still fall back to GBM).
+	 * As in wlroots, a failed query fails display init: silently
+	 * continuing would let the software check below be bypassed. */
 	const char *client_exts = eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
 	bool device_query = check_ext(client_exts, "EGL_EXT_device_base") ||
 		check_ext(client_exts, "EGL_EXT_device_query");
-	if (device_query && egl->eglQueryDisplayAttribEXT &&
-			egl->eglQueryDeviceStringEXT) {
+	if (device_query) {
+		if (!egl->eglQueryDisplayAttribEXT ||
+				!egl->eglQueryDeviceStringEXT) {
+			tam_log_error("tam egl: device query procs missing");
+			return false;
+		}
 		EGLAttrib device_attrib = 0;
-		if (egl->eglQueryDisplayAttribEXT(display, EGL_DEVICE_EXT,
+		if (!egl->eglQueryDisplayAttribEXT(display, EGL_DEVICE_EXT,
 				&device_attrib)) {
-			egl->device = (EGLDeviceEXT)device_attrib;
-			const char *device_exts = egl->eglQueryDeviceStringEXT(
-				egl->device, EGL_EXTENSIONS);
-			if (device_exts) {
-				egl->ext_device_drm =
-					check_ext(device_exts, "EGL_EXT_device_drm");
-				egl->ext_device_drm_render_node = check_ext(
-					device_exts, "EGL_EXT_device_drm_render_node");
-				if (!allow_software &&
-						device_is_software(egl, egl->device,
-							device_exts)) {
-					tam_log_warn("tam egl: software device "
-						"for DRM fd, trying next platform");
-					return false;
-				}
-			}
+			tam_log_error("tam egl: "
+				"eglQueryDisplayAttribEXT(EGL_DEVICE_EXT) failed");
+			return false;
+		}
+		egl->device = (EGLDeviceEXT)device_attrib;
+		const char *device_exts = egl->eglQueryDeviceStringEXT(
+			egl->device, EGL_EXTENSIONS);
+		if (!device_exts) {
+			tam_log_error("tam egl: failed to query device extensions");
+			return false;
+		}
+		egl->ext_device_drm =
+			check_ext(device_exts, "EGL_EXT_device_drm");
+		egl->ext_device_drm_render_node = check_ext(
+			device_exts, "EGL_EXT_device_drm_render_node");
+		if (!allow_software &&
+				device_is_software(egl, egl->device, device_exts)) {
+			tam_log_warn("tam egl: software device "
+				"for DRM fd, trying next platform");
+			return false;
 		}
 	}
 
@@ -285,6 +441,7 @@ static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 	}
 	if (!egl_init_display(egl, display, allow_software)) {
 		eglTerminate(display);
+		egl->display = EGL_NO_DISPLAY;
 		return false;
 	}
 	const char *display_exts = eglQueryString(display, EGL_EXTENSIONS);
@@ -306,6 +463,7 @@ static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 	if (egl->context == EGL_NO_CONTEXT) {
 		tam_log_error("tam egl: eglCreateContext failed");
 		eglTerminate(display);
+		egl->display = EGL_NO_DISPLAY;
 		return false;
 	}
 	return true;
@@ -328,6 +486,11 @@ static struct tp_egl *egl_create_common(void) {
 	egl->device = EGL_NO_DEVICE_EXT;
 	egl->gbm_fd = -1;
 	load_proc(&egl->eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT");
+	if (!egl->eglGetPlatformDisplayEXT) {
+		tam_log_error("tam egl: eglGetPlatformDisplayEXT missing");
+		free(egl);
+		return NULL;
+	}
 	if (check_ext(client_exts, "EGL_EXT_device_base") ||
 			check_ext(client_exts, "EGL_EXT_device_enumeration")) {
 		load_proc(&egl->eglQueryDevicesEXT, "eglQueryDevicesEXT");
@@ -336,7 +499,6 @@ static struct tp_egl *egl_create_common(void) {
 			check_ext(client_exts, "EGL_EXT_device_query")) {
 		load_proc(&egl->eglQueryDeviceStringEXT,
 			"eglQueryDeviceStringEXT");
-		load_proc(&egl->eglQueryDeviceAttribEXT, "eglQueryDeviceAttribEXT");
 		load_proc(&egl->eglQueryDisplayAttribEXT,
 			"eglQueryDisplayAttribEXT");
 	}
@@ -367,16 +529,27 @@ struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
 		}
 	}
 	if (drm_fd >= 0 && check_ext(client_exts, "EGL_KHR_platform_gbm")) {
+		/* A failed device-platform attempt may have populated the
+		 * format sets and device fields; reset before the retry so
+		 * no stale cross-display state carries into GBM. */
+		egl->device = EGL_NO_DEVICE_EXT;
+		egl->has_modifiers = false;
+		wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
+		wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
+		memset(&egl->dmabuf_texture_formats, 0,
+			sizeof(egl->dmabuf_texture_formats));
+		memset(&egl->dmabuf_render_formats, 0,
+			sizeof(egl->dmabuf_render_formats));
 		char *primary = fd_path(drm_fd);
-		char *render_name = primary ? render_node_name(primary) : NULL;
+		char *render_path = primary ? render_node_path(primary) : NULL;
 		int gbm_fd = -1;
-		if (render_name) {
-			gbm_fd = open(render_name, O_RDWR | O_CLOEXEC);
+		if (render_path) {
+			gbm_fd = open(render_path, O_RDWR | O_CLOEXEC);
 		}
-		free(render_name);
+		free(render_path);
 		free(primary);
 		if (gbm_fd < 0) {
-			gbm_fd = dup(drm_fd);
+			gbm_fd = dup_cloexec(drm_fd);
 		}
 		if (gbm_fd >= 0) {
 			egl->gbm_device = gbm_create_device(gbm_fd);
@@ -402,6 +575,8 @@ struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
 		}
 	}
 	tam_log_error("tam egl: failed to initialize EGL (drm fd %d)", drm_fd);
+	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
 	free(egl);
 	eglReleaseThread();
 	return NULL;
@@ -553,7 +728,7 @@ int tp_egl_dup_drm_fd(struct tp_egl *egl) {
 			name = egl->eglQueryDeviceStringEXT(egl->device,
 				EGL_DRM_DEVICE_FILE_EXT);
 			if (name) {
-				render_name = render_node_name(name);
+				render_name = render_node_path(name);
 			}
 		}
 		if (render_name) {
@@ -565,7 +740,7 @@ int tp_egl_dup_drm_fd(struct tp_egl *egl) {
 		}
 	}
 	if (egl->gbm_device) {
-		return dup(gbm_device_get_fd(egl->gbm_device));
+		return dup_cloexec(gbm_device_get_fd(egl->gbm_device));
 	}
 	return -1;
 }
