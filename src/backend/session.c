@@ -18,6 +18,8 @@ struct tp_session_impl {
 	enum tp_session_kind kind;
 	struct wl_event_loop *loop;
 	bool destroying;
+	bool disconnected;
+	bool in_dispatch;
 
 	/* libtam-session backend */
 	struct tam_session *tam;
@@ -50,20 +52,29 @@ static void emit_active(struct tp_session_impl *impl, bool active) {
 
 /* ---- libtam-session glue ---- */
 
+static void session_emit_disconnect(struct tp_session_impl *impl) {
+	if (impl->disconnected || impl->destroying)
+		return;
+	impl->disconnected = true;
+	if (impl->tam_source) {
+		wl_event_source_remove(impl->tam_source);
+		impl->tam_source = NULL;
+	}
+	wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+}
+
 static int on_tam_session_readable(int fd, uint32_t mask, void *data) {
 	(void)fd;
 	struct tp_session_impl *impl = data;
 	if (!impl || !impl->tam || impl->destroying)
 		return 0;
 
+	impl->in_dispatch = true;
+
 	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
 		tam_log_warn("tam session: system D-Bus hangup/error");
-		if (impl->tam_source) {
-			wl_event_source_remove(impl->tam_source);
-			impl->tam_source = NULL;
-		}
-		wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
-		return 0;
+		session_emit_disconnect(impl);
+		goto done;
 	}
 
 	struct tam_session_event evs[TAM_SESSION_MAX_EVENTS];
@@ -71,32 +82,28 @@ static int on_tam_session_readable(int fd, uint32_t mask, void *data) {
 	struct tam_session_error err;
 	enum tam_session_result rc = tam_session_dispatch(impl->tam,
 		evs, TAM_SESSION_MAX_EVENTS, &count, &err);
-	for (size_t i = 0; i < count; ++i) {
+	for (size_t i = 0; i < count && !impl->destroying; ++i) {
 		switch (evs[i].kind) {
 		case TAM_SESSION_EVENT_ACTIVE_CHANGED:
 			emit_active(impl, evs[i].active);
 			break;
 		case TAM_SESSION_EVENT_DISCONNECTED:
 			tam_log_warn("tam session: disconnected from logind");
-			if (impl->tam_source) {
-				wl_event_source_remove(impl->tam_source);
-				impl->tam_source = NULL;
-			}
-			wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
-			return 0;
+			session_emit_disconnect(impl);
+			goto done;
 		case TAM_SESSION_EVENT_DEVICE_PAUSED:
 		case TAM_SESSION_EVENT_DEVICE_RESUMED:
 		case TAM_SESSION_EVENT_DEVICE_GONE:
 			break;
 		}
 	}
-	if (rc == TAM_SESSION_DISCONNECTED && !impl->destroying) {
-		if (impl->tam_source) {
-			wl_event_source_remove(impl->tam_source);
-			impl->tam_source = NULL;
-		}
-		wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
-	}
+	if (rc == TAM_SESSION_DISCONNECTED && !impl->destroying)
+		session_emit_disconnect(impl);
+
+done:
+	impl->in_dispatch = false;
+	if (impl->destroying)
+		free(impl);
 	return 0;
 }
 
@@ -231,7 +238,10 @@ void tp_session_destroy(struct tp_session *session) {
 		return;
 	impl->destroying = true;
 
-	wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+	if (!impl->disconnected) {
+		impl->disconnected = true;
+		wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+	}
 
 	if (impl->kind == TP_SESSION_KIND_TAM) {
 		if (impl->tam_source) {
@@ -246,7 +256,8 @@ void tp_session_destroy(struct tp_session *session) {
 		if (impl->ops.destroy)
 			impl->ops.destroy(impl->ops_ctx);
 	}
-	free(impl);
+	if (!impl->in_dispatch)
+		free(impl);
 }
 
 bool tp_session_is_active(const struct tp_session *session) {

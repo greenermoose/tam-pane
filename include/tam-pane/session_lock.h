@@ -14,11 +14,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+struct tp_monitor;
 struct tp_server;
 struct wlr_surface;
 
 bool tp_session_lock_init(struct tp_server *s);
 void tp_session_lock_finish(struct tp_server *s);
+
+/* Detach lock surfaces bound to a monitor that is being destroyed. */
+void tp_session_lock_monitor_destroy(struct tp_server *s, struct tp_monitor *m);
 
 /* Number of currently mapped ext-session-lock-v1 lock surfaces. */
 size_t tp_session_lock_mapped_surface_count(const struct tp_server *s);

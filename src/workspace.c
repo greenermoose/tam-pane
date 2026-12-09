@@ -328,6 +328,11 @@ static void on_commit(struct wl_listener *l, void *data) {
 			continue;
 
 		struct tp_workspace_entry *e = ws->data;
+		if (!activate) {
+			uint32_t cur = tp_tagview_current(&e->mon->view);
+			if ((cur & tp_tag_mask(e->tag)) == 0)
+				continue;
+		}
 		tp_desktop_tag(e->mon, e->tag, !activate);
 	}
 }

@@ -112,6 +112,17 @@ bool tp_kms_refresh_snapshot(struct tp_kms_backend *b) {
 	return true;
 }
 
+static const struct tam_kms_connector *snap_find_connector(
+	const struct tam_kms_snapshot *snap, uint32_t connector_id) {
+	if (!snap)
+		return NULL;
+	for (size_t i = 0; i < snap->connector_count; ++i) {
+		if (snap->connectors[i].id == connector_id)
+			return &snap->connectors[i];
+	}
+	return NULL;
+}
+
 void tp_kms_rescan_connectors(struct tp_kms_backend *b) {
 	if (!b->snapshot_valid && !tp_kms_refresh_snapshot(b))
 		return;
@@ -119,13 +130,8 @@ void tp_kms_rescan_connectors(struct tp_kms_backend *b) {
 	/* Destroy outputs whose connector disappeared or became disconnected. */
 	struct tp_kms_output *out, *tmp;
 	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
-		const struct tam_kms_connector *found = NULL;
-		for (size_t i = 0; i < b->snap->connector_count; ++i) {
-			if (b->snap->connectors[i].id == out->connector_id) {
-				found = &b->snap->connectors[i];
-				break;
-			}
-		}
+		const struct tam_kms_connector *found =
+			snap_find_connector(b->snap, out->connector_id);
 		if (!found || found->connection != TAM_KMS_CONN_CONNECTED) {
 			tam_log_info("tam_kms: connector %s (id=%u) disconnected",
 				out->name, out->connector_id);
@@ -240,13 +246,15 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 					continue;
 				struct tp_kms_mode *km = wl_container_of(pref, km, wlr);
 				if (!modes_equal(&st->mode, &km->kms)) {
-					if (st->temp_mode_blob.owned)
-						b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
-							&st->temp_mode_blob, &err);
-					st->mode = km->kms;
-					st->mode_changed = true;
+					struct tam_kms_blob next_blob = {0};
 					if (b->ops.blob_create_mode(b->ops_ctx, b->drm_fd,
-							&st->mode, &st->temp_mode_blob, &err) == TAM_KMS_OK) {
+							&km->kms, &next_blob, &err) == TAM_KMS_OK) {
+						if (st->temp_mode_blob.owned)
+							b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
+								&st->temp_mode_blob, &err);
+						st->temp_mode_blob = next_blob;
+						st->mode = km->kms;
+						st->mode_changed = true;
 						st->mode_blob_id = st->temp_mode_blob.id;
 						any_switched = true;
 					}
@@ -545,9 +553,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				tp_kms_output_release_pending(out);
 				out->pending_fb = new_fb;
 				out->pending_buf = wlr_buffer_lock(st->buffer);
-				out->front_fourcc = fourcc;
-				out->front_w = w;
-				out->front_h = h;
+				out->pending_fourcc = fourcc;
+				out->pending_w = w;
+				out->pending_h = h;
 			}
 			if (gamma_changed) {
 				if (out->gamma_blob.owned)
@@ -566,6 +574,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	struct staged_output staged[TAM_KMS_MAX_CONNECTORS];
 	memset(staged, 0, sizeof(staged));
 	size_t n = 0;
+	bool any_bufferless = false;
 
 	struct tp_kms_output *out;
 	wl_list_for_each(out, &b->outputs, link) {
@@ -632,25 +641,29 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			st->h = (uint32_t)st->req_state->buffer->height;
 		} else if (out->flip_pending && out->pending_fb.fb_id != 0) {
 			/* Keep the newest content: the blocking modeset waits for the
-			 * flip in flight, then scans out its buffer (B17). front_w/h
-			 * and front_fourcc already describe it. */
+			 * flip in flight, then scans out its buffer (B17). */
 			st->fb_id = out->pending_fb.fb_id;
-			st->fourcc = out->front_fourcc;
-			st->w = out->front_w;
-			st->h = out->front_h;
+			st->fourcc = out->pending_fourcc;
+			st->w = out->pending_w;
+			st->h = out->pending_h;
 		} else if (out->front_fb.fb_id != 0) {
 			st->fb_id = out->front_fb.fb_id;
 			st->fourcc = out->front_fourcc;
 			st->w = out->front_w;
 			st->h = out->front_h;
 		} else if (!commit) {
-			/* wlroots tests mode/enable before allocating swapchain buffer. */
-			staged_cleanup_temps(b, staged, n);
-			return true;
+			/* wlroots tests mode/enable before allocating swapchain buffer;
+			 * finish validating all remaining outputs before returning. */
+			any_bufferless = true;
 		} else {
 			staged_cleanup_temps(b, staged, n);
 			return false;
 		}
+	}
+
+	if (any_bufferless && !commit) {
+		staged_cleanup_temps(b, staged, n);
+		return true;
 	}
 
 	struct tam_kms_routing routing = {0};
@@ -718,6 +731,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			tp_kms_output_release_front(o);
 			o->front_fb = o->pending_fb;
 			o->front_buf = o->pending_buf;
+			o->front_fourcc = o->pending_fourcc;
+			o->front_w = o->pending_w;
+			o->front_h = o->pending_h;
 			o->pending_fb = (struct tam_kms_fb){0};
 			o->pending_buf = NULL;
 		}
@@ -738,8 +754,8 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
 	 * R6: Keep wlr_outputs alive across the pause. */
 	b->snapshot_valid = false;
-	struct tp_kms_output *out;
-	wl_list_for_each(out, &b->outputs, link) {
+	struct tp_kms_output *out, *tmp;
+	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
 		if (out->frame_idle) {
 			wl_event_source_remove(out->frame_idle);
 			out->frame_idle = NULL;
@@ -789,6 +805,12 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 	wl_list_for_each(out, &b->outputs, link) {
 		if (n >= TAM_KMS_MAX_CONNECTORS)
 			break;
+		const struct tam_kms_connector *conn =
+			snap_find_connector(b->snap, out->connector_id);
+		if (!conn || conn->connection != TAM_KMS_CONN_CONNECTED) {
+			b->hotplug_pending = true;
+			continue;
+		}
 		struct staged_output *st = &staged[n++];
 		st->out = out;
 		st->want_enabled = out->desired_enabled && out->has_mode &&
@@ -815,9 +837,11 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		bool restored =
 			run_modeset_with_ladder(b, staged, n, true, &routing, &last_errno);
 		if (restored) {
+			struct tam_kms_error err = {0};
 			for (size_t i = 0; i < n; ++i) {
-				struct tp_kms_output *o = staged[i].out;
-				if (!staged[i].want_enabled)
+				struct staged_output *st = &staged[i];
+				struct tp_kms_output *o = st->out;
+				if (!st->want_enabled)
 					continue;
 				for (size_t r = 0; r < routing.count; ++r) {
 					if (routing.routes[r].connector_id == o->connector_id) {
@@ -826,6 +850,15 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 						o->primary_plane_id = routing.routes[r].primary_plane_id;
 						break;
 					}
+				}
+				if (st->temp_mode_blob.owned) {
+					if (o->mode_blob.owned)
+						b->ops.blob_destroy(b->ops_ctx, b->drm_fd,
+							&o->mode_blob, &err);
+					o->mode_blob = st->temp_mode_blob;
+					st->temp_mode_blob.owned = false;
+					o->mode = st->mode;
+					o->has_mode = true;
 				}
 				o->flip_pending = false;
 				wlr_output_send_frame(&o->wlr);
@@ -910,6 +943,9 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 		tp_kms_output_release_front(out);
 		out->front_fb = out->pending_fb;
 		out->front_buf = out->pending_buf;
+		out->front_fourcc = out->pending_fourcc;
+		out->front_w = out->pending_w;
+		out->front_h = out->pending_h;
 		out->pending_fb = (struct tam_kms_fb){0};
 		out->pending_buf = NULL;
 	}

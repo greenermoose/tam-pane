@@ -51,6 +51,9 @@ struct tp_kms_output {
 
 	struct wlr_buffer *pending_buf;
 	struct tam_kms_fb pending_fb;
+	uint32_t pending_fourcc;
+	uint32_t pending_w;
+	uint32_t pending_h;
 	uint32_t pending_commit_seq;
 	bool flip_pending;
 	/* Serial of the page flip in flight, sent to the kernel in the flip's

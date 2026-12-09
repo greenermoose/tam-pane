@@ -470,7 +470,7 @@ if [ "$rc12a" -ne 0 ] && [ "$rc12b" -ne 0 ] \
 	mkdir -p "$fixdir/icons/default/cursors"
 	build/tests/test_xcursor --dump "$fixdir/icons/default/cursors/default" >/dev/null 2>&1
 	export XCURSOR_PATH="$fixdir/icons"
-	run xcursor-tam socket
+	run xcursor-tam socket -d
 	unset XCURSOR_PATH
 	rm -rf "$fixdir"
 	if [ "$socket" = yes ] && [ "$status" -eq 0 ] &&

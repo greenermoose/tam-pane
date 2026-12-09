@@ -219,8 +219,10 @@ static void reconcile_devices(struct tp_input_backend *b) {
 
 static void on_resume_idle(void *data) {
 	struct tp_input_backend *b = data;
+	if (!b)
+		return;
 	b->resume_idle = NULL;
-	if (!b || !b->active || !b->started)
+	if (!b->active || !b->started || b->destroying)
 		return;
 
 	if (b->suspended) {
@@ -401,10 +403,9 @@ static bool backend_start(struct wlr_backend *wlr) {
 
 static void backend_destroy(struct wlr_backend *wlr) {
 	struct tp_input_backend *b = backend_from_wlr(wlr);
-	if (!b)
+	if (!b || b->destroying)
 		return;
-
-	wlr_backend_finish(wlr);
+	b->destroying = true;
 
 	if (b->resume_idle) {
 		wl_event_source_remove(b->resume_idle);
@@ -430,6 +431,10 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_list_remove(&b->session_destroy.link);
 		b->session_destroy.notify = NULL;
 	}
+	if (b->loop_destroy.notify) {
+		wl_list_remove(&b->loop_destroy.link);
+		b->loop_destroy.notify = NULL;
+	}
 
 	for (size_t i = 0; i < TP_INPUT_MAX_DEVICES; ++i) {
 		if (b->devices[i].used) {
@@ -441,6 +446,9 @@ static void backend_destroy(struct wlr_backend *wlr) {
 			}
 		}
 	}
+
+	wlr_backend_finish(wlr);
+
 	for (size_t i = 0; i < TP_INPUT_MAX_DEVICES; ++i) {
 		if (b->tracked[i].used) {
 			if (b->use_real_li && b->tracked[i].li_dev) {
@@ -467,6 +475,12 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	}
 
 	free(b);
+}
+
+static void on_loop_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_input_backend *b = wl_container_of(l, b, loop_destroy);
+	wlr_backend_destroy(&b->wlr);
 }
 
 static const struct wlr_backend_impl tp_input_backend_impl = {
@@ -508,6 +522,10 @@ static struct wlr_backend *create_common(struct wl_event_loop *loop,
 		wl_signal_add(&session->events.active, &b->session_active);
 		b->session_destroy.notify = on_session_destroy;
 		wl_signal_add(&session->events.destroy, &b->session_destroy);
+	}
+	if (loop) {
+		b->loop_destroy.notify = on_loop_destroy;
+		wl_event_loop_add_destroy_listener(loop, &b->loop_destroy);
 	}
 	return &b->wlr;
 }

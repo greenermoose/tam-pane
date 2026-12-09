@@ -35,6 +35,9 @@ struct tp_cursor_output {
 	struct wlr_output_cursor *oc;
 	struct wl_listener destroy;
 	bool active;
+	bool image_applied;
+	struct wlr_buffer *applied_buf;
+	int32_t applied_hx, applied_hy;
 };
 
 struct tp_cursor_state {
@@ -55,7 +58,7 @@ struct tp_cursor_state {
 	float buffer_scale;
 };
 
-static void present_on_outputs(struct tp_cursor *cur);
+static void present_on_outputs(struct tp_cursor *cur, bool force_image);
 static void tam_resync_outputs(struct tp_cursor *cur);
 
 static void prod_layout_closest_point(void *ctx, struct wlr_output_layout *layout,
@@ -162,17 +165,25 @@ static void drop_buffer(struct tp_cursor_state *st) {
 	}
 }
 
+static void clear_output_cursor_image(struct tp_cursor_output *o) {
+	o->image_applied = false;
+	o->applied_buf = NULL;
+	o->applied_hx = 0;
+	o->applied_hy = 0;
+}
+
 static void hide_output_cursors(struct tp_cursor *cur) {
 	struct tp_cursor_state *st = cur->state;
 	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
 		struct tp_cursor_output *o = &st->outputs[i];
-		if (!o->active || !o->oc)
+		if (!o->active || !o->oc || !o->image_applied)
 			continue;
 		st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc, NULL, 0, 0);
+		clear_output_cursor_image(o);
 	}
 }
 
-static void present_on_outputs(struct tp_cursor *cur) {
+static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 	struct tp_cursor_state *st = cur->state;
 	if (!st->layout)
 		return;
@@ -184,27 +195,36 @@ static void present_on_outputs(struct tp_cursor *cur) {
 		return;
 	}
 	float bscale = st->buffer_scale > 0.0f ? st->buffer_scale : 1.0f;
+	/* wlr_output_cursor_set_buffer takes hotspot in buffer pixels;
+	 * st->hotspot_x/y are logical, so multiply by the buffer's scale. */
+	int32_t hx = (int32_t)lround((double)st->hotspot_x * (double)bscale);
+	int32_t hy = (int32_t)lround((double)st->hotspot_y * (double)bscale);
+	int lx = (int)floor(cur->x), ly = (int)floor(cur->y);
 	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
 		struct tp_cursor_output *o = &st->outputs[i];
 		if (!o->active || !o->output || !o->oc)
 			continue;
-		int lx = (int)cur->x, ly = (int)cur->y;
 		if (!st->ops->layout_contains_point(st->ops_ctx, st->layout,
 				o->output, lx, ly)) {
-			st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc,
-				NULL, 0, 0);
+			if (o->image_applied) {
+				st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc,
+					NULL, 0, 0);
+				clear_output_cursor_image(o);
+			}
 			continue;
 		}
 		double ox = cur->x, oy = cur->y;
 		st->ops->layout_output_coords(st->ops_ctx, st->layout,
 			o->output, &ox, &oy);
-		float oscale = o->output->scale > 0.0f ? o->output->scale : 1.0f;
-		int32_t hx = (int32_t)lround((double)st->hotspot_x *
-			(double)oscale / (double)bscale);
-		int32_t hy = (int32_t)lround((double)st->hotspot_y *
-			(double)oscale / (double)bscale);
 		st->ops->output_cursor_move(st->ops_ctx, o->oc, ox, oy);
-		st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc, buf, hx, hy);
+		if (force_image || !o->image_applied || o->applied_buf != buf ||
+			o->applied_hx != hx || o->applied_hy != hy) {
+			st->ops->output_cursor_set_buffer(st->ops_ctx, o->oc, buf, hx, hy);
+			o->image_applied = true;
+			o->applied_buf = buf;
+			o->applied_hx = hx;
+			o->applied_hy = hy;
+		}
 	}
 }
 
@@ -222,6 +242,10 @@ static void finish_output_slot(struct tp_cursor_output *o) {
 	o->output = NULL;
 	o->cursor = NULL;
 	o->active = false;
+	o->image_applied = false;
+	o->applied_buf = NULL;
+	o->applied_hx = 0;
+	o->applied_hy = 0;
 }
 
 static void on_output_destroy(struct wl_listener *l, void *data) {
@@ -279,7 +303,7 @@ static void tam_resync_outputs(struct tp_cursor *cur) {
 	struct wlr_output_layout_output *lout;
 	wl_list_for_each(lout, &st->layout->outputs, link)
 		(void)alloc_output_slot(cur, lout->output);
-	present_on_outputs(cur);
+	present_on_outputs(cur, true);
 }
 
 static void on_layout_add(struct wl_listener *l, void *data) {
@@ -384,13 +408,15 @@ static void on_surface_commit(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_cursor_state *st = wl_container_of(l, st, surface_commit);
 	drop_buffer(st);
-	if (st->surface && st->surface->buffer) {
-		st->buffer_scale = st->surface->current.scale > 0 ?
-			(float)st->surface->current.scale : 1.0f;
-		/* Hotspot is surface-local; surface dx/dy already applied by
-		 * the client relative to the pointer hotspot request. */
+	if (st->surface) {
+		st->hotspot_x -= st->surface->current.dx;
+		st->hotspot_y -= st->surface->current.dy;
+		if (st->surface->buffer) {
+			st->buffer_scale = st->surface->current.scale > 0 ?
+				(float)st->surface->current.scale : 1.0f;
+		}
 	}
-	present_on_outputs(st->cursor);
+	present_on_outputs(st->cursor, true);
 }
 
 static void on_surface_destroy(struct wl_listener *l, void *data) {
@@ -580,7 +606,7 @@ void tp_cursor_move(struct tp_cursor *cur, struct wlr_input_device *dev,
 	if (!isnan(delta_y))
 		ny += delta_y;
 	constrain_move(cur, dev, &nx, &ny);
-	present_on_outputs(cur);
+	present_on_outputs(cur, false);
 }
 
 bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
@@ -591,7 +617,7 @@ bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
 	if (!st->layout) {
 		cur->x = lx;
 		cur->y = ly;
-		present_on_outputs(cur);
+		present_on_outputs(cur, false);
 		return true;
 	}
 	struct wlr_output *ref = device_mapped_output(cur, dev);
@@ -604,11 +630,11 @@ bool tp_cursor_warp(struct tp_cursor *cur, struct wlr_input_device *dev,
 		ly > box.y + box.height)
 		return false;
 	if (ref && !st->ops->layout_contains_point(st->ops_ctx, st->layout,
-			ref, (int)lx, (int)ly))
+			ref, (int)floor(lx), (int)floor(ly)))
 		return false;
 	cur->x = lx;
 	cur->y = ly;
-	present_on_outputs(cur);
+	present_on_outputs(cur, false);
 	return true;
 }
 
@@ -627,7 +653,7 @@ void tp_cursor_warp_absolute(struct tp_cursor *cur,
 	if (!isnan(y) && box.height > 0)
 		ly = box.y + y * box.height;
 	constrain_move(cur, dev, &lx, &ly);
-	present_on_outputs(cur);
+	present_on_outputs(cur, false);
 }
 
 void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
@@ -647,7 +673,7 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 			return;
 		}
 	}
-	present_on_outputs(cur);
+	present_on_outputs(cur, true);
 }
 
 void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
@@ -671,5 +697,5 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	wl_signal_add(&surface->events.destroy, &st->surface_destroy);
 	if (surface->current.scale > 0)
 		st->buffer_scale = (float)surface->current.scale;
-	present_on_outputs(cur);
+	present_on_outputs(cur, true);
 }

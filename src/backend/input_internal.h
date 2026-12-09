@@ -53,12 +53,14 @@ struct tp_input_backend {
 
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;
+	struct wl_listener loop_destroy;
 	struct wl_event_source *resume_idle;
 
 	bool started;
 	bool active;
 	bool suspended;
 	bool hotplug_pending;
+	bool destroying;
 
 	struct tp_input_open_fd open_fds[TP_INPUT_MAX_OPEN_FDS];
 	struct tp_input_tracked_path tracked[TP_INPUT_MAX_DEVICES];

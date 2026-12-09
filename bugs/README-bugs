@@ -147,3 +147,18 @@ IN THIS REPOSITORY
     B19-client-paints-small-then-correct-size.md
                                       Chromium and Cursor paint small,
                                       then at the correct size
+    B20-mouse-cursor-not-working.md   mouse cursor does not move or update
+                                      on idle outputs
+    B21-subsurface-destroy-use-after-free.md
+                                      subsurface destroy UAF, scene reparent
+                                      damage, and popup node leaks
+    B22-monitor-remove-lock-uaf-and-disable-leaks.md
+                                      monitor removal while locked causes UAF
+                                      and monitor disable leaks state
+    B23-backend-lifecycle-and-kms-resume-bugs.md
+                                      backend teardown/disconnect guards and
+                                      KMS resume/test bugs
+    B24-ipc-lua-visuals-protocol-review-fixes.md
+                                      code-review fixes across IPC, Lua,
+                                      visuals, workspace, pointer, and
+                                      text-input

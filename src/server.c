@@ -30,6 +30,7 @@
 #include "tam-pane/renderer.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
+#include "tam-pane/xcursor.h"
 #include "tam-pane/xdg_activation.h"
 #include <errno.h>
 #include <poll.h>
@@ -109,10 +110,15 @@ static void on_renderer_lost_idle(void *data) {
 		wlr_output_schedule_frame(m->output);
 	}
 
+	tp_xcursor_cache_clear();
+	tp_pointer_invalidate_named_cursor(s);
+
 	if (old_allocator)
 		wlr_allocator_destroy(old_allocator);
 	if (old_renderer)
 		wlr_renderer_destroy(old_renderer);
+
+	tp_pointer_refresh_cursor(s);
 
 	s->renderer_recoveries++;
 	tam_log_info("renderer recovered (#%u)", s->renderer_recoveries);
@@ -280,20 +286,20 @@ static struct wlr_backend *create_backend(struct tp_server *s) {
 	struct wlr_backend *multi = wlr_multi_backend_create(s->loop);
 	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, drm_fd);
 	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
-	if (!multi || !kms || !input ||
-		!wlr_multi_backend_add(multi, kms) ||
-		!wlr_multi_backend_add(multi, input)) {
+	bool kms_added = multi && kms && wlr_multi_backend_add(multi, kms);
+	bool input_added = kms_added && input && wlr_multi_backend_add(multi, input);
+	if (!input_added) {
 		tam_log_error("tam backend: cannot assemble KMS + input multi backend");
-		if (multi) {
+		if (multi)
 			wlr_backend_destroy(multi);
-		} else {
+		if (!kms_added) {
 			if (kms)
 				wlr_backend_destroy(kms);
 			else
 				tp_session_close_file(s->session, drm_fd);
-			if (input)
-				wlr_backend_destroy(input);
 		}
+		if (!input_added && input)
+			wlr_backend_destroy(input);
 		tp_session_destroy(s->session);
 		s->session = NULL;
 		return NULL;
@@ -583,6 +589,8 @@ void tp_server_request_reload(struct tp_server *s) {
  */
 void tp_server_finish(struct tp_server *s) {
 	if (!s->display) {
+		tp_chord_finish(&s->chord);
+		tp_visuals_finish(s);
 		tp_lua_destroy(s->lua);
 		s->lua = NULL;
 		return;
@@ -643,6 +651,7 @@ void tp_server_finish(struct tp_server *s) {
 		wl_list_remove(&s->renderer_lost.link);
 		s->renderer_lost.notify = NULL;
 	}
+	tp_xcursor_cache_clear();
 	tp_visuals_finish(s);
 	if (s->allocator)
 		wlr_allocator_destroy(s->allocator);

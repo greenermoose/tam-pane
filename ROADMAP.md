@@ -3,8 +3,8 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.7.45` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.45`–`0.8.15` mapped to `wlroots` exit)
+- **Current version:** `0.7.46` (branch `dev`)
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8); P6 active (`0.7.46`–`0.8.15` mapped to `wlroots` exit)
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.45`; `0.7.46`–`0.8.15` mapped) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.7.46`; `0.7.47`–`0.8.15` mapped) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -107,8 +107,8 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.4.4** | Animations for open, close, move, and tag change, driven by the frame clock and off by default on battery | Done (2026-11-28) |
 | **0.4.5** | Release a Meta-dragged tiled window over another tiled window to split that window's tile (W52) | Done (2026-11-28; Fred accepted live) |
 | **0.4.6** | Dogfood follow-ups from 0.7.8: shortcut inhibition for focused clients and `tp.focused_window()` for terminal-aware bindings (W53) | Landed on `dev` (2026-11-28) |
-| **0.4.8** | Route keyboard focus to grabbing layer popups and restore it on dismissal (W56) | On dev |
 | **0.4.7** | Correct nested Wayland pointer mapping at fractional scale (W55) | On dev |
+| **0.4.8** | Route keyboard focus to grabbing layer popups and restore it on dismissal (W56) | On dev |
 | **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
 | **0.4.12** | Configurable native idle blanking, input wake and suspend | Implemented |
 
@@ -178,14 +178,15 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.7.43** | Port GLES2 visuals (`src/visuals.c`: rounded corners, borders, shadows, blur, animations) onto `tp_scene_node`; run `test_visuals_gles2` on `TAM_PANE_NODES=tam` and `wlr` | Done (2026-12-08) |
 | **0.7.44** | Retire `TAM_PANE_NODES=wlr` and `wlr_scene` (`s->scene`, `s->scene_layout`, and all `wlr_scene_*` dual paths removed; zero `wlr_scene_*` symbols via `nm -u`) | Done (2026-12-08) |
 | **0.7.45** | Stop per-motion Xcursor reload: live named-image short-circuit (invalidate on `wl_pointer.set_cursor`), named buffer cache, demote `tam xcursor: loaded` spam; `test_xcursor` cache coverage | Done (2026-12-09) |
-| **0.7.46** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; retire `wlr_output_layout_*` (`nm -u`) | Planned |
-| **0.7.47** | Own per-output cursor compositing in `src/backend/cursor.c` + `src/backend/scene.c`; retire `wlr_output_cursor_*` (`nm -u`) | Planned |
-| **0.7.48** | Replace remaining `wlr_damage_ring` (in `visuals.c`), `wlr_box_*`, `wlr_fbox_transform`, and `wlr_output_transform_*` with `tam-pane` geometry/damage helpers (`nm -u` zero checks) | Planned |
-| **0.7.49** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=wlr-gles2\|tam-egl` | Planned |
-| **0.7.50** | Hardware acceptance of direct Mesa EGL/GLES2 renderer on `bosgame` (visuals, blur, shadows, night-light gamma, capture/readback, GPU-reset recovery) and default flip | Planned |
-| **0.7.51** | Retire `wlr_gles2_renderer`, `wlr_egl`, `wlr_renderer_autocreate`, `wlr_allocator_autocreate`, `wlr_swapchain`, and `wlr_color_transform` (`nm -u` zero checks) | Planned |
-| **0.7.52** | Port nested test backend (`src/backend/nested.c`) from `libwayland-client` onto `libtam-wire.a` client mode; unlink `libwayland-client.so.0` from `build/tam-pane` (`readelf -d`) | Planned |
-| **0.7.53** | Native `tp_backend`, `tp_output`, `tp_buffer`, and `tp_input_device` interfaces; retire `wlr_multi_backend` and `wlr_backend_autocreate` (`nm -u` zero checks) | Planned |
+| **0.7.46** | Fix software mouse cursor damage/frame scheduling (`output->events.damage`/`needs_frame`/`commit` in `scene.c`), stop per-motion `wlr_output_cursor_set_buffer` texture thrash and hotspot double-scaling in `cursor.c`, fix `0.7.45` reload/GPU-reset cache bugs, codebase review bugfixes (B20–B24), and maintainability refactors | Done (2026-12-09) |
+| **0.7.47** | Own output layout (`src/backend/output_layout.c`: geometry, auto-placement, closest-point, box intersection, change events) with unit tests; retire `wlr_output_layout_*` (`nm -u`) | Planned |
+| **0.7.48** | Own per-output cursor compositing in `src/backend/cursor.c` + `src/backend/scene.c`; retire `wlr_output_cursor_*` (`nm -u`) | Planned |
+| **0.7.49** | Replace remaining `wlr_damage_ring` (in `visuals.c`), `wlr_box_*`, `wlr_fbox_transform`, and `wlr_output_transform_*` with `tam-pane` geometry/damage helpers (`nm -u` zero checks) | Planned |
+| **0.7.50** | Experimental direct Mesa EGL/GLES2 renderer (`src/backend/egl_renderer.c` behind `wlr_renderer_impl`/`wlr_texture_impl` transition shim: DMABUF + SHM texture import, FBO, quad/rect/readback) + software SHM renderer/allocator for headless & nested, behind `TAM_PANE_RENDERER=wlr-gles2\|tam-egl` | Planned |
+| **0.7.51** | Hardware acceptance of direct Mesa EGL/GLES2 renderer on `bosgame` (visuals, blur, shadows, night-light gamma, capture/readback, GPU-reset recovery) and default flip | Planned |
+| **0.7.52** | Retire `wlr_gles2_renderer`, `wlr_egl`, `wlr_renderer_autocreate`, `wlr_allocator_autocreate`, `wlr_swapchain`, and `wlr_color_transform` (`nm -u` zero checks) | Planned |
+| **0.7.53** | Port nested test backend (`src/backend/nested.c`) from `libwayland-client` onto `libtam-wire.a` client mode; unlink `libwayland-client.so.0` from `build/tam-pane` (`readelf -d`) | Planned |
+| **0.7.54** | Native `tp_backend`, `tp_output`, `tp_buffer`, and `tp_input_device` interfaces; retire `wlr_multi_backend` and `wlr_backend_autocreate` (`nm -u` zero checks) | Planned |
 | **0.8.0** | Extension protocol XML inventory + checked-in `tam_wire_interface` C tables generated by `libtam` `tools/gen-wire-protocol` + `make check-protocols` drift gate | Planned |
 | **0.8.1** | Native Wayland server core (`src/wire/{display,registry,security}.c`) on `libtam-wire.a` + `tam_loop`: `wl_display`, `wl_registry`, `wl_callback`, `wl_fixes`, `wp_security_context_manager_v1`, global filter + UID/role grants, with `libwayland-client` interop tests | Planned |
 | **0.8.2** | Core buffer & surface protocols on `libtam-wire.a`: `wl_compositor`, `wl_surface`, `wl_region`, `wl_subcompositor`, `wl_subsurface`, `wl_shm`, `wl_shm_pool`, `wl_buffer`, `zwp_linux_dmabuf_v1`, `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_presentation` (drops legacy `wl_drm`; omits `wp_linux_drm_syncobj_manager_v1` unless a real client requires explicit sync) | Planned |

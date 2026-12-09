@@ -473,6 +473,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	tp_workspace_monitor_finish(m);
 	tp_presentations_monitor_finish(m);
 	tp_layers_monitor_destroy(m);
+	tp_session_lock_monitor_destroy(s, m);
 
 	finish_nested_scale(m);
 	wl_list_remove(&m->frame.link);
@@ -918,24 +919,32 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale) {
 	return true;
 }
 
+static struct tp_monitor *deactivate_disabled_monitor(struct tp_server *s,
+	struct tp_monitor *m) {
+	if (s->grab.client && s->grab.client->mon == m)
+		tp_pointer_cancel_grab(s, NULL);
+	if (s->frozen)
+		tp_capture_unfreeze(s);
+	tp_visuals_notify_monitor_destroy(s, m);
+	tp_presentations_monitor_finish(m);
+	struct tp_rect area = m->area, usable = m->usable;
+	m->disabled = true;
+	m->idle_powered_off = false;
+	m->area = (struct tp_rect){0};
+	m->usable = (struct tp_rect){0};
+	struct tp_monitor *heir = find_enabled_heir(s, m);
+	displace_monitor_clients(s, m, heir, m->output->name, area, usable);
+	if (s->selmon == m)
+		s->selmon = heir;
+	return heir;
+}
+
 void tp_monitor_output_management_state(struct tp_server *s,
 										struct tp_monitor *m, bool enabled) {
 	if (!s || !m || !m->output || m->disabled == !enabled)
 		return;
 	if (!enabled) {
-		if (s->grab.client && s->grab.client->mon == m)
-			tp_pointer_cancel_grab(s, NULL);
-		if (s->frozen)
-			tp_capture_unfreeze(s);
-		struct tp_rect area = m->area, usable = m->usable;
-		m->disabled = true;
-		m->idle_powered_off = false;
-		m->area = (struct tp_rect){0};
-		m->usable = (struct tp_rect){0};
-		struct tp_monitor *heir = find_enabled_heir(s, m);
-		displace_monitor_clients(s, m, heir, m->output->name, area, usable);
-		if (s->selmon == m)
-			s->selmon = heir;
+		(void)deactivate_disabled_monitor(s, m);
 	} else {
 		m->disabled = false;
 		update_area(m);
@@ -981,22 +990,13 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 			return false;
 		}
 
-		struct tp_rect area = m->area;
-		struct tp_rect usable = m->usable;
-		m->disabled = true;
-		m->idle_powered_off = false;
+		struct tp_monitor *heir = deactivate_disabled_monitor(s, m);
 		wlr_output_layout_remove(s->output_layout, m->output);
-		m->area = (struct tp_rect){0};
-		m->usable = (struct tp_rect){0};
-
-		struct tp_monitor *heir = find_enabled_heir(s, m);
-		displace_monitor_clients(s, m, heir, m->output->name, area, usable);
-		if (s->selmon == m)
-			s->selmon = heir;
 		if (heir)
 			tp_arrange(heir);
 		tp_session_lock_arrange(s);
 		tp_output_mgmt_update(s);
+		tp_pointer_refresh_cursor(s);
 		tp_focus_refresh(s);
 		tam_log_info("output %s: disabled", m->output->name);
 		return true;

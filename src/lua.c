@@ -353,6 +353,14 @@ static int l_tp_idle_power(lua_State *L) {
 	return 0;
 }
 
+static void check_color(lua_State *L, int idx, const char *key, float dst[4]) {
+	if (lua_type(L, idx) != LUA_TSTRING)
+		luaL_error(L, "tp.config.%s: expected string", key);
+	if (!tp_settings_parse_color(lua_tostring(L, idx), dst))
+		luaL_error(L, "tp.config.%s: expected '#RRGGBB[AA]', "
+					  "'0xRRGGBB[AA]', or 'none'", key);
+}
+
 static int l_tp_config(lua_State *L) {
 	struct tp_lua *lua = tp_lua_from_state(L);
 	if (!lua || !lua->staging)
@@ -388,29 +396,11 @@ static int l_tp_config(lua_State *L) {
 		} else if (strcmp(key, "border_width") == 0) {
 			s->border_width = check_int_range(L, -1, key, 0, 16);
 		} else if (strcmp(key, "border_color_focused") == 0) {
-			if (lua_type(L, -1) != LUA_TSTRING)
-				return luaL_error(L, "tp.config.border_color_focused: expected string");
-			if (!tp_settings_parse_color(lua_tostring(L, -1),
-										 s->border_color_focused))
-				return luaL_error(
-					L, "tp.config.border_color_focused: expected '#RRGGBB[AA]', "
-					   "'0xRRGGBB[AA]', or 'none'");
+			check_color(L, -1, key, s->border_color_focused);
 		} else if (strcmp(key, "border_color_unfocused") == 0) {
-			if (lua_type(L, -1) != LUA_TSTRING)
-				return luaL_error(L, "tp.config.border_color_unfocused: expected string");
-			if (!tp_settings_parse_color(lua_tostring(L, -1),
-										 s->border_color_unfocused))
-				return luaL_error(
-					L, "tp.config.border_color_unfocused: expected '#RRGGBB[AA]', "
-					   "'0xRRGGBB[AA]', or 'none'");
+			check_color(L, -1, key, s->border_color_unfocused);
 		} else if (strcmp(key, "window_fill_color") == 0) {
-			if (lua_type(L, -1) != LUA_TSTRING)
-				return luaL_error(L, "tp.config.window_fill_color: expected string");
-			if (!tp_settings_parse_color(lua_tostring(L, -1),
-										 s->window_fill_color))
-				return luaL_error(
-					L, "tp.config.window_fill_color: expected '#RRGGBB[AA]', "
-					   "'0xRRGGBB[AA]', or 'none'");
+			check_color(L, -1, key, s->window_fill_color);
 		} else if (strcmp(key, "corner_radius") == 0) {
 			s->corner_radius = check_int_range(L, -1, key, 0, 64);
 		} else if (strcmp(key, "shadow_enabled") == 0) {
@@ -422,20 +412,9 @@ static int l_tp_config(lua_State *L) {
 		} else if (strcmp(key, "shadow_offset_y") == 0) {
 			s->shadow_offset_y = check_int_range(L, -1, key, -64, 64);
 		} else if (strcmp(key, "shadow_color") == 0) {
-			if (lua_type(L, -1) != LUA_TSTRING)
-				return luaL_error(L, "tp.config.shadow_color: expected string");
-			if (!tp_settings_parse_color(lua_tostring(L, -1), s->shadow_color))
-				return luaL_error(
-					L, "tp.config.shadow_color: expected '#RRGGBB[AA]', "
-					   "'0xRRGGBB[AA]', or 'none'");
+			check_color(L, -1, key, s->shadow_color);
 		} else if (strcmp(key, "shadow_inactive_color") == 0) {
-			if (lua_type(L, -1) != LUA_TSTRING)
-				return luaL_error(L, "tp.config.shadow_inactive_color: expected string");
-			if (!tp_settings_parse_color(lua_tostring(L, -1),
-										 s->shadow_inactive_color))
-				return luaL_error(
-					L, "tp.config.shadow_inactive_color: expected '#RRGGBB[AA]', "
-					   "'0xRRGGBB[AA]', or 'none'");
+			check_color(L, -1, key, s->shadow_inactive_color);
 		} else if (strcmp(key, "blur_enabled") == 0) {
 			s->blur_enabled = check_bool(L, -1, key);
 		} else if (strcmp(key, "blur_radius") == 0) {
@@ -645,6 +624,13 @@ static int l_tp_capture(lua_State *L) {
 	return 0;
 }
 
+static int l_push_lstring_helper(lua_State *L) {
+	const char *buf = lua_touserdata(L, 1);
+	size_t len = (size_t)lua_tointeger(L, 2);
+	lua_pushlstring(L, buf, len);
+	return 1;
+}
+
 static int l_tp_read_file(lua_State *L) {
 	const char *path = luaL_checkstring(L, 1);
 	size_t cap = TP_LUA_READ_FILE_DEFAULT_CAP;
@@ -670,8 +656,13 @@ static int l_tp_read_file(lua_State *L) {
 		return 2;
 	}
 
-	lua_pushlstring(L, buf, len);
+	lua_pushcfunction(L, l_push_lstring_helper);
+	lua_pushlightuserdata(L, buf);
+	lua_pushinteger(L, (lua_Integer)len);
+	int rc = lua_pcall(L, 2, 1, 0);
 	free(buf);
+	if (rc != LUA_OK)
+		return lua_error(L);
 	return 1;
 }
 

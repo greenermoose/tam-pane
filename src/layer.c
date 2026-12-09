@@ -39,6 +39,7 @@ static bool rect_eq(struct tp_rect a, struct tp_rect b) {
 struct tp_layer_popup {
 	struct wlr_xdg_popup *popup;
 	struct tp_server *server;
+	struct tp_scene_node *tp_tree;
 	struct wl_event_source *reject_idle;
 	struct wl_listener map;
 	struct wlr_box constrain_box;
@@ -118,6 +119,10 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->reposition.link);
 	wl_list_remove(&p->destroy.link);
+	if (p->tp_tree) {
+		tp_scene_node_destroy(p->tp_tree);
+		p->tp_tree = NULL;
+	}
 	free(p);
 }
 
@@ -157,6 +162,10 @@ static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
 	} else {
 		box.y = bounds.y + bounds.height / 2 - box.height / 2;
 	}
+	if (box.width < 0)
+		box.width = 0;
+	if (box.height < 0)
+		box.height = 0;
 	*out_box = box;
 	uint32_t pending_w = layer_surface->current.actual_width;
 	uint32_t pending_h = layer_surface->current.actual_height;
@@ -231,6 +240,7 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 		free(p);
 		return;
 	}
+	p->tp_tree = tree;
 	popup->base->data = surface;
 	p->constrain_box = (struct wlr_box){
 		.x = ls->mon->area.x - layer_tree_x(ls),

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* The seat, input-device discovery and the seat's client requests. */
+#include "tam-pane/bindings.h"
 #include "tam-pane/cursor.h"
 #include "tam-pane/input.h"
 #include "tam-pane/server.h"
@@ -8,8 +9,22 @@
 #include <wlr/backend.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_seat.h>
+
+uint32_t tp_wlr_mods_to_tp(uint32_t wlr_mods) {
+	uint32_t mods = 0;
+	if (wlr_mods & WLR_MODIFIER_SHIFT)
+		mods |= TP_MOD_SHIFT;
+	if (wlr_mods & WLR_MODIFIER_CTRL)
+		mods |= TP_MOD_CTRL;
+	if (wlr_mods & WLR_MODIFIER_ALT)
+		mods |= TP_MOD_ALT;
+	if (wlr_mods & WLR_MODIFIER_LOGO)
+		mods |= TP_MOD_META;
+	return mods;
+}
 
 const char *tp_input_device_type_name(int type) {
 	switch (type) {

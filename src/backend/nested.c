@@ -119,6 +119,7 @@ struct tp_nested_backend {
 	struct wlr_drm_format_set shm_formats;
 	size_t requested_outputs;
 	bool started;
+	bool destroying;
 };
 
 static const struct wlr_backend_impl tp_nested_backend_impl;
@@ -462,6 +463,8 @@ static bool output_test(struct wlr_output *wlr_output,
 	}
 
 	if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+		if (!state->buffer)
+			return false;
 		int pending_width = 0, pending_height = 0;
 		pending_resolution(wlr_output, state, &pending_width, &pending_height);
 		if (state->buffer->width != pending_width ||
@@ -484,6 +487,11 @@ static bool output_commit(struct wlr_output *wlr_output,
 	bool pending_enabled = output_pending_enabled(wlr_output, state);
 
 	if (wlr_output->enabled && !pending_enabled) {
+		if (output->frame_callback) {
+			wl_callback_destroy(output->frame_callback);
+			output->frame_callback = NULL;
+		}
+		clear_present_idle(output);
 		wl_surface_attach(output->surface, NULL, 0, 0);
 		wl_surface_commit(output->surface);
 		output->initialized = false;
@@ -514,8 +522,10 @@ static bool output_commit(struct wlr_output *wlr_output,
 			display_queue);
 		wl_proxy_set_queue((struct wl_proxy *)output->xdg_toplevel,
 			display_queue);
-		if (!output->configured)
+		if (!output->configured) {
+			output->initialized = false;
 			return false;
+		}
 	}
 
 	if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
@@ -715,6 +725,7 @@ static struct tp_nested_output *add_output(struct tp_nested_backend *backend) {
 		return NULL;
 	}
 	output->backend = backend;
+	wl_list_init(&output->link);
 	output->surface = surface;
 	output->title = strdup("tam-pane");
 	output->app_id = strdup("tam-pane");
@@ -1333,8 +1344,9 @@ static bool backend_start(struct wlr_backend *wlr) {
 
 static void backend_destroy(struct wlr_backend *wlr) {
 	struct tp_nested_backend *backend = backend_from_wlr(wlr);
-	if (!backend)
+	if (!backend || backend->destroying)
 		return;
+	backend->destroying = true;
 
 	struct tp_nested_output *output, *tmp_output;
 	wl_list_for_each_safe(output, tmp_output, &backend->outputs, link)
@@ -1346,7 +1358,9 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		destroy_nested_buffer(buffer);
 	}
 
-	wlr_backend_finish(wlr);
+	struct tp_nested_seat *seat, *tmp_seat;
+	wl_list_for_each_safe(seat, tmp_seat, &backend->seats, link)
+		destroy_seat(seat);
 
 	if (backend->event_loop_destroy.link.prev) {
 		wl_list_remove(&backend->event_loop_destroy.link);
@@ -1357,11 +1371,9 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		backend->remote_display_src = NULL;
 	}
 
-	wlr_drm_format_set_finish(&backend->shm_formats);
+	wlr_backend_finish(wlr);
 
-	struct tp_nested_seat *seat, *tmp_seat;
-	wl_list_for_each_safe(seat, tmp_seat, &backend->seats, link)
-		destroy_seat(seat);
+	wlr_drm_format_set_finish(&backend->shm_formats);
 
 	if (backend->shm)
 		wl_shm_destroy(backend->shm);
@@ -1455,6 +1467,7 @@ struct wlr_backend *tp_nested_backend_create(struct wl_event_loop *loop) {
 	return &backend->wlr;
 
 error_registry:
+	wlr_drm_format_set_finish(&backend->shm_formats);
 	if (backend->shm)
 		wl_shm_destroy(backend->shm);
 	if (backend->xdg_wm_base)

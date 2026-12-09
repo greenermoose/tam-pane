@@ -32,6 +32,7 @@ void tp_input_finish(struct tp_server *s);
 void tp_input_devices_finish(struct tp_server *s);
 void tp_input_update_caps(struct tp_server *s);
 const char *tp_input_device_type_name(int type);
+uint32_t tp_wlr_mods_to_tp(uint32_t wlr_mods);
 
 /* Keyboards (keyboard.c). */
 bool tp_keyboards_init(struct tp_server *s);

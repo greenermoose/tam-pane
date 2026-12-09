@@ -449,11 +449,15 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 						   uint32_t button, enum tp_action_kind kind) {
 	if (!c || c->fullscreen)
 		return false;
+	if (!tp_xcursor_env_valid(NULL))
+		return false;
 
 	if (c->mon && c->mon->arrange_dirty)
 		tp_arrange_flush(s);
 
 	if (kind == TP_ACT_MOUSE_MOVE) {
+		if (!set_cursor_named(s, "grabbing"))
+			return false;
 		s->grab = (struct tp_pointer_grab){
 			.mode = TP_GRAB_MOVE,
 			.client = c,
@@ -465,8 +469,6 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.move_outline = c->floating ? NULL : move_outline(s, c->geom),
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		if (!set_cursor_named(s, "grabbing"))
-			return false;
 		return true;
 	}
 
@@ -475,6 +477,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 		double cy = c->float_geom.y + c->float_geom.h / 2.0;
 		uint32_t edges = (s->cursor->x < cx ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT) |
 						 (s->cursor->y < cy ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM);
+		if (!set_cursor_named(s, resize_cursor_name(edges)))
+			return false;
 		s->grab = (struct tp_pointer_grab){
 			.mode = TP_GRAB_RESIZE,
 			.client = c,
@@ -486,8 +490,6 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.tiled = false,
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		if (!set_cursor_named(s, resize_cursor_name(edges)))
-			return false;
 		return true;
 	}
 
@@ -497,6 +499,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 		struct tp_layout_drag drag;
 		if (!tp_layout_drag_begin(tp_monitor_layout(c->mon), c, s->cursor->x,
 								  s->cursor->y, &drag))
+			return false;
+		if (!set_cursor_named(s, "grabbing"))
 			return false;
 		s->grab = (struct tp_pointer_grab){
 			.mode = TP_GRAB_RESIZE,
@@ -508,25 +512,10 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.drag = drag,
 		};
 		wlr_seat_pointer_clear_focus(s->seat);
-		if (!set_cursor_named(s, "grabbing"))
-			return false;
 		return true;
 	}
 
 	return false;
-}
-
-static uint32_t pointer_mods_to_tp(uint32_t wlr_mods) {
-	uint32_t mods = 0;
-	if (wlr_mods & WLR_MODIFIER_SHIFT)
-		mods |= TP_MOD_SHIFT;
-	if (wlr_mods & WLR_MODIFIER_CTRL)
-		mods |= TP_MOD_CTRL;
-	if (wlr_mods & WLR_MODIFIER_ALT)
-		mods |= TP_MOD_ALT;
-	if (wlr_mods & WLR_MODIFIER_LOGO)
-		mods |= TP_MOD_META;
-	return mods;
 }
 
 static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface) {
@@ -576,8 +565,10 @@ static void on_button(struct wl_listener *l, void *data) {
 			ev->button == s->grab.button) {
 			struct tp_pointer_grab grab = s->grab;
 			tp_pointer_cancel_grab(s, NULL);
-			if (grab.mode == TP_GRAB_MOVE && grab.tiled)
+			if (grab.mode == TP_GRAB_MOVE && grab.tiled) {
 				drop_tiled(s, grab.client);
+				tp_pointer_refocus_now(s);
+			}
 		}
 		return;
 	}
@@ -598,7 +589,7 @@ static void on_button(struct wl_listener *l, void *data) {
 
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		uint32_t tp_mods =
-			kb ? pointer_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+			kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
 		if (tp_mods == 0 && ev->button == BTN_LEFT && !c &&
 			!wlr_seat_pointer_has_grab(s->seat) &&
 			s->seat->pointer_state.button_count == 0)
@@ -637,7 +628,7 @@ static void on_axis(struct wl_listener *l, void *data) {
 		ev->delta != 0.0) {
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		uint32_t tp_mods =
-			kb ? pointer_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+			kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
 		if (tp_mods != 0) {
 			uint32_t btn =
 				ev->delta < 0.0 ? TP_MOUSE_WHEEL_UP : TP_MOUSE_WHEEL_DOWN;
@@ -727,8 +718,12 @@ void tp_pointer_apply_settings(struct tp_server *s) {
 		tam_log_warn("reload: bogus TAM_PANE_XCURSOR; keeping current cursor");
 		return;
 	}
-	if (s->grab.mode == TP_GRAB_NONE)
-		(void)set_cursor_named(s, "default");
+	tp_pointer_invalidate_named_cursor(s);
+	if (s->grab.mode == TP_GRAB_NONE) {
+		const char *name = s->cursor_shape_name ?
+			s->cursor_shape_name : "default";
+		(void)set_cursor_named(s, name);
+	}
 }
 
 void tp_pointer_finish(struct tp_server *s) {

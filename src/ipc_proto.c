@@ -32,7 +32,7 @@ static uint32_t all_subscribable_mask(void) {
 		   (1u << TP_EVENT_CHORD_START) | (1u << TP_EVENT_CHORD_UPDATE) |
 		   (1u << TP_EVENT_CHORD_END) | (1u << TP_EVENT_CHORD_CANCEL) |
 		   (1u << TP_EVENT_SESSION_LOCK) | (1u << TP_EVENT_SESSION_UNLOCK) |
-		   (1u << TP_EVENT_GAMMA_CHANGE);
+		   (1u << TP_EVENT_GAMMA_CHANGE) | (1u << TP_EVENT_DESKTOP_CLICK);
 }
 
 bool tp_ipc_socket_path(char *out, size_t out_size, const char *runtime_dir,
@@ -208,7 +208,7 @@ static bool next_token(const char **cursor, char *buf, size_t buf_size) {
 		p++;
 	size_t len = (size_t)(p - start);
 	if (len >= buf_size)
-		len = buf_size - 1;
+		return false;
 	memcpy(buf, start, len);
 	buf[len] = '\0';
 	*cursor = p;

@@ -13,8 +13,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct tp_monitor;
 struct tp_server;
 struct wlr_output;
+struct wlr_output_state;
 struct wlr_color_transform;
 
 enum {
@@ -44,5 +46,9 @@ bool tp_gamma_set(struct tp_server *s, uint32_t kelvin);
 void tp_gamma_reset(struct tp_server *s);
 struct wlr_color_transform *tp_gamma_transform_for_output(
 	struct tp_server *s, struct wlr_output *output);
+/* Apply pending client or night-light gamma to `state` and commit `m->output`,
+ * falling back to a gamma-free commit if the output rejects the LUT. */
+bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
+	struct wlr_output_state *state);
 
 #endif

@@ -1413,6 +1413,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		}
 		return false;
 	}
+	if (m->output->transform != WL_OUTPUT_TRANSFORM_NORMAL)
+		return false;
 
 	uint64_t now_ms = tp_visuals_now_ms();
 	bool anim_on_m = tp_visuals_anim_has_active_on_monitor(v, m);
@@ -1556,39 +1558,21 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
-	struct wlr_buffer_pass_options pass_opts = {0};
-	struct wlr_render_pass *pass =
-		wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
-	if (pass) {
-		wlr_output_add_software_cursors_to_render_pass(m->output, pass, NULL);
-		wlr_render_pass_submit(pass);
+	if (pixman_region32_not_empty(&buffer_damage)) {
+		struct wlr_buffer_pass_options pass_opts = {0};
+		struct wlr_render_pass *pass =
+			wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
+		if (pass) {
+			wlr_output_add_software_cursors_to_render_pass(m->output, pass,
+				&buffer_damage);
+			wlr_render_pass_submit(pass);
+		}
 	}
 
-	struct wlr_color_transform *gamma_tr = NULL;
-	struct wlr_gamma_control_v1 *client_gamma =
-		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
-			m->output) : NULL;
-	bool applying_gamma =
-		!client_gamma && m->gamma_serial != s->gamma_serial;
-	if (client_gamma) {
-		wlr_gamma_control_v1_apply(client_gamma, &state);
-	} else if (applying_gamma) {
-		gamma_tr = tp_gamma_transform_for_output(s, m->output);
-		wlr_output_state_set_color_transform(&state, gamma_tr);
-	}
 	wlr_output_state_set_buffer(&state, buf);
 	if (pixman_region32_not_empty(&output_damage))
 		wlr_output_state_set_damage(&state, &output_damage);
-	bool ok = wlr_output_commit_state(m->output, &state);
-	if (!ok && applying_gamma) {
-		state.committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
-		state.color_transform = NULL;
-		ok = wlr_output_commit_state(m->output, &state);
-	}
-	if (applying_gamma)
-		m->gamma_serial = s->gamma_serial;
-	if (gamma_tr)
-		wlr_color_transform_unref(gamma_tr);
+	bool ok = tp_gamma_commit_output(s, m, &state);
 	if (!ok)
 		tp_damage_ring_add_whole(ring);
 

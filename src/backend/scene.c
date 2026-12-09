@@ -37,6 +37,9 @@ struct tp_scene_output_state {
 	struct tp_scene_entry *entries;
 	size_t entry_len;
 	size_t entry_cap;
+	struct wl_listener damage_listener;
+	struct wl_listener needs_frame;
+	struct wl_listener commit;
 	struct wl_listener destroy;
 };
 
@@ -52,13 +55,66 @@ static bool states_inited;
 
 static void free_output_state(struct tp_scene_output_state *st) {
 	wl_list_remove(&st->link);
-	if (st->destroy.notify) {
-		wl_list_remove(&st->destroy.link);
-		st->destroy.notify = NULL;
+	struct wl_listener *ls[] = {
+		&st->damage_listener, &st->needs_frame, &st->commit, &st->destroy,
+	};
+	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
+		if (ls[i]->notify) {
+			wl_list_remove(&ls[i]->link);
+			ls[i]->notify = NULL;
+		}
 	}
 	tp_damage_ring_finish(&st->damage);
 	free(st->entries);
 	free(st);
+}
+
+static void on_output_damage(struct wl_listener *listener, void *data) {
+	struct tp_scene_output_state *st =
+		wl_container_of(listener, st, damage_listener);
+	struct wlr_output *output = st->monitor ? st->monitor->output : NULL;
+	struct wlr_output_event_damage *ev = data;
+	if (!output || !ev || !ev->damage)
+		return;
+	int width = 0, height = 0;
+	wlr_output_transformed_resolution(output, &width, &height);
+	enum wl_output_transform inv =
+		wlr_output_transform_invert(output->transform);
+	int nrects = 0;
+	pixman_box32_t *rects =
+		pixman_region32_rectangles((pixman_region32_t *)ev->damage, &nrects);
+	for (int i = 0; i < nrects; i++) {
+		struct wlr_box box = {
+			.x = rects[i].x1,
+			.y = rects[i].y1,
+			.width = rects[i].x2 - rects[i].x1,
+			.height = rects[i].y2 - rects[i].y1,
+		};
+		wlr_box_transform(&box, &box, inv, width, height);
+		tp_damage_ring_add_box(&st->damage, &box);
+	}
+	wlr_output_schedule_frame(output);
+}
+
+static void on_output_needs_frame(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct tp_scene_output_state *st =
+		wl_container_of(listener, st, needs_frame);
+	if (st->monitor && st->monitor->output)
+		wlr_output_schedule_frame(st->monitor->output);
+}
+
+static void on_output_commit(struct wl_listener *listener, void *data) {
+	struct tp_scene_output_state *st =
+		wl_container_of(listener, st, commit);
+	struct wlr_output_event_commit *ev = data;
+	if (!ev || !ev->state)
+		return;
+	uint32_t geom_mask = WLR_OUTPUT_STATE_TRANSFORM | WLR_OUTPUT_STATE_SCALE |
+		WLR_OUTPUT_STATE_SUBPIXEL | WLR_OUTPUT_STATE_MODE |
+		WLR_OUTPUT_STATE_ENABLED;
+	if (ev->state->committed & geom_mask)
+		tp_damage_ring_add_whole(&st->damage);
 }
 
 static void on_output_destroy(struct wl_listener *listener, void *data) {
@@ -92,6 +148,12 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	st->monitor = monitor;
 	tp_damage_ring_init(&st->damage);
 	tp_damage_ring_add_whole(&st->damage);
+	st->damage_listener.notify = on_output_damage;
+	wl_signal_add(&monitor->output->events.damage, &st->damage_listener);
+	st->needs_frame.notify = on_output_needs_frame;
+	wl_signal_add(&monitor->output->events.needs_frame, &st->needs_frame);
+	st->commit.notify = on_output_commit;
+	wl_signal_add(&monitor->output->events.commit, &st->commit);
 	st->destroy.notify = on_output_destroy;
 	wl_signal_add(&monitor->output->events.destroy, &st->destroy);
 	wl_list_insert(&scene_states, &st->link);
@@ -388,33 +450,10 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 		return false;
 	}
 
-	struct wlr_color_transform *gamma_tr = NULL;
-	if (client_gamma) {
-		wlr_gamma_control_v1_apply(client_gamma, &state);
-	} else if (applying_gamma) {
-		gamma_tr = tp_gamma_transform_for_output(s, output);
-		wlr_output_state_set_color_transform(&state, gamma_tr);
-	}
-
 	wlr_output_state_set_buffer(&state, buf);
 	if (pixman_region32_not_empty(&buffer_damage))
 		wlr_output_state_set_damage(&state, &buffer_damage);
-	bool ok = wlr_output_commit_state(output, &state);
-	if (!ok && applying_gamma) {
-		state.committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
-		state.color_transform = NULL;
-		ok = wlr_output_commit_state(output, &state);
-		if (!s->gamma_fallback_warned) {
-			tam_log_warn("gamma: output %s rejected color transform; "
-				"committed without night-light LUT",
-				output->name ? output->name : "(unnamed)");
-			s->gamma_fallback_warned = true;
-		}
-	}
-	if (applying_gamma)
-		m->gamma_serial = s->gamma_serial;
-	if (gamma_tr)
-		wlr_color_transform_unref(gamma_tr);
+	bool ok = tp_gamma_commit_output(s, m, &state);
 	if (!ok)
 		tp_damage_ring_add_whole(&st->damage);
 

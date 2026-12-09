@@ -184,9 +184,9 @@ static bool backend_start(struct wlr_backend *wlr) {
 		return false;
 	if (b->started)
 		return true;
-	b->started = true;
 	if (!tp_kms_refresh_snapshot(b))
 		return false;
+	b->started = true;
 	tp_kms_rescan_connectors(b);
 	return true;
 }
@@ -289,6 +289,11 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	if (drm_fd >= 0 && ops->dispatch_events) {
 		b->drm_event = wl_event_loop_add_fd(loop, drm_fd,
 			WL_EVENT_READABLE, on_drm_readable, b);
+		if (!b->drm_event) {
+			tam_log_error("tam_kms: failed to register DRM event fd");
+			backend_destroy(&b->wlr);
+			return NULL;
+		}
 	}
 	if (ops->uevent_open && ops->uevent_read) {
 		struct tam_kms_error err;

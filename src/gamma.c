@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <tam.h>
 #include <wlr/render/color.h>
+#include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
 
 static void schedule_all_outputs(struct tp_server *s) {
@@ -105,4 +106,39 @@ struct wlr_color_transform *tp_gamma_transform_for_output(
 	free(g);
 	free(b);
 	return tr ? tr : wlr_color_transform_ref(s->gamma_transform);
+}
+
+bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
+	struct wlr_output_state *state) {
+	if (!s || !m || !m->output || !state)
+		return false;
+	struct wlr_output *output = m->output;
+	struct wlr_gamma_control_v1 *client_gamma =
+		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
+			output) : NULL;
+	bool applying_gamma = !client_gamma && m->gamma_serial != s->gamma_serial;
+	struct wlr_color_transform *gamma_tr = NULL;
+	if (client_gamma) {
+		wlr_gamma_control_v1_apply(client_gamma, state);
+	} else if (applying_gamma) {
+		gamma_tr = tp_gamma_transform_for_output(s, output);
+		wlr_output_state_set_color_transform(state, gamma_tr);
+	}
+	bool ok = wlr_output_commit_state(output, state);
+	if (!ok && applying_gamma) {
+		wlr_output_state_set_color_transform(state, NULL);
+		state->committed &= ~WLR_OUTPUT_STATE_COLOR_TRANSFORM;
+		ok = wlr_output_commit_state(output, state);
+		if (!s->gamma_fallback_warned) {
+			tam_log_warn("gamma: output %s rejected color transform; "
+				"committed without night-light LUT",
+				output->name ? output->name : "(unnamed)");
+			s->gamma_fallback_warned = true;
+		}
+	}
+	if (applying_gamma)
+		m->gamma_serial = s->gamma_serial;
+	if (gamma_tr)
+		wlr_color_transform_unref(gamma_tr);
+	return ok;
 }

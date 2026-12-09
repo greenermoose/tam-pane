@@ -297,6 +297,16 @@ void tp_session_lock_finish(struct tp_server *s) {
 	}
 }
 
+void tp_session_lock_monitor_destroy(struct tp_server *s, struct tp_monitor *m) {
+	if (!s || !m)
+		return;
+	struct tp_lock_surface *ls;
+	wl_list_for_each(ls, &s->lock_surfaces, link) {
+		if (ls->mon == m)
+			ls->mon = NULL;
+	}
+}
+
 void tp_session_lock_arrange(struct tp_server *s) {
 	if (!s || !s->locked || s->stopping)
 		return;

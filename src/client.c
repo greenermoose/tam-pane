@@ -29,6 +29,7 @@
 
 struct tp_popup {
 	struct wlr_xdg_popup *popup;
+	struct tp_scene_node *tp_tree;
 	struct wl_listener commit;
 	struct wl_listener reposition;
 	struct wl_listener destroy;
@@ -335,6 +336,10 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->reposition.link);
 	wl_list_remove(&p->destroy.link);
+	if (p->tp_tree) {
+		tp_scene_node_destroy(p->tp_tree);
+		p->tp_tree = NULL;
+	}
 	free(p);
 }
 
@@ -365,6 +370,7 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	}
 	tp_scene_node_set_data(tree, c);
 	tp_scene_node_set_data(surface, c);
+	p->tp_tree = tree;
 	popup->base->data = surface;
 	p->commit.notify = popup_commit;
 	wl_signal_add(&popup->base->surface->events.commit, &p->commit);
@@ -942,6 +948,19 @@ void tp_client_set_tags(struct tp_client *c, tp_tags_t tags) {
 						  tp_focused(c->server) == c);
 }
 
+static void ensure_float_geom(struct tp_client *c) {
+	if (!c || !c->mon)
+		return;
+	if (!float_on_monitor(c)) {
+		/* A window that mapped with no monitor has no floating place
+		 * yet: treat it as a first float (B9). */
+		half_monitor_size(c);
+		center_float(c);
+	} else if (default_float_size(c)) {
+		center_float(c);
+	}
+}
+
 void tp_client_set_floating(struct tp_client *c, bool floating) {
 	if (c->floating == floating || c->fullscreen)
 		return;
@@ -955,16 +974,8 @@ void tp_client_set_floating(struct tp_client *c, bool floating) {
 		if (c->mon && tp_tagview_current(&c->mon->view))
 			c->tags = tp_tagview_current(&c->mon->view);
 	}
-	if (floating && c->mon) {
-		if (!float_on_monitor(c)) {
-			/* A window that mapped with no monitor has no floating place
-			 * yet: treat it as a first float (B9). */
-			half_monitor_size(c);
-			center_float(c);
-		} else if (default_float_size(c)) {
-			center_float(c);
-		}
-	}
+	if (floating)
+		ensure_float_geom(c);
 	apply_floating(c);
 	tp_arrange_all(c->server);
 }
@@ -1052,14 +1063,7 @@ void tp_client_scratchpad_move(struct tp_client *c) {
 		apply_fullscreen(c, false);
 	if (!c->floating) {
 		c->floating = true;
-		if (c->mon) {
-			if (!float_on_monitor(c)) {
-				half_monitor_size(c);
-				center_float(c);
-			} else if (default_float_size(c)) {
-				center_float(c);
-			}
-		}
+		ensure_float_geom(c);
 		apply_floating(c);
 	}
 	c->scratchpad = true;
@@ -1111,12 +1115,7 @@ void tp_scratchpad_toggle(struct tp_server *s) {
 		if (old)
 			tp_arrange(old);
 	}
-	if (!float_on_monitor(pick)) {
-		half_monitor_size(pick);
-		center_float(pick);
-	} else if (default_float_size(pick)) {
-		center_float(pick);
-	}
+	ensure_float_geom(pick);
 	pick->scratchpad_visible = true;
 	tp_arrange(m);
 	tp_focus(s, pick);

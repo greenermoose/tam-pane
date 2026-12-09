@@ -469,6 +469,24 @@ void tp_text_input_finish(struct tp_server *s) {
 	if (relay->focused_surface_destroy.notify)
 		wl_list_remove(&relay->focused_surface_destroy.link);
 	detach_im_listeners(relay);
+	struct tp_text_input *ti, *ti_tmp;
+	wl_list_for_each_safe(ti, ti_tmp, &relay->text_inputs, link) {
+		wl_list_remove(&ti->enable.link);
+		wl_list_remove(&ti->commit.link);
+		wl_list_remove(&ti->disable.link);
+		wl_list_remove(&ti->destroy.link);
+		wl_list_remove(&ti->link);
+		free(ti);
+	}
+	struct tp_im_popup *p, *p_tmp;
+	wl_list_for_each_safe(p, p_tmp, &relay->popups, link) {
+		wl_list_remove(&p->commit.link);
+		wl_list_remove(&p->destroy.link);
+		wl_list_remove(&p->link);
+		if (p->tp_tree)
+			tp_scene_node_destroy(p->tp_tree);
+		free(p);
+	}
 	free(relay);
 }
 

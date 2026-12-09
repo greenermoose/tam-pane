@@ -26,6 +26,7 @@ struct tp_headless_backend {
 	struct wl_list outputs;
 	struct wl_listener event_loop_destroy;
 	bool started;
+	bool destroying;
 	size_t initial_outputs;
 };
 
@@ -97,6 +98,8 @@ static void output_update_refresh(struct tp_headless_output *output,
 	if (refresh <= 0)
 		refresh = TP_HEADLESS_DEFAULT_REFRESH;
 	output->frame_delay = 1000000 / refresh;
+	if (output->frame_delay < 1)
+		output->frame_delay = 1;
 }
 
 static size_t parse_headless_outputs_env(void) {
@@ -182,6 +185,10 @@ static bool output_commit(struct wlr_output *wlr_output,
 	if (output_pending_enabled(wlr_output, state)) {
 		defer_present(output, wlr_output->commit_seq + 1);
 		wl_event_source_timer_update(output->frame_timer, output->frame_delay);
+	} else {
+		clear_present_idle(output);
+		if (output->frame_timer)
+			wl_event_source_timer_update(output->frame_timer, 0);
 	}
 
 	return true;
@@ -289,24 +296,25 @@ static bool backend_start(struct wlr_backend *wlr) {
 	struct tp_headless_backend *backend = backend_from_wlr(wlr);
 	if (!backend)
 		return false;
+	if (backend->started)
+		return true;
 
 	tam_log_info("Starting headless backend");
+	backend->started = true;
 
-	struct tp_headless_output *output;
-	wl_list_for_each(output, &backend->outputs, link) {
+	struct tp_headless_output *output, *tmp;
+	wl_list_for_each_safe(output, tmp, &backend->outputs, link) {
 		wl_signal_emit_mutable(&backend->wlr.events.new_output, &output->wlr);
 	}
 
-	backend->started = true;
 	return true;
 }
 
 static void backend_destroy(struct wlr_backend *wlr) {
 	struct tp_headless_backend *backend = backend_from_wlr(wlr);
-	if (!backend)
+	if (!backend || backend->destroying)
 		return;
-
-	wlr_backend_finish(wlr);
+	backend->destroying = true;
 
 	struct tp_headless_output *output, *tmp;
 	wl_list_for_each_safe(output, tmp, &backend->outputs, link) {
@@ -318,6 +326,7 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		backend->event_loop_destroy.link.prev = NULL;
 	}
 
+	wlr_backend_finish(wlr);
 	free(backend);
 }
 

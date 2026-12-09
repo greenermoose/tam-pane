@@ -95,63 +95,65 @@ bool tp_input_uevent_read(int netlink_fd,
 		return false;
 
 	char buf[2048];
-	struct sockaddr_nl sa;
-	struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf) - 1};
-	struct msghdr msg;
-	memset(&msg, 0, sizeof(msg));
-	msg.msg_name = &sa;
-	msg.msg_namelen = sizeof(sa);
-	msg.msg_iov = &iov;
-	msg.msg_iovlen = 1;
+	for (;;) {
+		struct sockaddr_nl sa;
+		struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf) - 1};
+		struct msghdr msg;
+		memset(&msg, 0, sizeof(msg));
+		msg.msg_name = &sa;
+		msg.msg_namelen = sizeof(sa);
+		msg.msg_iov = &iov;
+		msg.msg_iovlen = 1;
 
-	ssize_t n;
-	do {
-		n = recvmsg(netlink_fd, &msg, 0);
-	} while (n < 0 && errno == EINTR);
+		ssize_t n;
+		do {
+			n = recvmsg(netlink_fd, &msg, 0);
+		} while (n < 0 && errno == EINTR);
 
-	if (n <= 0)
-		return false;
+		if (n <= 0)
+			return false;
 
-	/* Reject userspace-spoofed netlink messages. */
-	if (sa.nl_pid != 0)
-		return false;
+		/* Reject userspace-spoofed netlink messages. */
+		if (sa.nl_pid != 0)
+			continue;
 
-	buf[n] = '\0';
+		buf[n] = '\0';
 
-	const char *action = NULL;
-	const char *subsystem = NULL;
-	const char *devname = NULL;
+		const char *action = NULL;
+		const char *subsystem = NULL;
+		const char *devname = NULL;
 
-	size_t off = 0;
-	while (off < (size_t)n) {
-		const char *line = buf + off;
-		size_t len = strlen(line);
-		if (strncmp(line, "ACTION=", 7) == 0)
-			action = line + 7;
-		else if (strncmp(line, "SUBSYSTEM=", 10) == 0)
-			subsystem = line + 10;
-		else if (strncmp(line, "DEVNAME=", 8) == 0)
-			devname = line + 8;
-		off += len + 1;
+		size_t off = 0;
+		while (off < (size_t)n) {
+			const char *line = buf + off;
+			size_t len = strlen(line);
+			if (strncmp(line, "ACTION=", 7) == 0)
+				action = line + 7;
+			else if (strncmp(line, "SUBSYSTEM=", 10) == 0)
+				subsystem = line + 10;
+			else if (strncmp(line, "DEVNAME=", 8) == 0)
+				devname = line + 8;
+			off += len + 1;
+		}
+
+		if (!action || !subsystem || !devname)
+			continue;
+		if (strcmp(subsystem, "input") != 0)
+			continue;
+		if (strcmp(action, "add") != 0 && strcmp(action, "remove") != 0)
+			continue;
+		if (strncmp(devname, "input/", 6) != 0)
+			continue;
+
+		unsigned long evnum = 0;
+		if (!parse_event_num(devname + 6, &evnum))
+			continue;
+
+		int na = snprintf(out_action, action_sz, "%s", action);
+		int nd = snprintf(out_devpath, devpath_sz, "/dev/%s", devname);
+		if (na <= 0 || (size_t)na >= action_sz ||
+			nd <= 0 || (size_t)nd >= devpath_sz)
+			continue;
+		return true;
 	}
-
-	if (!action || !subsystem || !devname)
-		return false;
-	if (strcmp(subsystem, "input") != 0)
-		return false;
-	if (strcmp(action, "add") != 0 && strcmp(action, "remove") != 0)
-		return false;
-	if (strncmp(devname, "input/", 6) != 0)
-		return false;
-
-	unsigned long evnum = 0;
-	if (!parse_event_num(devname + 6, &evnum))
-		return false;
-
-	int na = snprintf(out_action, action_sz, "%s", action);
-	int nd = snprintf(out_devpath, devpath_sz, "/dev/%s", devname);
-	if (na <= 0 || (size_t)na >= action_sz ||
-		nd <= 0 || (size_t)nd >= devpath_sz)
-		return false;
-	return true;
 }

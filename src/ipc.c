@@ -136,8 +136,17 @@ static bool ipc_client_queue(struct tp_ipc_client *c, const char *data,
 		c->wbuf = tam_str_new_len(data, len);
 		c->woff = 0;
 	} else {
-		if (c->woff > 0 && c->woff >= tam_str_len(c->wbuf)) {
-			tam_str_clear(c->wbuf);
+		if (c->woff > 0) {
+			if (pending == 0) {
+				tam_str_clear(c->wbuf);
+			} else {
+				tam_str_t compacted =
+					tam_str_new_len(c->wbuf + c->woff, pending);
+				if (!compacted)
+					return false;
+				tam_str_free(c->wbuf);
+				c->wbuf = compacted;
+			}
 			c->woff = 0;
 		}
 		c->wbuf = tam_str_cat_len(c->wbuf, data, len);

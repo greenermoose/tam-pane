@@ -72,19 +72,6 @@ static void on_modifiers(struct wl_listener *l, void *data) {
 	wlr_seat_keyboard_notify_modifiers(s->seat, &m);
 }
 
-static uint32_t wlr_mods_to_tp(uint32_t wlr_mods) {
-	uint32_t mods = 0;
-	if (wlr_mods & WLR_MODIFIER_SHIFT)
-		mods |= TP_MOD_SHIFT;
-	if (wlr_mods & WLR_MODIFIER_CTRL)
-		mods |= TP_MOD_CTRL;
-	if (wlr_mods & WLR_MODIFIER_ALT)
-		mods |= TP_MOD_ALT;
-	if (wlr_mods & WLR_MODIFIER_LOGO)
-		mods |= TP_MOD_META;
-	return mods;
-}
-
 static uint32_t tp_mods_to_wlr(uint32_t tp_mods) {
 	uint32_t wlr = 0;
 	if (tp_mods & TP_MOD_SHIFT)
@@ -199,7 +186,7 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 	if (s->locked)
 		return false; /* gate emergency quit while session is locked */
 
-	uint32_t mods = wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+	uint32_t mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
 	if (mods != (TP_MOD_CTRL | TP_MOD_ALT | TP_MOD_SHIFT))
 		return false;
 	const xkb_keysym_t *syms = NULL;
@@ -216,7 +203,7 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 
 static size_t find_binding(struct tp_server *s, struct wlr_keyboard *wlr,
 						   uint32_t keycode, bool released) {
-	uint32_t mods = wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+	uint32_t mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
 	if (!mods && !tp_lua_has_unmodified_bindings(s->lua))
 		return SIZE_MAX;
 	uint32_t xkb_code = keycode + 8;
@@ -280,7 +267,7 @@ static void on_key(struct wl_listener *l, void *data) {
 		xkb_keysym_t sym = (raw_sym != XKB_KEY_NoSymbol)
 							   ? tam_keysym_to_lower(raw_sym)
 							   : XKB_KEY_NoSymbol;
-		uint32_t phys_mods = wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+		uint32_t phys_mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
 		struct tp_chord_result cr = tp_chord_on_key(
 			&s->chord, s->lua, raw_sym, sym, ev->keycode, pressed, phys_mods);
 
