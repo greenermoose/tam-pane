@@ -3,10 +3,28 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with W128 (P6 0.7.55 nested backend on libtam-wire)
+Updated: 2026-12-09, with P6 0.7.57–0.7.59 (R4 review, scene/EGL fast path, zero-alloc KMS, HW cursor & direct scanout)
 
 
 STATE
+
+  0.7.59 on dev: zero-allocation KMS pageflip (libtam-kms.a O(N)
+  stack grouping + reusable scratch_req), atomic hardware cursor
+  planes (kms_state/kms_output/cursor), fullscreen direct scanout
+  with negative FB poison cache, and backend RAM/CPU trims
+  (single-backend fast path, 64-mode tp_output snapshot preserving
+  preferred mode, nested O(1) addon buffer cache + compact 32-slot
+  deferred ring + pool_id/wl_buffer_id wire-order fix).
+  0.7.58 on dev: lazy front-to-back opaque occlusion culling,
+  BLEND_MODE_NONE elision, conditional black clear, per-node
+  cached textures, single-pixel rect fast path, 20-rect damage
+  coalescing, GL state cache, static 32-byte unit-quad VBO,
+  closed-form projection, single-call GL_NV_pack_subimage readback.
+  0.7.57 on dev: R4 code review (reviews/R4-code-review-0.7.56.md)
+  correctness, memory-safety, and atomic-only KMS hardware guards.
+  Gates green outside sandbox: make test, SANITIZE=1 test-unit,
+  libtam test-kms. Awaiting Fred live bosgame/laptop trial.
+  Next: 0.8.1 extension protocol XML inventory + wire stubs.
 
   0.7.55 on dev (W128): nested backend on libtam-wire.a.
   libwayland-client.so.0 unlinked from build/tam-pane

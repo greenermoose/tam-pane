@@ -116,4 +116,8 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 bool tp_cursor_output_box(struct tp_cursor *cur, struct wlr_output *output,
 	struct tp_rect *dst_box);
 
+/* True when output currently needs software cursor compositing (0.7.59);
+ * false when hidden or presented on a hardware cursor plane. */
+bool tp_cursor_needs_software(struct tp_cursor *cur, struct wlr_output *output);
+
 #endif

@@ -254,6 +254,7 @@ static void backend_destroy(struct wlr_backend *wlr) {
 
 	if (b->snap && b->ops.snapshot_free)
 		b->ops.snapshot_free(b->ops_ctx, b->snap);
+	free(b->scratch_req);
 	if (b->session && b->drm_fd >= 0) {
 		tp_session_close_file(b->session, b->drm_fd);
 		b->drm_fd = -1;
@@ -308,6 +309,12 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	b->active = session ? session->active : true;
 	wl_list_init(&b->outputs);
 	wl_list_init(&b->fb_cache);
+	wl_list_init(&b->fb_poison);
+	b->scratch_req = calloc(1, sizeof(*b->scratch_req));
+	if (!b->scratch_req) {
+		free(b);
+		return NULL;
+	}
 
 	b->loop_destroy.notify = on_loop_destroy;
 	wl_event_loop_add_destroy_listener(loop, &b->loop_destroy);

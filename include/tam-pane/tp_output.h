@@ -20,7 +20,7 @@
  * the 0.8.4 wl_output cutover; this view is the backend-facing API.
  * Decisions: arch/backend.md.
  */
-#define TP_OUTPUT_MAX_MODES 32u
+#define TP_OUTPUT_MAX_MODES 64u
 #define TP_OUTPUT_NAME_MAX 40u
 
 struct tp_mode {

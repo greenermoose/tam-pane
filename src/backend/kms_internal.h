@@ -32,7 +32,16 @@ struct tp_kms_output {
 	uint32_t crtc_id;
 	uint32_t crtc_index;
 	uint32_t primary_plane_id;
+	uint32_t cursor_plane_id;
 	size_t gamma_size;
+
+	/* Atomic hardware cursor plane state (0.7.59). */
+	struct wlr_buffer *cursor_buf;
+	struct tam_kms_fb cursor_fb;
+	int cursor_x, cursor_y;
+	int cursor_hx, cursor_hy;
+	bool cursor_hw_active;
+	bool cursor_dirty;
 
 	/* Last committed state (retained across pause for R6 restore). */
 	bool desired_enabled;
@@ -104,6 +113,8 @@ struct tp_kms_backend {
 	 * addon and removed with it (as wlroots' drm_fb). Front and pending
 	 * hold buffer locks; their tam_kms_fb copies are not owned. */
 	struct wl_list fb_cache; /* tp_kms_cached_fb.link */
+	struct wl_list fb_poison; /* tp_kms_poison_fb.link (0.7.59) */
+	struct tam_kms_request *scratch_req; /* reused per flip (0.7.59) */
 
 	struct wl_event_source *drm_event;
 	struct wl_event_source *uevent_source;
@@ -144,6 +155,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	const struct wlr_backend_output_state *states, size_t states_len,
 	bool commit);
 void tp_kms_fb_cache_finish(struct tp_kms_backend *b);
+bool tp_kms_output_set_cursor(struct tp_kms_output *out,
+	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y);
+bool tp_kms_output_move_cursor(struct tp_kms_output *out, int x, int y);
 void tp_kms_on_pause(struct tp_kms_backend *b);
 void tp_kms_on_resume(struct tp_kms_backend *b);
 void tp_kms_on_hotplug(struct tp_kms_backend *b);

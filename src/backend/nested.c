@@ -136,9 +136,24 @@ static size_t parse_wl_outputs_env(void) {
 
 /* --- buffer cache (SHM import through the parent wl_shm) --- */
 
+static void nested_buf_addon_destroy(struct wlr_addon *addon) {
+	struct tp_nested_buffer *buffer = wl_container_of(addon, buffer, addon);
+	wlr_addon_finish(&buffer->addon);
+	buffer->has_addon = false;
+}
+
+static const struct wlr_addon_interface nested_buf_addon_impl = {
+	.name = "tp_nested_buffer",
+	.destroy = nested_buf_addon_destroy,
+};
+
 void tp_nested_destroy_buffer(struct tp_nested_buffer *buffer) {
 	if (!buffer)
 		return;
+	if (buffer->has_addon) {
+		wlr_addon_finish(&buffer->addon);
+		buffer->has_addon = false;
+	}
 	wl_list_remove(&buffer->buffer_destroy.link);
 	wl_list_remove(&buffer->link);
 	if (buffer->backend && buffer->backend->wire &&
@@ -177,6 +192,17 @@ static bool test_shm_buffer(struct tp_nested_backend *backend,
 
 struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 	struct tp_nested_backend *backend, struct wlr_buffer *wlr_buffer) {
+	/* O(1) addon fast path (0.7.59). */
+	struct wlr_addon *addon = wlr_addon_find(&wlr_buffer->addons, backend,
+		&nested_buf_addon_impl);
+	if (addon) {
+		struct tp_nested_buffer *hit = wl_container_of(addon, hit, addon);
+		if (hit->released) {
+			hit->released = false;
+			wlr_buffer_lock(wlr_buffer);
+			return hit;
+		}
+	}
 	struct tp_nested_buffer *buffer;
 	wl_list_for_each(buffer, &backend->buffers, link) {
 		if (buffer->buffer == wlr_buffer && buffer->released) {
@@ -186,13 +212,10 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 		}
 	}
 
-	if (!test_shm_buffer(backend, wlr_buffer))
-		return NULL;
-
-	/* Resolve once for the size checks (P6 0.7.56); test_shm_buffer
-	 * above already proved has_shm and a supported format. */
+	/* Single tp_buffer_resolve() on cache miss (0.7.59). */
 	struct tp_buffer view;
-	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm)
+	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm ||
+			!tp_nested_shm_format_supported(backend, view.shm.format))
 		return NULL;
 	struct wlr_shm_attributes shm = view.shm;
 	if (shm.fd < 0 || shm.width <= 0 || shm.height <= 0 ||
@@ -209,10 +232,12 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 	buffer->backend = backend;
 	uint32_t shm_version = tp_nested_parent_version(backend,
 		backend->shm_id);
-	buffer->wl_buffer_id = tp_nested_wire_new_object(backend,
-		&tam_wire_buffer_interface, shm_version, buffer);
+	/* Allocate pool_id before wl_buffer_id so new_id values arrive at the
+	 * host in strictly matching wire order (create_pool then create_buffer). */
 	uint32_t pool_id = tp_nested_wire_new_object(backend,
 		&tam_wire_shm_pool_interface, shm_version, NULL);
+	buffer->wl_buffer_id = tp_nested_wire_new_object(backend,
+		&tam_wire_buffer_interface, shm_version, buffer);
 	bool ok = buffer->wl_buffer_id != 0u && pool_id != 0u;
 	if (ok) {
 		union tam_wire_arg pargs[3];
@@ -249,6 +274,11 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 	wl_list_insert(&backend->buffers, &buffer->link);
 	buffer->buffer_destroy.notify = buffer_handle_destroy;
 	wl_signal_add(&wlr_buffer->events.destroy, &buffer->buffer_destroy);
+	if (!wlr_addon_find(&wlr_buffer->addons, backend, &nested_buf_addon_impl)) {
+		wlr_addon_init(&buffer->addon, &wlr_buffer->addons, backend,
+			&nested_buf_addon_impl);
+		buffer->has_addon = true;
+	}
 	return buffer;
 }
 

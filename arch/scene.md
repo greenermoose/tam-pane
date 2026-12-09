@@ -79,3 +79,16 @@ and output teardown abandons surface membership before destroy (B12).
   collapses fragmented regions over 20 rects to their extents, and
   `tp_surf_track` caches `pacing_output` so frame-done dispatch is
   O(1) per tracked surface.
+
+## Fullscreen direct scanout (0.7.59)
+
+- `try_direct_scanout()` in `src/backend/scene.c` runs before
+  `tp_swapchain_acquire()` on `tp_scene_commit_output()`. When no
+  gamma change or software cursor is active and the topmost visible
+  entry is an opaque, uncropped, transform-matched, fullscreen
+  `TP_SNODE_BUFFER` matching the output's dimensions, `tam-pane` tests
+  and commits the client buffer directly to KMS, skipping swapchain
+  allocation and GLES2 compositing (~1 GB/s shared-RAM bandwidth saved
+  at 1080p60 on 2008–2018 laptops). On rejection, KMS's negative FB
+  poison cache makes subsequent probes O(1) with zero syscalls, and
+  execution falls through to the normal culled render pass.

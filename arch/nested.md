@@ -147,3 +147,11 @@ Still open by design: nested under a real session (Fred's
 trial) before any stage move; native `tp_backend` interfaces
 remain 0.7.56, and the server side of tam_wire remains
 0.8.2+.
+
+## Buffer cache & memory trims (0.7.59)
+
+- `tp_nested_get_or_create_buffer` uses a `wlr_addon` fast path for
+  O(1) lookup of released cached buffers and resolves `tp_buffer`
+  once on cache miss.
+- `TP_NESTED_DEFERRED_MAX` is tightened from 128 to 32 slots, cutting
+  ~105 KB of embedded struct footprint on `tp_nested_backend`.

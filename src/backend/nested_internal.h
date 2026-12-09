@@ -20,13 +20,14 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/util/addon.h>
 #include <wlr/render/drm_format_set.h>
 #include <tam_wire.h>
 
 #define TP_NESTED_DEFAULT_WIDTH 1280
 #define TP_NESTED_DEFAULT_HEIGHT 720
 #define TP_NESTED_MAX_SHM_FORMATS 16u
-#define TP_NESTED_DEFERRED_MAX 128u
+#define TP_NESTED_DEFERRED_MAX 32u
 #define TP_NESTED_PUMP_TIMEOUT_MS 2000
 
 struct tp_nested_backend;
@@ -41,6 +42,8 @@ struct tp_nested_buffer {
 	struct wlr_buffer *buffer;
 	uint32_t wl_buffer_id;
 	struct wl_listener buffer_destroy;
+	struct wlr_addon addon;
+	bool has_addon;
 	bool released;
 };
 

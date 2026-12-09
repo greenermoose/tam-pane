@@ -16,7 +16,21 @@ bool tp_output_snapshot(struct wlr_output *output, struct tp_output *out) {
 	wl_list_for_each(mode, &output->modes, link) {
 		if (out->modes_len >= TP_OUTPUT_MAX_MODES) {
 			out->truncated = true;
-			break;
+			/* Even when truncated (>64 EDID modes), preserve the first
+			 * preferred mode by placing it in the last slot. */
+			if (mode->preferred && !out->has_preferred) {
+				size_t idx = TP_OUTPUT_MAX_MODES - 1;
+				struct tp_mode *dst = &out->modes[idx];
+				dst->width = mode->width;
+				dst->height = mode->height;
+				dst->refresh = mode->refresh;
+				dst->preferred = true;
+				dst->wlr = mode;
+				out->has_preferred = true;
+				out->preferred_index = idx;
+				break;
+			}
+			continue;
 		}
 		struct tp_mode *dst = &out->modes[out->modes_len];
 		dst->width = mode->width;

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/pass.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
@@ -51,6 +52,7 @@ struct tp_cursor_output {
 	struct wl_listener commit;
 	bool active;
 	bool image_applied;
+	bool hw_cursor; /* presented on output->impl->set_cursor / move_cursor */
 	bool surface_entered; /* st->surface has had wl_surface.enter here */
 	bool visible;
 	bool tex_owned;
@@ -312,8 +314,17 @@ static void release_texture(struct tp_cursor_state *st,
 	o->tex_owned = false;
 }
 
+static void clear_hw_cursor(struct tp_cursor_output *o) {
+	if (o->hw_cursor && o->output && o->output->impl &&
+			o->output->impl->set_cursor) {
+		o->output->impl->set_cursor(o->output, NULL, 0, 0);
+	}
+	o->hw_cursor = false;
+}
+
 static void clear_output_cursor_image(struct tp_cursor_state *st,
 	struct tp_cursor_output *o) {
+	clear_hw_cursor(o);
 	release_texture(st, o);
 	o->image_applied = false;
 	o->applied_buf = NULL;
@@ -329,7 +340,8 @@ static void hide_output_cursors(struct tp_cursor *cur) {
 		struct tp_cursor_output *o = &st->outputs[i];
 		if (!o->active || !o->image_applied)
 			continue;
-		damage_whole(st, o);
+		if (!o->hw_cursor)
+			damage_whole(st, o);
 		clear_output_cursor_image(st, o);
 		sync_surface_output(st, o);
 	}
@@ -383,22 +395,47 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 		bool now_visible = tp_rect_intersection(&hit, &out_box, &new_box);
 		if (!now_visible) {
 			if (o->image_applied) {
-				damage_whole(st, o);
+				if (!o->hw_cursor)
+					damage_whole(st, o);
 				clear_output_cursor_image(st, o);
 				o->visible = false;
 				sync_surface_output(st, o);
 			}
 			continue;
 		}
+		bool hw_eligible = (st->ops == &tp_cursor_prod_ops) &&
+			o->output->impl && o->output->impl->set_cursor &&
+			o->output->impl->move_cursor &&
+			o->output->software_cursor_locks == 0 &&
+			o->output->transform == WL_OUTPUT_TRANSFORM_NORMAL &&
+			pw == buf->width && ph == buf->height;
 		bool changed = force_image || !o->image_applied ||
 			o->applied_buf != buf || o->width != pw || o->height != ph ||
-			o->applied_hx != hx || o->applied_hy != hy;
+			o->applied_hx != hx || o->applied_hy != hy ||
+			(o->hw_cursor && !hw_eligible);
 		if (changed) {
-			damage_whole(st, o);
+			bool was_sw = o->image_applied && !o->hw_cursor;
+			if (was_sw)
+				damage_whole(st, o);
+			bool hw_ok = false;
+			if (hw_eligible) {
+				if (o->output->impl->set_cursor(o->output, buf, hx, hy) &&
+						o->output->impl->move_cursor(o->output,
+							(int)nx, (int)ny)) {
+					hw_ok = true;
+				} else {
+					clear_hw_cursor(o);
+				}
+			} else {
+				clear_hw_cursor(o);
+			}
+			o->hw_cursor = hw_ok;
 			release_texture(st, o);
-			o->texture = st->ops->texture_from_buffer(st->ops_ctx,
-				o->output, buf, &o->tex_owned);
-			o->texture_renderer = o->texture ? o->output->renderer : NULL;
+			if (!hw_ok) {
+				o->texture = st->ops->texture_from_buffer(st->ops_ctx,
+					o->output, buf, &o->tex_owned);
+				o->texture_renderer = o->texture ? o->output->renderer : NULL;
+			}
 			o->x = nx;
 			o->y = ny;
 			o->width = pw;
@@ -408,13 +445,32 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 			o->applied_buf = buf;
 			o->image_applied = true;
 			o->visible = true;
-			damage_whole(st, o);
+			if (!hw_ok)
+				damage_whole(st, o);
 		} else if (o->x != nx || o->y != ny) {
-			damage_whole(st, o);
-			o->x = nx;
-			o->y = ny;
-			o->visible = true;
-			damage_whole(st, o);
+			if (o->hw_cursor) {
+				if (o->output->impl->move_cursor(o->output, (int)nx, (int)ny)) {
+					o->x = nx;
+					o->y = ny;
+					o->visible = true;
+				} else {
+					/* Hardware move failed; fall back to software cursor. */
+					clear_hw_cursor(o);
+					o->x = nx;
+					o->y = ny;
+					o->visible = true;
+					o->texture = st->ops->texture_from_buffer(st->ops_ctx,
+						o->output, buf, &o->tex_owned);
+					o->texture_renderer = o->texture ? o->output->renderer : NULL;
+					damage_whole(st, o);
+				}
+			} else {
+				damage_whole(st, o);
+				o->x = nx;
+				o->y = ny;
+				o->visible = true;
+				damage_whole(st, o);
+			}
 		}
 		sync_surface_output(st, o);
 	}
@@ -944,6 +1000,15 @@ bool tp_cursor_output_box(struct tp_cursor *cur, struct wlr_output *output,
 	return true;
 }
 
+bool tp_cursor_needs_software(struct tp_cursor *cur, struct wlr_output *output) {
+	if (!cur || !cur->state || !output)
+		return false;
+	struct tp_cursor_output *o = find_output_slot(cur->state, output);
+	if (!o || !o->image_applied || !o->visible)
+		return false;
+	return !o->hw_cursor || output->software_cursor_locks > 0;
+}
+
 bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	struct wlr_render_pass *pass, struct wlr_output *output,
 	const pixman_region32_t *clip) {
@@ -952,6 +1017,8 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	struct tp_cursor_state *st = cur->state;
 	struct tp_cursor_output *o = find_output_slot(st, output);
 	if (!o || !o->image_applied || o->width <= 0 || o->height <= 0)
+		return false;
+	if (o->hw_cursor && output->software_cursor_locks == 0)
 		return false;
 	/* A GPU reset replaces the renderer and frees the old
 	 * renderer's texture wrappers; judge staleness from the

@@ -296,19 +296,17 @@ static const struct wlr_drm_format_set *output_get_primary_formats(
 
 static bool output_set_cursor(struct wlr_output *wlr_out,
 	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y) {
-	(void)wlr_out;
-	(void)buffer;
-	(void)hotspot_x;
-	(void)hotspot_y;
-	/* K3 uses own software cursors (0.7.49); hardware planes come later. */
-	return false;
+	struct tp_kms_output *out = tp_kms_output_from_wlr(wlr_out);
+	if (!out)
+		return false;
+	return tp_kms_output_set_cursor(out, buffer, hotspot_x, hotspot_y);
 }
 
 static bool output_move_cursor(struct wlr_output *wlr_out, int x, int y) {
-	(void)wlr_out;
-	(void)x;
-	(void)y;
-	return false;
+	struct tp_kms_output *out = tp_kms_output_from_wlr(wlr_out);
+	if (!out)
+		return false;
+	return tp_kms_output_move_cursor(out, x, y);
 }
 
 static void output_destroy(struct wlr_output *wlr_out) {
@@ -327,6 +325,10 @@ static void output_destroy(struct wlr_output *wlr_out) {
 
 	tp_kms_output_release_pending(out);
 	tp_kms_output_release_front(out);
+	if (out->cursor_buf) {
+		wlr_buffer_unlock(out->cursor_buf);
+		out->cursor_buf = NULL;
+	}
 	if (out->mode_blob.owned && b->ops.blob_destroy) {
 		struct tam_kms_error err;
 		b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &out->mode_blob, &err);

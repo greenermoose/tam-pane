@@ -169,3 +169,29 @@ record and gates. Tests: `tests/test_tp_backend.c` (71 checks).
   recursive `tp_kms_test_or_commit`, retries on transient `EBUSY`
   alongside `EACCES`, and `on_drm_readable` disarms `drm_event` on
   `WL_EVENT_ERROR`/`WL_EVENT_HANGUP` or `ENODEV`.
+
+## Zero-alloc KMS pageflip, hardware cursor plane & backend trims (0.7.59)
+
+- **Zero-allocation KMS pageflip:** `tp_kms_backend` owns one reusable
+  `scratch_req` (`struct tam_kms_request`), and `libtam-kms.a`'s
+  `tam_kms_apply_with` uses stack arrays (`APPLY_STACK_PROPS = 128`,
+  ~2.7 KiB < 4 KiB frame limit) with an O(N) run-length pass over
+  pre-grouped `obj_id` entries (falling back to heap only past 128
+  properties). Steady-state pageflips do zero heap allocations vs
+  wlroots/libdrm's per-flip `malloc` + `qsort`.
+- **Atomic hardware cursor plane (`kms_state.c`, `kms_output.c`, `cursor.c`):**
+  `tp_kms_output` records `cursor_plane_id` from `tam_kms_solve_routing`
+  and implements `output_set_cursor` / `output_move_cursor` via
+  nonblocking atomic cursor-plane commits (deferring `EBUSY` moves
+  during an in-flight primary flip to `tp_kms_on_flip`). `tp_cursor`
+  prefers the hardware plane whenever `software_cursor_locks == 0`,
+  transform is `NORMAL`, and buffer size matches 1:1, eliminating GPU
+  wakeups and full-screen compositing on pointer motion (keeping
+  2008–2018 iGPUs in RC6 sleep).
+- **Negative FB poison cache (`kms_state.c`):** Failed `fb_import_dmabuf`
+  attaches a `tp_kms_poison_fb` addon so repeat direct-scanout probes
+  reject in O(1) with zero syscalls.
+- **Backend trims:** `tp_backend_registry_test_or_commit` forwards
+  single-backend batches directly with zero stack copies;
+  `TP_OUTPUT_MAX_MODES` rises to 64 and preserves the preferred mode
+  even on truncation.

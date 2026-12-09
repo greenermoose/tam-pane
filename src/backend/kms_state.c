@@ -54,10 +54,36 @@ static const struct wlr_addon_interface cached_fb_impl = {
 	.destroy = cached_fb_addon_destroy,
 };
 
+static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer);
+
+struct tp_kms_poison_fb {
+	struct wlr_addon addon;
+	struct wl_list link; /* tp_kms_backend.fb_poison */
+};
+
+static void poison_fb_free(struct tp_kms_poison_fb *p) {
+	wl_list_remove(&p->link);
+	wlr_addon_finish(&p->addon);
+	free(p);
+}
+
+static void poison_fb_addon_destroy(struct wlr_addon *addon) {
+	struct tp_kms_poison_fb *p = wl_container_of(addon, p, addon);
+	poison_fb_free(p);
+}
+
+static const struct wlr_addon_interface poison_fb_impl = {
+	.name = "tp_kms_poison_fb",
+	.destroy = poison_fb_addon_destroy,
+};
+
 void tp_kms_fb_cache_finish(struct tp_kms_backend *b) {
 	struct tp_kms_cached_fb *c, *tmp;
 	wl_list_for_each_safe(c, tmp, &b->fb_cache, link)
 		cached_fb_free(c);
+	struct tp_kms_poison_fb *p, *ptmp;
+	wl_list_for_each_safe(p, ptmp, &b->fb_poison, link)
+		poison_fb_free(p);
 }
 
 static uint32_t opaque_fourcc(uint32_t fourcc) {
@@ -78,6 +104,12 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 	const struct wlr_drm_format_set *primary_formats,
 	struct tam_kms_fb *out_fb, uint32_t *out_fourcc,
 	struct tam_kms_error *err) {
+	if (wlr_addon_find(&buf->addons, b, &poison_fb_impl)) {
+		snprintf(err->message, sizeof(err->message),
+			"buffer previously rejected by KMS");
+		err->code = TAM_KMS_UNSUPPORTED;
+		return false;
+	}
 	struct wlr_addon *addon = wlr_addon_find(&buf->addons, b, &cached_fb_impl);
 	struct tp_kms_cached_fb *c =
 		addon ? wl_container_of(addon, c, addon) : NULL;
@@ -126,6 +158,13 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 		if (b->ops.fb_import_dmabuf(b->ops_ctx, b->drm_fd, &db, &c->fb,
 				err) != TAM_KMS_OK) {
 			free(c);
+			/* Negative FB poison cache (0.7.59): O(1) zero-syscall
+			 * rejection on repeat direct-scanout probes. */
+			struct tp_kms_poison_fb *p = calloc(1, sizeof(*p));
+			if (p) {
+				wlr_addon_init(&p->addon, &buf->addons, b, &poison_fb_impl);
+				wl_list_insert(&b->fb_poison, &p->link);
+			}
 			return false;
 		}
 		c->backend = b;
@@ -491,6 +530,8 @@ static void supersede_flip(struct tp_kms_output *out, bool presented) {
 	if (!out->flip_pending)
 		return;
 	out->flip_pending = false;
+	if (out->cursor_dirty)
+		(void)commit_cursor_plane(out, false);
 	struct wlr_output_event_present pev = {
 		.commit_seq = out->pending_commit_seq,
 		.presented = presented,
@@ -613,7 +654,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			uint32_t serial = out->flip_serial + 1;
 			if (serial == 0)
 				serial = 1;
-			struct tam_kms_request *req = calloc(1, sizeof(*req));
+			struct tam_kms_request *req = b->scratch_req;
 			bool ok = req &&
 				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
 				b->ops.apply(b->ops_ctx, b->drm_fd, req,
@@ -621,7 +662,6 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 						: TAM_KMS_APPLY_TEST_ONLY,
 					commit ? flip_user_data(out, serial) : 0,
 					&err) == TAM_KMS_OK;
-			free(req);
 			if (!ok) {
 				tam_log_warn("tam_kms: pageflip %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u fmt=0x%08x",
 					commit ? "commit" : "test", err.system_errno, err.message,
@@ -783,6 +823,8 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		if (!st->want_enabled) {
 			o->crtc_id = 0;
 			o->primary_plane_id = 0;
+			o->cursor_plane_id = 0;
+			o->cursor_hw_active = false;
 			supersede_flip(o, false);
 			tp_kms_output_release_pending(o);
 			continue;
@@ -792,6 +834,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				o->crtc_id = routing.routes[r].crtc_id;
 				o->crtc_index = routing.routes[r].crtc_index;
 				o->primary_plane_id = routing.routes[r].primary_plane_id;
+				o->cursor_plane_id = routing.routes[r].cursor_plane_id;
 				break;
 			}
 		}
@@ -1012,6 +1055,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 						o->crtc_id = routing.routes[r].crtc_id;
 						o->crtc_index = routing.routes[r].crtc_index;
 						o->primary_plane_id = routing.routes[r].primary_plane_id;
+						o->cursor_plane_id = routing.routes[r].cursor_plane_id;
 						break;
 					}
 				}
@@ -1129,6 +1173,8 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 		out->pending_buf = NULL;
 	}
 	out->flip_pending = false;
+	if (out->cursor_dirty)
+		(void)commit_cursor_plane(out, false);
 
 	int refresh_ns = 0;
 	if (out->wlr.refresh > 0)
@@ -1146,4 +1192,160 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	wlr_output_send_present(&out->wlr, &pev);
 	if (b->active && out->desired_enabled)
 		wlr_output_send_frame(&out->wlr);
+}
+
+/* ---- Atomic hardware cursor plane (P6 0.7.59) ---- */
+
+static const struct tam_kms_plane *find_plane(const struct tam_kms_snapshot *snap,
+	uint32_t plane_id) {
+	if (!snap || plane_id == 0)
+		return NULL;
+	for (size_t i = 0; i < snap->plane_count; ++i) {
+		if (snap->planes[i].id == plane_id)
+			return &snap->planes[i];
+	}
+	return NULL;
+}
+
+static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer) {
+	struct tp_kms_backend *b = out->backend;
+	if (!b || !b->active || !b->snapshot_valid || !b->snap || !b->scratch_req)
+		return false;
+	if (!out->desired_enabled || out->crtc_id == 0 || out->cursor_plane_id == 0)
+		return false;
+	if (!backend_is_master(b))
+		return false;
+	const struct tam_kms_plane *pl = find_plane(b->snap, out->cursor_plane_id);
+	if (!pl || !pl->props.crtc_id || !pl->props.fb_id ||
+			!pl->props.src_x || !pl->props.src_y ||
+			!pl->props.src_w || !pl->props.src_h ||
+			!pl->props.crtc_x || !pl->props.crtc_y ||
+			!pl->props.crtc_w || !pl->props.crtc_h)
+		return false;
+
+	struct tam_kms_request *req = b->scratch_req;
+	req->allow_modeset = false;
+	req->count = 0;
+	uint32_t pid = pl->id;
+	if (!out->cursor_buf || out->cursor_fb.fb_id == 0) {
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.fb_id, 0
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_id, 0
+		};
+	} else {
+		uint32_t w = (uint32_t)out->cursor_buf->width;
+		uint32_t h = (uint32_t)out->cursor_buf->height;
+		int64_t cx = (int64_t)out->cursor_x - (int64_t)out->cursor_hx;
+		int64_t cy = (int64_t)out->cursor_y - (int64_t)out->cursor_hy;
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.fb_id, out->cursor_fb.fb_id
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_id, out->crtc_id
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.src_x, 0
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.src_y, 0
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.src_w, (uint64_t)w << 16
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.src_h, (uint64_t)h << 16
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_x, (uint64_t)cx
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_y, (uint64_t)cy
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_w, (uint64_t)w
+		};
+		req->entries[req->count++] = (struct tam_kms_prop_entry){
+			pid, pl->props.crtc_h, (uint64_t)h
+		};
+	}
+
+	struct tam_kms_error err = {0};
+	enum tam_kms_result rc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
+		TAM_KMS_APPLY_NONBLOCK, 0, &err);
+	if (rc == TAM_KMS_OK) {
+		out->cursor_hw_active = (out->cursor_buf != NULL);
+		out->cursor_dirty = false;
+		return true;
+	}
+	if (allow_busy_defer && err.system_errno == EBUSY &&
+			out->flip_pending && out->cursor_hw_active) {
+		out->cursor_dirty = true;
+		return true;
+	}
+	return false;
+}
+
+bool tp_kms_output_set_cursor(struct tp_kms_output *out,
+	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y) {
+	struct tp_kms_backend *b = out ? out->backend : NULL;
+	if (!b || !b->active || !b->snapshot_valid || !b->snap)
+		return false;
+	if (!out->desired_enabled || out->crtc_id == 0 || out->cursor_plane_id == 0)
+		return false;
+
+	if (!buffer) {
+		if (out->cursor_buf) {
+			wlr_buffer_unlock(out->cursor_buf);
+			out->cursor_buf = NULL;
+		}
+		out->cursor_fb = (struct tam_kms_fb){0};
+		out->cursor_hx = 0;
+		out->cursor_hy = 0;
+		if (!out->cursor_hw_active)
+			return true;
+		return commit_cursor_plane(out, false);
+	}
+
+	uint32_t max_w = b->snap->cursor_width ? b->snap->cursor_width : 64u;
+	uint32_t max_h = b->snap->cursor_height ? b->snap->cursor_height : 64u;
+	if (buffer->width <= 0 || buffer->height <= 0 ||
+			(uint32_t)buffer->width > max_w ||
+			(uint32_t)buffer->height > max_h)
+		return false;
+
+	struct tam_kms_fb fb = {0};
+	struct tam_kms_error err = {0};
+	if (!import_wlr_buffer(b, buffer, NULL, &fb, NULL, &err))
+		return false;
+
+	struct wlr_buffer *prev_buf = out->cursor_buf;
+	struct tam_kms_fb prev_fb = out->cursor_fb;
+	int prev_hx = out->cursor_hx, prev_hy = out->cursor_hy;
+
+	out->cursor_buf = wlr_buffer_lock(buffer);
+	out->cursor_fb = fb;
+	out->cursor_hx = hotspot_x;
+	out->cursor_hy = hotspot_y;
+
+	if (!commit_cursor_plane(out, false)) {
+		wlr_buffer_unlock(out->cursor_buf);
+		out->cursor_buf = prev_buf;
+		out->cursor_fb = prev_fb;
+		out->cursor_hx = prev_hx;
+		out->cursor_hy = prev_hy;
+		return false;
+	}
+	if (prev_buf)
+		wlr_buffer_unlock(prev_buf);
+	return true;
+}
+
+bool tp_kms_output_move_cursor(struct tp_kms_output *out, int x, int y) {
+	if (!out || !out->cursor_hw_active)
+		return false;
+	out->cursor_x = x;
+	out->cursor_y = y;
+	return commit_cursor_plane(out, true);
 }

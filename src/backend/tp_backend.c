@@ -220,6 +220,19 @@ bool tp_backend_registry_test_or_commit(struct tp_backend_registry *r,
 		if (!states[i].output || !states[i].output->backend)
 			return false;
 	}
+	/* Single-backend fast path (0.7.59): 100% of single-GPU KMS, headless,
+	 * and nested sessions share one backend; forward states directly with
+	 * zero stack copies. */
+	struct wlr_backend *first = states[0].output->backend;
+	bool all_same = true;
+	for (size_t i = 1; i < states_len; i++) {
+		if (states[i].output->backend != first) {
+			all_same = false;
+			break;
+		}
+	}
+	if (all_same)
+		return backend_test_or_commit_one(first, states, states_len, commit);
 	/* Oversized batches: one-by-one against the owning backend. The
 	 * grouping below needs a stack array; sessions have at most a
 	 * handful of outputs, so this is a correctness fallback only. */

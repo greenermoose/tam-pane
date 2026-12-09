@@ -626,6 +626,125 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	return true;
 }
 
+/* Fullscreen direct scanout (P6 0.7.59): when the topmost entry is a single
+ * fullscreen opaque client buffer matching the output geometry and transform,
+ * and no software cursor or gamma change is pending, test and commit the
+ * client buffer directly to KMS — zero swapchain acquire, zero EGL/GLES2
+ * compositing (~1 GB/s memory bus traffic saved at 1080p60). On rejection
+ * (cached in O(1) by KMS's negative FB poison addon), falls through cleanly. */
+static bool try_direct_scanout(struct tp_monitor *m,
+	struct tp_scene_output_state *st, struct wlr_output_state *state,
+	bool applying_gamma) {
+	struct wlr_output *output = m->output;
+	struct tp_server *s = m->server;
+	if (applying_gamma || output->width <= 0 || output->height <= 0)
+		return false;
+	if (output->software_cursor_locks > 0 ||
+			(s->cursor && tp_cursor_needs_software(s->cursor, output)))
+		return false;
+
+	struct tp_scene_paint_ctx ctx;
+	fill_paint_ctx(&ctx, m, output->width, output->height);
+	struct tp_rect out_box;
+	tp_scene_logical_viewport(&out_box, ctx.so_x, ctx.so_y, output->width,
+		output->height, ctx.scale, ctx.transform);
+
+	st->entry_len = 0;
+	for (int layer = 0; layer < TP_LAYER_COUNT; layer++) {
+		if (!s->layer_enabled[layer])
+			continue;
+		collect_anchored(st, s, layer, TP_SCENE_ANCHOR_BEFORE, &out_box);
+		collect_anchored(st, s, layer, TP_SCENE_ANCHOR_AFTER, &out_box);
+	}
+	if (st->entry_len == 0)
+		return false;
+
+	/* Find topmost non-empty entry. */
+	struct tp_scene_entry *top = NULL;
+	int tw = 0, th = 0;
+	for (size_t rev = st->entry_len; rev > 0; rev--) {
+		struct tp_scene_entry *e = &st->entries[rev - 1];
+		int w = 0, h = 0;
+		tp_scene_node_wh(e->tp, &w, &h);
+		if (w > 0 && h > 0) {
+			top = e;
+			tw = w;
+			th = h;
+			break;
+		}
+	}
+	if (!top || tp_scene_node_kind(top->tp) != TP_SNODE_BUFFER)
+		return false;
+	if (tp_scene_node_opacity(top->tp) < 1.0f)
+		return false;
+
+	struct tp_rect dst = {.x = top->lx, .y = top->ly, .w = tw, .h = th};
+	tp_scene_layout_to_buffer_box(&dst, ctx.so_x, ctx.so_y, ctx.scale,
+		ctx.transform, ctx.trans_width, ctx.trans_height);
+	if (dst.x != 0 || dst.y != 0 || dst.w != output->width ||
+			dst.h != output->height)
+		return false;
+
+	enum wl_output_transform tr = tp_transform_compose(
+		tp_transform_invert(tp_scene_node_transform(top->tp)), ctx.transform);
+	if (tr != WL_OUTPUT_TRANSFORM_NORMAL)
+		return false;
+
+	struct wlr_buffer *buffer = tp_scene_node_buffer(top->tp);
+	if (!buffer)
+		return false;
+	struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
+	struct wlr_buffer *scan_buf = (client && client->source) ?
+		client->source : buffer;
+	if (!scan_buf || wlr_single_pixel_buffer_v1_try_from_buffer(scan_buf))
+		return false;
+	if (scan_buf->width != output->width || scan_buf->height != output->height)
+		return false;
+
+	struct tp_frect src_box;
+	tp_scene_buffer_source_box(top->tp, &src_box);
+	if (!tp_frect_empty(&src_box) &&
+			(src_box.x != 0.0 || src_box.y != 0.0 ||
+			 src_box.w != (double)scan_buf->width ||
+			 src_box.h != (double)scan_buf->height))
+		return false;
+
+	struct wlr_surface *surf = tp_scene_node_surface(top->tp);
+	bool opaque = wlr_buffer_is_opaque(buffer);
+	if (!opaque && surf && pixman_region32_not_empty(&surf->opaque_region)) {
+		pixman_region32_t rem;
+		pixman_region32_init_rect(&rem, 0, 0, (unsigned)output->width,
+			(unsigned)output->height);
+		opaque = surface_opaque_cull(surf, top, &ctx, &rem, &rem);
+		pixman_region32_fini(&rem);
+	}
+	if (!opaque)
+		return false;
+
+	wlr_output_state_set_buffer(state, scan_buf);
+	if (!wlr_output_test_state(output, state)) {
+		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
+		state->buffer = NULL;
+		return false;
+	}
+
+	tp_scene_surface_outputs_begin(output);
+	for (size_t i = 0; i < st->entry_len; i++)
+		tp_scene_surface_outputs_mark(output,
+			tp_scene_node_surface(st->entries[i].tp));
+	tp_scene_surface_outputs_end(output);
+
+	if (!tp_gamma_commit_output(s, m, state)) {
+		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
+		state->buffer = NULL;
+		return false;
+	}
+	if (surf)
+		wlr_presentation_surface_scanned_out_on_output(surf, output);
+	tp_damage_ring_add_whole(&st->damage);
+	return true;
+}
+
 bool tp_scene_commit_output(struct tp_monitor *m) {
 	if (!m || !m->output || !m->server || !m->server->renderer)
 		return false;
@@ -648,6 +767,10 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
+	if (try_direct_scanout(m, st, &state, applying_gamma)) {
+		wlr_output_state_finish(&state);
+		return true;
+	}
 	if (!tp_swapchain_configure_output(&st->swapchain, output,
 			s->allocator, &state)) {
 		log_commit_step_fail("configure swapchain", output);
