@@ -107,7 +107,9 @@ static void on_renderer_lost_idle(void *data) {
 						  m->output->name ? m->output->name : "?");
 			continue;
 		}
-		wlr_output_schedule_frame(m->output);
+		/* The new swapchain's buffers hold undefined content, and with no
+		 * damage the frame would be skipped and keep the old scanout (B27). */
+		tp_scene_damage_output(m);
 	}
 
 	tp_xcursor_cache_clear();

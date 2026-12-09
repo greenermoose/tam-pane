@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 
 struct tp_monitor;
@@ -20,9 +21,12 @@ struct wlr_swapchain;
 
 #define TP_DAMAGE_RING_SLOTS 8
 
+/* A slot forgets its buffer when the buffer is destroyed, so a new buffer
+ * at a reused address never inherits stale age damage (B27). */
 struct tp_damage_slot {
-	const struct wlr_buffer *buffer;
+	struct wlr_buffer *buffer;
 	pixman_region32_t damage;
+	struct wl_listener buffer_destroy;
 	bool used;
 };
 
@@ -43,7 +47,7 @@ void tp_damage_ring_add_box(struct tp_damage_ring *ring,
 void tp_damage_ring_add_whole(struct tp_damage_ring *ring);
 /* Union current with the slot for buffer into *damage, then rotate. */
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
-	const struct wlr_buffer *buffer, pixman_region32_t *damage);
+	struct wlr_buffer *buffer, pixman_region32_t *damage);
 
 enum tp_scene_node_kind {
 	TP_SCENE_NODE_RECT = 1,

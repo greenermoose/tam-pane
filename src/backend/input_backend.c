@@ -166,6 +166,28 @@ static void add_device_path(struct tp_input_backend *b, const char *path) {
 	}
 }
 
+/* B26: libinput_resume() re-creates every path device as a new object, so
+ * a tracked reference taken at add time goes stale after a VT switch and
+ * libinput_path_remove_device() on it no longer removes the live device.
+ * Re-point the tracked entry at each newly added device object. */
+void tp_input_track_device(struct tp_input_backend *b,
+	struct libinput_device *dev) {
+	if (!b || !dev || !b->use_real_li)
+		return;
+	char path[TP_INPUT_PATH_MAX];
+	int n = snprintf(path, sizeof(path), "/dev/input/%s",
+		libinput_device_get_sysname(dev));
+	if (n <= 0 || (size_t)n >= sizeof(path))
+		return;
+	struct tp_input_tracked_path *tp = find_tracked(b, path);
+	if (!tp || tp->li_dev == dev)
+		return;
+	libinput_device_ref(dev);
+	if (tp->li_dev)
+		libinput_device_unref(tp->li_dev);
+	tp->li_dev = dev;
+}
+
 static void remove_device_path(struct tp_input_backend *b, const char *path) {
 	if (!b || !path || !*path)
 		return;

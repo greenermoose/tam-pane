@@ -71,9 +71,20 @@ struct tp_input_backend {
 /* input_uevent.c */
 int tp_input_scan_dev_dir(char paths[][TP_INPUT_PATH_MAX], size_t max_paths);
 int tp_input_uevent_open(void);
+/* udevd's netlink multicast group (the kernel's own is 1). */
+#define TP_UEVENT_GROUP_UDEV 2u
+/* Parse one libudev-format monitor message; true for an input eventN add
+ * or remove, with the absolute /dev/input/eventN path. */
+bool tp_input_uevent_parse(const char *buf, size_t len,
+	char *out_action, size_t action_sz,
+	char *out_devpath, size_t devpath_sz);
 bool tp_input_uevent_read(int netlink_fd,
 	char *out_action, size_t action_sz,
 	char *out_devpath, size_t devpath_sz);
+
+/* input_backend.c */
+void tp_input_track_device(struct tp_input_backend *b,
+	struct libinput_device *dev);
 
 /* input_device.c */
 struct tp_input_dev_slot *tp_input_slot_register(struct tp_input_backend *b,

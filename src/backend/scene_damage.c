@@ -5,6 +5,8 @@
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/util/box.h>
 
+static void slot_release(struct tp_damage_slot *slot);
+
 void tp_damage_ring_init(struct tp_damage_ring *ring) {
 	memset(ring, 0, sizeof(*ring));
 	pixman_region32_init(&ring->current);
@@ -14,8 +16,10 @@ void tp_damage_ring_init(struct tp_damage_ring *ring) {
 
 void tp_damage_ring_finish(struct tp_damage_ring *ring) {
 	pixman_region32_fini(&ring->current);
-	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++)
+	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
+		slot_release(&ring->slots[i]);
 		pixman_region32_fini(&ring->slots[i].damage);
+	}
 	memset(ring, 0, sizeof(*ring));
 }
 
@@ -56,6 +60,22 @@ void tp_damage_ring_add_whole(struct tp_damage_ring *ring) {
 		(unsigned)INT16_MAX, (unsigned)INT16_MAX);
 }
 
+static void slot_release(struct tp_damage_slot *slot) {
+	if (slot->buffer_destroy.notify) {
+		wl_list_remove(&slot->buffer_destroy.link);
+		slot->buffer_destroy.notify = NULL;
+	}
+	slot->buffer = NULL;
+	slot->used = false;
+	pixman_region32_clear(&slot->damage);
+}
+
+static void on_slot_buffer_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct tp_damage_slot *slot = wl_container_of(l, slot, buffer_destroy);
+	slot_release(slot);
+}
+
 static struct tp_damage_slot *find_slot(struct tp_damage_ring *ring,
 	const struct wlr_buffer *buffer) {
 	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
@@ -65,32 +85,34 @@ static struct tp_damage_slot *find_slot(struct tp_damage_ring *ring,
 	return NULL;
 }
 
+/* A buffer the ring has not seen holds undefined content: its age damage
+ * is the whole buffer. */
 static struct tp_damage_slot *claim_slot(struct tp_damage_ring *ring,
-	const struct wlr_buffer *buffer) {
-	struct tp_damage_slot *free_slot = NULL;
+	struct wlr_buffer *buffer) {
+	struct tp_damage_slot *slot = &ring->slots[0];
 	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
 		if (!ring->slots[i].used) {
-			free_slot = &ring->slots[i];
+			slot = &ring->slots[i];
 			break;
 		}
 	}
-	if (!free_slot)
-		free_slot = &ring->slots[0];
-	free_slot->buffer = buffer;
-	free_slot->used = true;
-	pixman_region32_clear(&free_slot->damage);
+	slot_release(slot);
+	slot->buffer = buffer;
+	slot->used = true;
+	slot->buffer_destroy.notify = on_slot_buffer_destroy;
+	wl_signal_add(&buffer->events.destroy, &slot->buffer_destroy);
 	if (ring->width > 0 && ring->height > 0) {
-		pixman_region32_union_rect(&free_slot->damage, &free_slot->damage, 0,
-			0, (unsigned)ring->width, (unsigned)ring->height);
+		pixman_region32_union_rect(&slot->damage, &slot->damage, 0, 0,
+			(unsigned)ring->width, (unsigned)ring->height);
 	} else {
 		tp_damage_ring_add_whole(ring);
-		pixman_region32_copy(&free_slot->damage, &ring->current);
+		pixman_region32_copy(&slot->damage, &ring->current);
 	}
-	return free_slot;
+	return slot;
 }
 
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
-	const struct wlr_buffer *buffer, pixman_region32_t *damage) {
+	struct wlr_buffer *buffer, pixman_region32_t *damage) {
 	struct tp_damage_slot *slot = find_slot(ring, buffer);
 	if (!slot)
 		slot = claim_slot(ring, buffer);

@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/backend.h"
+#include "../src/backend/input_internal.h"
+#include <arpa/inet.h>
 #include <assert.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
@@ -398,10 +400,75 @@ static void test_vt_pause_idle_resume_and_hotplug(void) {
 	wl_event_loop_destroy(loop);
 }
 
+/* B25: build a libudev monitor message: header, then NUL-separated
+ * properties. Returns its length. */
+static size_t udev_msg(char *buf, size_t cap, const char *props,
+	size_t plen, uint32_t magic) {
+	struct {
+		char prefix[8];
+		uint32_t magic, header_size, properties_off, properties_len;
+		uint32_t hashes[4];
+	} hdr = {.prefix = "libudev"};
+	hdr.magic = htonl(magic);
+	hdr.header_size = sizeof(hdr);
+	hdr.properties_off = sizeof(hdr);
+	hdr.properties_len = (uint32_t)plen;
+	assert(sizeof(hdr) + plen <= cap);
+	memcpy(buf, &hdr, sizeof(hdr));
+	memcpy(buf + sizeof(hdr), props, plen);
+	return sizeof(hdr) + plen;
+}
+
+static void test_udev_monitor_parse(void) {
+	char buf[1024], action[16], path[TP_INPUT_PATH_MAX];
+	static const char add[] =
+		"ACTION=add\0SUBSYSTEM=input\0DEVNAME=/dev/input/event7\0ID_INPUT=1";
+	size_t n = udev_msg(buf, sizeof(buf), add, sizeof(add), 0xfeedcafe);
+	assert(tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+	assert(strcmp(action, "add") == 0);
+	assert(strcmp(path, "/dev/input/event7") == 0);
+
+	static const char rm[] =
+		"ACTION=remove\0SUBSYSTEM=input\0DEVNAME=/dev/input/event7";
+	n = udev_msg(buf, sizeof(buf), rm, sizeof(rm), 0xfeedcafe);
+	assert(tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+	assert(strcmp(action, "remove") == 0);
+
+	/* Wrong magic, kernel-format text, truncation, a property running
+	 * past the end, and non-event nodes are all rejected. */
+	n = udev_msg(buf, sizeof(buf), add, sizeof(add), 0xdeadbeef);
+	assert(!tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+	static const char kernel[] =
+		"add@/devices/x/input/input9/event7\0ACTION=add\0SUBSYSTEM=input\0"
+		"DEVNAME=input/event7";
+	assert(!tp_input_uevent_parse(kernel, sizeof(kernel), action,
+		sizeof(action), path, sizeof(path)));
+	n = udev_msg(buf, sizeof(buf), add, sizeof(add), 0xfeedcafe);
+	assert(!tp_input_uevent_parse(buf, n - 5, action, sizeof(action), path,
+		sizeof(path)));
+	n = udev_msg(buf, sizeof(buf), add, sizeof(add) - 1, 0xfeedcafe);
+	assert(!tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+	static const char mouse[] =
+		"ACTION=add\0SUBSYSTEM=input\0DEVNAME=/dev/input/mouse0";
+	n = udev_msg(buf, sizeof(buf), mouse, sizeof(mouse), 0xfeedcafe);
+	assert(!tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+	static const char change[] =
+		"ACTION=change\0SUBSYSTEM=input\0DEVNAME=/dev/input/event7";
+	n = udev_msg(buf, sizeof(buf), change, sizeof(change), 0xfeedcafe);
+	assert(!tp_input_uevent_parse(buf, n, action, sizeof(action), path,
+		sizeof(path)));
+}
+
 int main(void) {
 	tam_log_set_level(TAM_LOG_ERROR);
 	test_discovery_combo_and_events();
 	test_vt_pause_idle_resume_and_hotplug();
+	test_udev_monitor_parse();
 	printf("test_input_backend: ok\n");
 	return 0;
 }

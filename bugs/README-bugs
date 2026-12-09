@@ -162,3 +162,15 @@ IN THIS REPOSITORY
                                       code-review fixes across IPC, Lua,
                                       visuals, workspace, pointer, and
                                       text-input
+    B25-input-hotplug-stalls-compositor.md
+                                      plugging in an input device stalls
+                                      the compositor up to 2 s
+    B26-ghost-input-device-after-vt-switch.md
+                                      after a VT switch, an unplugged
+                                      device stays as a ghost
+    B27-damage-ring-stale-buffers-after-gpu-reset.md
+                                      damage ring reuses stale buffer
+                                      state; no repaint after GPU reset
+    B28-cursor-surfaces-get-no-frame-callbacks.md
+                                      client cursor surfaces get no frame
+                                      callbacks or enter/leave

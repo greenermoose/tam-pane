@@ -1,9 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* /dev/input/event* scanner and kernel-only NETLINK_KOBJECT_UEVENT monitor
- * for input hotplug (zero libudev dependency). */
+/* /dev/input/event* scanner and udev-monitor NETLINK_KOBJECT_UEVENT reader
+ * for input hotplug (zero libudev dependency).
+ *
+ * B25: listen to udevd's broadcasts (group 2), not the kernel's (group 1).
+ * A kernel "add" arrives before udevd has tagged the device, and
+ * libinput_path_add_device then polls with msleep() for up to 2 s until
+ * udev finishes, freezing the compositor (dropping the device after
+ * that). udevd sends its message only once the device is initialized. */
+#define _GNU_SOURCE /* struct ucred */
 #include "input_internal.h"
 #include <dirent.h>
 #include <errno.h>
+#include <arpa/inet.h>
 #include <linux/netlink.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,13 +86,82 @@ int tp_input_uevent_open(void) {
 	struct sockaddr_nl sa;
 	memset(&sa, 0, sizeof(sa));
 	sa.nl_family = AF_NETLINK;
-	sa.nl_groups = 1; /* Kernel uevents only */
+	sa.nl_groups = TP_UEVENT_GROUP_UDEV;
 
-	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+	int on = 1;
+	if (setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on)) < 0 ||
+		bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
 		close(fd);
 		return -1;
 	}
 	return fd;
+}
+
+/* libudev's monitor header (systemd device-monitor.c), host byte order
+ * except the magic, which is big-endian. */
+struct tp_udev_monitor_header {
+	char prefix[8]; /* "libudev" */
+	uint32_t magic;
+	uint32_t header_size;
+	uint32_t properties_off;
+	uint32_t properties_len;
+	uint32_t filter_subsystem_hash;
+	uint32_t filter_devtype_hash;
+	uint32_t filter_tag_bloom_hi;
+	uint32_t filter_tag_bloom_lo;
+};
+
+#define TP_UDEV_MONITOR_MAGIC 0xfeedcafeu
+
+bool tp_input_uevent_parse(const char *buf, size_t len,
+	char *out_action, size_t action_sz,
+	char *out_devpath, size_t devpath_sz) {
+	struct tp_udev_monitor_header hdr;
+	if (!buf || len < sizeof(hdr) || !out_action || action_sz == 0 ||
+		!out_devpath || devpath_sz == 0)
+		return false;
+	memcpy(&hdr, buf, sizeof(hdr));
+	if (memcmp(hdr.prefix, "libudev", 8) != 0 ||
+		ntohl(hdr.magic) != TP_UDEV_MONITOR_MAGIC)
+		return false;
+	if (hdr.properties_off < sizeof(hdr) || hdr.properties_off > len ||
+		hdr.properties_len > len - hdr.properties_off ||
+		hdr.properties_len == 0)
+		return false;
+
+	const char *props = buf + hdr.properties_off;
+	size_t plen = hdr.properties_len;
+	const char *action = NULL, *subsystem = NULL, *devname = NULL;
+	size_t off = 0;
+	while (off < plen) {
+		const char *line = props + off;
+		const char *nul = memchr(line, '\0', plen - off);
+		if (!nul)
+			return false; /* unterminated property */
+		if (strncmp(line, "ACTION=", 7) == 0)
+			action = line + 7;
+		else if (strncmp(line, "SUBSYSTEM=", 10) == 0)
+			subsystem = line + 10;
+		else if (strncmp(line, "DEVNAME=", 8) == 0)
+			devname = line + 8;
+		off = (size_t)(nul - props) + 1;
+	}
+
+	if (!action || !subsystem || !devname || strcmp(subsystem, "input") != 0)
+		return false;
+	if (strcmp(action, "add") != 0 && strcmp(action, "remove") != 0)
+		return false;
+	/* udevd sends an absolute node path. */
+	if (strncmp(devname, "/dev/input/", 11) != 0)
+		return false;
+	unsigned long evnum = 0;
+	if (!parse_event_num(devname + 11, &evnum))
+		return false;
+
+	int na = snprintf(out_action, action_sz, "%s", action);
+	int nd = snprintf(out_devpath, devpath_sz, "%s", devname);
+	return na > 0 && (size_t)na < action_sz && nd > 0 &&
+		(size_t)nd < devpath_sz;
 }
 
 bool tp_input_uevent_read(int netlink_fd,
@@ -94,66 +171,48 @@ bool tp_input_uevent_read(int netlink_fd,
 		!out_devpath || devpath_sz == 0)
 		return false;
 
-	char buf[2048];
+	/* udev messages carry the whole property set: up to 8 KiB. */
+	char buf[8192];
 	for (;;) {
 		struct sockaddr_nl sa;
-		struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf) - 1};
+		struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf)};
+		union {
+			struct cmsghdr align;
+			char space[CMSG_SPACE(sizeof(struct ucred))];
+		} control;
 		struct msghdr msg;
 		memset(&msg, 0, sizeof(msg));
 		msg.msg_name = &sa;
 		msg.msg_namelen = sizeof(sa);
 		msg.msg_iov = &iov;
 		msg.msg_iovlen = 1;
+		msg.msg_control = &control;
+		msg.msg_controllen = sizeof(control);
 
 		ssize_t n;
 		do {
 			n = recvmsg(netlink_fd, &msg, 0);
 		} while (n < 0 && errno == EINTR);
-
 		if (n <= 0)
 			return false;
-
-		/* Reject userspace-spoofed netlink messages. */
-		if (sa.nl_pid != 0)
+		if (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC))
 			continue;
 
-		buf[n] = '\0';
-
-		const char *action = NULL;
-		const char *subsystem = NULL;
-		const char *devname = NULL;
-
-		size_t off = 0;
-		while (off < (size_t)n) {
-			const char *line = buf + off;
-			size_t len = strlen(line);
-			if (strncmp(line, "ACTION=", 7) == 0)
-				action = line + 7;
-			else if (strncmp(line, "SUBSYSTEM=", 10) == 0)
-				subsystem = line + 10;
-			else if (strncmp(line, "DEVNAME=", 8) == 0)
-				devname = line + 8;
-			off += len + 1;
-		}
-
-		if (!action || !subsystem || !devname)
+		/* Only udevd (a root userspace sender on the udev group) is
+		 * trusted, as libudev does: reject kernel and non-root senders. */
+		if (sa.nl_groups != TP_UEVENT_GROUP_UDEV || sa.nl_pid == 0)
 			continue;
-		if (strcmp(subsystem, "input") != 0)
+		struct cmsghdr *cm = CMSG_FIRSTHDR(&msg);
+		if (!cm || cm->cmsg_level != SOL_SOCKET ||
+			cm->cmsg_type != SCM_CREDENTIALS)
 			continue;
-		if (strcmp(action, "add") != 0 && strcmp(action, "remove") != 0)
-			continue;
-		if (strncmp(devname, "input/", 6) != 0)
+		struct ucred cred;
+		memcpy(&cred, CMSG_DATA(cm), sizeof(cred));
+		if (cred.uid != 0)
 			continue;
 
-		unsigned long evnum = 0;
-		if (!parse_event_num(devname + 6, &evnum))
-			continue;
-
-		int na = snprintf(out_action, action_sz, "%s", action);
-		int nd = snprintf(out_devpath, devpath_sz, "/dev/%s", devname);
-		if (na <= 0 || (size_t)na >= action_sz ||
-			nd <= 0 || (size_t)nd >= devpath_sz)
-			continue;
-		return true;
+		if (tp_input_uevent_parse(buf, (size_t)n, out_action, action_sz,
+				out_devpath, devpath_sz))
+			return true;
 	}
 }

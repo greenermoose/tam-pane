@@ -210,118 +210,90 @@ void tp_input_handle_li_event(struct tp_input_backend *b,
 		return;
 	enum libinput_event_type type = libinput_event_get_type(ev);
 	struct libinput_device *li_dev = libinput_event_get_device(ev);
+	if (!li_dev)
+		return;
 
-	switch (type) {
-	case LIBINPUT_EVENT_DEVICE_ADDED: {
-		if (!li_dev)
-			break;
+	if (type == LIBINPUT_EVENT_DEVICE_ADDED) {
+		tp_input_track_device(b, li_dev);
 		tp_input_configure_device(li_dev);
 		bool has_kb = libinput_device_has_capability(
 			li_dev, LIBINPUT_DEVICE_CAP_KEYBOARD);
 		bool has_ptr = libinput_device_has_capability(
 			li_dev, LIBINPUT_DEVICE_CAP_POINTER);
 		if (!has_kb && !has_ptr)
-			break;
-		const char *name = libinput_device_get_name(li_dev);
-		struct tp_input_dev_slot *slot =
-			tp_input_slot_register(b, li_dev, name, has_kb, has_ptr);
+			return;
+		struct tp_input_dev_slot *slot = tp_input_slot_register(b, li_dev,
+			libinput_device_get_name(li_dev), has_kb, has_ptr);
 		if (slot) {
 			libinput_device_ref(li_dev);
 			libinput_device_set_user_data(li_dev, slot);
 		}
-		break;
+		return;
 	}
-	case LIBINPUT_EVENT_DEVICE_REMOVED: {
-		if (!li_dev)
-			break;
-		struct tp_input_dev_slot *slot = libinput_device_get_user_data(li_dev);
-		if (slot) {
-			tp_input_slot_destroy(slot);
-			libinput_device_set_user_data(li_dev, NULL);
-			libinput_device_unref(li_dev);
-		}
-		break;
+
+	struct tp_input_dev_slot *slot = libinput_device_get_user_data(li_dev);
+	if (!slot)
+		return;
+	if (type == LIBINPUT_EVENT_DEVICE_REMOVED) {
+		tp_input_slot_destroy(slot);
+		libinput_device_set_user_data(li_dev, NULL);
+		libinput_device_unref(li_dev);
+		return;
 	}
-	case LIBINPUT_EVENT_KEYBOARD_KEY: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
+	if (type == LIBINPUT_EVENT_KEYBOARD_KEY) {
 		struct libinput_event_keyboard *kev =
 			libinput_event_get_keyboard_event(ev);
-		if (!slot || !kev)
-			break;
 		tp_input_emit_key(slot, libinput_event_keyboard_get_time(kev),
 			libinput_event_keyboard_get_key(kev),
 			libinput_event_keyboard_get_key_state(kev) ==
 				LIBINPUT_KEY_STATE_PRESSED);
-		break;
+		return;
 	}
-	case LIBINPUT_EVENT_POINTER_MOTION: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (!slot || !pev)
-			break;
-		tp_input_emit_motion(slot, libinput_event_pointer_get_time(pev),
+
+	switch (type) {
+	case LIBINPUT_EVENT_POINTER_MOTION:
+	case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE:
+	case LIBINPUT_EVENT_POINTER_BUTTON:
+	case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL:
+	case LIBINPUT_EVENT_POINTER_SCROLL_FINGER:
+	case LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS:
+		break;
+	default:
+		return; /* libinput logs a client bug for a wrong-type getter */
+	}
+	struct libinput_event_pointer *pev = libinput_event_get_pointer_event(ev);
+	if (!pev)
+		return;
+	uint32_t time_msec = libinput_event_pointer_get_time(pev);
+	switch (type) {
+	case LIBINPUT_EVENT_POINTER_MOTION:
+		tp_input_emit_motion(slot, time_msec,
 			libinput_event_pointer_get_dx(pev),
 			libinput_event_pointer_get_dy(pev),
 			libinput_event_pointer_get_dx_unaccelerated(pev),
 			libinput_event_pointer_get_dy_unaccelerated(pev));
 		break;
-	}
-	case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (!slot || !pev)
-			break;
-		tp_input_emit_motion_abs(slot, libinput_event_pointer_get_time(pev),
+	case LIBINPUT_EVENT_POINTER_MOTION_ABSOLUTE:
+		tp_input_emit_motion_abs(slot, time_msec,
 			libinput_event_pointer_get_absolute_x_transformed(pev, 1),
 			libinput_event_pointer_get_absolute_y_transformed(pev, 1));
 		break;
-	}
-	case LIBINPUT_EVENT_POINTER_BUTTON: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (!slot || !pev)
-			break;
-		tp_input_emit_button(slot, libinput_event_pointer_get_time(pev),
+	case LIBINPUT_EVENT_POINTER_BUTTON:
+		tp_input_emit_button(slot, time_msec,
 			libinput_event_pointer_get_button(pev),
 			libinput_event_pointer_get_button_state(pev) ==
 				LIBINPUT_BUTTON_STATE_PRESSED);
 		break;
-	}
-	case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (slot && pev)
-			handle_pointer_scroll(slot, pev, WL_POINTER_AXIS_SOURCE_WHEEL, true);
+	case LIBINPUT_EVENT_POINTER_SCROLL_WHEEL:
+		handle_pointer_scroll(slot, pev, WL_POINTER_AXIS_SOURCE_WHEEL, true);
 		break;
-	}
-	case LIBINPUT_EVENT_POINTER_SCROLL_FINGER: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (slot && pev)
-			handle_pointer_scroll(slot, pev, WL_POINTER_AXIS_SOURCE_FINGER, false);
+	case LIBINPUT_EVENT_POINTER_SCROLL_FINGER:
+		handle_pointer_scroll(slot, pev, WL_POINTER_AXIS_SOURCE_FINGER, false);
 		break;
-	}
-	case LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS: {
-		struct tp_input_dev_slot *slot =
-			li_dev ? libinput_device_get_user_data(li_dev) : NULL;
-		struct libinput_event_pointer *pev =
-			libinput_event_get_pointer_event(ev);
-		if (slot && pev)
-			handle_pointer_scroll(slot, pev,
-				WL_POINTER_AXIS_SOURCE_CONTINUOUS, false);
+	case LIBINPUT_EVENT_POINTER_SCROLL_CONTINUOUS:
+		handle_pointer_scroll(slot, pev, WL_POINTER_AXIS_SOURCE_CONTINUOUS,
+			false);
 		break;
-	}
 	default:
 		break;
 	}

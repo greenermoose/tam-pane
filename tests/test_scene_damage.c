@@ -33,6 +33,8 @@ static void test_rotate_across_slots(void) {
 	pixman_region32_clear(&ring.current);
 
 	struct wlr_buffer buf_a = {0}, buf_b = {0};
+	wl_signal_init(&buf_a.events.destroy);
+	wl_signal_init(&buf_b.events.destroy);
 	pixman_region32_t dmg;
 	pixman_region32_init(&dmg);
 
@@ -66,6 +68,7 @@ static void test_empty_and_failure_redamage(void) {
 	pixman_region32_clear(&ring.current);
 
 	struct wlr_buffer buf = {0};
+	wl_signal_init(&buf.events.destroy);
 	pixman_region32_t dmg;
 	pixman_region32_init(&dmg);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);
@@ -81,6 +84,40 @@ static void test_empty_and_failure_redamage(void) {
 
 	pixman_region32_fini(&dmg);
 	tp_damage_ring_finish(&ring);
+}
+
+/* B27: a destroyed buffer frees its slot, so a new buffer at the same
+ * address (as after a swapchain rebuild) gets whole-buffer damage. */
+static void test_destroyed_buffer_forgotten(void) {
+	struct tp_damage_ring ring;
+	tp_damage_ring_init(&ring);
+	tp_damage_ring_set_size(&ring, 32, 32);
+	pixman_region32_clear(&ring.current);
+
+	struct wlr_buffer buf = {0};
+	wl_signal_init(&buf.events.destroy);
+	pixman_region32_t dmg;
+	pixman_region32_init(&dmg);
+	tp_damage_ring_rotate(&ring, &buf, &dmg);
+	tp_damage_ring_rotate(&ring, &buf, &dmg);
+	CHECK(!pixman_region32_not_empty(&dmg));
+
+	wl_signal_emit_mutable(&buf.events.destroy, NULL);
+	bool any_used = false;
+	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++)
+		any_used = any_used || ring.slots[i].used;
+	CHECK(!any_used);
+
+	/* Same address, new buffer: full damage, not the empty stale slot. */
+	wl_signal_init(&buf.events.destroy);
+	tp_damage_ring_rotate(&ring, &buf, &dmg);
+	pixman_box32_t *ext = pixman_region32_extents(&dmg);
+	CHECK(ext->x1 == 0 && ext->y1 == 0 && ext->x2 == 32 && ext->y2 == 32);
+
+	/* finish detaches the live listener. */
+	tp_damage_ring_finish(&ring);
+	CHECK(wl_list_empty(&buf.events.destroy.listener_list));
+	pixman_region32_fini(&dmg);
 }
 
 static void test_add_region(void) {
@@ -101,6 +138,7 @@ int main(void) {
 	test_add_box_and_whole();
 	test_rotate_across_slots();
 	test_empty_and_failure_redamage();
+	test_destroyed_buffer_forgotten();
 	test_add_region();
 	CHECK_DONE("test_scene_damage");
 }
