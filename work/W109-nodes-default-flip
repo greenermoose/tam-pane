@@ -1,0 +1,39 @@
+W109 P6 0.7.34 NODES DEFAULT FLIP
+
+Date: 2026-12-08
+AI harness: Cursor
+AI model: composer
+Commits: (in this commit)
+
+GUIDANCE
+
+  Fred: "Looks good." (0.7.33 nodes trial; Meta+digit Set Mode)
+  Fred: "What was the root cause and fix?" then continued the
+  planned default flip after acceptance.
+
+DONE
+
+  - Hardware acceptance on bosgame (boot d881cd60, 19:06:42 EST,
+    tam-pane 0.7.33 SHA-256 2b829dd04abc23f91424ac41b6410d4d9d676b920da3c6398c6dbf3d8e8c5f2d):
+    journal nodes: tam (freeze, lock, chrome, live clients), startup
+    total=584.7ms; Meta+digit clears old desktops including MSI.
+  - tp_scene_nodes_env_valid() defaults unset/"" to tam;
+    TAM_PANE_NODES=wlr stays accepted until later retirement.
+  - test_scene_node env matrix and smoke-headless check #17 prove
+    the flipped default; desktop-selector and test_visuals_gles2
+    run under explicit TAM_PANE_NODES=wlr until the surface-leaf
+    copy op / visuals dual-path are complete.
+  - VERSION 0.7.34; updated P6, ROADMAP, arch, WHATNOW.
+  - Installed plain ~/.local/bin/tam-pane 0.7.34.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Next: retire TAM_PANE_NODES=wlr (reject, remove dual-path
+    construction, nm -u). Surface-leaf presentation copy op.
+    pixman waits for 0.8.x.
+  - ~/nodes-on.sh / ~/nodes-off.sh go away at the retirement (or
+    retarget to a wlr escape if still useful before then).

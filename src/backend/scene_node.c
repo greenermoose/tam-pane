@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* P6 0.7.33 scene nodes. List order matches wlroots: append is top. */
+/* P6 0.7.34 scene nodes. List order matches wlroots: append is top. */
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <math.h>
@@ -74,10 +74,10 @@ void tp_scene_node_set_damager(tp_scene_damage_fn fn) {
 
 bool tp_scene_nodes_env_valid(bool *out_use_tam) {
 	const char *choice = getenv("TAM_PANE_NODES");
-	bool tam = choice && strcmp(choice, "tam") == 0;
+	bool tam = !choice || !*choice || strcmp(choice, "tam") == 0;
 	if (out_use_tam)
 		*out_use_tam = tam;
-	if (!choice || !*choice || strcmp(choice, "wlr") == 0 || tam)
+	if (tam || strcmp(choice, "wlr") == 0)
 		return true;
 	tam_log_error("unknown TAM_PANE_NODES='%s' (expected 'wlr' or 'tam')",
 		choice);

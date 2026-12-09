@@ -2,13 +2,12 @@
 #ifndef TAM_PANE_SCENE_NODE_H
 #define TAM_PANE_SCENE_NODE_H
 
-/* P6 0.7.33. A surface node is a leaf to its parent and a tree only to its
+/* P6 0.7.34. A surface node is a leaf to its parent and a tree only to its
  * own implementation (arch/scene.md). TAM_PANE_NODES selects who builds the
- * compositor trees: unset, "", and "wlr" keep wlroots; "tam" uses this list
- * for freeze, lock background, overlay chrome, and live client surfaces.
- * Under tam, this module also delivers wl_surface enter/leave, preferred
- * scale, and frame-done (wlroots scene-surface duties). Disable and stack
- * reorder damage the old union while the chain is still enabled.
+ * compositor trees: unset, "", and "tam" use this list; "wlr" keeps wlroots
+ * until retirement. Under tam: freeze, lock, chrome, live clients;
+ * wl_surface enter/leave, preferred scale, and frame-done; disable and
+ * stack reorder damage the old union while the chain is still enabled.
  */
 
 #include <stdbool.h>
@@ -59,7 +58,7 @@ typedef void (*tp_scene_leaf_fn)(struct tp_scene_node *leaf, int lx, int ly,
 typedef void (*tp_scene_damage_fn)(struct tp_server *server, int x, int y,
 	int w, int h);
 
-/* unset/""/"wlr" -> wlr; "tam" -> tam; anything else is rejected. */
+/* unset/""/"tam" -> tam; "wlr" -> wlr until retirement; else rejected. */
 bool tp_scene_nodes_env_valid(bool *out_use_tam);
 bool tp_scene_nodes_use_tam(void);
 

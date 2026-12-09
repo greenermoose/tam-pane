@@ -56,8 +56,9 @@ any dependency change.
     background, overlay chrome, and live client trees on our node list
     (see `arch/scene.md`); from `0.7.32` those leaves also get
     `wl_surface` enter/leave, preferred scale, and frame-done;
-    `0.7.33` damages old unions on disable and stack reorder.
-    Unset/`wlr` keep `wlr_scene`. Own headless
+    `0.7.33` damages old unions on disable and stack reorder;
+    default `tam` since `0.7.34` (`TAM_PANE_NODES=wlr` still accepted).
+    Own headless
     test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
     since `0.7.25`, sole path since `0.7.26` with
     `TAM_PANE_HEADLESS=wlr` rejected and zero `wlr_headless_*`

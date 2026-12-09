@@ -32,9 +32,8 @@ freeze layer, the lock background, and overlay chrome on our list.
 From `0.7.32`, on-screen present syncs `wl_surface` enter/leave,
 preferred scale, and frame-done for those leaves (wlroots
 scene-surface duties). `0.7.33` fixes disable and stack-reorder
-damage so Set Mode tag switches clear the old desktop. Unset, empty,
-and `wlr` keep today's `wlr_scene` path. Hardware acceptance, the
-default flip, and retirement stay later. Shadows stay in the visuals
-pass. Per-output copies stay in `src/presentation.c` until the
-surface leaf grows a copy operation (under `tam` they are skipped for
-now).
+damage so Set Mode tag switches clear the old desktop. From `0.7.34`,
+unset/`""` default to `tam`; explicit `wlr` stays until retirement.
+Shadows stay in the visuals pass. Per-output copies stay in
+`src/presentation.c` until the surface leaf grows a copy operation
+(under `tam` they are skipped for now).

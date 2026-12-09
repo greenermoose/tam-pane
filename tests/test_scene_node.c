@@ -26,16 +26,16 @@ static void on_damage(struct tp_server *server, int x, int y, int w, int h) {
 }
 
 static void test_env(void) {
-	bool use_tam = true;
+	bool use_tam = false;
 
 	unsetenv("TAM_PANE_NODES");
-	CHECK(tp_scene_nodes_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_scene_nodes_use_tam());
+	CHECK(tp_scene_nodes_env_valid(&use_tam) && use_tam);
+	CHECK(tp_scene_nodes_use_tam());
 
 	setenv("TAM_PANE_NODES", "", 1);
-	use_tam = true;
-	CHECK(tp_scene_nodes_env_valid(&use_tam) && !use_tam);
-	CHECK(!tp_scene_nodes_use_tam());
+	use_tam = false;
+	CHECK(tp_scene_nodes_env_valid(&use_tam) && use_tam);
+	CHECK(tp_scene_nodes_use_tam());
 
 	setenv("TAM_PANE_NODES", "wlr", 1);
 	use_tam = true;

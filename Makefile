@@ -652,11 +652,13 @@ test: check-nested-input $(TESTS) build/tam-pane build/tests/test_input_headless
 	fi
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
+	@# Shared-window presentation copies still need wlr until the surface-leaf copy op.
+	@TAM_PANE_NODES=wlr sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
 	@for scale in 1 1.25; do \
 		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
 	done
-	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+	@# GLES2 visuals pixel proofs (corners/shadow/blur) still need wlr scene trees.
+	@TAM_PANE_NODES=wlr sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 	@TAM_PANE_NODES=tam sh tests/run-input-headless.sh build/tests/test_input_headless
 
 install: build/tam-pane build/tam-pane-output
