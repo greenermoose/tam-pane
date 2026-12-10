@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
-#include "server_internal.h"
+#include "shell_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -164,10 +164,16 @@ static void client_ready(int fd, unsigned events, void *data) {
 		}
 	}
 
+	if (events & TAM_FD_ERROR)
+		client->dead = true;
+	tp_wire_client_flush_batch(client);
+}
+
+void tp_wire_client_flush_batch(struct tp_wire_client *client) {
 	int pending = client->dead ? -1 : tam_wire_flush(client->wire, NULL);
 	client->dispatching = false;
-	if (pending < 0 || client->fatal || (events & TAM_FD_ERROR) ||
-		!client_watch(client, TAM_FD_READ | (pending ? TAM_FD_WRITE : 0)))
+	if (pending < 0 || (client->fatal && !pending) ||
+		!client_watch(client, (client->fatal ? 0 : TAM_FD_READ) | (pending ? TAM_FD_WRITE : 0)))
 		client_destroy(client);
 }
 
@@ -308,6 +314,7 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 	tp_wire_security_finish(display);
 	tp_wire_registry_finish(display);
 	tp_wire_surface_server_finish(display);
+	tp_wire_shell_finish(display);
 	tp_wire_seat_finish(display);
 	free(display);
 }

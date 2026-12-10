@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "surface_state.h"
+#include "shell_internal.h"
 #include "tam-pane/wire/linux-dmabuf-v1.h"
 #include "tam-pane/wire/presentation-time.h"
 #include <stdlib.h>
@@ -245,7 +245,8 @@ static void finish_notification(struct commit_batch *batch) {
 		struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
 		if (s->role_kind == TP_SURFACE_CURSOR)
 			tp_wire_seat_surface_committed(s);
-		if (opts->committed)
+		tp_wire_shell_committed(s);
+		if (opts->committed && !s->client->fatal)
 			opts->committed(s, opts->data);
 		s = next;
 	}
@@ -288,6 +289,8 @@ static void commit(struct tp_wire_surface *s) {
 			tp_wire_nomem(s->client);
 		return;
 	}
+	if (s->window && !tp_wire_shell_precommit(s))
+		return;
 	if (s->role)
 		pending->state.dx = pending->state.dy = 0;
 	if (pending->dirty & TP_ATTACH) {
@@ -402,6 +405,7 @@ static void surface_destroy(void *data) {
 	struct tp_wire_surface *s = data;
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
 	tp_wire_seat_surface_destroyed(s);
+	tp_wire_shell_surface_destroyed(s);
 	tp_wire_surface_outputs_finish(s);
 	if (opts->destroyed)
 		opts->destroyed(s, opts->data);
@@ -452,7 +456,7 @@ static void surface_request(struct tp_wire_client *client,
 	case 0: /* destroy */
 		if (s->role)
 			tp_wire_error(client, s->id, 4, "destroy the surface role first");
-		else
+		else if (tp_wire_shell_surface_destroy_request(s))
 			tp_wire_resource_destroy(client, s->id);
 		break;
 	case 1: { /* attach */
@@ -467,6 +471,8 @@ static void surface_request(struct tp_wire_client *client,
 						  "attach requires a native buffer");
 			return;
 		}
+		if (buffer && !tp_wire_shell_attach(s))
+			return;
 		tp_wire_buffer_ref(buffer);
 		if (u->dirty & TP_ATTACH)
 			tp_wire_buffer_unref(u->state.buffer);
@@ -563,6 +569,7 @@ static void compositor_request(struct tp_wire_client *client,
 	}
 	s->client = client;
 	s->id = id;
+	s->identity = ++client->display->surface_identity;
 	s->version = r->object->version;
 	s->preferred_scale = 1;
 	if (!tp_wire_bind_child(client, id, &surface_handlers, s)) {
@@ -668,7 +675,8 @@ static void subcompositor_request(struct tp_wire_client *client,
 	struct tp_wire_surface *child = tp_wire_surface_get(client, r->args[1].o);
 	struct tp_wire_surface *parent = tp_wire_surface_get(client, r->args[2].o);
 	bool allowed = child && parent && !child->role &&
-		child->role_kind != TP_SURFACE_CURSOR;
+		(child->role_kind == TP_SURFACE_NO_ROLE ||
+		 child->role_kind == TP_SURFACE_SUBSURFACE) && !child->window;
 	for (struct tp_wire_surface *p = parent; allowed && p;
 		 p = p->role ? p->role->parent : NULL)
 		allowed = p != child;
@@ -776,4 +784,17 @@ void tp_wire_surface_for_each_child(struct tp_wire_surface *s,
 
 void tp_wire_surface_frame_done(struct tp_wire_surface *s, uint32_t msec) {
 	tp_wire_frames_finish(&s->frames, true, msec);
+}
+
+void tp_wire_shell_discard_buffer(struct tp_wire_surface *s) {
+	tp_wire_buffer_unlock(s->current.state.buffer);
+	s->current.state.buffer = NULL;
+	s->current.state.width = s->current.state.height = 0;
+	if (s->pending.dirty & TP_ATTACH) {
+		tp_wire_buffer_unref(s->pending.state.buffer);
+		s->pending.dirty &= ~TP_ATTACH;
+	}
+	s->pending.state.buffer = NULL;
+	tp_wire_presentation_finish(s->current.feedback, NULL, NULL);
+	s->current.feedback = NULL;
 }

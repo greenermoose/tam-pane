@@ -184,3 +184,8 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
   `libinput`'s `liblua 5.4`). Unsafe libraries (`io`, `os`, `package`,
   `debug`) are not compiled or linked. One marked patch in `lstrlib.c`
   (0.1.8) lets the watchdog stop the pattern matcher (`UPSTREAM.md`).
+
+The 0.8.5 native window shell adds no runtime dependency. It uses the
+checked-in wire tables and the existing libtam-wire and tam_loop.
+The interop test uses libwayland-client. Only the comparative shell
+benchmark links wlroots and libwayland-server for its reference run.

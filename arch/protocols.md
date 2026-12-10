@@ -82,6 +82,12 @@ Outputs, xdg-output, pointer, keyboard, and cursor shapes use the native
 display resources. See [wire-output-seat.md](wire-output-seat.md) for
 event ordering, surface membership, and the host interface.
 
+## Native window shell (0.8.5)
+
+Xdg-shell, decoration, and activation run over the native display.
+See [wire-window-shell.md](wire-window-shell.md) for the configure
+transaction, popup placement, and activation policy.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

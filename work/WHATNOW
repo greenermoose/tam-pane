@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W132 (0.8.4 native output and seat)
+Updated: 2026-12-10, with W133 (0.8.5 native window shell)
 
 
 STATE
+
+  0.8.5 on dev (W133): native xdg-shell v7, decoration v2, and
+  activation v1. The private socket exercises the configure handshake,
+  window and popup lifetimes, decoration, and seat-backed activation.
+  See arch/wire-window-shell.md and perf/PR06-wire-shell.md.
 
   0.8.4 on dev (W132): native outputs, xdg-output, keyboard, pointer,
   and cursor shapes. The private socket exercises surface membership,
@@ -793,9 +798,9 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.5: implement native xdg-shell, decoration, and
-     activation. Exercise configure and role lifetimes with the native
-     display, surface, output, and seat over the private socket.
+  1. Phase P6 0.8.6: implement native layer-shell. Exercise exclusive
+     zones, keyboard interactivity, overlay focus, and layer popup
+     parenting over the private socket.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

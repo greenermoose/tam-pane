@@ -117,7 +117,9 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
 	build/wire/dmabuf.o build/wire/linux-dmabuf-v1.o build/wire/presentation-time.o \
 	build/wire/output.o build/wire/seat.o build/wire/xdg-output-unstable-v1.o \
-	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o
+	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o \
+	build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o \
+	build/wire/xdg-activation-v1.o build/wire/xdg-decoration-unstable-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -872,7 +874,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o: build/%.o: src/%.c build/.sanitize
+build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -886,12 +888,13 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
 	./build/tests/test_wire_server
 	./build/tests/test_wire_seat
+	./build/tests/test_wire_shell
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -944,3 +947,22 @@ bench-wire-seat: build/tests/bench_wire_seat
 build/tests/bench_wire_seat: tests/bench_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+WIRE_SHELL_PROTOCOLS = xdg-shell xdg-decoration-unstable-v1 xdg-activation-v1
+WIRE_SHELL_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_SHELL_PROTOCOLS)))
+WIRE_SHELL_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_SHELL_PROTOCOLS)))
+
+$(WIRE_SHELL_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_shell: tests/test_wire_shell.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-shell
+bench-wire-shell: build/tests/bench_wire_shell
+	./build/tests/bench_wire_shell
+
+build/tests/bench_wire_shell: tests/bench_wire_shell.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server

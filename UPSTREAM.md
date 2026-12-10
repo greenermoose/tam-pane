@@ -315,3 +315,12 @@ updated with `tools/pull-references` (see `ideas/sources`):
   cursor-shape validation with the pinned XML. The handlers use
   tam-pane resources and libtam-wire. See
   [arch/wire-output-seat.md](arch/wire-output-seat.md).
+
+### Native window shell (0.8.5)
+
+- **Reference:** wlroots checkout `42c5c04d`, `types/xdg_shell/`,
+  `types/wlr_xdg_decoration_v1.c`, and `types/wlr_xdg_activation_v1.c`.
+- **Use:** checked the configure lifecycle, popup geometry and grabs,
+  decoration version behavior, and activation token lifecycle against
+  the pinned XML. The native handlers use tam-pane resources and
+  libtam-wire. See [arch/wire-window-shell.md](arch/wire-window-shell.md).

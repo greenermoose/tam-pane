@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
-#include "surface_state.h"
+#include "shell_internal.h"
 #include <tam_wire_protocol.h>
 #include "tam-pane/wire/cursor-shape-v1.h"
 #include "tam-pane/wire/seat.h"
@@ -165,6 +165,7 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 		return;
 	if (notify_leave)
 		leave(s, keyboards(s), s->keyboard_focus, 2, false);
+	tp_wire_shell_forget_input(s->keyboard_focus, false);
 	s->keyboard_focus = surface;
 	struct tp_wire_seat_resource *res = keyboards(s);
 	if (!res)
@@ -199,6 +200,8 @@ uint32_t tp_wire_seat_key(struct tp_wire_seat *s, uint32_t time, uint32_t evdev,
 	union tam_wire_arg args[] = {{.u = serial}, {.u = time}, {.u = evdev}, {.u = pressed}};
 	for (; res; res = res->next)
 		resource_event(res, 3, args, 4);
+	if (s->display->shell)
+		tp_wire_shell_input(s->keyboard_focus, serial, evdev, false, pressed);
 	return serial;
 }
 
@@ -322,6 +325,7 @@ static void set_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *su
 	}
 	s->frame_has_source = false;
 	memset(s->scroll, 0, sizeof(s->scroll));
+	tp_wire_shell_forget_input(s->pointer_focus, true);
 	s->pointer_focus = surface;
 	s->pointer_serial = surface ? next_serial(s) : 0;
 	s->x = x;
@@ -362,6 +366,8 @@ uint32_t tp_wire_seat_button(struct tp_wire_seat *s, uint32_t time,
 		resource_event(res, 3, args, 4);
 		res->has_frame = true;
 	}
+	if (s->display->shell)
+		tp_wire_shell_input(s->pointer_focus, serial, button, true, pressed);
 	return serial;
 }
 
@@ -440,7 +446,8 @@ static void pointer_request(struct tp_wire_client *c, struct tam_wire_closure *r
 		return;
 	uint32_t id = r->args[1].o;
 	struct tp_wire_surface *surface = id ? tp_wire_surface_get(c, id) : NULL;
-	if (id && (!surface || surface->role_kind == TP_SURFACE_SUBSURFACE)) {
+	if (id && (!surface || surface->window ||
+		(surface->role_kind != TP_SURFACE_NO_ROLE && surface->role_kind != TP_SURFACE_CURSOR))) {
 		tp_wire_error(c, r->object_id, 0, "surface has another role");
 		return;
 	}
@@ -646,5 +653,27 @@ void tp_wire_seat_finish(struct tp_wire_display *d) {
 			close(s->keymap_fd);
 		free((void *)s->options.name);
 		free(s);
+	}
+}
+
+bool tp_wire_seat_has_resource(struct tp_wire_client *c, uint32_t id) {
+	return tp_wire_resource_data(c, id, &seat_handlers) != NULL;
+}
+
+void tp_wire_seat_shell_unmap(struct tp_wire_surface *surface) {
+	struct tp_wire_seat *s = surface->client->display->seat;
+	if (!s)
+		return;
+	struct tp_wire_surface *focused[] = {s->keyboard_focus, s->pointer_focus};
+	for (unsigned i = 0; i < 2; ++i) {
+		for (struct tp_wire_surface *at = focused[i]; at; at = tp_wire_surface_parent(at)) {
+			if (at != surface)
+				continue;
+			if (i == 0)
+				set_keyboard_focus(s, NULL, !surface->client->dead);
+			else
+				set_pointer_focus(s, NULL, 0, 0, !surface->client->dead);
+			break;
+		}
 	}
 }

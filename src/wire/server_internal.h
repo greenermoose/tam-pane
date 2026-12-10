@@ -6,6 +6,7 @@
 struct tp_wire_surface_server;
 struct tp_wire_output;
 struct tp_wire_seat;
+struct tp_wire_shell;
 struct tp_wire_seat_resource;
 
 struct tp_wire_listener {
@@ -41,7 +42,7 @@ struct tp_wire_removal {
 
 #define TP_SURFACE_LIMIT 1024u
 struct tp_wire_client {
-	struct tp_wire_client *next, **prev;
+	struct tp_wire_client *next, **prev, *shell_flush_next;
 	struct tp_wire_display *display;
 	struct tam_wire *wire;
 	struct tp_wire_context *context;
@@ -59,6 +60,7 @@ struct tp_wire_display {
 	struct tp_wire_surface_server *surface_server;
 	struct tp_wire_output *outputs;
 	struct tp_wire_seat *seat;
+	struct tp_wire_shell *shell;
 	uint32_t xdg_output_global;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;
@@ -69,8 +71,10 @@ struct tp_wire_display {
 	char socket_name[108], socket_path[108];
 	uid_t uid;
 	uint32_t serial, global_name;
+	uint64_t surface_identity;
 };
 
+void tp_wire_client_flush_batch(struct tp_wire_client *);
 void tp_wire_accept(int fd, unsigned events, void *data);
 void tp_wire_nomem(struct tp_wire_client *client);
 void tp_wire_registry_create(struct tp_wire_client *client, uint32_t id);

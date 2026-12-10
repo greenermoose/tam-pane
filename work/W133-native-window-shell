@@ -1,0 +1,34 @@
+W133 P6 0.8.5 NATIVE WAYLAND WINDOW SHELL
+
+Date: 2026-12-10
+AI harness: Codex 0.175.0
+AI model: gpt-6.2-sol
+Continues: W132
+
+GUIDANCE
+
+  Fred: "Do 0.8.5 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred chose "Benchmark this slice (Recommended)" and said
+  "Implement the plan."
+
+DONE
+
+  - Added native xdg-shell, decoration, and activation. The shell
+    coalesces configures and flushes each affected connection once.
+  - Passed make test, check-protocols, and ASan/UBSan native interop.
+    The socket benchmark showed 20% and 65% less median server CPU per
+    configure against wlroots 0.20.2 for one and 32 windows. See
+    perf/PR06-wire-shell.md.
+
+FAILED
+
+  - The initial benchmark setup supplied Wayland format enums to the
+    wlroots SHM constructor. It expects DRM fourcc formats.
+
+HANDOFF
+
+  - Continue with 0.8.6 native layer-shell, including popup parents.
+    Desktop frame timing waits for the 0.8.14 cutover.

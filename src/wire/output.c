@@ -384,3 +384,8 @@ void tp_wire_output_sync(struct tp_wire_output *o, struct tp_wire_client *c,
 		if (b->client == c)
 			tp_wire_event(c, feedback, 0, &(union tam_wire_arg){.o = b->id}, 1);
 }
+
+struct tp_wire_output *tp_wire_output_from_resource(struct tp_wire_client *c, uint32_t id) {
+	struct output_binding *binding = tp_wire_resource_data(c, id, &core_handlers);
+	return binding ? binding->output : NULL;
+}

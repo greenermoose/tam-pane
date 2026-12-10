@@ -26,16 +26,19 @@ struct tp_wire_update {
 };
 enum tp_wire_surface_role {
 	TP_SURFACE_NO_ROLE, TP_SURFACE_SUBSURFACE, TP_SURFACE_CURSOR,
+	TP_SURFACE_XDG_TOPLEVEL, TP_SURFACE_XDG_POPUP,
 };
 struct tp_wire_surface {
 	struct tp_wire_client *client;
 	uint32_t id, version;
+	uint64_t identity;
 	struct tp_wire_update pending, current;
 	struct tp_wire_update *first, *last;
 	struct tp_wire_callback *frames;
 	struct tp_wire_extension *viewport, *fractional;
 	struct tp_wire_subsurface *role, *children, *pending_children;
 	struct tp_wire_membership *outputs;
+	struct tp_wire_window *window;
 	enum tp_wire_surface_role role_kind;
 	uint32_t preferred_scale, preferred_transform, preferred_fractional;
 	struct tp_wire_surface *notify_next;

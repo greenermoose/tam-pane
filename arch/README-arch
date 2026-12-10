@@ -44,6 +44,7 @@ IN THIS REPOSITORY
   session-ownership.md   session contract and owner options (open)
   wire-surfaces.md       native buffer and surface lifetimes (0.8.3)
   wire-output-seat.md    native output and input protocols (0.8.4)
+  wire-window-shell.md   native xdg shell, decoration, activation (0.8.5)
   nested.md              nested backend on libtam-wire (0.7.55)
   backend.md             native tp_backend registry, tp_output/tp_buffer
                          views, tp_input_device kinds (0.7.56)
