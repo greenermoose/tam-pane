@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
 #include "tam-pane/wire/surface.h"
+#include "tam-pane/wire/output.h"
+#include "xdg-output-unstable-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "linux-dmabuf-v1-client-protocol.h"
 #include "presentation-time-client-protocol.h"
@@ -30,6 +32,7 @@ struct fixture {
 	struct wp_fractional_scale_manager_v1 *fractional;
 	struct wp_presentation *presentation;
 	struct zwp_linux_dmabuf_v1 *dmabuf;
+	uint32_t output_name, output_manager_name, removed_output;
 	struct tp_wire_surface *surfaces[4];
 	unsigned created, committed, destroyed, clock_id, formats;
 	bool reject_import;
@@ -66,13 +69,23 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 	else if (!strcmp(interface, "wp_presentation")) {
 		f->presentation = wl_registry_bind(r, name, &wp_presentation_interface, version);
 		wp_presentation_add_listener(f->presentation, &presentation_listener, f);
+	} else if (!strcmp(interface, "wl_output")) {
+		assert(version == 4);
+		f->output_name = name;
+	} else if (!strcmp(interface, "zxdg_output_manager_v1")) {
+		assert(version == 3);
+		f->output_manager_name = name;
 	} else if (!strcmp(interface, "zwp_linux_dmabuf_v1")) {
 		assert(version == 5);
 		f->dmabuf = wl_registry_bind(r, name, &zwp_linux_dmabuf_v1_interface, version);
 	} else
 		assert(strcmp(interface, "wl_drm") && strcmp(interface, "wp_linux_drm_syncobj_manager_v1"));
 }
-static void global_remove(void *data, struct wl_registry *r, uint32_t name) {}
+static void global_remove(void *data, struct wl_registry *r, uint32_t name) {
+	struct fixture *f = data;
+	if (name == f->output_name)
+		f->removed_output = name;
+}
 static const struct wl_registry_listener registry_listener = { global, global_remove };
 
 static int pump(struct fixture *f) {
@@ -138,8 +151,7 @@ static void setup(struct fixture *f, bool dmabuf) {
 		   f->fractional && f->presentation && !!f->dmabuf == dmabuf);
 }
 
-static void finish(struct fixture *f) {
-	tp_wire_display_destroy(f->server);
+static void disconnect_fixture(struct fixture *f) {
 	wl_proxy_destroy((struct wl_proxy *)f->compositor);
 	wl_proxy_destroy((struct wl_proxy *)f->subcompositor);
 	wl_proxy_destroy((struct wl_proxy *)f->shm);
@@ -150,6 +162,11 @@ static void finish(struct fixture *f) {
 		wl_proxy_destroy((struct wl_proxy *)f->dmabuf);
 	wl_registry_destroy(f->registry);
 	wl_display_disconnect(f->client);
+}
+
+static void finish(struct fixture *f) {
+	tp_wire_display_destroy(f->server);
+	disconnect_fixture(f);
 	tam_loop_free(f->loop);
 	assert(f->created == f->destroyed);
 }
@@ -249,7 +266,7 @@ static void test_shm_and_extensions(void) {
 	wl_surface_commit(surface);
 	sync_client(&f);
 	assert(fraction == 150 && frame == 77 && !released && !shown && dropped == -1);
-	tp_wire_presentation_finish(sample, &present, NULL, 0);
+	tp_wire_presentation_finish(sample, &present, NULL);
 	tp_wire_buffer_unlock(retained);
 	sync_client(&f);
 	assert(released == 1 && shown == 1);
@@ -452,10 +469,239 @@ static unsigned open_fd_count(void) {
 	return count;
 }
 
+struct output_trace {
+	unsigned geometry, mode, scale, name, description, done, logical, xdg_done;
+	unsigned own_order, *order;
+};
+
+static void output_geometry(void *data, struct wl_output *o, int32_t x, int32_t y,
+	int32_t w, int32_t h, int32_t subpixel, const char *make, const char *model,
+	int32_t transform) {
+	struct output_trace *t = data;
+	assert(!x && !y && w == 300 && h == 200 && transform == 1);
+	t->geometry++;
+}
+
+static void output_mode(void *data, struct wl_output *o, uint32_t flags,
+	int32_t w, int32_t h, int32_t refresh) {
+	struct output_trace *t = data;
+	assert(flags == WL_OUTPUT_MODE_CURRENT && w == 1920 && h == 1080 && refresh == 60000);
+	t->mode++;
+}
+
+static void output_done(void *data, struct wl_output *o) {
+	struct output_trace *t = data;
+	t->done++;
+	t->own_order = ++*t->order;
+}
+
+static void output_scale(void *data, struct wl_output *o, int32_t scale) {
+	struct output_trace *t = data;
+	assert(scale == 2);
+	t->scale++;
+}
+
+static void output_name(void *data, struct wl_output *o, const char *name) {
+	assert(!strcmp(name, "DP-1"));
+	((struct output_trace *)data)->name++;
+}
+
+static void output_description(void *data, struct wl_output *o, const char *description) {
+	assert(!strcmp(description, "Display") || !strcmp(description, "Updated"));
+	((struct output_trace *)data)->description++;
+}
+
+static const struct wl_output_listener output_listener = {
+	output_geometry, output_mode, output_done, output_scale, output_name, output_description,
+};
+
+static void logical_position(void *data, struct zxdg_output_v1 *o, int32_t x, int32_t y) {
+	struct output_trace *t = data;
+	assert((x == -640 || x == -700) && y == 12);
+	t->logical++;
+	t->own_order = ++*t->order;
+}
+
+static void logical_size(void *data, struct zxdg_output_v1 *o, int32_t w, int32_t h) {
+	assert(w == 720 && h == 1280);
+}
+
+static void xdg_done(void *data, struct zxdg_output_v1 *o) {
+	((struct output_trace *)data)->xdg_done++;
+}
+
+static void xdg_name(void *data, struct zxdg_output_v1 *o, const char *name) {
+	output_name(data, NULL, name);
+}
+
+static void xdg_description(void *data, struct zxdg_output_v1 *o, const char *description) {
+	output_description(data, NULL, description);
+}
+
+static const struct zxdg_output_v1_listener xdg_listener = {
+	logical_position, logical_size, xdg_done, xdg_name, xdg_description,
+};
+
+struct surface_outputs {
+	struct wl_output *instance[3];
+	unsigned entered, left, synced, presented;
+};
+
+static unsigned instance_bit(const struct surface_outputs *s, struct wl_output *o) {
+	for (unsigned i = 0; i < 3; i++)
+		if (s->instance[i] == o)
+			return 1u << i;
+	assert(!"unexpected wl_output instance");
+	return 0;
+}
+
+static void entered(void *data, struct wl_surface *surface, struct wl_output *o) {
+	struct surface_outputs *s = data;
+	unsigned bit = instance_bit(s, o);
+	assert(!(s->entered & bit));
+	s->entered |= bit;
+}
+
+static void left(void *data, struct wl_surface *surface, struct wl_output *o) {
+	struct surface_outputs *s = data;
+	unsigned bit = instance_bit(s, o);
+	assert((s->entered & bit) && !(s->left & bit));
+	s->left |= bit;
+}
+
+static const struct wl_surface_listener surface_output_listener = {
+	.enter = entered, .leave = left,
+};
+
+static void sync_output(void *data, struct wp_presentation_feedback *feedback,
+	struct wl_output *output) {
+	struct surface_outputs *s = data;
+	unsigned bit = instance_bit(s, output);
+	assert(!(s->synced & bit));
+	s->synced |= bit;
+}
+
+static void output_presented(void *data, struct wp_presentation_feedback *feedback,
+	uint32_t hi, uint32_t lo, uint32_t nsec, uint32_t refresh,
+	uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
+	struct surface_outputs *s = data;
+	assert(s->synced == 7 && lo == 12);
+	s->presented++;
+	wp_presentation_feedback_destroy(feedback);
+}
+
+static const struct wp_presentation_feedback_listener output_feedback_listener = {
+	.sync_output = sync_output, .presented = output_presented,
+};
+
+static void test_outputs(void) {
+	struct fixture f;
+	setup(&f, false);
+	struct tp_wire_output_state state = {
+		.name = "DP-1", .description = "Display", .make = "Example", .model = "Panel",
+		.width = 1920, .height = 1080, .refresh_mhz = 60000,
+		.mm_width = 300, .mm_height = 200, .scale = 2, .transform = 1,
+		.x = -640, .y = 12, .logical_width = 720, .logical_height = 1280,
+	};
+	struct tp_wire_output *output = tp_wire_output_create(f.server, &state);
+	assert(output && !tp_wire_output_create(f.server, &state));
+	struct wl_surface *surface = wl_compositor_create_surface(f.compositor);
+	struct surface_outputs events = {0};
+	wl_surface_add_listener(surface, &surface_output_listener, &events);
+	sync_client(&f);
+	assert(f.output_name && f.output_manager_name);
+	assert(tp_wire_surface_output(f.surfaces[0], output, true));
+
+	unsigned order = 0;
+	struct output_trace core[3] = {{.order = &order}, {.order = &order}, {.order = &order}};
+	struct output_trace xdg[3] = {{.order = &order}, {.order = &order}, {.order = &order}};
+	struct zxdg_output_manager_v1 *manager3 = wl_registry_bind(f.registry,
+		f.output_manager_name, &zxdg_output_manager_v1_interface, 3);
+	struct zxdg_output_manager_v1 *manager2 = wl_registry_bind(f.registry,
+		f.output_manager_name, &zxdg_output_manager_v1_interface, 2);
+	struct zxdg_output_v1 *logical[3];
+	for (unsigned i = 0; i < 3; i++) {
+		events.instance[i] = wl_registry_bind(f.registry, f.output_name,
+			&wl_output_interface, i == 2 ? 1 : 4);
+		wl_output_add_listener(events.instance[i], &output_listener, &core[i]);
+		logical[i] = zxdg_output_manager_v1_get_xdg_output(i == 1 ? manager2 : manager3,
+			events.instance[i]);
+		zxdg_output_v1_add_listener(logical[i], &xdg_listener, &xdg[i]);
+	}
+	sync_client(&f);
+	assert(events.entered == 7 && core[0].done == 2 && core[1].done == 1 && !core[2].done);
+	assert(core[0].geometry == 1 && core[0].mode == 1 && core[0].scale == 1 &&
+		core[0].name == 1 && core[0].description == 1 && !core[2].scale);
+	assert(!xdg[0].xdg_done && xdg[0].own_order < core[0].own_order &&
+		xdg[1].xdg_done == 1 && xdg[2].xdg_done == 1);
+
+	int sockets[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sockets) == 0);
+	assert(tp_wire_display_adopt(f.server, sockets[0], 0));
+	struct fixture other = {.loop = f.loop, .client = wl_display_connect_to_fd(sockets[1])};
+	assert(other.client);
+	other.registry = wl_display_get_registry(other.client);
+	wl_registry_add_listener(other.registry, &registry_listener, &other);
+	sync_client(&other);
+	assert(other.output_name == f.output_name);
+	struct output_trace other_trace = {.order = &order};
+	struct wl_output *other_output = wl_registry_bind(other.registry,
+		other.output_name, &wl_output_interface, 4);
+	wl_output_add_listener(other_output, &output_listener, &other_trace);
+	sync_client(&other);
+	assert(other_trace.done == 1);
+
+	assert(tp_wire_output_update(output, &state));
+	state.x = -700;
+	state.description = "Updated";
+	assert(tp_wire_output_update(output, &state));
+	assert(tp_wire_surface_output(f.surfaces[0], output, true));
+	wp_presentation_feedback_add_listener(wp_presentation_feedback(f.presentation, surface),
+		&output_feedback_listener, &events);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	assert(core[0].done == 3 && core[1].done == 2 && xdg[0].logical == 2 &&
+		xdg[0].own_order < core[0].own_order && xdg[0].description == 2 &&
+		xdg[1].description == 1 && xdg[1].xdg_done == 2 && xdg[2].xdg_done == 2);
+	struct tp_wire_presentation *sample = tp_wire_surface_sample(f.surfaces[0]);
+	tp_wire_presentation_finish(sample, &(struct tp_wire_presented){.timestamp.tv_sec = 12},
+		output);
+	sync_client(&f);
+	assert(events.presented == 1);
+
+	/* A queued bind can race global_remove. Its ID stays a valid release target. */
+	struct output_trace raced = {.order = &order};
+	struct wl_output *late = wl_registry_bind(f.registry, f.output_name, &wl_output_interface, 4);
+	wl_output_add_listener(late, &output_listener, &raced);
+	tp_wire_output_remove(output);
+	sync_client(&f);
+	assert(events.left == 7 && f.removed_output == f.output_name);
+	assert(!raced.geometry && !raced.done);
+	for (unsigned i = 0; i < 3; i++) {
+		zxdg_output_v1_destroy(logical[i]);
+		if (i == 2)
+			wl_output_destroy(events.instance[i]);
+		else
+			wl_output_release(events.instance[i]);
+	}
+	wl_output_release(late);
+	zxdg_output_manager_v1_destroy(manager3);
+	zxdg_output_manager_v1_destroy(manager2);
+	wl_surface_destroy(surface);
+	sync_client(&f);
+	sync_client(&other);
+	assert(other_trace.done == 2 && other.removed_output == other.output_name);
+	wl_output_release(other_output);
+	sync_client(&other);
+	disconnect_fixture(&other);
+	finish(&f);
+}
+
 int main(void) {
 	unsigned initial_fds = open_fd_count();
 	test_shm_and_extensions();
 	test_subsurfaces();
+	test_outputs();
 	test_dmabuf();
 	test_protocol_error();
 	assert(open_fd_count() == initial_fds);

@@ -1,0 +1,35 @@
+W132 P6 0.8.4 NATIVE WAYLAND OUTPUT AND SEAT
+
+Date: 2026-12-10
+AI harness: Codex 0.175.0
+AI model: gpt-6.2-sol
+Continues: W131
+
+GUIDANCE
+
+  Fred: "Do 0.8.4 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred chose the protocol benchmark and said "Implement the plan."
+
+DONE
+
+  - Added native wl_output, xdg-output, seat, keyboard, pointer, and
+    cursor shapes. Integrated output membership and presentation with
+    native surfaces. Documented the host APIs and protocol decisions.
+  - Passed make test, check-protocols, and native interop with ASan and
+    UBSan. Native interop links no wlroots, Wayland server, or xkbcommon.
+  - Verified equivalent client event streams. Median server CPU per
+    sample fell 59% for motion and 72% for mixed pointer input against
+    wlroots 0.20.2. See perf/PR05-wire-seat.md for scope and results.
+
+FAILED
+
+  - The first benchmark teardown left a wlroots new-surface listener
+    registered. Unlinked it before destroying the reference display.
+
+HANDOFF
+
+  - Continue with 0.8.5 native window shell. Desktop frame timing waits
+    for cutover at 0.8.14.

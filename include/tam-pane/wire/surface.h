@@ -12,6 +12,7 @@
 struct tp_wire_surface;
 struct tp_wire_buffer;
 struct tp_wire_presentation;
+struct tp_wire_output;
 
 struct tp_wire_dmabuf_format {
 	uint32_t format;
@@ -64,7 +65,7 @@ void tp_wire_surface_for_each_child(struct tp_wire_surface *,
 void tp_wire_surface_frame_done(struct tp_wire_surface *, uint32_t msec);
 void tp_wire_surface_preferred(struct tp_wire_surface *, int32_t scale,
 							   uint32_t transform, uint32_t fractional_scale);
-bool tp_wire_surface_output(struct tp_wire_surface *, uint32_t output_id,
+bool tp_wire_surface_output(struct tp_wire_surface *, struct tp_wire_output *,
 							bool enter);
 
 /* Retain/release a compositor use. A client may destroy its protocol
@@ -84,8 +85,8 @@ struct tp_wire_presented {
 	bool variable_refresh;
 };
 /* Resolve once after the matching output commit. NULL means discarded.
- * Output IDs must belong to the surface's client. */
+ * The optional output supplies sync_output for this client's live bindings. */
 void tp_wire_presentation_finish(struct tp_wire_presentation *,
-	const struct tp_wire_presented *, const uint32_t *outputs, size_t output_count);
+	const struct tp_wire_presented *, struct tp_wire_output *output);
 
 #endif

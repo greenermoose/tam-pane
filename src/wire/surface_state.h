@@ -24,6 +24,9 @@ struct tp_wire_update {
 	int32_t destination[2];
 	uint32_t viewport_id;
 };
+enum tp_wire_surface_role {
+	TP_SURFACE_NO_ROLE, TP_SURFACE_SUBSURFACE, TP_SURFACE_CURSOR,
+};
 struct tp_wire_surface {
 	struct tp_wire_client *client;
 	uint32_t id, version;
@@ -32,6 +35,8 @@ struct tp_wire_surface {
 	struct tp_wire_callback *frames;
 	struct tp_wire_extension *viewport, *fractional;
 	struct tp_wire_subsurface *role, *children, *pending_children;
+	struct tp_wire_membership *outputs;
+	enum tp_wire_surface_role role_kind;
 	uint32_t preferred_scale, preferred_transform, preferred_fractional;
 	struct tp_wire_surface *notify_next;
 	bool notify_pending;
@@ -46,4 +51,8 @@ extern const struct tp_wire_handlers tp_wire_fractional_handlers;
 extern const struct tp_wire_handlers tp_wire_presentation_handlers;
 void tp_wire_frames_finish(struct tp_wire_callback **, bool, uint32_t);
 void tp_wire_surface_extensions_finish(struct tp_wire_surface *);
+void tp_wire_surface_outputs_finish(struct tp_wire_surface *);
+void tp_wire_output_sync(struct tp_wire_output *, struct tp_wire_client *, uint32_t);
+void tp_wire_seat_surface_committed(struct tp_wire_surface *);
+void tp_wire_seat_surface_destroyed(struct tp_wire_surface *);
 #endif

@@ -304,3 +304,14 @@ updated with `tools/pull-references` (see `ideas/sources`):
   `src/ext-protocol/text-input.c` for wlroots 0.20 `text-input-v3` and
   `input-method-v2` lifecycle details, and written fresh in `tam-pane`'s
   no-globals style with explicit session-lock (`s->locked`) isolation.
+
+### Native output and seat (0.8.4)
+
+- **Reference:** wlroots checkout `42c5c04d`, `types/output/output.c`,
+  `types/wlr_xdg_output_v1.c`, `types/seat/wlr_seat{,_keyboard,_pointer}.c`,
+  and `types/wlr_cursor_shape_v1.c`.
+- **Use:** compared bind and completion ordering, capability teardown,
+  focus and late-device initialization, wheel version handling, and
+  cursor-shape validation with the pinned XML. The handlers use
+  tam-pane resources and libtam-wire. See
+  [arch/wire-output-seat.md](arch/wire-output-seat.md).

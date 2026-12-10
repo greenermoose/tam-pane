@@ -308,6 +308,7 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 	tp_wire_security_finish(display);
 	tp_wire_registry_finish(display);
 	tp_wire_surface_server_finish(display);
+	tp_wire_seat_finish(display);
 	free(display);
 }
 

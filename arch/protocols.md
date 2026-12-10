@@ -76,6 +76,12 @@ viewporter, fractional scale, and presentation on libtam-wire.
 [Surface and buffer architecture](wire-surfaces.md) describes commit,
 storage, and feedback lifetimes.
 
+## Native output and seat (0.8.4)
+
+Outputs, xdg-output, pointer, keyboard, and cursor shapes use the native
+display resources. See [wire-output-seat.md](wire-output-seat.md) for
+event ordering, surface membership, and the host interface.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

@@ -64,7 +64,7 @@ static void update_finish(struct tp_wire_update *u, bool pending) {
 	pixman_region32_fini(&u->input);
 	pixman_region32_fini(&u->opaque);
 	tp_wire_frames_finish(&u->frames, false, 0);
-	tp_wire_presentation_finish(u->feedback, NULL, NULL, 0);
+	tp_wire_presentation_finish(u->feedback, NULL, NULL);
 	if (u->claim)
 		u->claim->through = NULL;
 	while (u->children) {
@@ -187,9 +187,13 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 	current->state.damage = &current->damage;
 	current->state.buffer_damage = &current->buffer_damage;
 	current->state.opaque = &current->opaque;
+	if (s->role_kind == TP_SURFACE_CURSOR) {
+		pixman_region32_clear(&current->input);
+		current->input_set = true;
+	}
 	current->state.input = current->input_set ? &current->input : NULL;
 	frames_append(&s->frames, &u->frames);
-	tp_wire_presentation_finish(current->feedback, NULL, NULL, 0);
+	tp_wire_presentation_finish(current->feedback, NULL, NULL);
 	current->feedback = u->feedback;
 	u->feedback = NULL;
 
@@ -239,6 +243,8 @@ static void finish_notification(struct commit_batch *batch) {
 		s->notify_next = NULL;
 		s->notify_pending = false;
 		struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
+		if (s->role_kind == TP_SURFACE_CURSOR)
+			tp_wire_seat_surface_committed(s);
 		if (opts->committed)
 			opts->committed(s, opts->data);
 		s = next;
@@ -395,6 +401,8 @@ static void forget_queue(struct tp_wire_surface *s) {
 static void surface_destroy(void *data) {
 	struct tp_wire_surface *s = data;
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
+	tp_wire_seat_surface_destroyed(s);
+	tp_wire_surface_outputs_finish(s);
 	if (opts->destroyed)
 		opts->destroyed(s, opts->data);
 	if (s->role) {
@@ -659,7 +667,8 @@ static void subcompositor_request(struct tp_wire_client *client,
 	}
 	struct tp_wire_surface *child = tp_wire_surface_get(client, r->args[1].o);
 	struct tp_wire_surface *parent = tp_wire_surface_get(client, r->args[2].o);
-	bool allowed = child && parent && !child->role;
+	bool allowed = child && parent && !child->role &&
+		child->role_kind != TP_SURFACE_CURSOR;
 	for (struct tp_wire_surface *p = parent; allowed && p;
 		 p = p->role ? p->role->parent : NULL)
 		allowed = p != child;
@@ -684,6 +693,7 @@ static void subcompositor_request(struct tp_wire_client *client,
 		tail = &(*tail)->pending_next;
 	*tail = role;
 	child->role = role;
+	child->role_kind = TP_SURFACE_SUBSURFACE;
 }
 
 static const struct tp_wire_handlers subcompositor_handlers = { .request = subcompositor_request };
@@ -766,12 +776,4 @@ void tp_wire_surface_for_each_child(struct tp_wire_surface *s,
 
 void tp_wire_surface_frame_done(struct tp_wire_surface *s, uint32_t msec) {
 	tp_wire_frames_finish(&s->frames, true, msec);
-}
-
-bool tp_wire_surface_output(struct tp_wire_surface *s, uint32_t id, bool enter) {
-	const struct tam_wire_object *object = tam_wire_object_get(s->client->wire, id);
-	if (!object || object->iface != &tam_wire_output_interface)
-		return false;
-	union tam_wire_arg arg = { .o = id };
-	return tp_wire_event(s->client, s->id, enter ? 0 : 1, &arg, 1);
 }

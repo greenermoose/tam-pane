@@ -72,6 +72,7 @@ BUILDING
     make              build build/tam-pane
     make test         unit, headless, and native server interop checks
     make bench-wire-surface  native vs wlroots SHM protocol benchmark
+    make bench-wire-seat     native vs wlroots pointer protocol benchmark
     make install      install to PREFIX (default $HOME/.local)
     make uninstall    remove the installed binary
     make clean        remove build/

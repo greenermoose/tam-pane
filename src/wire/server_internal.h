@@ -4,6 +4,9 @@
 
 #include "tam-pane/wire/server.h"
 struct tp_wire_surface_server;
+struct tp_wire_output;
+struct tp_wire_seat;
+struct tp_wire_seat_resource;
 
 struct tp_wire_listener {
 	struct tp_wire_display *display;
@@ -44,6 +47,7 @@ struct tp_wire_client {
 	struct tp_wire_context *context;
 	struct tp_wire_resource *resources;
 	struct tp_wire_removal *removals;
+	struct tp_wire_seat_resource *seats, *pointers, *keyboards;
 	uid_t uid;
 	unsigned roles;
 	unsigned surface_count, surface_updates;
@@ -53,6 +57,9 @@ struct tp_wire_client {
 
 struct tp_wire_display {
 	struct tp_wire_surface_server *surface_server;
+	struct tp_wire_output *outputs;
+	struct tp_wire_seat *seat;
+	uint32_t xdg_output_global;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;
 	struct tp_wire_global *globals;
@@ -71,6 +78,7 @@ bool tp_wire_registry_init(struct tp_wire_display *display);
 void tp_wire_registry_drop_client(struct tp_wire_client *client);
 void tp_wire_registry_finish(struct tp_wire_display *display);
 
+void tp_wire_seat_finish(struct tp_wire_display *);
 void tp_wire_surface_server_finish(struct tp_wire_display *display);
 bool tp_wire_security_init(struct tp_wire_display *display);
 void tp_wire_security_finish(struct tp_wire_display *display);

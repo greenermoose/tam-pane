@@ -61,7 +61,8 @@ takes feedback when sampling a commit, then resolves that sample once from
 the matching output presentation or discard. Superseded unsampled feedback
 is discarded, and disconnect unlinks the client's feedback resources.
 Presentation uses the monotonic clock and the host supplies the output
-timestamp, refresh interval, sequence, flags, and client-bound output IDs.
+timestamp, refresh interval, sequence, flags, and native output handle.
+The display resolves the presenting client’s output bindings.
 
 The pinned XML specifies the wire contract. wlroots at `42c5c04d`
 provided reference behavior for resource lifetimes, synchronized child

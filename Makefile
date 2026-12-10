@@ -115,7 +115,9 @@ WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
 WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
-	build/wire/dmabuf.o build/wire/linux-dmabuf-v1.o build/wire/presentation-time.o
+	build/wire/dmabuf.o build/wire/linux-dmabuf-v1.o build/wire/presentation-time.o \
+	build/wire/output.o build/wire/seat.o build/wire/xdg-output-unstable-v1.o \
+	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -870,29 +872,32 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o: build/%.o: src/%.c build/.sanitize
+build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
 build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 	build/security_policy.o build/protocols/security-context-v1-client-protocol.h \
-	build/wire/ref/security-context-v1.o $(LIBTAM_WIRE) $(LIBTAM)
+	build/wire/ref/security-context-v1.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
 		$(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -o $@ $< \
 		$(WIRE_SERVER_OBJS) build/security_policy.o build/wire/ref/security-context-v1.o \
-		$(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface
-	@if readelf -d build/tests/test_wire_surface | grep -Eq "NEEDED.*(wlroots|wayland-server)"; then \
-		echo "native surface test links legacy server libraries"; exit 1; fi
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat
+	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
+		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
 	./build/tests/test_wire_server
+	./build/tests/test_wire_seat
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
-WIRE_SURFACE_PROTOCOLS = linux-dmabuf-v1 presentation-time viewporter fractional-scale-v1
+WIRE_SURFACE_PROTOCOLS = linux-dmabuf-v1 presentation-time viewporter fractional-scale-v1 \
+	xdg-output-unstable-v1
+WIRE_SEAT_PROTOCOLS = cursor-shape-v1 tablet-v2
 WIRE_SURFACE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_SURFACE_PROTOCOLS)))
 WIRE_SURFACE_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_SURFACE_PROTOCOLS)))
 build/wire/client/%-client-protocol.h: protocols/%.xml
@@ -907,11 +912,13 @@ build/wire/client/%-client-protocol.h: $(LIBTAM_SRC)/protocols/%.xml
 build/wire/client/%.c: $(LIBTAM_SRC)/protocols/%.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
-$(WIRE_SURFACE_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+WIRE_SEAT_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_SEAT_PROTOCOLS)))
+WIRE_SEAT_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_SEAT_PROTOCOLS)))
+$(WIRE_SURFACE_REFS) $(WIRE_SEAT_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-WIRE_SURFACE_LINK = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
-WIRE_SURFACE_DEPS = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_WIRE) $(LIBTAM)
+WIRE_SURFACE_LINK = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+WIRE_SURFACE_DEPS = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
 
 build/tests/test_wire_surface: tests/test_wire_surface.c $(WIRE_SURFACE_DEPS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS)
 	@mkdir -p $(@D)
@@ -923,5 +930,17 @@ bench-wire-surface: build/tests/bench_wire_surface
 	./build/tests/bench_wire_surface
 
 build/tests/bench_wire_surface: tests/bench_wire_surface.c $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+build/tests/test_wire_seat: tests/test_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SEAT_HEADERS) $(WIRE_SEAT_REFS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SEAT_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-seat
+bench-wire-seat: build/tests/bench_wire_seat
+	./build/tests/bench_wire_seat
+
+build/tests/bench_wire_seat: tests/bench_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server

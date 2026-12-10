@@ -199,20 +199,14 @@ struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *s) {
 }
 
 void tp_wire_presentation_finish(struct tp_wire_presentation *p,
-	const struct tp_wire_presented *result, const uint32_t *outputs, size_t count) {
+	const struct tp_wire_presented *result, struct tp_wire_output *output) {
 	if (!p)
 		return;
 	while (p->resources) {
 		struct tp_wire_callback *cb = p->resources;
 		struct tp_wire_client *c = cb->client;
 		if (result) {
-			for (size_t i = 0; i < count; i++) {
-				const struct tam_wire_object *output = tam_wire_object_get(c->wire, outputs[i]);
-				if (output && output->iface == &tam_wire_output_interface) {
-					union tam_wire_arg arg = { .o = outputs[i] };
-					tp_wire_event(c, cb->id, 0, &arg, 1);
-				}
-			}
+			tp_wire_output_sync(output, c, cb->id);
 			const struct tam_wire_object *object = tam_wire_object_get(c->wire, cb->id);
 			uint64_t sec = (uint64_t)result->timestamp.tv_sec;
 			uint64_t seq = result->sequence;
