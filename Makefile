@@ -3,6 +3,7 @@ LUAJIT ?= luajit
 #
 #   make            build build/tam-pane
 #   make test       unit, smoke, and headless input integration checks
+#   make check-protocols   check generated tables and Wayland ABI parity
 #   make install    install to PREFIX (default $HOME/.local)
 #   make uninstall  remove what install put there
 #   make clean      remove build/
@@ -15,6 +16,7 @@ LUAJIT ?= luajit
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
 LIBTAM_PREFIX ?= $(HOME)/.local
+LIBTAM_SRC ?= ../libtam
 
 PKG_CONFIG ?= pkg-config
 PKGS = wlroots-0.20 wayland-server xkbcommon glesv2 egl gbm pixman-1 libinput
@@ -261,15 +263,15 @@ build/protocols/fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/fra
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/xdg-output-unstable-v1-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/xdg-output/xdg-output-unstable-v1.xml
+build/protocols/xdg-output-unstable-v1-protocol.h: protocols/xdg-output-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) server-header $< $@
 
-build/protocols/security-context-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/security-context/security-context-v1.xml
+build/protocols/security-context-v1-client-protocol.h: protocols/security-context-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/security-context-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/security-context/security-context-v1.xml
+build/protocols/security-context-v1-protocol.c: protocols/security-context-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -281,51 +283,51 @@ build/protocols/wlr-foreign-toplevel-management-unstable-v1-protocol.c: protocol
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-foreign-toplevel-list-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml
+build/protocols/ext-foreign-toplevel-list-v1-client-protocol.h: protocols/ext-foreign-toplevel-list-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-foreign-toplevel-list-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml
+build/protocols/ext-foreign-toplevel-list-v1-protocol.c: protocols/ext-foreign-toplevel-list-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-workspace-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-workspace/ext-workspace-v1.xml
+build/protocols/ext-workspace-v1-client-protocol.h: protocols/ext-workspace-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-workspace-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-workspace/ext-workspace-v1.xml
+build/protocols/ext-workspace-v1-protocol.c: protocols/ext-workspace-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-session-lock-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-session-lock/ext-session-lock-v1.xml
+build/protocols/ext-session-lock-v1-client-protocol.h: protocols/ext-session-lock-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-session-lock-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-session-lock/ext-session-lock-v1.xml
+build/protocols/ext-session-lock-v1-protocol.c: protocols/ext-session-lock-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-idle-notify-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-idle-notify/ext-idle-notify-v1.xml
+build/protocols/ext-idle-notify-v1-client-protocol.h: protocols/ext-idle-notify-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-idle-notify-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-idle-notify/ext-idle-notify-v1.xml
+build/protocols/ext-idle-notify-v1-protocol.c: protocols/ext-idle-notify-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/idle-inhibit-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml
+build/protocols/idle-inhibit-unstable-v1-client-protocol.h: protocols/idle-inhibit-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/idle-inhibit-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml
+build/protocols/idle-inhibit-unstable-v1-protocol.c: protocols/idle-inhibit-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml
+build/protocols/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h: protocols/keyboard-shortcuts-inhibit-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/keyboard-shortcuts-inhibit-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml
+build/protocols/keyboard-shortcuts-inhibit-unstable-v1-protocol.c: protocols/keyboard-shortcuts-inhibit-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -349,19 +351,19 @@ build/protocols/wlr-screencopy-unstable-v1-protocol.c: protocols/wlr-screencopy-
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-image-capture-source-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-image-capture-source/ext-image-capture-source-v1.xml
+build/protocols/ext-image-capture-source-v1-client-protocol.h: protocols/ext-image-capture-source-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-image-capture-source-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-image-capture-source/ext-image-capture-source-v1.xml
+build/protocols/ext-image-capture-source-v1-protocol.c: protocols/ext-image-capture-source-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-image-copy-capture-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml
+build/protocols/ext-image-copy-capture-v1-client-protocol.h: protocols/ext-image-copy-capture-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-image-copy-capture-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml
+build/protocols/ext-image-copy-capture-v1-protocol.c: protocols/ext-image-copy-capture-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -381,31 +383,31 @@ build/protocols/wlr-gamma-control-unstable-v1-protocol.c: protocols/wlr-gamma-co
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/cursor-shape-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/cursor-shape/cursor-shape-v1.xml
+build/protocols/cursor-shape-v1-client-protocol.h: protocols/cursor-shape-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/cursor-shape-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/cursor-shape/cursor-shape-v1.xml
+build/protocols/cursor-shape-v1-protocol.c: protocols/cursor-shape-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/tablet-v2-protocol.c: $(WAYLAND_PROTOCOLS)/stable/tablet/tablet-v2.xml
+build/protocols/tablet-v2-protocol.c: protocols/tablet-v2.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/xdg-output-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/xdg-output/xdg-output-unstable-v1.xml
+build/protocols/xdg-output-unstable-v1-client-protocol.h: protocols/xdg-output-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/xdg-output-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/xdg-output/xdg-output-unstable-v1.xml
+build/protocols/xdg-output-unstable-v1-protocol.c: protocols/xdg-output-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/text-input-unstable-v3-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/text-input/text-input-unstable-v3.xml
+build/protocols/text-input-unstable-v3-client-protocol.h: protocols/text-input-unstable-v3.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/text-input/text-input-unstable-v3.xml
+build/protocols/text-input-unstable-v3-protocol.c: protocols/text-input-unstable-v3.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -417,19 +419,19 @@ build/protocols/input-method-unstable-v2-protocol.c: protocols/input-method-unst
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/xdg-activation-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/xdg-activation/xdg-activation-v1.xml
+build/protocols/xdg-activation-v1-client-protocol.h: protocols/xdg-activation-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/xdg-activation-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/xdg-activation/xdg-activation-v1.xml
+build/protocols/xdg-activation-v1-protocol.c: protocols/xdg-activation-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/primary-selection-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/primary-selection/primary-selection-unstable-v1.xml
+build/protocols/primary-selection-unstable-v1-client-protocol.h: protocols/primary-selection-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/primary-selection-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/primary-selection/primary-selection-unstable-v1.xml
+build/protocols/primary-selection-unstable-v1-protocol.c: protocols/primary-selection-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -441,19 +443,19 @@ build/protocols/wlr-data-control-unstable-v1-protocol.c: protocols/wlr-data-cont
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/ext-data-control-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/ext-data-control/ext-data-control-v1.xml
+build/protocols/ext-data-control-v1-client-protocol.h: protocols/ext-data-control-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/ext-data-control-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/ext-data-control/ext-data-control-v1.xml
+build/protocols/ext-data-control-v1-protocol.c: protocols/ext-data-control-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/xdg-decoration-unstable-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+build/protocols/xdg-decoration-unstable-v1-client-protocol.h: protocols/xdg-decoration-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/xdg-decoration-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
+build/protocols/xdg-decoration-unstable-v1-protocol.c: protocols/xdg-decoration-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -777,7 +779,86 @@ uninstall:
 clean:
 	rm -rf build
 
+# Native extension tables. Core Wayland and the nested client's three
+# extensions are supplied by libtam-wire. The reference objects below are
+# test-only and use the XML pinned by the corresponding owner.
+WIRE_PROTOCOLS = cursor-shape-v1 ext-data-control-v1 \
+	ext-foreign-toplevel-list-v1 ext-idle-notify-v1 ext-image-capture-source-v1 \
+	ext-image-copy-capture-v1 ext-session-lock-v1 ext-workspace-v1 \
+	idle-inhibit-unstable-v1 input-method-unstable-v2 \
+	keyboard-shortcuts-inhibit-unstable-v1 linux-dmabuf-v1 presentation-time \
+	primary-selection-unstable-v1 security-context-v1 tablet-v2 \
+	text-input-unstable-v3 wlr-data-control-unstable-v1 \
+	wlr-foreign-toplevel-management-unstable-v1 wlr-gamma-control-unstable-v1 \
+	wlr-layer-shell-unstable-v1 wlr-output-management-unstable-v1 \
+	wlr-output-power-management-unstable-v1 wlr-screencopy-unstable-v1 \
+	xdg-activation-v1 xdg-decoration-unstable-v1 xdg-output-unstable-v1
+WIRE_SHARED_PROTOCOLS = xdg-shell viewporter fractional-scale-v1
+WIRE_HEADERS = $(addprefix include/tam-pane/wire/,$(addsuffix .h,$(WIRE_PROTOCOLS)))
+WIRE_OBJS = $(addprefix build/wire/,$(addsuffix .o,$(WIRE_PROTOCOLS)))
+WIRE_LOCAL_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_PROTOCOLS)))
+WIRE_SHARED_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_SHARED_PROTOCOLS)))
+WIRE_REF_SRCS = $(WIRE_LOCAL_REF) $(WIRE_SHARED_REF)
+WIRE_REF_OBJS = $(WIRE_REF_SRCS:.c=.o)
+WIRE_TEST = build/wire/test-protocols
+
+build/wire/gen-wire-protocol: $(LIBTAM_SRC)/tools/gen-wire-protocol.c
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -o $@ $<
+
+check-generated-protocols: WIRE_GEN_FLAGS = --check
+regen-protocols check-generated-protocols: build/wire/gen-wire-protocol
+	@if [ "$@" = regen-protocols ]; then mkdir -p src/wire include/tam-pane/wire || exit 1; fi
+	@set -eu; for protocol in $(WIRE_PROTOCOLS); do \
+		guard=$$(printf 'TP_WIRE_%s_H' "$$protocol" | tr 'a-z-' 'A-Z_'); \
+		$< $(WIRE_GEN_FLAGS) --guard "$$guard" \
+			-o "src/wire/$$protocol.c" --header "include/tam-pane/wire/$$protocol.h" \
+			"protocols/$$protocol.xml"; \
+	done
+
+# The scanner includes libtam's core declarations. Supply the remaining
+# imports to the generated translation units that refer to them.
+build/wire/cursor-shape-v1.o: private WIRE_IMPORT = include/tam-pane/wire/tablet-v2.h
+build/wire/ext-image-capture-source-v1.o: private WIRE_IMPORT = include/tam-pane/wire/ext-foreign-toplevel-list-v1.h
+build/wire/ext-image-copy-capture-v1.o: private WIRE_IMPORT = include/tam-pane/wire/ext-image-capture-source-v1.h
+build/wire/wlr-layer-shell-unstable-v1.o build/wire/xdg-decoration-unstable-v1.o: private WIRE_IMPORT = tam_wire_xdg_protocol.h
+
+$(WIRE_OBJS): build/wire/%.o: src/wire/%.c build/.sanitize
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(addprefix -include ,$(WIRE_IMPORT)) -c -o $@ $<
+
+$(WIRE_LOCAL_REF): build/wire/ref/%.c: protocols/%.xml
+$(WIRE_SHARED_REF): build/wire/ref/%.c: $(LIBTAM_SRC)/protocols/%.xml
+$(WIRE_REF_SRCS):
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(WIRE_REF_OBJS): %.o: %.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -c -o $@ $<
+
+# Derive the test cases from the reference definitions. Every interface in
+# each pinned XML gets a parity check without a second hand-maintained list.
+build/wire/interface-pairs.h: $(WIRE_REF_SRCS)
+	@set -eu; for source in $^; do \
+		pairs=$$(sed -n 's/^WL_PRIVATE const struct wl_interface \([a-z0-9_]*\)_interface = {/TP_WIRE_PAIR(\1)/p' "$$source"); \
+		test -n "$$pairs" || { echo "No reference interfaces in $$source" >&2; exit 1; }; \
+		printf '%s\n' "$$pairs"; \
+	done > $@.tmp
+	mv $@.tmp $@
+
+$(WIRE_TEST): tests/test_wire_protocol.c build/wire/interface-pairs.h \
+		$(WIRE_HEADERS) $(WIRE_OBJS) $(WIRE_REF_OBJS) $(LIBTAM_WIRE) build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire \
+		$(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) \
+		$(foreach header,$(WIRE_HEADERS),-include $(header)) -o $@ $< \
+		$(WIRE_OBJS) $(WIRE_REF_OBJS) $(LIBTAM_WIRE) \
+		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+
+check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
+	./$(WIRE_TEST)
+
 .PHONY: all test test-unit test-retirement test-headless test-input \
+	check-protocols check-generated-protocols regen-protocols \
 	install uninstall clean FORCE
 
 -include $(shell find build -name '*.d' 2>/dev/null)

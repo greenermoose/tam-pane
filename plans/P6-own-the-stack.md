@@ -226,7 +226,9 @@ input or wire modules:
 - **0.8.x Protocol state machines, `tp_region`, and final `wlroots` /
   `libwayland-server` / `libxkbcommon` / `libpixman-1` exit (`0.8.1`–`0.8.16`;
   full per-version checklist in [ROADMAP.md](../ROADMAP.md)).** Generate
-  checked-in `tam_wire_interface` stubs for all extension protocols (`0.8.1`),
+  checked-in `tam_wire_interface` tables for the extension protocol ports
+  (`0.8.1`, done on `dev`; see [arch/protocols.md](../arch/protocols.md)
+  and `make check-protocols`),
   build the native `libtam-wire.a` + `tam_loop` server core (`0.8.2`), port
   all classified Wayland globals in grouped milestones (`0.8.3`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`

@@ -1,0 +1,38 @@
+W129 P6 0.8.1 NATIVE WAYLAND PROTOCOL TABLES
+
+Date: 2026-12-10
+AI harness: Codex 0.174.0
+AI model: gpt-6.2-sol
+Authorship: AI-assisted implementation directed by Fred.
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Do 0.8.1 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions
+  in arch/. The goal is to do Wayland compositing faster and better
+  with our own code than wlroots."
+
+  Fred: "Implement the plan."
+
+DONE
+
+  - Pinned the missing extension XMLs using wlroots 0.20.2 as a
+    reference. Generated 27 C/header pairs with libtam's scanner.
+    Reused libtam's core tables and three existing extension tables.
+  - Passed make check-protocols (87 interfaces, 465 messages, 148
+    typed arguments) with normal flags and under ASan and UBSan.
+    Verified byte-identical regeneration and rejection of stale and
+    missing headers in scratch.
+  - Passed make test, including headless input (1,266 checks),
+    desktop selector, nested pointer, and EGL visuals.
+  - Documented the design in arch/protocols.md and bumped VERSION.
+
+FAILED
+
+  - LeakSanitizer could not run under the sandbox's ptrace policy.
+    The protocol parity check passed outside the sandbox.
+
+HANDOFF
+
+  - Start the native server core in 0.8.2.

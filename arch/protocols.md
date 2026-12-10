@@ -1,4 +1,4 @@
-# Wayland protocols (0.7.42)
+# Wayland protocols
 
 Every Wayland global `tam-pane` advertises must be listed here with its
 reason and its classification (`unprivileged` or `privileged`), and must
@@ -10,6 +10,57 @@ Whenever a new global lands — including any capture-source companion
 (`ext_*_image_capture_source_manager_v1`) or replacement clipboard
 protocol (`ext_data_control_manager_v1`) — add its explicit
 classification here and in `src/security.c` in the same commit.
+
+## Native wire tables (0.8.1)
+
+The XML inventory tracks the extensions needed by the 0.8.2–0.8.12
+ports. The eight existing extensions under `protocols/` retain their
+provenance and versions. The 19 additions are verbatim XML from
+wayland-protocols 1.49 with their original notices. The inventory was
+checked against wlroots 0.20.2 (`d7835334`), especially its
+`protocol/meson.build` mappings and the interface versions used by
+its protocol implementations.
+
+| Port | Table source |
+| --- | --- |
+| 0.8.2, server core | libtam's `wayland.xml` (including `wl_fixes`) and local `security-context-v1.xml` |
+| 0.8.3, buffers and surfaces | Core tables, libtam's viewporter and fractional-scale tables, and local `linux-dmabuf-v1.xml` and `presentation-time.xml` |
+| 0.8.4, output and seat | Core tables and local xdg-output, cursor-shape, and tablet-v2 XML |
+| 0.8.5–0.8.6, window and layer shell | libtam's xdg-shell tables and local xdg-decoration, xdg-activation, and wlr-layer-shell XML |
+| 0.8.7–0.8.9, clipboard, desktop shell, and lock | Core tables and local primary-selection, wlr/ext-data-control, wlr-foreign-toplevel-management, ext-foreign-toplevel-list, ext-workspace, ext-session-lock, ext-idle-notify, idle-inhibit, and keyboard-shortcuts-inhibit XML |
+| 0.8.10–0.8.12, output control, capture, and IME | Local wlr-output-management, wlr-output-power-management, wlr-gamma-control, wlr-screencopy, ext-image-capture-source, ext-image-copy-capture, text-input-v3, and input-method-v2 XML |
+
+libtam-wire owns the shared core and the three extensions already used by
+the nested client: xdg-shell, viewporter, and fractional scale. Each other
+XML has a generated C/header pair in `src/wire/` and
+`include/tam-pane/wire/`. Cross-protocol references use the canonical
+descriptor of their target. For example, layer-shell refers to libtam's
+`xdg_popup`, cursor-shape refers to `zwp_tablet_tool_v2`, and capture
+sessions refer to the image source and foreign-toplevel handle types.
+Tablet-v2 supplies a type dependency. The roadmap retires legacy
+`wl_drm` and defers native syncobj support unless a client requires it.
+
+An interface's XML version describes the message table ceiling.
+The compositor advertises the version its handlers implement. In
+particular, layer-shell stays at v4, and a table for a capture companion
+does not enable its global. The tables describe wire messages. Object
+lifetime, enum and state validation, and global-access checks belong in
+the protocol handlers and registry. Consult wlroots and the XML when
+porting lifecycle behavior such as the foreign-toplevel manager's
+`finished` event.
+
+`make regen-protocols` uses libtam's scanner and repo-relative XML paths.
+`make check-protocols` verifies the checked-in files, links every
+descriptor, and compares extension names, versions, opcode order,
+signatures, and typed arguments to `wayland-scanner` output. Transitional
+scanner rules for the local extensions use the same pinned XML. Ordinary
+compositor builds use the existing runtime handlers.
+
+The const tables let libtam-wire look up messages by opcode without
+loading or parsing XML at runtime. 0.8.1 exercises these tables in the
+parity test. When the native server runs compositor workloads, compare
+its CPU time and frame latency with the wlroots-backed 0.7.59 baseline
+on the same hardware, with the same outputs, renderer, and clients.
 
 ## Access policy
 
@@ -41,7 +92,7 @@ classification here and in `src/security.c` in the same commit.
     disconnect) — e.g. a portal backend started in `startup` plus
     explicitly launched screenshot tools (`grim`). Hidden from all other
     clients, including direct same-UID connections.
-## Active globals (0.7.42)
+## Active globals
 
 | Interface | Class | Why it is here |
 | --- | --- | --- |
@@ -77,10 +128,13 @@ classification here and in `src/security.c` in the same commit.
 | `zwlr_screencopy_manager_v1` | privileged | Raw output capture; granted only to `tp.capture` connections |
 | `ext_image_copy_capture_manager_v1` | privileged | Standard frame capture; granted only to `tp.capture` connections |
 | `ext_output_image_capture_source_manager_v1` | privileged | Output capture-source companion; granted only to `tp.capture` connections |
-| `ext_foreign_toplevel_image_capture_source_manager_v1` | privileged | Foreign-toplevel capture-source companion; granted only to `tp.capture` connections (refused while locked) |
 | `zwlr_output_manager_v1` | privileged | Runtime monitor layout, mode, scale, and transform configuration |
 | `zwlr_gamma_control_manager_v1` | privileged | Night light / per-output gamma ramps (applied in present via `wlr_gamma_control_v1_apply`) |
 | `zwlr_data_control_manager_v1` | privileged | Unfocused clipboard and primary-selection access (`wl-clipboard`) |
 | `ext_data_control_manager_v1` | privileged | Standard replacement clipboard protocol |
 | `zwp_input_method_manager_v2` | privileged | Input method daemon (`fcitx5`); deactivated and keyboard grabs bypassed while locked |
 | `zwp_keyboard_shortcuts_inhibit_manager_v1` | privileged | Focused-surface shortcut inhibition for Keybinding Explorer, VMs, and remote desktop clients; deactivated on focus loss or session lock; hard-wired VT/emergency-quit keys are never inhibited |
+
+`ext_foreign_toplevel_image_capture_source_manager_v1` is classified
+as privileged in `src/security.c` and reserved for `tp.capture`
+connections. It is pending a working window capture source (B36, 0.8.11).

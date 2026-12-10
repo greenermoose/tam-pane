@@ -165,6 +165,17 @@ updated with `tools/pull-references` (see `ideas/sources`):
   input methods (`input-method-v2`, 0.2.2), and unfocused clipboard access
   (`wlr-data-control`, 0.2.2) need them.
 
+### Native extension protocol inventory (0.8.1)
+
+- **Source:** 19 unchanged XML files from wayland-protocols 1.49. The
+  existing extension XMLs retain the sources above. wlroots 0.20.2
+  (`d7835334`) provided the reference protocol inventory and version
+  checks.
+- **How:** XML notices are retained in `protocols/` and the generated
+  C. The checked-in tables use libtam's `tools/gen-wire-protocol`.
+  See [the protocol architecture](arch/protocols.md) for table ownership
+  and version choices.
+
 ### Nested backend wire tables and shapes
 
 - **tam-pane files:** `src/backend/nested.c`,

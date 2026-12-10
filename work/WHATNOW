@@ -3,10 +3,17 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-09, with P6 0.7.57–0.7.59 (R4 review, scene/EGL fast path, zero-alloc KMS, HW cursor & direct scanout)
+Updated: 2026-12-10, with W129 (0.8.1 native wire tables)
 
 
 STATE
+
+  0.8.1 on dev (W129): pinned extension XML and generated
+  libtam-wire tables. make check-protocols matches 87 interfaces,
+  465 messages, and 148 typed arguments against wayland-scanner.
+  The drift gate rejects missing and stale outputs. The full
+  compositor suite and sanitized protocol parity passed.
+  The native server begins in 0.8.2. See arch/protocols.md.
 
   0.7.59 on dev: zero-allocation KMS pageflip (libtam-kms.a O(N)
   stack grouping + reusable scratch_req), atomic hardware cursor
@@ -28,7 +35,6 @@ STATE
   displays, tam-last + chromium, VT switch restored in 91 ms,
   Fred-confirmed live pass, zero ERROR lines. Installed
   ~/.local/bin 0.7.59 (8c6b2854...).
-  Next: 0.8.1 extension protocol XML inventory + wire stubs.
 
   0.7.55 on dev (W128): nested backend on libtam-wire.a.
   libwayland-client.so.0 unlinked from build/tam-pane
@@ -779,12 +785,10 @@ STATE
 
 NEXT
 
-  1. Phase P6 (plans/P6-own-the-stack.md) remaining 0.7.x / 0.8.x:
-     hardware acceptance of the direct EGL/GLES2 renderer on
-     bosgame + default flip (0.7.52, Fred's word first), then retire
-     wlr_gles2_*/wlr_egl_*/autocreate/swapchain/color symbols
-     (0.7.53). pixman waits for 0.8.x. Extension protocol XML stubs
-     for libtam-wire.a follow as needed for the 0.8.x cutover.
+  1. Phase P6 0.8.2: implement the native Wayland display, registry,
+     and security context on libtam-wire and tam_loop. Prove registry
+     and callback interop, global filtering, and UID/role grants with
+     libwayland-client. Use the tables and ownership in arch/protocols.md.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

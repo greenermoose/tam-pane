@@ -75,6 +75,12 @@ BUILDING
     make uninstall    remove the installed binary
     make clean        remove build/
 
+  Protocol maintenance uses a libtam source checkout (LIBTAM_SRC,
+  default ../libtam) alongside the installed libtam 0.29.0 or later.
+  Use make regen-protocols after updating a pinned XML. Run make
+  check-protocols to check both generated file drift and wire parity
+  against wayland-scanner. See arch/protocols.md.
+
   The headless checks never touch the running desktop. Running tam-pane
   for real (nested in a window, or as a session) starts with 0.0.2; see
   ROADMAP.md.
