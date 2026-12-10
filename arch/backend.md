@@ -97,12 +97,14 @@ record and gates. Tests: `tests/test_tp_backend.c` (71 checks).
   probing maps memory; callers keep using `begin_data_ptr_access`.
 - **Locking.** `tp_buffer_lock`/`unlock`/`drop` forward to the wlroots
   lock discipline (swapchain slots use them). Lifetime ownership
-  stays with `struct wlr_buffer` until native buffers in 0.8.3.
+  stays with `struct wlr_buffer` on the existing desktop path. Native
+  client buffers use [separate storage and use lifetimes](wire-surfaces.md)
+  for the server cutover.
 - **Rejected: typed cache slots on the buffer.** Storing the EGL and
   KMS cache pointers directly on `struct wlr_buffer` is impossible
   for client buffers, whose storage wlroots owns; the existing
   `wlr_addon` lookup walks at most the two addons a buffer carries in
-  practice. Revisit when 0.8.3 makes buffers ours.
+  practice. The 0.8.3 native server has its own client-buffer type.
 
 ## Input devices (`include/tam-pane/input.h`)
 

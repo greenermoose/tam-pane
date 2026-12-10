@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef TP_WIRE_SURFACE_H
+#define TP_WIRE_SURFACE_H
+
+#include "tam-pane/wire/server.h"
+#include <pixman.h>
+#include <sys/types.h>
+#include <time.h>
+
+#define TP_WIRE_DMABUF_PLANES 4
+
+struct tp_wire_surface;
+struct tp_wire_buffer;
+struct tp_wire_presentation;
+
+struct tp_wire_dmabuf_format {
+	uint32_t format;
+	uint64_t modifier;
+};
+
+struct tp_wire_dmabuf {
+	int32_t width, height;
+	uint32_t format;
+	uint64_t modifier;
+	unsigned planes;
+	int fd[TP_WIRE_DMABUF_PLANES];
+	uint32_t offset[TP_WIRE_DMABUF_PLANES], stride[TP_WIRE_DMABUF_PLANES];
+};
+
+struct tp_wire_surface_state {
+	/* Borrowed until the next applied update or surface destruction. */
+	struct tp_wire_buffer *buffer;
+	int32_t width, height, scale, transform, dx, dy;
+	/* Crop in transformed and scaled buffer coordinates. */
+	bool has_source;
+	double source[4];
+	const pixman_region32_t *damage, *buffer_damage, *input, *opaque;
+	/* A NULL input region means the full surface. */
+};
+
+struct tp_wire_surface_options {
+	void (*created)(struct tp_wire_surface *, void *);
+	void (*committed)(struct tp_wire_surface *, void *);
+	void (*destroyed)(struct tp_wire_surface *, void *);
+	void *data;
+	/* DMA-BUF is advertised only when all three capabilities are supplied.
+	 * Descriptors passed to importable are borrowed for the call. */
+	dev_t device;
+	const struct tp_wire_dmabuf_format *formats;
+	size_t format_count;
+	bool (*importable)(const struct tp_wire_dmabuf *, void *);
+};
+
+/* Enable before adopting clients or listening. The display owns the globals.
+ * Callbacks may inspect surfaces and send events on the display thread. */
+bool tp_wire_surface_enable(struct tp_wire_display *,
+							const struct tp_wire_surface_options *);
+const struct tp_wire_surface_state *tp_wire_surface_current(
+	const struct tp_wire_surface *);
+struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *);
+void tp_wire_surface_for_each_child(struct tp_wire_surface *,
+	void (*visit)(struct tp_wire_surface *, int32_t x, int32_t y, bool above,
+				  void *), void *);
+void tp_wire_surface_frame_done(struct tp_wire_surface *, uint32_t msec);
+void tp_wire_surface_preferred(struct tp_wire_surface *, int32_t scale,
+							   uint32_t transform, uint32_t fractional_scale);
+bool tp_wire_surface_output(struct tp_wire_surface *, uint32_t output_id,
+							bool enter);
+
+/* Retain/release a compositor use. A client may destroy its protocol
+ * object while the surface or renderer still holds the storage. */
+struct tp_wire_buffer *tp_wire_buffer_lock(struct tp_wire_buffer *);
+void tp_wire_buffer_unlock(struct tp_wire_buffer *);
+const struct tp_wire_dmabuf *tp_wire_buffer_dmabuf(const struct tp_wire_buffer *);
+/* Pixel pointer is valid only for the duration of the visitor. */
+bool tp_wire_buffer_read_shm(struct tp_wire_buffer *,
+	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);
+
+struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *);
+struct tp_wire_presented {
+	struct timespec timestamp; /* CLOCK_MONOTONIC */
+	uint64_t sequence;
+	uint32_t refresh_ns, flags;
+	bool variable_refresh;
+};
+/* Resolve once after the matching output commit. NULL means discarded.
+ * Output IDs must belong to the surface's client. */
+void tp_wire_presentation_finish(struct tp_wire_presentation *,
+	const struct tp_wire_presented *, const uint32_t *outputs, size_t output_count);
+
+#endif

@@ -63,3 +63,4 @@ IN THIS REPOSITORY
     PR03-backend-registry.md         0.7.56 registry vs multi-backend:
                                       retired symbols and structural costs
                                       (no live-session timing yet)
+    PR04-wire-surfaces.md             0.8.3 SHM commit and release timing

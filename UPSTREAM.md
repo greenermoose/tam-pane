@@ -185,6 +185,18 @@ updated with `tools/pull-references` (see `ideas/sources`):
   wire ABI. The server is implemented in tam-pane on libtam-wire and
   tam_loop. See [arch/wire-server.md](arch/wire-server.md).
 
+### Native surfaces and buffers (0.8.3)
+
+- **Reference:** wlroots checkout `42c5c04d`,
+  `types/wlr_compositor.c`, `types/wlr_subcompositor.c`,
+  `types/buffer/buffer.c`, `types/wlr_shm.c`,
+  `types/wlr_linux_dmabuf_v1.c`, `types/wlr_viewporter.c`,
+  `types/wlr_fractional_scale_v1.c`, and `types/wlr_presentation_time.c`.
+- **Used:** Protocol and lifetime behavior checked against the pinned XML.
+  tam-pane implements the state machine, resource ownership, and
+  compositor-facing interface on libtam-wire. See
+  [arch/wire-surfaces.md](arch/wire-surfaces.md).
+
 ### Nested backend wire tables and shapes
 
 - **tam-pane files:** `src/backend/nested.c`,

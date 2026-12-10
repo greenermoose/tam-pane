@@ -3,17 +3,19 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W130 (0.8.2 native server core)
+Updated: 2026-12-10, with W131 (0.8.3 native buffers and surfaces)
 
 
 STATE
 
+  0.8.3 on dev (W131): native surface commits, subsurfaces, SHM and
+  DMA-BUF storage, viewport, fractional scale, and presentation.
+  Native interop and sanitizers pass. The socket benchmark compares
+  two SHM workloads with wlroots 0.20.2. See arch/wire-surfaces.md
+  and perf/PR04-wire-surfaces.md. The full desktop cutover is 0.8.14.
+
   0.8.2 on dev (W130): native display, registry, sync callbacks,
   wl_fixes v2, and security contexts on libtam-wire and tam_loop.
-  Both servers share UID and role policy. Native interop passes
-  1,468 checks with libwayland-client, including ASan and UBSan.
-  The compositor serves sessions through the existing startup
-  path while the remaining native protocols are ported.
   See arch/wire-server.md and arch/protocols.md.
 
   0.7.59 on dev: zero-allocation KMS pageflip (libtam-kms.a O(N)
@@ -786,10 +788,9 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.3: implement native buffers and surfaces with the
-     server in include/tam-pane/wire/server.h. Extend private-socket
-     interop to cover buffer attach, commit, release, and destruction.
-     The complete protocol list is in ROADMAP.md and arch/protocols.md.
+  1. Phase P6 0.8.4: implement native output and seat protocols.
+     Connect client-bound output IDs to the surface event helpers
+     and exercise both together over the private socket.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

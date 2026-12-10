@@ -1,0 +1,34 @@
+W131 P6 0.8.3 NATIVE WAYLAND SURFACES AND BUFFERS
+
+Date: 2026-12-10
+AI harness: Codex 0.175.0
+AI model: gpt-6.2-sol
+Continues: W130
+
+GUIDANCE
+
+  Fred: "Do 0.8.3 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred chose a protocol benchmark and then said "Implement the plan."
+
+DONE
+
+  - Implemented native surface and subsurface state, SHM and DMA-BUF
+    buffers, viewporter, fractional scale, and presentation.
+  - Passed make test, protocol parity, and ASan/UBSan native interop.
+    The interop binary uses no wlroots or Wayland server library.
+  - Measured both native workloads against wlroots 0.20.2 with the
+    same buffer holds. Results and limits are in perf/PR04-wire-surfaces.md.
+
+FAILED
+
+  - The first benchmark held buffers for different durations on the
+    two servers. Matched the buffer lifetime and reran the comparison.
+
+HANDOFF
+
+  - Add output and seat in 0.8.4. The native suite tests DMA-BUF with
+    a controlled importer. Real GPU import and desktop frame timing
+    still need hardware during cutover.

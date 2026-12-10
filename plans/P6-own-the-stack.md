@@ -231,8 +231,10 @@ input or wire modules:
   and `make check-protocols`),
   build the native `libtam-wire.a` + `tam_loop` server core
   (`0.8.2`, done on `dev`; see [arch/wire-server.md](../arch/wire-server.md)
-  and `make test-wire-server`), port
-  all classified Wayland globals in grouped milestones (`0.8.3`–`0.8.12`;
+  and `make test-wire-server`), add native buffers, surfaces, and
+  presentation (`0.8.3`, done on `dev`; see
+  [arch/wire-surfaces.md](../arch/wire-surfaces.md)), port
+  the remaining Wayland globals in grouped milestones (`0.8.4`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all

@@ -69,6 +69,13 @@ the tables above. Both servers share the global classification and role
 rules. See [wire-server.md](wire-server.md) for resource lifetimes, access
 checks, and how to run the interop suite.
 
+## Native surfaces and buffers (0.8.3)
+
+The native surface group handles SHM, DMA-BUF, surfaces, subsurfaces,
+viewporter, fractional scale, and presentation on libtam-wire.
+[Surface and buffer architecture](wire-surfaces.md) describes commit,
+storage, and feedback lifetimes.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

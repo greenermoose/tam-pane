@@ -307,5 +307,27 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 		client_destroy(display->clients);
 	tp_wire_security_finish(display);
 	tp_wire_registry_finish(display);
+	tp_wire_surface_server_finish(display);
 	free(display);
+}
+
+void *tp_wire_resource_data(struct tp_wire_client *client, uint32_t id,
+						   const struct tp_wire_handlers *handlers) {
+	const struct tam_wire_object *object = tam_wire_object_get(client->wire, id);
+	const struct tp_wire_resource *resource = object ? object->data : NULL;
+	return resource && resource->handlers == handlers ? resource->data : NULL;
+}
+
+uint32_t tp_wire_resource_new(struct tp_wire_client *client,
+							 const struct tam_wire_interface *iface) {
+	uint32_t id = tam_wire_object_new(client->wire, iface, iface->version,
+									 NULL, NULL);
+	if (!id)
+		tp_wire_nomem(client);
+	return id;
+}
+
+void tp_wire_destroy_request(struct tp_wire_client *client,
+							 struct tam_wire_closure *request, void *data) {
+	tp_wire_resource_destroy(client, request->object_id);
 }

@@ -3,6 +3,7 @@
 #define TP_WIRE_SERVER_INTERNAL_H
 
 #include "tam-pane/wire/server.h"
+struct tp_wire_surface_server;
 
 struct tp_wire_listener {
 	struct tp_wire_display *display;
@@ -35,6 +36,7 @@ struct tp_wire_removal {
 	uint32_t registry;
 };
 
+#define TP_SURFACE_LIMIT 1024u
 struct tp_wire_client {
 	struct tp_wire_client *next, **prev;
 	struct tp_wire_display *display;
@@ -44,11 +46,13 @@ struct tp_wire_client {
 	struct tp_wire_removal *removals;
 	uid_t uid;
 	unsigned roles;
+	unsigned surface_count, surface_updates;
 	unsigned events;
 	bool fatal, dead, dispatching;
 };
 
 struct tp_wire_display {
+	struct tp_wire_surface_server *surface_server;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;
 	struct tp_wire_global *globals;
@@ -67,6 +71,7 @@ bool tp_wire_registry_init(struct tp_wire_display *display);
 void tp_wire_registry_drop_client(struct tp_wire_client *client);
 void tp_wire_registry_finish(struct tp_wire_display *display);
 
+void tp_wire_surface_server_finish(struct tp_wire_display *display);
 bool tp_wire_security_init(struct tp_wire_display *display);
 void tp_wire_security_finish(struct tp_wire_display *display);
 void tp_wire_listener_stop(struct tp_wire_context *context);

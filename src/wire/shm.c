@@ -1,0 +1,238 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#define _GNU_SOURCE
+#include "surface_internal.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <tam_wire_protocol.h>
+#include <unistd.h>
+
+struct tp_wire_pool {
+	int fd;
+	size_t size, refs;
+	void *mapping;
+	bool sealed;
+};
+
+static void pool_unref(void *data) {
+	struct tp_wire_pool *pool = data;
+	if (--pool->refs)
+		return;
+	if (pool->mapping)
+		munmap(pool->mapping, pool->size);
+	close(pool->fd);
+	free(pool);
+}
+
+void tp_wire_buffer_ref(struct tp_wire_buffer *buffer) {
+	if (buffer)
+		buffer->refs++;
+}
+
+void tp_wire_buffer_unref(struct tp_wire_buffer *buffer) {
+	if (!buffer || --buffer->refs)
+		return;
+	if (buffer->pool)
+		pool_unref(buffer->pool);
+	else
+		for (unsigned i = 0; i < buffer->dmabuf.planes; i++)
+			close(buffer->dmabuf.fd[i]);
+	free(buffer);
+}
+
+struct tp_wire_buffer *tp_wire_buffer_lock(struct tp_wire_buffer *buffer) {
+	if (buffer) {
+		tp_wire_buffer_ref(buffer);
+		buffer->busy++;
+	}
+	return buffer;
+}
+
+void tp_wire_buffer_unlock(struct tp_wire_buffer *buffer) {
+	if (!buffer)
+		return;
+	if (!--buffer->busy && buffer->client)
+		tp_wire_event(buffer->client, buffer->id, 0, NULL, 0);
+	tp_wire_buffer_unref(buffer);
+}
+
+static void buffer_destroy(void *data) {
+	struct tp_wire_buffer *buffer = data;
+	buffer->client = NULL;
+	tp_wire_buffer_unref(buffer);
+}
+
+const struct tp_wire_handlers tp_wire_buffer_handlers = {
+	.request = tp_wire_destroy_request,
+	.destroy = buffer_destroy,
+};
+
+void tp_wire_buffer_publish(struct tp_wire_client *client, uint32_t id,
+							struct tp_wire_buffer *buffer) {
+	buffer->client = client;
+	buffer->id = id;
+	buffer->refs = 1;
+	if (!tp_wire_resource_set(client, id, &tp_wire_buffer_handlers, buffer)) {
+		tp_wire_buffer_unref(buffer);
+		tp_wire_nomem(client);
+	}
+}
+
+const struct tp_wire_dmabuf *tp_wire_buffer_dmabuf(const struct tp_wire_buffer *b) {
+	return b && !b->pool ? &b->dmabuf : NULL;
+}
+
+bool tp_wire_buffer_read_shm(struct tp_wire_buffer *b,
+	bool (*visit)(const void *, uint32_t, size_t, void *), void *data) {
+	if (!b || !b->pool || !visit)
+		return false;
+	struct tp_wire_pool *pool = b->pool;
+	if (pool->sealed)
+		return visit((char *)pool->mapping + b->offset, b->format, b->stride, data);
+
+	size_t size = (size_t)b->stride * b->height;
+	char *pixels = malloc(size);
+	if (!pixels)
+		return false;
+	for (size_t offset = 0; offset < size;) {
+		ssize_t n = pread(pool->fd, pixels + offset, size - offset,
+						  (off_t)b->offset + (off_t)offset);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			free(pixels);
+			return false;
+		}
+		offset += (size_t)n;
+	}
+	bool ok = visit(pixels, b->format, b->stride, data);
+	free(pixels);
+	return ok;
+}
+
+static bool file_covers(int fd, size_t size) {
+	struct stat stat;
+	return fstat(fd, &stat) == 0 && S_ISREG(stat.st_mode) &&
+		stat.st_size >= (off_t)size;
+}
+
+static bool pool_grow(struct tp_wire_pool *pool, int32_t size) {
+	if (size <= 0 || (size_t)size < pool->size || !file_covers(pool->fd, size))
+		return false;
+	if ((size_t)size == pool->size)
+		return true;
+	if (pool->sealed) {
+		void *mapping = mmap(NULL, size, PROT_READ, MAP_SHARED, pool->fd, 0);
+		if (mapping == MAP_FAILED)
+			return false;
+		if (pool->mapping)
+			munmap(pool->mapping, pool->size);
+		pool->mapping = mapping;
+	}
+	pool->size = size;
+	return true;
+}
+
+static void pool_request(struct tp_wire_client *client, struct tam_wire_closure *r,
+						 void *data) {
+	struct tp_wire_pool *pool = data;
+	const union tam_wire_arg *a = r->args;
+	switch (r->opcode) {
+	case 0: { /* create_buffer */
+		int32_t offset = a[1].i, width = a[2].i, height = a[3].i, stride = a[4].i;
+		if (a[5].u > 1) {
+			tp_wire_error(client, r->object_id, 0, "unsupported SHM format");
+			return;
+		}
+		if (offset < 0 || width <= 0 || height <= 0 ||
+			(int64_t)stride < (int64_t)width * 4 ||
+			(uint64_t)offset + (uint64_t)stride * height > pool->size) {
+			tp_wire_error(client, r->object_id, 1, "invalid SHM buffer extent");
+			return;
+		}
+		struct tp_wire_buffer *buffer = calloc(1, sizeof(*buffer));
+		if (!buffer) {
+			tp_wire_nomem(client);
+			return;
+		}
+		pool->refs++;
+		buffer->pool = pool;
+		buffer->offset = offset;
+		buffer->width = width;
+		buffer->height = height;
+		buffer->stride = stride;
+		buffer->format = a[5].u;
+		tp_wire_buffer_publish(client, a[0].n, buffer);
+		break;
+	}
+	case 1: /* destroy */
+		tp_wire_resource_destroy(client, r->object_id);
+		break;
+	case 2: /* resize */
+		if (a[0].i <= 0 || (size_t)a[0].i < pool->size)
+			tp_wire_error(client, r->object_id, 1, "SHM pool cannot shrink");
+		else if (!pool_grow(pool, a[0].i))
+			tp_wire_error(client, r->object_id, 2, "invalid SHM pool backing file");
+		break;
+	}
+}
+
+static const struct tp_wire_handlers pool_handlers = {
+	.request = pool_request, .destroy = pool_unref,
+};
+
+static void shm_request(struct tp_wire_client *client, struct tam_wire_closure *r,
+						void *data) {
+	if (r->opcode == 1) { /* release */
+		tp_wire_resource_destroy(client, r->object_id);
+		return;
+	}
+	int fd = r->args[1].h;
+	int seals = fcntl(fd, F_GET_SEALS);
+	int flags = fcntl(fd, F_GETFL);
+	int32_t size = r->args[2].i;
+	if (flags < 0 || flags & O_PATH || (flags & O_ACCMODE) == O_WRONLY ||
+		size <= 0 || !file_covers(fd, size)) {
+		tp_wire_error(client, r->object_id, 2, "invalid SHM pool fd or size");
+		return;
+	}
+	struct tp_wire_pool *pool = calloc(1, sizeof(*pool));
+	if (!pool) {
+		tp_wire_nomem(client);
+		return;
+	}
+	pool->fd = tam_wire_closure_take_fd(r, 1);
+	pool->refs = 1;
+	pool->sealed = seals >= 0 && (seals & F_SEAL_SHRINK);
+	if (!pool_grow(pool, size)) {
+		pool_unref(pool);
+		tp_wire_error(client, r->object_id, 2, "cannot open SHM pool storage");
+		return;
+	}
+	if (!tp_wire_resource_set(client, r->args[0].n, &pool_handlers, pool)) {
+		pool_unref(pool);
+		tp_wire_nomem(client);
+	}
+}
+
+static const struct tp_wire_handlers shm_handlers = { .request = shm_request };
+
+static void shm_bind(struct tp_wire_client *client, uint32_t id, uint32_t version,
+					 void *data) {
+	if (!tp_wire_resource_set(client, id, &shm_handlers, NULL)) {
+		tp_wire_nomem(client);
+		return;
+	}
+	for (uint32_t format = 0; format < 2; format++) {
+		union tam_wire_arg arg = { .u = format };
+		if (!tp_wire_event(client, id, 0, &arg, 1))
+			break;
+	}
+}
+
+uint32_t tp_wire_shm_global(struct tp_wire_display *display) {
+	return tp_wire_global_add(display, &tam_wire_shm_interface, 2,
+							  shm_bind, NULL, NULL);
+}
