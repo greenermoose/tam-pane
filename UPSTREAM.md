@@ -176,6 +176,15 @@ updated with `tools/pull-references` (see `ideas/sources`):
   See [the protocol architecture](arch/protocols.md) for table ownership
   and version choices.
 
+### Native server core (0.8.2)
+
+- **Reference:** wlroots checkout `42c5c04d`,
+  `types/wlr_security_context_v1.c`. Reviewed descriptor validation,
+  commit and disconnect lifetimes, and sandbox metadata lookup.
+- **Used:** The local protocol XML and libtam-wire core tables define the
+  wire ABI. The server is implemented in tam-pane on libtam-wire and
+  tam_loop. See [arch/wire-server.md](arch/wire-server.md).
+
 ### Nested backend wire tables and shapes
 
 - **tam-pane files:** `src/backend/nested.c`,

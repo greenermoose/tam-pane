@@ -26,6 +26,15 @@ enum tp_global_class {
 	TP_GLOBAL_PRIVILEGED,
 };
 
+/* Additional grant required for role-gated globals. */
+enum tp_global_role {
+	TP_GLOBAL_ROLE_NONE,
+	TP_GLOBAL_ROLE_LOCKER,
+	TP_GLOBAL_ROLE_CAPTURE,
+};
+
+enum tp_global_role tp_security_global_role(const char *interface_name);
+
 /* Explicit classification for a Wayland global interface name. */
 enum tp_global_class tp_security_classify_global(const char *interface_name);
 

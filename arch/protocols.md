@@ -2,14 +2,14 @@
 
 Every Wayland global `tam-pane` advertises must be listed here with its
 reason and its classification (`unprivileged` or `privileged`), and must
-be classified in `src/security.c`. Unclassified globals fail closed
+be classified in `src/security_policy.c`. Unclassified globals fail closed
 (treated as privileged), and `tests/test_input_headless.c` fails if the
 compositor advertises any unclassified global.
 
 Whenever a new global lands — including any capture-source companion
 (`ext_*_image_capture_source_manager_v1`) or replacement clipboard
 protocol (`ext_data_control_manager_v1`) — add its explicit
-classification here and in `src/security.c` in the same commit.
+classification here and in `src/security_policy.c` in the same commit.
 
 ## Native wire tables (0.8.1)
 
@@ -61,6 +61,13 @@ loading or parsing XML at runtime. 0.8.1 exercises these tables in the
 parity test. When the native server runs compositor workloads, compare
 its CPU time and frame latency with the wlroots-backed 0.7.59 baseline
 on the same hardware, with the same outputs, renderer, and clients.
+
+## Native server core (0.8.2)
+
+The native display, registry, `wl_fixes`, and security-context server use
+the tables above. Both servers share the global classification and role
+rules. See [wire-server.md](wire-server.md) for resource lifetimes, access
+checks, and how to run the interop suite.
 
 ## Access policy
 
@@ -136,5 +143,5 @@ on the same hardware, with the same outputs, renderer, and clients.
 | `zwp_keyboard_shortcuts_inhibit_manager_v1` | privileged | Focused-surface shortcut inhibition for Keybinding Explorer, VMs, and remote desktop clients; deactivated on focus loss or session lock; hard-wired VT/emergency-quit keys are never inhibited |
 
 `ext_foreign_toplevel_image_capture_source_manager_v1` is classified
-as privileged in `src/security.c` and reserved for `tp.capture`
+as privileged in `src/security_policy.c` and reserved for `tp.capture`
 connections. It is pending a working window capture source (B36, 0.8.11).

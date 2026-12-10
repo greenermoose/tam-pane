@@ -4,6 +4,7 @@ LUAJIT ?= luajit
 #   make            build build/tam-pane
 #   make test       unit, smoke, and headless input integration checks
 #   make check-protocols   check generated tables and Wayland ABI parity
+#   make test-wire-server  run native server interop with libwayland-client
 #   make install    install to PREFIX (default $HOME/.local)
 #   make uninstall  remove what install put there
 #   make clean      remove build/
@@ -84,7 +85,7 @@ CORE_SRCS = src/tags.c src/gamma_math.c src/visuals_math.c src/color_transform.c
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
 # The compositor proper.
-WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
+WM_SRCS = src/main.c src/server.c src/security.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
@@ -109,6 +110,8 @@ WM_SRCS = src/main.c src/server.c src/security.c src/events.c src/ipc.c \
 CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
+WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
+	build/wire/security.o build/wire/security-context-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -198,8 +201,8 @@ build/tam-pane-output: src/tam-pane-output.c build/protocols/wlr-output-manageme
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
 
-build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
-	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm
+build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o: VERSION
@@ -685,7 +688,7 @@ TEST_BINS = $(TESTS) build/tam-pane build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
 
 test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
-	test-headless .WAIT test-input
+	test-headless .WAIT test-input .WAIT test-wire-server
 
 test-unit: check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
@@ -860,5 +863,24 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 .PHONY: all test test-unit test-retirement test-headless test-input \
 	check-protocols check-generated-protocols regen-protocols \
 	install uninstall clean FORCE
+
+# Native Wayland server interop uses a real libwayland client and no
+# libwayland-server or wlroots symbols.
+build/wire/display.o build/wire/registry.o build/wire/security.o: build/%.o: src/%.c build/.sanitize
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
+	build/security_policy.o build/protocols/security-context-v1-client-protocol.h \
+	build/wire/ref/security-context-v1.o $(LIBTAM_WIRE) $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
+		$(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -o $@ $< \
+		$(WIRE_SERVER_OBJS) build/security_policy.o build/wire/ref/security-context-v1.o \
+		$(LIBTAM_WIRE) $(LIBTAM) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+
+.PHONY: test-wire-server
+test-wire-server: build/tests/test_wire_server
+	./build/tests/test_wire_server
 
 -include $(shell find build -name '*.d' 2>/dev/null)

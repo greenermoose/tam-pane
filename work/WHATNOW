@@ -3,17 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W129 (0.8.1 native wire tables)
+Updated: 2026-12-10, with W130 (0.8.2 native server core)
 
 
 STATE
 
-  0.8.1 on dev (W129): pinned extension XML and generated
-  libtam-wire tables. make check-protocols matches 87 interfaces,
-  465 messages, and 148 typed arguments against wayland-scanner.
-  The drift gate rejects missing and stale outputs. The full
-  compositor suite and sanitized protocol parity passed.
-  The native server begins in 0.8.2. See arch/protocols.md.
+  0.8.2 on dev (W130): native display, registry, sync callbacks,
+  wl_fixes v2, and security contexts on libtam-wire and tam_loop.
+  Both servers share UID and role policy. Native interop passes
+  1,468 checks with libwayland-client, including ASan and UBSan.
+  The compositor serves sessions through the existing startup
+  path while the remaining native protocols are ported.
+  See arch/wire-server.md and arch/protocols.md.
 
   0.7.59 on dev: zero-allocation KMS pageflip (libtam-kms.a O(N)
   stack grouping + reusable scratch_req), atomic hardware cursor
@@ -785,10 +786,10 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.2: implement the native Wayland display, registry,
-     and security context on libtam-wire and tam_loop. Prove registry
-     and callback interop, global filtering, and UID/role grants with
-     libwayland-client. Use the tables and ownership in arch/protocols.md.
+  1. Phase P6 0.8.3: implement native buffers and surfaces with the
+     server in include/tam-pane/wire/server.h. Extend private-socket
+     interop to cover buffer attach, commit, release, and destruction.
+     The complete protocol list is in ROADMAP.md and arch/protocols.md.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
@@ -839,7 +840,7 @@ WATCH OUT
     its user data, never to whatever is pending on that CRTC: a
     modeset can supersede a flip whose event still arrives (B17).
   - Every new Wayland global must be explicitly classified in
-    src/security.c and arch/protocols.md (including capture-source
+    src/security_policy.c and arch/protocols.md (including capture-source
     companions and replacement clipboard protocols); test_input_headless
     fails on any unclassified global.
   - Headless outputs report 60 Hz; nested (Wayland backend) outputs

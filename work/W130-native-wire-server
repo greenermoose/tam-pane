@@ -1,0 +1,36 @@
+W130 P6 0.8.2 NATIVE WAYLAND SERVER CORE
+
+Date: 2026-12-10
+AI harness: Codex 0.175.0
+AI model: gpt-6.2-sol
+Continues: W129
+
+GUIDANCE
+
+  Fred: "Do 0.8.2 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+
+DONE
+
+  - Implemented the display, registry, wl_fixes v2, and sandbox listener.
+  - Shared global classification, UID checks, and role policy with the
+    existing compositor server. Read wlroots' security-context code.
+  - Passed make test and make check-protocols. Native interop passed
+    1,468 checks, including the ASan and UBSan build. The standalone
+    test binary links libwayland-client without a Wayland server library.
+  - Recorded the server design and cutover measurement in arch/.
+
+FAILED
+
+  - Initial interop assertions expected the wrong client errno and ID
+    reuse order. Corrected them against the real client.
+  - The first rebuilt parity check exposed a missing include flag.
+    Restored the flag and passed parity in both builds.
+
+HANDOFF
+
+  - Port buffers and surfaces in 0.8.3. The native core has its own
+    socket in interop, and the compositor still starts on its
+    libwayland-server path. See arch/wire-server.md.
