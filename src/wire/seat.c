@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
 #include "shell_internal.h"
+#include "data_internal.h"
 #include <tam_wire_protocol.h>
 #include "tam-pane/wire/cursor-shape-v1.h"
 #include "tam-pane/wire/seat.h"
@@ -25,14 +26,25 @@ struct axis_accumulator {
 	int64_t distance;
 };
 
+struct selection_stamp {
+	uint64_t focus_generation, msec;
+	uint32_t serial;
+	bool pointer;
+};
+
 struct tp_wire_seat {
 	struct tp_wire_display *display;
 	struct tp_wire_seat_options options;
 	struct tp_wire_surface *keyboard_focus, *pointer_focus;
 	struct tp_wire_cursor_request cursor;
 	unsigned capabilities, ever;
-	uint32_t pointer_serial;
-	uint64_t pointer_generation;
+	uint32_t pointer_serial, grab_serial, grab_button;
+	struct tp_wire_surface *drag_hit;
+	int32_t drag_x, drag_y;
+	uint64_t buttons[(KEY_CNT + 63) / 64], swallowed[(KEY_CNT + 63) / 64];
+	unsigned button_count, stamp_next;
+	struct selection_stamp stamps[32];
+	uint64_t pointer_generation, keyboard_focus_generation, pointer_focus_generation;
 	int32_t x, y;
 	int64_t hotspot_x, hotspot_y;
 	struct axis_accumulator scroll[2];
@@ -53,6 +65,46 @@ static uint32_t next_serial(struct tp_wire_seat *s) {
 	if (++s->display->serial == 0)
 		++s->display->serial;
 	return s->display->serial;
+}
+
+static uint64_t input_msec(void) {
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0;
+	return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void stamp(struct tp_wire_seat *s, uint32_t serial, bool pointer) {
+	if (s->display->data_device)
+		s->stamps[s->stamp_next++ % 32] = (struct selection_stamp){
+			.focus_generation = pointer ? s->pointer_focus_generation : s->keyboard_focus_generation,
+			.msec = input_msec(), .serial = serial,
+			.pointer = pointer,
+		};
+}
+
+bool tp_wire_seat_selection_serial(struct tp_wire_client *c, uint32_t serial) {
+	struct tp_wire_seat *s = c->display->seat;
+	if (!serial)
+		return false;
+	uint64_t now = input_msec();
+	for (unsigned i = 0; i < 32; ++i) {
+		const struct selection_stamp *entry = &s->stamps[i];
+		const struct tp_wire_surface *focus = entry->pointer ? s->pointer_focus : s->keyboard_focus;
+		uint64_t generation = entry->pointer ? s->pointer_focus_generation : s->keyboard_focus_generation;
+		if (entry->serial == serial && entry->msec && now - entry->msec <= 5000 &&
+			focus && entry->focus_generation == generation && focus->client == c)
+			return true;
+	}
+	return false;
+}
+
+static bool is_icon(struct tp_wire_surface *surface) {
+	for (; surface; surface = tp_wire_surface_parent(surface))
+		if (surface->role_kind == TP_SURFACE_DRAG_ICON ||
+			surface->role_kind == TP_SURFACE_CURSOR)
+			return true;
+	return false;
 }
 
 static void resource_event(struct tp_wire_seat_resource *res, uint16_t op,
@@ -166,7 +218,9 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 	if (notify_leave)
 		leave(s, keyboards(s), s->keyboard_focus, 2, false);
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
+	++s->keyboard_focus_generation;
 	s->keyboard_focus = surface;
+	tp_wire_data_focus(s->display, surface ? surface->client : NULL);
 	struct tp_wire_seat_resource *res = keyboards(s);
 	if (!res)
 		return;
@@ -179,7 +233,7 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface) {
 	if (surface && (!(s->capabilities & TP_WIRE_KEYBOARD) ||
-		surface->client->display != s->display || surface->role_kind == TP_SURFACE_CURSOR))
+		surface->client->display != s->display || is_icon(surface)))
 		return;
 	set_keyboard_focus(s, surface, true);
 }
@@ -200,6 +254,7 @@ uint32_t tp_wire_seat_key(struct tp_wire_seat *s, uint32_t time, uint32_t evdev,
 	union tam_wire_arg args[] = {{.u = serial}, {.u = time}, {.u = evdev}, {.u = pressed}};
 	for (; res; res = res->next)
 		resource_event(res, 3, args, 4);
+	stamp(s, serial, false);
 	if (s->display->shell)
 		tp_wire_shell_input(s->keyboard_focus, serial, evdev, false, pressed);
 	return serial;
@@ -326,6 +381,8 @@ static void set_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *su
 	s->frame_has_source = false;
 	memset(s->scroll, 0, sizeof(s->scroll));
 	tp_wire_shell_forget_input(s->pointer_focus, true);
+	s->grab_serial = 0;
+	++s->pointer_focus_generation;
 	s->pointer_focus = surface;
 	s->pointer_serial = surface ? next_serial(s) : 0;
 	s->x = x;
@@ -335,15 +392,56 @@ static void set_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *su
 		pointer_enter(s, res);
 }
 
+bool tp_wire_seat_drag_begin(struct tp_wire_surface *origin, uint32_t serial,
+	uint32_t *button, int32_t *x, int32_t *y) {
+	struct tp_wire_seat *s = origin->client->display->seat;
+	if (!serial || serial != s->grab_serial || s->button_count != 1 ||
+		s->pointer_focus != origin)
+		return false;
+	*button = s->grab_button;
+	*x = s->x;
+	*y = s->y;
+	s->swallowed[*button / 64] |= UINT64_C(1) << (*button % 64);
+	s->drag_hit = origin;
+	s->drag_x = *x;
+	s->drag_y = *y;
+	set_pointer_focus(s, NULL, 0, 0, true);
+	return true;
+}
+
+void tp_wire_seat_data_reset(struct tp_wire_display *d) {
+	d->seat->grab_serial = 0;
+	memset(d->seat->stamps, 0, sizeof(d->seat->stamps));
+}
+
+void tp_wire_seat_drag_end(struct tp_wire_display *d) {
+	d->seat->drag_hit = NULL;
+}
+
 void tp_wire_seat_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface,
 	int32_t x, int32_t y) {
 	if (surface && (!(s->capabilities & TP_WIRE_POINTER) ||
-		surface->client->display != s->display || surface->role_kind == TP_SURFACE_CURSOR))
+		surface->client->display != s->display || is_icon(surface)))
 		return;
+	struct tp_wire_data *d = s->display->data_device;
+	if (d && d->origin) {
+		s->drag_hit = surface;
+		s->drag_x = x;
+		s->drag_y = y;
+		tp_wire_drag_target(d, surface, x, y);
+		return;
+	}
 	set_pointer_focus(s, surface, x, y, true);
 }
 
 void tp_wire_seat_motion(struct tp_wire_seat *s, uint32_t time, int32_t x, int32_t y) {
+	struct tp_wire_data *d = s->display->data_device;
+	if (d && d->origin) {
+		s->drag_x = x;
+		s->drag_y = y;
+		tp_wire_drag_motion(d, time, x, y);
+		return;
+	}
 	if (x == s->x && y == s->y)
 		return;
 	s->x = x;
@@ -355,12 +453,56 @@ void tp_wire_seat_motion(struct tp_wire_seat *s, uint32_t time, int32_t x, int32
 	}
 }
 
+static bool drag_button(struct tp_wire_seat *s, uint32_t time,
+	uint32_t button, bool pressed) {
+	if (!(s->capabilities & TP_WIRE_POINTER) || button >= KEY_CNT)
+		return true;
+	uint64_t bit = UINT64_C(1) << (button % 64);
+	uint64_t *held = &s->buttons[button / 64];
+	uint64_t *swallowed = &s->swallowed[button / 64];
+	if (!!(*held & bit) == pressed)
+		return true;
+	*held ^= bit;
+	if (pressed)
+		++s->button_count;
+	else {
+		--s->button_count;
+		if (button == s->grab_button)
+			s->grab_serial = 0;
+	}
+	struct tp_wire_data *d = s->display->data_device;
+	if (d->origin) {
+		if (pressed)
+			*swallowed |= bit;
+		else {
+			*swallowed &= ~bit;
+			struct tp_wire_surface *hit = s->drag_hit;
+			tp_wire_drag_release(d, button);
+			if (!d->origin)
+				tp_wire_seat_pointer_focus(s, hit, s->drag_x, s->drag_y);
+		}
+		return true;
+	}
+	if (!pressed && (*swallowed & bit)) {
+		*swallowed &= ~bit;
+		return true;
+	}
+	return false;
+}
+
 uint32_t tp_wire_seat_button(struct tp_wire_seat *s, uint32_t time,
 	uint32_t button, bool pressed) {
+	if (s->display->data_device && drag_button(s, time, button, pressed))
+		return 0;
 	struct tp_wire_seat_resource *res = pointers(s);
 	if (!res)
 		return 0;
 	uint32_t serial = next_serial(s);
+	if (pressed && s->button_count == 1) {
+		s->grab_serial = serial;
+		s->grab_button = button;
+	}
+	stamp(s, serial, true);
 	union tam_wire_arg args[] = {{.u = serial}, {.u = time}, {.u = button}, {.u = pressed}};
 	for (; res; res = res->next) {
 		resource_event(res, 3, args, 4);
@@ -372,6 +514,8 @@ uint32_t tp_wire_seat_button(struct tp_wire_seat *s, uint32_t time,
 }
 
 void tp_wire_seat_scroll(struct tp_wire_seat *s, const struct tp_wire_scroll *a) {
+	if (s->display->data_device && s->display->data_device->origin)
+		return;
 	struct tp_wire_seat_resource *res = pointers(s);
 	if (!res || a->axis > 1 || a->source > 3 || a->relative_direction > 1 ||
 		(!a->stop && !a->distance && !a->value120))
@@ -610,6 +754,10 @@ bool tp_wire_seat_capabilities(struct tp_wire_seat *s, unsigned caps) {
 		return true;
 	unsigned lost = s->capabilities & ~caps;
 	if (lost & TP_WIRE_POINTER) {
+		tp_wire_drag_cancel(s->display->data_device);
+		s->grab_serial = s->button_count = 0;
+		memset(s->buttons, 0, sizeof(s->buttons));
+		memset(s->swallowed, 0, sizeof(s->swallowed));
 		set_pointer_focus(s, NULL, 0, 0, true);
 		cursor_default(s);
 		s->pointer_generation++;
@@ -638,6 +786,8 @@ void tp_wire_seat_surface_destroyed(struct tp_wire_surface *surface) {
 	struct tp_wire_seat *s = surface->client->display->seat;
 	if (!s)
 		return;
+	if (surface == s->drag_hit)
+		s->drag_hit = NULL;
 	if (surface == s->keyboard_focus)
 		set_keyboard_focus(s, NULL, false);
 	if (surface == s->pointer_focus)
@@ -664,6 +814,12 @@ void tp_wire_seat_shell_unmap(struct tp_wire_surface *surface) {
 	struct tp_wire_seat *s = surface->client->display->seat;
 	if (!s)
 		return;
+	tp_wire_data_surface_gone(surface, true);
+	for (struct tp_wire_surface *at = s->drag_hit; at; at = tp_wire_surface_parent(at))
+		if (at == surface) {
+			s->drag_hit = NULL;
+			break;
+		}
 	struct tp_wire_surface *focused[] = {s->keyboard_focus, s->pointer_focus};
 	for (unsigned i = 0; i < 2; ++i) {
 		for (struct tp_wire_surface *at = focused[i]; at; at = tp_wire_surface_parent(at)) {

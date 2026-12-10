@@ -1,0 +1,37 @@
+W135 P6 0.8.7 NATIVE WAYLAND CLIPBOARD AND DRAG-AND-DROP
+
+Date: 2026-12-10
+AI harness: Codex 0.176.0
+AI model: gpt-6.2-sol
+Continues: W134
+
+GUIDANCE
+
+  Fred: "Do 0.8.7 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred: "Implement the plan."
+
+DONE
+
+  - The native display implements clipboard, primary selection, both
+    data-control protocols, and pointer drag-and-drop on libtam-wire.
+    See arch/wire-data-device.md for ownership and the host interface.
+  - Native interop passed under ASan and UBSan, including pipe transfers,
+    stale offers, privileged registry filtering, and legacy drag.
+    The protocol comparison and full headless suite passed.
+  - Socket benchmarks against wlroots measured 29% and 52% lower
+    median server CPU for clipboard replacement with one and 32 devices.
+    See perf/PR08-wire-data.md.
+
+FAILED
+
+  - The first suite run exposed a layer-popup regression from tracking
+    held buttons on seats without native data devices. The seat now
+    tracks drag buttons only when the data protocols are enabled.
+
+HANDOFF
+
+  - Continue with the desktop shell protocols in 0.8.8. Native desktop
+    clipboard and drag acceptance follows the 0.8.14 cutover.

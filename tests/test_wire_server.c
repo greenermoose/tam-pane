@@ -2,7 +2,8 @@
 #define _GNU_SOURCE
 #include "check.h"
 #include "tam-pane/security.h"
-#include "tam-pane/wire/server.h"
+#include "tam-pane/wire/data.h"
+#include "tam-pane/wire/seat.h"
 #include "security-context-v1-client-protocol.h"
 
 #include <dirent.h>
@@ -98,7 +99,7 @@ static struct wl_display *adopt(unsigned roles) {
 
 struct globals {
 	uint32_t fixes, fixes_version, security, locker, capture, compositor, unknown;
-	uint32_t last_removed;
+	uint32_t last_removed, data, primary, wlr_control, ext_control;
 	unsigned added, removed;
 };
 
@@ -117,6 +118,14 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
 		globals->capture = name;
 	else if (!strcmp(iface, "wl_compositor"))
 		globals->compositor = name;
+	else if (!strcmp(iface, "wl_data_device_manager"))
+		globals->data = name;
+	else if (!strcmp(iface, "zwp_primary_selection_device_manager_v1"))
+		globals->primary = name;
+	else if (!strcmp(iface, "zwlr_data_control_manager_v1"))
+		globals->wlr_control = name;
+	else if (!strcmp(iface, "ext_data_control_manager_v1"))
+		globals->ext_control = name;
 	else if (!strcmp(iface, unknown_iface.name))
 		globals->unknown = name;
 }
@@ -368,6 +377,7 @@ static void test_security(const char *socket_name) {
 	struct globals direct = {0};
 	struct wl_registry *registry = watch_registry(broker, &direct);
 	CHECK(!direct.locker && !direct.capture);
+	CHECK(direct.data && direct.primary && direct.wlr_control && direct.ext_control);
 	struct wp_security_context_manager_v1 *manager = bind_manager(registry, &direct);
 	int listener = sandbox_listener();
 	int lifetime[2];
@@ -398,6 +408,8 @@ static void test_security(const char *socket_name) {
 	CHECK(restricted.fixes && restricted.compositor == compositor_name);
 	CHECK(!restricted.security && !restricted.locker && !restricted.capture);
 	CHECK(!restricted.unknown);
+	CHECK(restricted.data == direct.data && restricted.primary == direct.primary);
+	CHECK(!restricted.wlr_control && !restricted.ext_control);
 	struct wl_compositor *compositor =
 		wl_registry_bind(registry, compositor_name, &wl_compositor_interface, 1);
 	REQUIRE(compositor);
@@ -510,6 +522,8 @@ int main(void) {
 	REQUIRE(loop);
 	server = tp_wire_display_create(loop);
 	REQUIRE(server);
+	REQUIRE(tp_wire_seat_enable(server, &(struct tp_wire_seat_options){.name = "seat0"}));
+	REQUIRE(tp_wire_data_enable(server, NULL));
 	const char *name = tp_wire_display_listen(server, "test-wire");
 	REQUIRE(name);
 	struct tp_wire_display *other = tp_wire_display_create(loop);

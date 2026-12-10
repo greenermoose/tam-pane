@@ -49,6 +49,8 @@ void tp_wire_seat_modifiers(struct tp_wire_seat *, uint32_t depressed,
 	uint32_t latched, uint32_t locked, uint32_t group);
 
 /* The host supplies effective focus after applying its grab policy.
+ * During a data-device grab, supply the current hit-test surface and its
+ * local coordinates so the seat can route drag enter, leave and motion.
  * Coordinates and axis distances are signed Wayland 24.8 fixed point. */
 void tp_wire_seat_pointer_focus(struct tp_wire_seat *, struct tp_wire_surface *,
 	int32_t x, int32_t y);

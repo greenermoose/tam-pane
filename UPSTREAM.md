@@ -334,3 +334,12 @@ updated with `tools/pull-references` (see `ideas/sources`):
   parents with the pinned v4 XML. The native handlers use tam-pane
   resources and libtam-wire. See
   [arch/wire-layer-shell.md](arch/wire-layer-shell.md).
+
+### Native clipboard and drag-and-drop (0.8.7)
+
+The wlroots reference at `42c5c04d` informed offer ordering, drag action
+negotiation, and teardown. We consulted `types/data_device/`,
+`types/wlr_primary_selection_v1.c`, `types/wlr_data_control_v1.c`,
+`types/wlr_ext_data_control_v1.c`, and `types/scene/drag_icon.c`.
+tam-pane implements its own shared source and offer model on libtam-wire.
+See [arch/wire-data-device.md](arch/wire-data-device.md).

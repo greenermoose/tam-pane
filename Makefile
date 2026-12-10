@@ -120,6 +120,8 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o \
 	build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o \
 	build/wire/layer.o build/wire/wlr-layer-shell-unstable-v1.o \
+	build/wire/data.o build/wire/drag.o build/wire/primary-selection-unstable-v1.o \
+	build/wire/wlr-data-control-unstable-v1.o build/wire/ext-data-control-v1.o \
 	build/wire/xdg-activation-v1.o build/wire/xdg-decoration-unstable-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
@@ -875,7 +877,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o: build/%.o: src/%.c build/.sanitize
+build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -889,7 +891,7 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -897,6 +899,7 @@ test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface bui
 	./build/tests/test_wire_seat
 	./build/tests/test_wire_shell
 	./build/tests/test_wire_layer
+	./build/tests/test_wire_data
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -988,3 +991,22 @@ bench-wire-layer: build/tests/bench_wire_layer
 build/tests/bench_wire_layer: tests/bench_wire_layer.c $(WIRE_LAYER_CLIENT) $(WIRE_LAYER_HEADER) $(WIRE_LAYER_REF) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LAYER_REF) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+WIRE_DATA_PROTOCOLS = primary-selection-unstable-v1 wlr-data-control-unstable-v1 ext-data-control-v1
+WIRE_DATA_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_DATA_PROTOCOLS)))
+WIRE_DATA_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_DATA_PROTOCOLS)))
+
+$(WIRE_DATA_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_data: tests/test_wire_data.c tests/wire_seat_client.h $(WIRE_DATA_HEADERS) $(WIRE_DATA_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DATA_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-data
+bench-wire-data: build/tests/bench_wire_data
+	./build/tests/bench_wire_data
+
+build/tests/bench_wire_data: tests/bench_wire_data.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server

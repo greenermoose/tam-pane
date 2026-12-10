@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
+#include "data_internal.h"
 #include <tam_chk.h>
 #include <stdlib.h>
 #include <string.h>
@@ -362,6 +363,7 @@ static void activation_request(struct tp_wire_client *c, struct tam_wire_closure
 const struct tp_wire_handlers tp_wire_activation_handlers = {.request = activation_request};
 
 void tp_wire_shell_locked(struct tp_wire_display *d, bool locked) {
+	tp_wire_data_locked(d, locked);
 	struct tp_wire_shell *s = d->shell;
 	if (!s || s->locked == locked)
 		return;

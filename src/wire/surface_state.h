@@ -26,7 +26,7 @@ struct tp_wire_update {
 };
 enum tp_wire_surface_role {
 	TP_SURFACE_NO_ROLE, TP_SURFACE_SUBSURFACE, TP_SURFACE_CURSOR,
-	TP_SURFACE_XDG_TOPLEVEL, TP_SURFACE_XDG_POPUP, TP_SURFACE_LAYER,
+	TP_SURFACE_XDG_TOPLEVEL, TP_SURFACE_XDG_POPUP, TP_SURFACE_LAYER, TP_SURFACE_DRAG_ICON,
 };
 struct tp_wire_surface {
 	struct tp_wire_client *client;

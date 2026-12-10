@@ -49,6 +49,7 @@ struct tp_wire_client {
 	struct tp_wire_resource *resources;
 	struct tp_wire_removal *removals;
 	struct tp_wire_seat_resource *seats, *pointers, *keyboards;
+	struct tp_wire_data_device *data_devices;
 	uid_t uid;
 	unsigned roles;
 	unsigned surface_count, surface_updates;
@@ -60,6 +61,7 @@ struct tp_wire_display {
 	struct tp_wire_surface_server *surface_server;
 	struct tp_wire_output *outputs;
 	struct tp_wire_seat *seat;
+	struct tp_wire_data *data_device;
 	struct tp_wire_shell *shell;
 	struct tp_wire_layers *layers;
 	uint32_t xdg_output_global;

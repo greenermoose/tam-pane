@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
+#include "data_internal.h"
 #include "tam-pane/wire/linux-dmabuf-v1.h"
 #include "tam-pane/wire/presentation-time.h"
 #include <stdlib.h>
@@ -187,7 +188,7 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 	current->state.damage = &current->damage;
 	current->state.buffer_damage = &current->buffer_damage;
 	current->state.opaque = &current->opaque;
-	if (s->role_kind == TP_SURFACE_CURSOR) {
+	if (s->role_kind == TP_SURFACE_CURSOR || s->role_kind == TP_SURFACE_DRAG_ICON) {
 		pixman_region32_clear(&current->input);
 		current->input_set = true;
 	}
@@ -245,6 +246,8 @@ static void finish_notification(struct commit_batch *batch) {
 		struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
 		if (s->role_kind == TP_SURFACE_CURSOR)
 			tp_wire_seat_surface_committed(s);
+		if (s->role_kind == TP_SURFACE_DRAG_ICON)
+			tp_wire_data_icon_commit(s);
 		tp_wire_shell_committed(s);
 		if (s->layer)
 			tp_wire_layer_committed(s);
@@ -407,6 +410,7 @@ static void forget_queue(struct tp_wire_surface *s) {
 static void surface_destroy(void *data) {
 	struct tp_wire_surface *s = data;
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
+	tp_wire_data_surface_gone(s, true);
 	tp_wire_seat_surface_destroyed(s);
 	tp_wire_shell_surface_destroyed(s);
 	if (s->layer)

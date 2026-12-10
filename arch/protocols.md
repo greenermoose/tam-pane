@@ -94,6 +94,12 @@ Layer-shell v4 runs over the native display. See
 [wire-layer-shell.md](wire-layer-shell.md) for output arrangement,
 keyboard arbitration, and layer popup parents.
 
+## Native clipboard and drag-and-drop (0.8.7)
+
+The native display handles the core data device, primary selection, and
+both data-control protocols. See [wire-data-device.md](wire-data-device.md)
+for selection ownership, descriptor forwarding, and drag lifetime.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

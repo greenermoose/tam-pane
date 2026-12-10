@@ -240,8 +240,10 @@ input or wire modules:
   (`0.8.5`, done on `dev`; see [arch/wire-window-shell.md](../arch/wire-window-shell.md)
   and `make bench-wire-shell`), add native layer-shell
   (`0.8.6`, done on `dev`; see [arch/wire-layer-shell.md](../arch/wire-layer-shell.md)
-  and `make bench-wire-layer`), port the remaining Wayland globals in grouped
-  milestones (`0.8.7`–`0.8.12`;
+  and `make bench-wire-layer`), add native clipboard and drag-and-drop
+  (`0.8.7`, done on `dev`; see [arch/wire-data-device.md](../arch/wire-data-device.md)
+  and `make bench-wire-data`), port the remaining Wayland globals in grouped
+  milestones (`0.8.8`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all
