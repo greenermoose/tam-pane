@@ -238,8 +238,10 @@ input or wire modules:
   [arch/wire-output-seat.md](../arch/wire-output-seat.md) and
   `make bench-wire-seat`), add native window shell
   (`0.8.5`, done on `dev`; see [arch/wire-window-shell.md](../arch/wire-window-shell.md)
-  and `make bench-wire-shell`), port the remaining Wayland globals in grouped
-  milestones (`0.8.6`–`0.8.12`;
+  and `make bench-wire-shell`), add native layer-shell
+  (`0.8.6`, done on `dev`; see [arch/wire-layer-shell.md](../arch/wire-layer-shell.md)
+  and `make bench-wire-layer`), port the remaining Wayland globals in grouped
+  milestones (`0.8.7`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all

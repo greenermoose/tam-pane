@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "shell_internal.h"
+#include "layer_internal.h"
 #include "tam-pane/wire/xdg-activation-v1.h"
 #include "tam-pane/wire/xdg-decoration-unstable-v1.h"
 #include <tam_wire_xdg_protocol.h>
@@ -34,7 +34,7 @@ void tp_wire_shell_changed(struct tp_wire_window *w) {
 }
 
 void tp_wire_shell_parent(struct tp_wire_window *w, struct tp_wire_window *parent) {
-	if (w->state.parent == parent)
+	if (w->state.parent == parent && !w->state.layer_parent)
 		return;
 	if (w->child_prev) {
 		*w->child_prev = w->sibling;
@@ -44,6 +44,7 @@ void tp_wire_shell_parent(struct tp_wire_window *w, struct tp_wire_window *paren
 	w->child_prev = NULL;
 	w->sibling = NULL;
 	w->state.parent = parent;
+	w->state.layer_parent = NULL;
 	if (parent) {
 		w->child_prev = &parent->child;
 		w->sibling = parent->child;
@@ -347,8 +348,11 @@ bool tp_wire_shell_precommit(struct tp_wire_surface *s) {
 		tp_wire_error(s->client, w->id, TP_XDG_BUFFER, "buffer before acknowledging configure");
 		return false;
 	}
-	if (w->state.role == TP_WIRE_POPUP && (!w->state.parent ||
-		(s->pending.state.buffer && !w->state.parent->state.mapped))) {
+	bool has_parent = w->state.parent || w->state.layer_parent;
+	bool parent_mapped = w->state.parent ? w->state.parent->state.mapped :
+		w->state.layer_parent && w->state.layer_parent->current.mapped;
+	if (w->state.role == TP_WIRE_POPUP &&
+		(!has_parent || (s->pending.state.buffer && !parent_mapped))) {
 		tp_wire_error(s->client, w->base->id, TP_XDG_POPUP_PARENT, "popup needs a mapped parent");
 		return false;
 	}
@@ -413,6 +417,7 @@ static void window_geometry(struct tp_wire_window *w) {
 }
 
 static void reconstrain_children(struct tp_wire_window *w) {
+	tp_wire_popup_layer_bounds(w);
 	for (struct tp_wire_window *child = w->child; child; child = child->sibling)
 		if (child->state.role == TP_WIRE_POPUP && child->rules.reactive)
 			tp_wire_shell_schedule(child, false);
@@ -459,6 +464,7 @@ void tp_wire_shell_committed(struct tp_wire_surface *s) {
 		tp_wire_shell_schedule(w, true);
 	}
 	bool first_map = has_buffer && !w->state.mapped;
+	struct tp_wire_shell_box old_popup = w->state.popup;
 	if (w->ack_pending) {
 		w->state.serial = w->ack.serial;
 		w->state.states = w->ack.states;
@@ -483,7 +489,7 @@ void tp_wire_shell_committed(struct tp_wire_surface *s) {
 	if (s->client->fatal)
 		return;
 	w->state.mapped = has_buffer;
-	if (!same_box(old, w->state.geometry))
+	if (!same_box(old, w->state.geometry) || !same_box(old_popup, w->state.popup))
 		reconstrain_children(w);
 	w->state.min_width = w->pending_limits[0];
 	w->state.min_height = w->pending_limits[1];
@@ -551,6 +557,8 @@ static void xdg_surface_request(struct tp_wire_client *c, struct tam_wire_closur
 		tp_wire_shell_parent(w, parent);
 		if (parent && parent->dismissed)
 			tp_wire_popup_dismiss(w);
+		else if (popup)
+			tp_wire_popup_layer_bounds(w);
 		return;
 	}
 	if (!w->role_id) {
@@ -591,7 +599,8 @@ static void base_request(struct tp_wire_client *c, struct tam_wire_closure *r, v
 			free(p);
 	} else if (r->opcode == 2) {
 		struct tp_wire_surface *s = tp_wire_surface_get(c, a[1].o);
-		if (!s || s->window || (s->role_kind && s->role_kind < TP_SURFACE_XDG_TOPLEVEL)) {
+		if (!s || s->window || (s->role_kind &&
+			s->role_kind != TP_SURFACE_XDG_TOPLEVEL && s->role_kind != TP_SURFACE_XDG_POPUP)) {
 			tp_wire_error(c, base->id, TP_XDG_ROLE, "surface already has a role");
 			return;
 		}

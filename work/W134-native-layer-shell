@@ -1,0 +1,35 @@
+W134 P6 0.8.6 NATIVE WAYLAND LAYER SHELL
+
+Date: 2026-12-10
+AI harness: Codex 0.175.0
+AI model: gpt-6.2-sol
+Continues: W133
+
+GUIDANCE
+
+  Fred: "Do 0.8.6 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred chose "Benchmark this slice (Recommended)" and said
+  "Implement the plan."
+
+DONE
+
+  - Native layer-shell v4 now handles output layout, exclusive zones,
+    keyboard arbitration and layer-parented xdg popups. See
+    arch/wire-layer-shell.md.
+  - Passed the full suite, check-protocols and ASan/UBSan native
+    interop. The socket benchmark compares configure, ack and commit
+    cost with wlroots 0.20.2. See perf/PR07-wire-layer.md.
+
+FAILED
+
+  - The first popup fixture omitted wl_pointer, so the seat generated
+    no input serial. The reference benchmark also needed to detach its
+    new-surface listener before wlroots display teardown.
+
+HANDOFF
+
+  - Continue with 0.8.7 native clipboard and drag-and-drop.
+    Desktop frame timings follow the 0.8.14 cutover.

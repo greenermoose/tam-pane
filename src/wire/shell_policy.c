@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "shell_internal.h"
+#include "layer_internal.h"
 #include <tam_chk.h>
 #include <stdlib.h>
 #include <string.h>
@@ -366,11 +366,14 @@ void tp_wire_shell_locked(struct tp_wire_display *d, bool locked) {
 	if (!s || s->locked == locked)
 		return;
 	s->locked = locked;
-	if (!locked)
+	if (!locked) {
+		tp_wire_layer_focus_changed(d);
 		return;
+	}
 	while (s->grab)
 		tp_wire_popup_dismiss(s->grab);
 	memset(s->input, 0, sizeof(s->input));
 	for (unsigned i = 0; i < TP_ACTIVATION_LIMIT; ++i)
 		clear_grant(&s->grants[i]);
+	tp_wire_layer_focus_changed(d);
 }

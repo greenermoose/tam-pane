@@ -7,6 +7,7 @@
 struct tp_wire_surface;
 struct tp_wire_window;
 struct tp_wire_output;
+struct tp_wire_layer;
 
 struct tp_wire_shell_box {
 	int32_t x, y, width, height;
@@ -20,6 +21,7 @@ enum tp_wire_window_role {
 struct tp_wire_window_state {
 	enum tp_wire_window_role role;
 	struct tp_wire_window *parent;
+	struct tp_wire_layer *layer_parent;
 	struct tp_wire_shell_box geometry, popup;
 	const char *title, *app_id;
 	int32_t min_width, min_height, max_width, max_height;

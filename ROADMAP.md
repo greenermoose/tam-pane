@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.4`; native window shell next) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.6`; clipboard and drag-and-drop next) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -198,7 +198,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.8.3** | Core buffer & surface protocols on `libtam-wire.a`: `wl_compositor`, `wl_surface`, `wl_region`, `wl_subcompositor`, `wl_subsurface`, `wl_shm`, `wl_shm_pool`, `wl_buffer`, `zwp_linux_dmabuf_v1`, `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_presentation` (drops legacy `wl_drm`; omits `wp_linux_drm_syncobj_manager_v1` unless a real client requires explicit sync). Decisions in [arch/wire-surfaces.md](arch/wire-surfaces.md). | Done on `dev` |
 | **0.8.4** | Core output & seat protocols on `libtam-wire.a`: `wl_output`, `zxdg_output_manager_v1`, `wl_seat`, `wl_keyboard` (emitting `libtam-keymap.a` `XKB_V1` memfd directly), `wl_pointer`, `wp_cursor_shape_manager_v1` in the private-socket native server. Decisions in [arch/wire-output-seat.md](arch/wire-output-seat.md). | Done on `dev` |
 | **0.8.5** | Window shell protocols on `libtam-wire.a`: `xdg_wm_base` (`xdg_surface`, `xdg_toplevel`, `xdg_popup`, `xdg_positioner`), `zxdg_decoration_manager_v1`, `xdg_activation_v1`. Decisions in [arch/wire-window-shell.md](arch/wire-window-shell.md). | Done on `dev` |
-| **0.8.6** | Layer-shell protocol on `libtam-wire.a`: `zwlr_layer_shell_v1` (`zwlr_layer_surface_v1`, exclusive zones, keyboard interactivity, overlay focus gating, layer popups) | Planned |
+| **0.8.6** | Layer-shell protocol on `libtam-wire.a`: `zwlr_layer_shell_v1` (`zwlr_layer_surface_v1`, exclusive zones, keyboard interactivity, overlay focus gating, layer popups). Decisions in [arch/wire-layer-shell.md](arch/wire-layer-shell.md). | Done on `dev` |
 | **0.8.7** | Clipboard & drag-and-drop protocols on `libtam-wire.a`: `wl_data_device_manager`, `zwp_primary_selection_device_manager_v1`, `zwlr_data_control_manager_v1`, `ext_data_control_manager_v1` | Planned |
 | **0.8.8** | Desktop shell & bar protocols on `libtam-wire.a`: `zwlr_foreign_toplevel_manager_v1`, `ext_foreign_toplevel_list_v1`, `ext_workspace_manager_v1` (drives `tam-dock`) | Planned |
 | **0.8.9** | Lock, idle, and shortcut-inhibition protocols on `libtam-wire.a`: `ext_session_lock_manager_v1`, `ext_idle_notifier_v1`, `zwp_idle_inhibit_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1` (drives `tam-hide`) | Planned |

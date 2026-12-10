@@ -88,6 +88,12 @@ Xdg-shell, decoration, and activation run over the native display.
 See [wire-window-shell.md](wire-window-shell.md) for the configure
 transaction, popup placement, and activation policy.
 
+## Native layer shell (0.8.6)
+
+Layer-shell v4 runs over the native display. See
+[wire-layer-shell.md](wire-layer-shell.md) for output arrangement,
+keyboard arbitration, and layer popup parents.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

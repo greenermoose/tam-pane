@@ -61,6 +61,7 @@ struct tp_wire_display {
 	struct tp_wire_output *outputs;
 	struct tp_wire_seat *seat;
 	struct tp_wire_shell *shell;
+	struct tp_wire_layers *layers;
 	uint32_t xdg_output_global;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;

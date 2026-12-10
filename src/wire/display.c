@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
-#include "shell_internal.h"
+#include "layer_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -312,6 +312,7 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 	while (display->clients)
 		client_destroy(display->clients);
 	tp_wire_security_finish(display);
+	tp_wire_layer_finish(display);
 	tp_wire_registry_finish(display);
 	tp_wire_surface_server_finish(display);
 	tp_wire_shell_finish(display);

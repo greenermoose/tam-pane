@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "surface_state.h"
+#include "layer_internal.h"
 #include <tam_wire_protocol.h>
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/xdg-output-unstable-v1.h"
@@ -304,6 +304,8 @@ bool tp_wire_output_update(struct tp_wire_output *o,
 			core_done(b);
 		b->needs_done = false;
 	}
+	if (changes & (POSITION | LOGICAL_SIZE))
+		tp_wire_layer_output_changed(o);
 	return true;
 }
 
@@ -324,6 +326,7 @@ static void membership_drop(struct tp_wire_membership *m, bool leave) {
 void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (!o || !o->prev)
 		return;
+	tp_wire_layer_output_removed(o);
 	while (o->members)
 		membership_drop(o->members, true);
 	while (o->xdg) {
@@ -388,4 +391,12 @@ void tp_wire_output_sync(struct tp_wire_output *o, struct tp_wire_client *c,
 struct tp_wire_output *tp_wire_output_from_resource(struct tp_wire_client *c, uint32_t id) {
 	struct output_binding *binding = tp_wire_resource_data(c, id, &core_handlers);
 	return binding ? binding->output : NULL;
+}
+
+const struct tp_wire_output_state *tp_wire_output_current(const struct tp_wire_output *o) {
+	return o && o->prev ? &o->state : NULL;
+}
+
+struct tp_wire_display *tp_wire_output_display(const struct tp_wire_output *o) {
+	return o && o->prev ? o->display : NULL;
 }

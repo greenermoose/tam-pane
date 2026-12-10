@@ -324,3 +324,13 @@ updated with `tools/pull-references` (see `ideas/sources`):
   decoration version behavior, and activation token lifecycle against
   the pinned XML. The native handlers use tam-pane resources and
   libtam-wire. See [arch/wire-window-shell.md](arch/wire-window-shell.md).
+
+### Native layer shell (0.8.6)
+
+- **Reference:** wlroots checkout `42c5c04d`,
+  `types/wlr_layer_shell_v1.c`, `types/scene/layer_shell_v1.c`, and
+  `types/xdg_shell/wlr_xdg_popup.c`.
+- **Use:** Compared configure and role lifetimes, geometry, and popup
+  parents with the pinned v4 XML. The native handlers use tam-pane
+  resources and libtam-wire. See
+  [arch/wire-layer-shell.md](arch/wire-layer-shell.md).

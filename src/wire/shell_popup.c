@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "shell_internal.h"
+#include "layer_internal.h"
 #include <limits.h>
 #include <stdlib.h>
 
@@ -120,18 +120,27 @@ bool tp_wire_positioner_place(struct tp_wire_window *w, struct tp_wire_shell_box
 		{-1, -1}, {-1, 1}, {1, -1}, {1, 1},
 	};
 	const struct tp_wire_positioner *p = &w->rules;
-	const struct tp_wire_window_state *parent = &w->state.parent->state;
-	int32_t width = parent->geometry.width, height = parent->geometry.height;
-	if (p->parent_width && p->parent_height && p->parent_serial &&
-		p->parent_serial != parent->serial) {
-		const struct tp_wire_window *pw = w->state.parent;
-		for (unsigned i = 0; i < pw->count; ++i) {
-			if (pw->configures[(pw->head + i) % pw->capacity].serial == p->parent_serial) {
-				width = p->parent_width;
-				height = p->parent_height;
-				break;
+	const struct tp_wire_window *pw = w->state.parent;
+	const struct tp_wire_layer *layer = w->state.layer_parent;
+	int32_t width, height;
+	if (pw) {
+		width = pw->state.geometry.width;
+		height = pw->state.geometry.height;
+		if (p->parent_width && p->parent_height && p->parent_serial &&
+			p->parent_serial != pw->state.serial) {
+			for (unsigned i = 0; i < pw->count; ++i) {
+				if (pw->configures[(pw->head + i) % pw->capacity].serial == p->parent_serial) {
+					width = p->parent_width;
+					height = p->parent_height;
+					break;
+				}
 			}
 		}
+	} else if (layer) {
+		width = layer->current.box.width;
+		height = layer->current.box.height;
+	} else {
+		return false;
 	}
 	struct tp_wire_shell_box anchor = p->anchor_rect, bounds = w->bounds;
 	if (!w->configured || w->reposition_pending) {
@@ -175,6 +184,36 @@ void tp_wire_popup_bounds(struct tp_wire_window *w, const struct tp_wire_shell_b
 		w->bounds = *bounds;
 	if (w->rules.reactive || !w->configured)
 		tp_wire_shell_schedule(w, false);
+}
+
+static int32_t relative_coord(int64_t v) {
+	return v < INT32_MIN ? INT32_MIN : v > INT32_MAX ? INT32_MAX : (int32_t)v;
+}
+
+void tp_wire_popup_layer_bounds(struct tp_wire_window *w) {
+	int64_t x = 0, y = 0;
+	struct tp_wire_window *root = w;
+	while (root->state.parent && root->state.parent->state.role == TP_WIRE_POPUP) {
+		root = root->state.parent;
+		x += root->state.popup.x;
+		y += root->state.popup.y;
+	}
+	struct tp_wire_layer *layer = root->state.layer_parent;
+	if (!layer)
+		return;
+	const struct tp_wire_output_state *output = tp_wire_output_current(layer->current.output);
+	if (!output)
+		return;
+	struct tp_wire_shell_box bounds = {
+		relative_coord((int64_t)output->x - layer->current.box.x - x),
+		relative_coord((int64_t)output->y - layer->current.box.y - y),
+		output->logical_width, output->logical_height,
+	};
+	if (!w->has_bounds || w->bounds.x != bounds.x || w->bounds.y != bounds.y ||
+		w->bounds.width != bounds.width || w->bounds.height != bounds.height)
+		tp_wire_popup_bounds(w, &bounds);
+	for (struct tp_wire_window *child = w->child; child; child = child->sibling)
+		tp_wire_popup_layer_bounds(child);
 }
 
 static void grab_notify(struct tp_wire_shell *s) {
@@ -227,7 +266,12 @@ static bool popup_is_topmost(const struct tp_wire_window *w) {
 	const struct tp_wire_window *root = w;
 	while (root->state.parent && root->state.role == TP_WIRE_POPUP)
 		root = root->state.parent;
-	return !newer_popup(root, w->popup_order);
+	if (!root->state.layer_parent)
+		return !newer_popup(root, w->popup_order);
+	for (const struct tp_wire_window *p = root->state.layer_parent->popup; p; p = p->sibling)
+		if (p->popup_order > w->popup_order || newer_popup(p, w->popup_order))
+			return false;
+	return true;
 }
 
 static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
@@ -273,7 +317,8 @@ static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, 
 	bool related = false;
 	for (struct tp_wire_surface *origin = input ? input->focus : NULL; origin;
 		 origin = tp_wire_surface_parent(origin))
-		if (parent && parent->surface == origin)
+		if ((parent && parent->surface == origin) ||
+			(w->state.layer_parent && w->state.layer_parent->surface == origin))
 			related = true;
 	if (!related || (s->grab && s->grab != parent)) {
 		tp_wire_popup_dismiss(w);
@@ -288,3 +333,19 @@ static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, 
 const struct tp_wire_handlers tp_wire_popup_handlers = {
 	.request = popup_request, .destroy = tp_wire_shell_role_destroy,
 };
+
+bool tp_wire_popup_layer_parent(struct tp_wire_client *c, uint32_t id,
+	struct tp_wire_layer *layer) {
+	struct tp_wire_window *w = tp_wire_resource_data(c, id, &tp_wire_popup_handlers);
+	if (!w || w->initialized || w->dismissed || !w->surface ||
+		w->state.parent || w->state.layer_parent)
+		return false;
+	w->state.layer_parent = layer;
+	w->child_prev = &layer->popup;
+	w->sibling = layer->popup;
+	if (w->sibling)
+		w->sibling->child_prev = &w->sibling;
+	layer->popup = w;
+	tp_wire_popup_layer_bounds(w);
+	return true;
+}

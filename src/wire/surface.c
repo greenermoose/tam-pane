@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "shell_internal.h"
+#include "layer_internal.h"
 #include "tam-pane/wire/linux-dmabuf-v1.h"
 #include "tam-pane/wire/presentation-time.h"
 #include <stdlib.h>
@@ -246,6 +246,8 @@ static void finish_notification(struct commit_batch *batch) {
 		if (s->role_kind == TP_SURFACE_CURSOR)
 			tp_wire_seat_surface_committed(s);
 		tp_wire_shell_committed(s);
+		if (s->layer)
+			tp_wire_layer_committed(s);
 		if (opts->committed && !s->client->fatal)
 			opts->committed(s, opts->data);
 		s = next;
@@ -289,7 +291,8 @@ static void commit(struct tp_wire_surface *s) {
 			tp_wire_nomem(s->client);
 		return;
 	}
-	if (s->window && !tp_wire_shell_precommit(s))
+	if ((s->window && !tp_wire_shell_precommit(s)) ||
+		(s->layer && !tp_wire_layer_precommit(s)))
 		return;
 	if (s->role)
 		pending->state.dx = pending->state.dy = 0;
@@ -406,6 +409,8 @@ static void surface_destroy(void *data) {
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
 	tp_wire_seat_surface_destroyed(s);
 	tp_wire_shell_surface_destroyed(s);
+	if (s->layer)
+		tp_wire_resource_destroy(s->client, s->layer->id);
 	tp_wire_surface_outputs_finish(s);
 	if (opts->destroyed)
 		opts->destroyed(s, opts->data);
@@ -454,7 +459,7 @@ static void surface_request(struct tp_wire_client *client,
 	const union tam_wire_arg *a = r->args;
 	switch (r->opcode) {
 	case 0: /* destroy */
-		if (s->role)
+		if (s->role || s->layer)
 			tp_wire_error(client, s->id, 4, "destroy the surface role first");
 		else if (tp_wire_shell_surface_destroy_request(s))
 			tp_wire_resource_destroy(client, s->id);
@@ -471,7 +476,8 @@ static void surface_request(struct tp_wire_client *client,
 						  "attach requires a native buffer");
 			return;
 		}
-		if (buffer && !tp_wire_shell_attach(s))
+		if (buffer && (!tp_wire_shell_attach(s) ||
+			(s->layer && !tp_wire_layer_attach(s))))
 			return;
 		tp_wire_buffer_ref(buffer);
 		if (u->dirty & TP_ATTACH)
