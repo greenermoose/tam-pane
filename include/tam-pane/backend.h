@@ -50,11 +50,13 @@ struct tp_kms_ops {
 /* Create the Tamlinux KMS output backend for a single DRM GPU opened via
  * tp_session. Registered alongside tp_input_backend in the native
  * tp_backend registry (P6 0.7.56; see tp_backend.h). */
-struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
+struct wlr_backend *tp_kms_backend_create(tam_loop_t *loop,
+	struct wl_event_loop *output_loop,
 	struct tp_session *session, int drm_fd);
 
 /* Test constructor: uses custom ops and optional fd (may be -1 for pure tests). */
-struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
+struct wlr_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
+	struct wl_event_loop *output_loop,
 	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx);
 
@@ -105,11 +107,11 @@ struct tp_input_ops {
 };
 
 /* Create tam-pane's direct libinput backend backed by tp_session. */
-struct wlr_backend *tp_input_backend_create(struct wl_event_loop *loop,
+struct wlr_backend *tp_input_backend_create(tam_loop_t *loop,
 	struct tp_session *session);
 
 /* Test constructor using injectable ops (no hardware or session required). */
-struct wlr_backend *tp_input_backend_create_with_ops(struct wl_event_loop *loop,
+struct wlr_backend *tp_input_backend_create_with_ops(tam_loop_t *loop,
 	struct tp_session *session, const struct tp_input_ops *ops, void *ops_ctx);
 
 bool tp_backend_is_tam_input(const struct wlr_backend *backend);

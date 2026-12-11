@@ -477,7 +477,6 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 
 static void on_frame_idle(void *data) {
 	struct tp_kms_output *out = data;
-	out->frame_idle = NULL;
 	bool present = out->frame_idle_present;
 	out->frame_idle_present = false;
 	struct tp_kms_backend *b = out->backend;
@@ -510,10 +509,8 @@ static void on_frame_idle(void *data) {
 static void schedule_idle_frame(struct tp_kms_output *out, bool present) {
 	if (present)
 		out->frame_idle_present = true;
-	if (!out->frame_idle && out->backend && out->backend->loop) {
-		out->frame_idle = wl_event_loop_add_idle(
-			out->backend->loop, on_frame_idle, out);
-	}
+	if (tam_loop_defer(out->backend->loop, on_frame_idle, out) < 0)
+		tam_log_error("tam_kms: cannot queue frame completion");
 }
 
 /* A page flip's kernel user data: connector id above, flip serial below. */
@@ -886,18 +883,25 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	return true;
 }
 
-static void disarm_resume_retry(struct tp_kms_backend *b);
+static void on_resume_idle(void *data);
+
+void tp_kms_cancel_resume(struct tp_kms_backend *b) {
+	tam_loop_defer_cancel(b->loop, on_resume_idle, b);
+	tam_loop_timer_cancel(b->loop, b->resume_timer);
+	b->resume_timer = 0;
+}
+
+void tp_kms_cancel_idle_frame(struct tp_kms_output *out) {
+	tam_loop_defer_cancel(out->backend->loop, on_frame_idle, out);
+	out->frame_idle_present = false;
+}
 
 void tp_kms_on_pause(struct tp_kms_backend *b) {
 	if (!b || !b->active)
 		return;
 	b->active = false;
 	b->resume_pending = false;
-	if (b->resume_idle) {
-		wl_event_source_remove(b->resume_idle);
-		b->resume_idle = NULL;
-	}
-	disarm_resume_retry(b);
+	tp_kms_cancel_resume(b);
 	b->resume_attempts = 0;
 	b->resume_took_master = false;
 	/* R5: Cancel pending flips, mark snapshot unknown, make NO commits.
@@ -905,11 +909,7 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	b->snapshot_valid = false;
 	struct tp_kms_output *out, *tmp;
 	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
-		if (out->frame_idle) {
-			wl_event_source_remove(out->frame_idle);
-			out->frame_idle = NULL;
-			out->frame_idle_present = false;
-		}
+		tp_kms_cancel_idle_frame(out);
 		if (out->flip_pending) {
 			struct wlr_output_event_present ev = {
 				.commit_seq = out->pending_commit_seq,
@@ -923,7 +923,6 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 
 static void on_resume_idle(void *data) {
 	struct tp_kms_backend *b = data;
-	b->resume_idle = NULL;
 	if (!b->destroying && b->active && b->resume_pending)
 		attempt_resume_restore(b);
 }
@@ -935,30 +934,21 @@ static void on_resume_idle(void *data) {
  * an unrelated frame event after logind granted master. Retry every
  * 100 ms while resume_pending; attempt_resume_restore re-arms on
  * each deferral and disarms on completion. */
-static int on_resume_retry_timer(void *data) {
+static bool on_resume_retry_timer(void *data) {
 	struct tp_kms_backend *b = data;
+	b->resume_timer = 0;
 	if (!b->destroying && b->active && b->resume_pending)
 		attempt_resume_restore(b);
-	return 0;
+	return false;
 }
 
 static void arm_resume_retry(struct tp_kms_backend *b) {
 	if (!b->loop || b->destroying)
 		return;
-	if (!b->resume_timer) {
-		b->resume_timer = wl_event_loop_add_timer(b->loop,
-			on_resume_retry_timer, b);
-		if (!b->resume_timer)
-			return;
-	}
-	wl_event_source_timer_update(b->resume_timer, 100);
-}
-
-static void disarm_resume_retry(struct tp_kms_backend *b) {
-	if (b->resume_timer) {
-		wl_event_source_remove(b->resume_timer);
-		b->resume_timer = NULL;
-	}
+	tam_loop_timer_cancel(b->loop, b->resume_timer);
+	b->resume_timer = tam_loop_timer(b->loop, 100, on_resume_retry_timer, b);
+	if (b->resume_timer < 0)
+		tam_log_error("tam_kms: cannot arm resume retry");
 }
 
 static int64_t kms_now_ms(void) {
@@ -1102,7 +1092,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 		tp_kms_rescan_connectors(b);
 	}
 	if (!b->resume_pending) {
-		disarm_resume_retry(b);
+		tp_kms_cancel_resume(b);
 		if (b->resume_attempts > 1 || b->resume_took_master) {
 			tam_log_info("tam_kms: resume restored after %d attempts "
 				"in %lld ms (took_master=%d)",
@@ -1120,11 +1110,9 @@ void tp_kms_on_resume(struct tp_kms_backend *b) {
 		return;
 	b->active = true;
 	b->resume_pending = true;
-	/* Defer to event-loop idle (not a timer) so libseat finishes draining
-	 * queued D-Bus messages (e.g. ResumeDevice) in the current dispatch pass. */
-	if (b->loop && !b->resume_idle) {
-		b->resume_idle = wl_event_loop_add_idle(b->loop, on_resume_idle, b);
-	} else {
+	/* Let the logind session finish dispatching ResumeDevice messages
+	 * before attempting to restore scanout. */
+	if (tam_loop_defer(b->loop, on_resume_idle, b) < 0) {
 		attempt_resume_restore(b);
 	}
 }

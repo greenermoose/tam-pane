@@ -44,21 +44,17 @@ struct tp_input_dev_slot {
 
 struct tp_input_backend {
 	struct wlr_backend wlr;
-	struct wl_event_loop *loop;
+	tam_loop_t *loop;
 	struct tp_session *session;
 	struct tp_input_ops ops;
 	void *ops_ctx;
 	bool use_real_li;
 
 	struct libinput *li;
-	struct wl_event_source *li_source;
 	int uevent_fd;
-	struct wl_event_source *uevent_source;
 
 	struct wl_listener session_active;
 	struct wl_listener session_destroy;
-	struct wl_listener loop_destroy;
-	struct wl_event_source *resume_idle;
 
 	bool started;
 	bool active;

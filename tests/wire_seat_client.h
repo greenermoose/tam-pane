@@ -142,7 +142,7 @@ static void seat_global(struct wire_peer *p, struct wl_registry *r, uint32_t nam
 	}
 }
 
-static int read_peer(struct wl_display *display) {
+static inline int read_peer(struct wl_display *display) {
 	struct pollfd fd = {wl_display_get_fd(display), POLLIN, 0};
 	assert(poll(&fd, 1, 0) >= 0);
 	return fd.revents ? wl_display_dispatch(display) : 0;

@@ -3,6 +3,7 @@
 #define TAM_PANE_HEADLESS_H
 
 #include <stdbool.h>
+#include <tam_loop.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
@@ -19,7 +20,8 @@ bool tp_headless_env_use_tam(void);
 
 /* Create the tam headless backend, adding WLR_HEADLESS_OUTPUTS (default 1)
  * outputs at 1280x720 before start (mirrors wlroots attempt_headless_backend). */
-struct wlr_backend *tp_headless_backend_create(struct wl_event_loop *loop);
+struct wlr_backend *tp_headless_backend_create(tam_loop_t *loop,
+	struct wl_event_loop *output_loop);
 
 bool tp_backend_is_tam_headless(const struct wlr_backend *backend);
 

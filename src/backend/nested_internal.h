@@ -15,6 +15,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <tam_loop.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -83,7 +84,6 @@ struct tp_nested_output {
 	uint32_t cursor_surface_id;
 	uint32_t viewport_id;
 	uint32_t fscale_id;
-	struct wl_event_source *present_idle;
 	struct tp_nested_pointer *cursor_pointer;
 	uint32_t enter_serial;
 	int cursor_hotspot_x;
@@ -126,10 +126,11 @@ struct tp_nested_deferred {
 
 struct tp_nested_backend {
 	struct wlr_backend wlr;
-	struct wl_event_loop *event_loop;
+	struct wl_event_loop *event_loop; /* wlroots output ABI */
+	tam_loop_t *loop;
 	struct tam_wire *wire;
 	bool wire_write_armed;
-	struct wl_event_source *remote_src;
+	bool remote_watched;
 	struct wl_listener event_loop_destroy;
 	uint32_t registry_id;
 	uint32_t compositor_id;
@@ -188,8 +189,8 @@ void tp_nested_wire_replay_deferred(struct tp_nested_backend *backend);
 void tp_nested_wire_clear_deferred(struct tp_nested_backend *backend);
 void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend);
 bool tp_nested_wire_flush_all(struct tp_nested_backend *backend);
-struct wl_event_source *tp_nested_wire_add_fd_source(
-	struct tp_nested_backend *backend);
+bool tp_nested_wire_watch(struct tp_nested_backend *backend);
+void tp_nested_wire_unwatch(struct tp_nested_backend *backend);
 
 /* --- nested_seat.c --- */
 void tp_nested_seat_event(struct tp_nested_backend *backend,

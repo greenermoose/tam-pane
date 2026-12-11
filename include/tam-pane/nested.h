@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <tam_loop.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_input_device.h>
@@ -24,7 +25,8 @@ bool tp_nested_env_use_tam(void);
 
 /* Create the tam nested backend (connects to the parent Wayland display).
  * Adds WLR_WL_OUTPUTS (default 1) xdg-toplevel outputs during start. */
-struct wlr_backend *tp_nested_backend_create(struct wl_event_loop *loop);
+struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
+	struct wl_event_loop *output_loop);
 
 bool tp_backend_is_tam_nested(const struct wlr_backend *backend);
 bool tp_backend_is_nested(const struct wlr_backend *backend);

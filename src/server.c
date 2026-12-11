@@ -295,7 +295,7 @@ static bool create_backend(struct tp_server *s) {
 
 	/* P6 0.7.26: headless sessions always use the own tam backend. */
 	if (wlr_backends && strcmp(wlr_backends, "headless") == 0) {
-		struct wlr_backend *b = tp_headless_backend_create(s->loop);
+		struct wlr_backend *b = tp_headless_backend_create(s->event_loop, s->loop);
 		if (!b)
 			return false;
 		if (!tp_backend_registry_add(&s->backends, b, TP_BACKEND_HEADLESS)) {
@@ -310,7 +310,7 @@ static bool create_backend(struct tp_server *s) {
 		(wlr_backends && strcmp(wlr_backends, "wayland") == 0) ||
 		((!wlr_backends || !*wlr_backends) && getenv("WAYLAND_DISPLAY"));
 	if (nested_wayland) {
-		struct wlr_backend *b = tp_nested_backend_create(s->loop);
+		struct wlr_backend *b = tp_nested_backend_create(s->event_loop, s->loop);
 		if (!b)
 			return false;
 		if (!tp_backend_registry_add(&s->backends, b, TP_BACKEND_NESTED)) {
@@ -330,7 +330,7 @@ static bool create_backend(struct tp_server *s) {
 		return false;
 	}
 
-	s->session = tp_session_create(s->loop);
+	s->session = tp_session_create(s->event_loop);
 	if (!s->session) {
 		tam_log_error("tam backend: cannot create session");
 		return false;
@@ -343,14 +343,14 @@ static bool create_backend(struct tp_server *s) {
 		return false;
 	}
 
-	struct wlr_backend *kms = tp_kms_backend_create(s->loop, s->session, drm_fd);
+	struct wlr_backend *kms = tp_kms_backend_create(s->event_loop, s->loop, s->session, drm_fd);
 	if (!kms) {
 		tp_session_close_file(s->session, drm_fd);
 		tp_session_destroy(s->session);
 		s->session = NULL;
 		return false;
 	}
-	struct wlr_backend *input = tp_input_backend_create(s->loop, s->session);
+	struct wlr_backend *input = tp_input_backend_create(s->event_loop, s->session);
 	bool kms_added = tp_backend_registry_add(&s->backends, kms, TP_BACKEND_KMS);
 	bool input_added = kms_added && input &&
 		tp_backend_registry_add(&s->backends, input, TP_BACKEND_INPUT);
@@ -709,10 +709,10 @@ void tp_server_finish(struct tp_server *s) {
 
 	/* Globals (shell, seat, layout, compositor) go with the display; the
 	 * allocator and renderer outlive everything that used them. */
-	tam_loop_free(s->event_loop);
-	s->event_loop = NULL;
+	tam_loop_unwatch(s->event_loop, wl_event_loop_get_fd(s->loop));
 	wl_display_destroy(s->display);
 	s->display = NULL;
+	s->loop = NULL;
 	if (s->renderer_lost.notify) {
 		wl_list_remove(&s->renderer_lost.link);
 		s->renderer_lost.notify = NULL;
@@ -727,6 +727,8 @@ void tp_server_finish(struct tp_server *s) {
 		tp_session_destroy(s->session);
 		s->session = NULL;
 	}
+	tam_loop_free(s->event_loop);
+	s->event_loop = NULL;
 	tp_lua_destroy(s->lua);
 	s->lua = NULL;
 }

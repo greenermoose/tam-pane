@@ -243,7 +243,6 @@ static void on_resume_idle(void *data) {
 	struct tp_input_backend *b = data;
 	if (!b)
 		return;
-	b->resume_idle = NULL;
 	if (!b->active || !b->started || b->destroying)
 		return;
 
@@ -278,10 +277,7 @@ static void handle_active_change(struct tp_input_backend *b, bool active) {
 		return;
 
 	if (!active) {
-		if (b->resume_idle) {
-			wl_event_source_remove(b->resume_idle);
-			b->resume_idle = NULL;
-		}
+		tam_loop_defer_cancel(b->loop, on_resume_idle, b);
 		if (!b->suspended) {
 			if (b->use_real_li) {
 				if (b->li)
@@ -294,11 +290,9 @@ static void handle_active_change(struct tp_input_backend *b, bool active) {
 		return;
 	}
 
-	/* Defer resume to event-loop idle (matching kms_state.c eac2501, zero
-	 * timers) so libseat drains queued D-Bus ResumeDevice messages first. */
-	if (b->loop && !b->resume_idle) {
-		b->resume_idle = wl_event_loop_add_idle(b->loop, on_resume_idle, b);
-	} else if (!b->loop) {
+	/* Let the logind session finish dispatching ResumeDevice before
+	 * reopening input devices. */
+	if (tam_loop_defer(b->loop, on_resume_idle, b) < 0) {
 		on_resume_idle(b);
 	}
 }
@@ -322,19 +316,25 @@ static void handle_uevent_action(struct tp_input_backend *b,
 
 /* ---- Event-loop callbacks ---- */
 
-static int on_li_readable(int fd, uint32_t mask, void *data) {
-	(void)fd;
-	(void)mask;
-	dispatch_events((struct tp_input_backend *)data);
-	return 0;
+static void on_li_readable(int fd, unsigned mask, void *data) {
+	struct tp_input_backend *b = data;
+	if (mask & TAM_FD_ERROR) {
+		tam_loop_unwatch(b->loop, fd);
+		tam_log_warn("tam input: libinput fd error/hangup");
+		return;
+	}
+	dispatch_events(b);
 }
 
-static int on_uevent_readable(int fd, uint32_t mask, void *data) {
-	(void)fd;
-	(void)mask;
+static void on_uevent_readable(int fd, unsigned mask, void *data) {
 	struct tp_input_backend *b = data;
+	if (mask & TAM_FD_ERROR) {
+		tam_loop_unwatch(b->loop, fd);
+		tam_log_warn("tam input: uevent fd error/hangup");
+		return;
+	}
 	if (!b || !b->ops.uevent_read)
-		return 0;
+		return;
 	for (int i = 0; i < 16; ++i) {
 		char action[16];
 		char devpath[TP_INPUT_PATH_MAX];
@@ -343,7 +343,6 @@ static int on_uevent_readable(int fd, uint32_t mask, void *data) {
 			break;
 		handle_uevent_action(b, action, devpath);
 	}
-	return 0;
 }
 
 static void on_session_active(struct wl_listener *l, void *data) {
@@ -390,9 +389,8 @@ static bool backend_start(struct wlr_backend *wlr) {
 		}
 		int li_fd = libinput_get_fd(b->li);
 		if (li_fd >= 0 && b->loop) {
-			b->li_source = wl_event_loop_add_fd(b->loop, li_fd,
-				WL_EVENT_READABLE, on_li_readable, b);
-			if (!b->li_source) {
+			if (tam_loop_watch(b->loop, li_fd, TAM_FD_READ,
+					on_li_readable, b) < 0) {
 				tam_log_error("tam input: cannot watch libinput fd");
 				libinput_unref(b->li);
 				b->li = NULL;
@@ -404,8 +402,9 @@ static bool backend_start(struct wlr_backend *wlr) {
 	if (b->ops.uevent_open) {
 		b->uevent_fd = b->ops.uevent_open(b->ops_ctx);
 		if (b->uevent_fd >= 0 && b->loop) {
-			b->uevent_source = wl_event_loop_add_fd(b->loop, b->uevent_fd,
-				WL_EVENT_READABLE, on_uevent_readable, b);
+			if (tam_loop_watch(b->loop, b->uevent_fd, TAM_FD_READ,
+					on_uevent_readable, b) < 0)
+				tam_log_warn("tam input: cannot watch uevent fd");
 		}
 	}
 
@@ -429,18 +428,11 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		return;
 	b->destroying = true;
 
-	if (b->resume_idle) {
-		wl_event_source_remove(b->resume_idle);
-		b->resume_idle = NULL;
-	}
-	if (b->li_source) {
-		wl_event_source_remove(b->li_source);
-		b->li_source = NULL;
-	}
-	if (b->uevent_source) {
-		wl_event_source_remove(b->uevent_source);
-		b->uevent_source = NULL;
-	}
+	tam_loop_defer_cancel(b->loop, on_resume_idle, b);
+	if (b->loop && b->li)
+		tam_loop_unwatch(b->loop, libinput_get_fd(b->li));
+	if (b->loop && b->uevent_fd >= 0)
+		tam_loop_unwatch(b->loop, b->uevent_fd);
 	if (b->uevent_fd >= 0) {
 		close(b->uevent_fd);
 		b->uevent_fd = -1;
@@ -452,10 +444,6 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	if (b->session_destroy.notify) {
 		wl_list_remove(&b->session_destroy.link);
 		b->session_destroy.notify = NULL;
-	}
-	if (b->loop_destroy.notify) {
-		wl_list_remove(&b->loop_destroy.link);
-		b->loop_destroy.notify = NULL;
 	}
 
 	for (size_t i = 0; i < TP_INPUT_MAX_DEVICES; ++i) {
@@ -499,12 +487,6 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	free(b);
 }
 
-static void on_loop_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct tp_input_backend *b = wl_container_of(l, b, loop_destroy);
-	wlr_backend_destroy(&b->wlr);
-}
-
 static const struct wlr_backend_impl tp_input_backend_impl = {
 	.start = backend_start,
 	.destroy = backend_destroy,
@@ -512,7 +494,7 @@ static const struct wlr_backend_impl tp_input_backend_impl = {
 
 /* ---- Constructors ---- */
 
-static struct wlr_backend *create_common(struct wl_event_loop *loop,
+static struct wlr_backend *create_common(tam_loop_t *loop,
 	struct tp_session *session, const struct tp_input_ops *ops,
 	void *ops_ctx, bool use_real_li) {
 	struct tp_input_backend *b = calloc(1, sizeof(*b));
@@ -545,21 +527,17 @@ static struct wlr_backend *create_common(struct wl_event_loop *loop,
 		b->session_destroy.notify = on_session_destroy;
 		wl_signal_add(&session->events.destroy, &b->session_destroy);
 	}
-	if (loop) {
-		b->loop_destroy.notify = on_loop_destroy;
-		wl_event_loop_add_destroy_listener(loop, &b->loop_destroy);
-	}
 	return &b->wlr;
 }
 
-struct wlr_backend *tp_input_backend_create(struct wl_event_loop *loop,
+struct wlr_backend *tp_input_backend_create(tam_loop_t *loop,
 	struct tp_session *session) {
 	if (!loop || !session)
 		return NULL;
 	return create_common(loop, session, NULL, NULL, true);
 }
 
-struct wlr_backend *tp_input_backend_create_with_ops(struct wl_event_loop *loop,
+struct wlr_backend *tp_input_backend_create_with_ops(tam_loop_t *loop,
 	struct tp_session *session, const struct tp_input_ops *ops, void *ops_ctx) {
 	if (!ops)
 		return NULL;

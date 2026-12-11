@@ -86,14 +86,15 @@ struct tp_kms_output {
 	 * with nothing for the kernel to do) send it from this idle source.
 	 * frame_idle_present also reports the commit as presented; only a
 	 * modeset puts new content on screen this way. */
-	struct wl_event_source *frame_idle;
 	bool frame_idle_present;
 	bool announced;
 };
 
 struct tp_kms_backend {
 	struct wlr_backend wlr;
-	struct wl_event_loop *loop;
+	tam_loop_t *loop;
+	struct wl_event_loop *output_loop; /* wlroots output ABI */
+	int resume_timer;
 	struct tp_session *session;
 	int drm_fd;
 	int uevent_fd;
@@ -116,10 +117,6 @@ struct tp_kms_backend {
 	struct wl_list fb_poison; /* tp_kms_poison_fb.link (0.7.59) */
 	struct tam_kms_request *scratch_req; /* reused per flip (0.7.59) */
 
-	struct wl_event_source *drm_event;
-	struct wl_event_source *uevent_source;
-	struct wl_event_source *resume_idle;
-	struct wl_event_source *resume_timer; /* B42: deferred-resume retry */
 	bool resume_pending;
 	int resume_attempts; /* B42 summary evidence */
 	int64_t resume_since_ms;
@@ -158,6 +155,8 @@ void tp_kms_fb_cache_finish(struct tp_kms_backend *b);
 bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y);
 bool tp_kms_output_move_cursor(struct tp_kms_output *out, int x, int y);
+void tp_kms_cancel_resume(struct tp_kms_backend *b);
+void tp_kms_cancel_idle_frame(struct tp_kms_output *out);
 void tp_kms_on_pause(struct tp_kms_backend *b);
 void tp_kms_on_resume(struct tp_kms_backend *b);
 void tp_kms_on_hotplug(struct tp_kms_backend *b);

@@ -1156,3 +1156,11 @@ bench-region: build/tests/bench_region
 build/tests/bench_region: tests/bench_region.c build/region.o
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -o $@ $< build/region.o $(PIXMAN_LIBS)
+
+PRESENT_BENCH_PROTOCOLS = xdg-shell presentation-time
+PRESENT_BENCH_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(PRESENT_BENCH_PROTOCOLS)))
+PRESENT_BENCH_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(PRESENT_BENCH_PROTOCOLS)))
+
+build/tests/bench_present: tests/bench_present.c tests/wire_shell_client.h tests/wire_seat_client.h $(PRESENT_BENCH_HEADERS) $(PRESENT_BENCH_REFS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(PRESENT_BENCH_REFS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))

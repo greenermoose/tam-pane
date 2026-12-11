@@ -209,7 +209,7 @@ static void on_new_input(struct wl_listener *l, void *data) {
 }
 
 static void test_discovery_combo_and_events(void) {
-	struct wl_event_loop *loop = wl_event_loop_create();
+	tam_loop_t *loop = tam_loop_new();
 	assert(loop != NULL);
 
 	struct fake_input f = {0};
@@ -342,11 +342,11 @@ static void test_discovery_combo_and_events(void) {
 	wl_list_remove(&cap.new_input.link);
 	wlr_keyboard_group_destroy(group);
 	wlr_backend_destroy(be);
-	wl_event_loop_destroy(loop);
+	tam_loop_free(loop);
 }
 
 static void test_vt_pause_idle_resume_and_hotplug(void) {
-	struct wl_event_loop *loop = wl_event_loop_create();
+	tam_loop_t *loop = tam_loop_new();
 	assert(loop != NULL);
 
 	struct fake_input f = {0};
@@ -389,7 +389,7 @@ static void test_vt_pause_idle_resume_and_hotplug(void) {
 
 	/* Dispatching the event loop runs the idle callback: resumes libinput
 	 * and reconciles the queued hotplug (removes event4, adds event6). */
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(loop, 0);
 	assert(f.resume_calls == 1);
 	assert(f.remove_calls == removes_before + 1);
 	assert(strcmp(f.last_removed, "/dev/input/event4") == 0);
@@ -397,7 +397,7 @@ static void test_vt_pause_idle_resume_and_hotplug(void) {
 	assert(strcmp(f.last_added, "/dev/input/event6") == 0);
 
 	wlr_backend_destroy(be);
-	wl_event_loop_destroy(loop);
+	tam_loop_free(loop);
 }
 
 /* B25: build a libudev monitor message: header, then NUL-separated

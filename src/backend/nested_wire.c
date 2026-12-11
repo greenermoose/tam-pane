@@ -72,6 +72,12 @@ int tp_nested_wire_send(struct tp_nested_backend *backend, uint32_t object_id,
 	return 0;
 }
 
+static void dispatch_remote(int fd, unsigned mask, void *data);
+
+static void dispatch_buffered(void *data) {
+	dispatch_remote(-1, 0, data);
+}
+
 int tp_nested_wire_flush(struct tp_nested_backend *backend) {
 	struct tam_wire_error err;
 	int rc = tam_wire_flush(backend->wire, &err);
@@ -80,12 +86,16 @@ int tp_nested_wire_flush(struct tp_nested_backend *backend) {
 		backend->wire_broken = true;
 		return -1;
 	}
-	if (backend->remote_src) {
+	if (backend->remote_watched) {
 		bool want_write = rc == 1 || tam_wire_wants_write(backend->wire);
 		if (want_write != backend->wire_write_armed) {
-			uint32_t mask = WL_EVENT_READABLE |
-				(want_write ? WL_EVENT_WRITABLE : 0u);
-			wl_event_source_fd_update(backend->remote_src, mask);
+			uint32_t mask = TAM_FD_READ |
+				(want_write ? TAM_FD_WRITE : 0u);
+			if (tam_loop_watch(backend->loop, tam_wire_fd(backend->wire),
+					mask, dispatch_remote, backend) < 0) {
+				backend->wire_broken = true;
+				return -1;
+			}
 			backend->wire_write_armed = want_write;
 		}
 	}
@@ -502,6 +512,12 @@ static bool pump_loop(struct tp_nested_backend *backend,
 		!tam_wire_failed(backend->wire);
 	backend->pumping = was_pumping;
 	if (!was_pumping) {
+		/* The last read can contain messages after the pump's reply. */
+		if (backend->remote_watched &&
+				tam_loop_defer(backend->loop, dispatch_buffered, backend) < 0) {
+			backend->wire_broken = true;
+			ok = false;
+		}
 		tp_nested_wire_replay_deferred(backend);
 		tp_nested_wire_fire_pending_scales(backend);
 	}
@@ -546,88 +562,70 @@ bool tp_nested_wire_pump_until_configured(struct tp_nested_backend *backend,
 	return pump_loop(backend, output_is_configured, output, timeout_ms);
 }
 
-static int dispatch_remote(int fd, uint32_t mask, void *data) {
+static void dispatch_remote(int fd, unsigned mask, void *data) {
 	(void)fd;
 	struct tp_nested_backend *backend = data;
-	int count = 0;
 	struct tam_wire_error err;
 	backend->dispatch_depth++;
-	if (mask & WL_EVENT_READABLE) {
-		for (;;) {
-			long r = tam_wire_read(backend->wire, &err);
-			if (r == 0) {
-				tam_log_error("nested: disconnected from "
-					"remote Wayland display");
-				wlr_backend_destroy(&backend->wlr);
-				count = 0;
-				goto out;
-			}
-			if (r < 0) {
-				if (r == -2)
-					break;
-				if (errno == EINTR)
-					continue;
-				tam_log_error("nested: failed to dispatch "
-					"remote Wayland display");
-				wlr_backend_destroy(&backend->wlr);
-				count = 0;
-				goto out;
-			}
-			struct tam_wire_closure closure;
-			int nrc;
-			while ((nrc = tam_wire_next(backend->wire, &closure,
-					&err)) == 1) {
-				tp_nested_wire_dispatch(backend, &closure);
-				tam_wire_closure_release(&closure);
-				count++;
-				if (backend->destroying)
-					goto out;
-			}
-			if (nrc < 0)
-				break;
-		}
-	}
-	if (mask & WL_EVENT_WRITABLE)
-		tp_nested_wire_flush(backend);
-	if (mask == 0) {
+	tam_loop_defer_cancel(backend->loop, dispatch_buffered, backend);
+
+	/* Drain buffered closures first, including replies left by a pump.
+	 * Only read the socket when poll reports it readable. */
+	for (;;) {
 		struct tam_wire_closure closure;
-		while (tam_wire_next(backend->wire, &closure, &err) == 1) {
+		int nrc;
+		while ((nrc = tam_wire_next(backend->wire, &closure, &err)) == 1) {
 			tp_nested_wire_dispatch(backend, &closure);
 			tam_wire_closure_release(&closure);
-			count++;
 			if (backend->destroying)
 				goto out;
 		}
-		tp_nested_wire_flush(backend);
+		if (nrc < 0 || !(mask & TAM_FD_READ))
+			break;
+		long r = tam_wire_read(backend->wire, &err);
+		if (r == -2)
+			break;
+		if (r < 0 && errno == EINTR)
+			continue;
+		if (r <= 0)
+			goto disconnect;
 	}
-	if (!(mask & WL_EVENT_READABLE) &&
-			(mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) &&
-			!(mask & WL_EVENT_WRITABLE)) {
-		tam_log_error("nested: disconnected from remote Wayland display");
-		wlr_backend_destroy(&backend->wlr);
-		count = 0;
-		goto out;
+	if ((mask & TAM_FD_ERROR) || backend->wire_broken ||
+			tam_wire_failed(backend->wire))
+		goto disconnect;
+	if ((mask & TAM_FD_WRITE) || mask == 0) {
+		if (tp_nested_wire_flush(backend) < 0)
+			goto disconnect;
 	}
 	tp_nested_wire_fire_pending_scales(backend);
-	if (backend->destroying)
-		goto out;
-	if (backend->wire_broken || tam_wire_failed(backend->wire)) {
-		tam_log_error("nested: failed to dispatch remote Wayland display");
-		wlr_backend_destroy(&backend->wlr);
-		count = 0;
-		goto out;
-	}
+	goto out;
+
+disconnect:
+	tam_log_error("nested: lost remote Wayland display");
+	wlr_backend_destroy(&backend->wlr);
 out:
 	backend->dispatch_depth--;
 	if (backend->destroying && backend->dispatch_depth == 0)
 		free(backend);
-	return count;
 }
 
-/* Reactions used by nested.c backend creation. */
-struct wl_event_source *tp_nested_wire_add_fd_source(
-	struct tp_nested_backend *backend) {
+bool tp_nested_wire_watch(struct tp_nested_backend *backend) {
 	int fd = tam_wire_fd(backend->wire);
-	return wl_event_loop_add_fd(backend->event_loop, fd,
-		WL_EVENT_READABLE, dispatch_remote, backend);
+	if (tam_loop_watch(backend->loop, fd, TAM_FD_READ, dispatch_remote,
+			backend) < 0)
+		return false;
+	if (tam_loop_defer(backend->loop, dispatch_buffered, backend) < 0) {
+		tam_loop_unwatch(backend->loop, fd);
+		return false;
+	}
+	backend->remote_watched = true;
+	return true;
+}
+
+void tp_nested_wire_unwatch(struct tp_nested_backend *backend) {
+	if (!backend->remote_watched)
+		return;
+	tam_loop_defer_cancel(backend->loop, dispatch_buffered, backend);
+	tam_loop_unwatch(backend->loop, tam_wire_fd(backend->wire));
+	backend->remote_watched = false;
 }

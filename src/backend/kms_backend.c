@@ -139,18 +139,14 @@ static void on_flip_cb(const struct tam_kms_flip_event *ev, void *ctx) {
 	tp_kms_on_flip((struct tp_kms_backend *)ctx, ev);
 }
 
-static int on_drm_readable(int fd, uint32_t mask, void *data) {
-	(void)fd;
+static void on_drm_readable(int fd, unsigned mask, void *data) {
 	struct tp_kms_backend *b = data;
 	if (!b || !b->ops.dispatch_events)
-		return 0;
-	if (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP)) {
+		return;
+	if (mask & TAM_FD_ERROR) {
 		tam_log_warn("tam_kms: DRM fd error/hangup; disarming event source");
-		if (b->drm_event) {
-			wl_event_source_remove(b->drm_event);
-			b->drm_event = NULL;
-		}
-		return 0;
+		tam_loop_unwatch(b->loop, fd);
+		return;
 	}
 	struct tam_kms_error err = {0};
 	size_t dispatched = 0;
@@ -160,20 +156,19 @@ static int on_drm_readable(int fd, uint32_t mask, void *data) {
 			err.system_errno == EBADF)) {
 		tam_log_warn("tam_kms: DRM device lost (%s); disarming event source",
 			err.message);
-		if (b->drm_event) {
-			wl_event_source_remove(b->drm_event);
-			b->drm_event = NULL;
-		}
+		tam_loop_unwatch(b->loop, fd);
 	}
-	return 0;
 }
 
-static int on_uevent_readable(int fd, uint32_t mask, void *data) {
-	(void)fd;
-	(void)mask;
+static void on_uevent_readable(int fd, unsigned mask, void *data) {
 	struct tp_kms_backend *b = data;
+	if (mask & TAM_FD_ERROR) {
+		tam_loop_unwatch(b->loop, fd);
+		tam_log_warn("tam_kms: uevent fd error/hangup");
+		return;
+	}
 	if (!b || !b->ops.uevent_read)
-		return 0;
+		return;
 	for (int i = 0; i < 16; ++i) {
 		struct tam_kms_uevent uev;
 		bool got = false;
@@ -183,7 +178,6 @@ static int on_uevent_readable(int fd, uint32_t mask, void *data) {
 		if (strcmp(uev.subsystem, "drm") == 0 && uev.hotplug)
 			tp_kms_on_hotplug(b);
 	}
-	return 0;
 }
 
 static void on_session_active(struct wl_listener *l, void *data) {
@@ -234,16 +228,13 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	wlr_backend_finish(&b->wlr);
 	tp_kms_fb_cache_finish(b);
 
-	if (b->drm_event)
-		wl_event_source_remove(b->drm_event);
-	if (b->uevent_source)
-		wl_event_source_remove(b->uevent_source);
-	if (b->resume_idle)
-		wl_event_source_remove(b->resume_idle);
-	if (b->resume_timer)
-		wl_event_source_remove(b->resume_timer);
-	if (b->uevent_fd >= 0)
+	if (b->drm_fd >= 0)
+		tam_loop_unwatch(b->loop, b->drm_fd);
+	tp_kms_cancel_resume(b);
+	if (b->uevent_fd >= 0) {
+		tam_loop_unwatch(b->loop, b->uevent_fd);
 		close(b->uevent_fd);
+	}
 
 	if (b->session_active.notify)
 		wl_list_remove(&b->session_active.link);
@@ -288,10 +279,11 @@ static const struct wlr_backend_impl tp_kms_backend_impl = {
 	.commit = backend_commit,
 };
 
-struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
+struct wlr_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
+	struct wl_event_loop *output_loop,
 	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx) {
-	if (!loop || !ops || !ops->snapshot_read || !ops->apply)
+	if (!loop || !output_loop || !ops || !ops->snapshot_read || !ops->apply)
 		return NULL;
 
 	struct tp_kms_backend *b = calloc(1, sizeof(*b));
@@ -301,6 +293,7 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	wlr_backend_init(&b->wlr, &tp_kms_backend_impl);
 	b->wlr.buffer_caps = WLR_BUFFER_CAP_DMABUF;
 	b->loop = loop;
+	b->output_loop = output_loop;
 	b->session = session;
 	b->drm_fd = drm_fd;
 	b->uevent_fd = -1;
@@ -317,7 +310,7 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	}
 
 	b->loop_destroy.notify = on_loop_destroy;
-	wl_event_loop_add_destroy_listener(loop, &b->loop_destroy);
+	wl_event_loop_add_destroy_listener(output_loop, &b->loop_destroy);
 
 	if (session) {
 		b->session_active.notify = on_session_active;
@@ -327,9 +320,8 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 	}
 
 	if (drm_fd >= 0 && ops->dispatch_events) {
-		b->drm_event = wl_event_loop_add_fd(loop, drm_fd,
-			WL_EVENT_READABLE, on_drm_readable, b);
-		if (!b->drm_event) {
+		if (tam_loop_watch(loop, drm_fd, TAM_FD_READ,
+				on_drm_readable, b) < 0) {
 			tam_log_error("tam_kms: failed to register DRM event fd");
 			backend_destroy(&b->wlr);
 			return NULL;
@@ -339,20 +331,22 @@ struct wlr_backend *tp_kms_backend_create_with_ops(struct wl_event_loop *loop,
 		struct tam_kms_error err;
 		b->uevent_fd = ops->uevent_open(ops_ctx, &err);
 		if (b->uevent_fd >= 0) {
-			b->uevent_source = wl_event_loop_add_fd(loop, b->uevent_fd,
-				WL_EVENT_READABLE, on_uevent_readable, b);
+			if (tam_loop_watch(loop, b->uevent_fd, TAM_FD_READ,
+					on_uevent_readable, b) < 0)
+				tam_log_warn("tam_kms: failed to register uevent fd");
 		}
 	}
 
 	return &b->wlr;
 }
 
-struct wlr_backend *tp_kms_backend_create(struct wl_event_loop *loop,
+struct wlr_backend *tp_kms_backend_create(tam_loop_t *loop,
+	struct wl_event_loop *output_loop,
 	struct tp_session *session, int drm_fd) {
 	if (!loop || !session || drm_fd < 0)
 		return NULL;
 	return tp_kms_backend_create_with_ops(
-		loop, session, drm_fd, &tp_kms_prod_ops, NULL);
+		loop, output_loop, session, drm_fd, &tp_kms_prod_ops, NULL);
 }
 
 void tp_kms_backend_set_active(struct wlr_backend *backend, bool active) {

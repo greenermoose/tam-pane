@@ -1,0 +1,34 @@
+W143 BACKEND DISPATCH
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "do the remaining work for 0.8.14 of tam-pane"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Moved KMS, logind, libinput, headless, and nested backend sources
+    onto tam_loop. Layer popup rejection uses the same deferred queue.
+  - Tested the DRM master retry without hotplug or frame events.
+  - Full regression, protocol parity, output client, and EGL capture
+    checks passed. All six affected backend suites passed with ASan,
+    UBSan, and leak detection.
+  - Ran both headless presentation workloads against 0.8.13 and
+    repeated the wire and region comparisons. See PR16.
+
+FAILED
+
+  - LeakSanitizer could not inspect processes inside the sandbox.
+    The same tests passed outside it.
+
+HANDOFF
+
+  - Connect applied native surface state to the scene and route backend
+    completion to native presentation and lock. The public display
+    still uses wlroots. The adapter removal, socket switch, and
+    parity run on the native display remain open for 0.8.14.

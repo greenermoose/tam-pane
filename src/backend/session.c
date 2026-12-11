@@ -16,14 +16,14 @@ enum tp_session_kind {
 struct tp_session_impl {
 	struct tp_session pub;
 	enum tp_session_kind kind;
-	struct wl_event_loop *loop;
+	tam_loop_t *loop;
 	bool destroying;
 	bool disconnected;
 	bool in_dispatch;
 
 	/* libtam-session backend */
 	struct tam_session *tam;
-	struct wl_event_source *tam_source;
+	bool tam_watched;
 
 	/* injectable test ops backend */
 	struct tp_session_ops ops;
@@ -56,22 +56,22 @@ static void session_emit_disconnect(struct tp_session_impl *impl) {
 	if (impl->disconnected || impl->destroying)
 		return;
 	impl->disconnected = true;
-	if (impl->tam_source) {
-		wl_event_source_remove(impl->tam_source);
-		impl->tam_source = NULL;
+	if (impl->tam_watched) {
+		tam_loop_unwatch(impl->loop, tam_session_fd(impl->tam));
+		impl->tam_watched = false;
 	}
 	wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
 }
 
-static int on_tam_session_readable(int fd, uint32_t mask, void *data) {
+static void on_tam_session_readable(int fd, unsigned mask, void *data) {
 	(void)fd;
 	struct tp_session_impl *impl = data;
 	if (!impl || !impl->tam || impl->destroying)
-		return 0;
+		return;
 
 	impl->in_dispatch = true;
 
-	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+	if (mask & TAM_FD_ERROR) {
 		tam_log_warn("tam session: system D-Bus hangup/error");
 		session_emit_disconnect(impl);
 		goto done;
@@ -104,7 +104,6 @@ done:
 	impl->in_dispatch = false;
 	if (impl->destroying)
 		free(impl);
-	return 0;
 }
 
 static int tam_open_file_impl(struct tp_session_impl *impl, const char *path) {
@@ -174,7 +173,7 @@ bool tp_session_env_valid(bool *out_use_tam) {
 	return false;
 }
 
-struct tp_session *tp_session_create(struct wl_event_loop *loop) {
+struct tp_session *tp_session_create(tam_loop_t *loop) {
 	if (!loop)
 		return NULL;
 	if (!tp_session_env_valid(NULL))
@@ -199,9 +198,9 @@ struct tp_session *tp_session_create(struct wl_event_loop *loop) {
 	impl->pub.active = tam_session_is_active(impl->tam);
 	int sfd = tam_session_fd(impl->tam);
 	if (sfd >= 0) {
-		impl->tam_source = wl_event_loop_add_fd(loop, sfd,
-			WL_EVENT_READABLE, on_tam_session_readable, impl);
-		if (!impl->tam_source) {
+		impl->tam_watched = tam_loop_watch(loop, sfd, TAM_FD_READ,
+			on_tam_session_readable, impl) == 0;
+		if (!impl->tam_watched) {
 			tam_log_error("tam session: cannot watch D-Bus fd");
 			tam_session_close(impl->tam);
 			free(impl);
@@ -215,7 +214,7 @@ struct tp_session *tp_session_create(struct wl_event_loop *loop) {
 	return &impl->pub;
 }
 
-struct tp_session *tp_session_create_with_ops(struct wl_event_loop *loop,
+struct tp_session *tp_session_create_with_ops(tam_loop_t *loop,
 	bool initial_active, const struct tp_session_ops *ops, void *ops_ctx) {
 	if (!ops)
 		return NULL;
@@ -244,9 +243,9 @@ void tp_session_destroy(struct tp_session *session) {
 	}
 
 	if (impl->kind == TP_SESSION_KIND_TAM) {
-		if (impl->tam_source) {
-			wl_event_source_remove(impl->tam_source);
-			impl->tam_source = NULL;
+		if (impl->tam_watched) {
+			tam_loop_unwatch(impl->loop, tam_session_fd(impl->tam));
+			impl->tam_watched = false;
 		}
 		if (impl->tam) {
 			tam_session_close(impl->tam);

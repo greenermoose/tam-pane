@@ -346,6 +346,8 @@ int main(void) {
 	struct wl_display *dpy = wl_display_create();
 	assert(dpy != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
+	tam_loop_t *dispatch = tam_loop_new();
+	assert(dispatch != NULL);
 
 	struct fake_kms fk = {
 		.kernel_crtc = {108, 114, 120},
@@ -355,7 +357,7 @@ int main(void) {
 		.next_fb = 100,
 	};
 	struct wlr_backend *be =
-		tp_kms_backend_create_with_ops(loop, NULL, -1, &fake_ops, &fk);
+		tp_kms_backend_create_with_ops(dispatch, loop, NULL, -1, &fake_ops, &fk);
 	assert(be != NULL && tp_backend_is_tam(be));
 	assert(be->buffer_caps == WLR_BUFFER_CAP_DMABUF);
 
@@ -414,7 +416,7 @@ int main(void) {
 	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 120));
 
 	/* Synchronous modeset schedules idle present+frame so frame_pending clears. */
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.present_count == 3 && h.last_presented == true);
 	assert(h.frame_count == 3);
 
@@ -432,7 +434,7 @@ int main(void) {
 	wlr_output_state_finish(&scale_st);
 	assert(fk.commit_calls == commits_before_scale);
 	assert(h.outs[0]->frame_pending);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(!h.outs[0]->frame_pending);
 	assert(h.frame_count == frames_before_scale + 1);
 	assert(h.present_count == presents_before_scale);
@@ -450,7 +452,7 @@ int main(void) {
 	wlr_output_state_finish(&same_st);
 	assert(fk.commit_calls == commits_before_same);
 	assert(h.outs[1]->frame_pending);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(!h.outs[1]->frame_pending);
 	assert(h.frame_count == frames_before_same + 1);
 	assert(h.present_count == presents_before_scale);
@@ -479,13 +481,13 @@ int main(void) {
 	wlr_output_state_set_scale(&noop_st, 1.0f);
 	assert(wlr_output_commit_state(h.outs[0], &noop_st));
 	wlr_output_state_finish(&noop_st);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_flip);
 	tp_kms_backend_handle_flip(be, &ev);
 	assert(h.present_count == presents_before_flip + 1 &&
 		h.last_presented == true);
 	assert(h.frame_count == frames_before_flip + 1);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_flip + 1);
 
 	/* B17: a modeset of another output supersedes a flip in flight. The
@@ -511,7 +513,7 @@ int main(void) {
 	wlr_output_state_finish(&b17_off);
 	/* The superseded flip's content is what the modeset scans out. */
 	assert(h.present_count == presents_before_b17 + 1);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_b17 + 2); /* outs[0], outs[1] */
 	struct wlr_output_state f2_st;
 	wlr_output_state_init(&f2_st);
@@ -527,7 +529,7 @@ int main(void) {
 	int fb_destroys_before_stale = fk.fb_destroys;
 	int frames_before_stale = h.frame_count;
 	tp_kms_backend_handle_flip(be, &stale);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_stale);
 	assert(fk.fb_destroys == fb_destroys_before_stale);
 	assert(h.outs[0]->frame_pending);
@@ -552,7 +554,7 @@ int main(void) {
 				.tv_sec = 102, .user_data = fk.last_flip_user_data,
 			};
 			tp_kms_backend_handle_flip(be, &ev);
-			wl_event_loop_dispatch(loop, 0);
+			tam_loop_iterate(dispatch, 0);
 		}
 		assert(fk.fb_imports == imports0 + 1); /* bufs[0] already cached */
 		assert(fk.test_calls == tests0);
@@ -570,7 +572,7 @@ int main(void) {
 	wlr_output_state_set_buffer(&b17_on, bufs[2]);
 	assert(wlr_output_commit_state(h.outs[2], &b17_on));
 	wlr_output_state_finish(&b17_on);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;
@@ -591,7 +593,7 @@ int main(void) {
 	fk.kernel_crtc[2] = 120;
 	int frames_before_resume = h.frame_count;
 	tp_kms_backend_set_active(be, true);
-	wl_event_loop_dispatch(loop, 0); /* Event-loop idle runs resume restore. */
+	tam_loop_iterate(dispatch, 0); /* Event-loop idle runs resume restore. */
 	assert(fk.snapshot_reads > reads_before_resume); /* R1 fresh read */
 	assert(fk.commit_calls == commits_before_pause + 1); /* R6 single R2 restore commit */
 	assert(h.frame_count == frames_before_resume + 3); /* R6 sends frame events */
@@ -601,17 +603,17 @@ int main(void) {
 	fk.fail_next_tests = 1;
 	assert(wlr_backend_test(be, batch, 3));
 
-	/* Deterministic DRM master measurement (zero timers): if not master at idle,
-	 * outputs survive and resume completes deterministically once master is held. */
+	/* B42: retry without input, hotplug, or an unrelated frame event. */
 	tp_kms_backend_set_active(be, false);
 	fk.is_master = false;
 	int commits_before_nomaster = fk.commit_calls;
 	tp_kms_backend_set_active(be, true);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.destroy_count == 0); /* Outputs survived! */
 	assert(fk.commit_calls == commits_before_nomaster);
 	fk.is_master = true;
-	tp_kms_backend_handle_hotplug(be); /* Next deterministic event completes resume. */
+	for (int i = 0; i < 5 && fk.commit_calls == commits_before_nomaster; ++i)
+		assert(tam_loop_iterate(dispatch, 250) == 0);
 	assert(h.destroy_count == 0);
 	assert(fk.commit_calls == commits_before_nomaster + 1);
 
@@ -622,7 +624,7 @@ int main(void) {
 	fk.set_master_grants = true;
 	int commits_before_setmaster = fk.commit_calls;
 	tp_kms_backend_set_active(be, true);
-	wl_event_loop_dispatch(loop, 0);
+	tam_loop_iterate(dispatch, 0);
 	assert(h.destroy_count == 0);
 	assert(fk.set_master_calls >= 1);
 	assert(fk.is_master);
@@ -653,6 +655,7 @@ int main(void) {
 	/* Every cached framebuffer is removed with its buffer or backend. */
 	assert(fk.fb_destroys == fk.fb_imports);
 	wl_display_destroy(dpy);
+	tam_loop_free(dispatch);
 	printf("test_kms_backend: all assertions passed\n");
 	return 0;
 }

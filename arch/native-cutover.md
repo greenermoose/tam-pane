@@ -4,12 +4,23 @@
 
 The compositor drives one outer `tam_loop`. IPC sockets, shutdown signals,
 idle power policy, layout, shared window presentation, Lua hook delivery,
-reload, and renderer recovery register there. The live protocol server and
-some backend sources still use the legacy Wayland loop. Its aggregate fd
-feeds the fd phase of `tam_loop`, before compositor jobs. A surface commit
-can therefore queue layout and send the resulting configure in the same
-turn. The outer loop drains legacy idle work before sleeping and flushes
+reload, and renderer recovery register there. KMS and libinput readiness,
+logind, nested display traffic, hotplug, headless frame timing, and
+deferred presentation also run on that loop. The live protocol server
+and wlroots output scheduling still use the legacy Wayland loop. Its
+aggregate fd feeds the fd phase of `tam_loop`, before compositor jobs.
+A surface commit can therefore queue layout and send the resulting
+configure in the same turn. The outer loop drains legacy idle work before sleeping and flushes
 client replies after dispatch.
+
+Backends keep their descriptors and unwatch them before close. The
+compositor keeps the loop alive through backend and logind teardown.
+Headless output commits arm a one-shot frame timer and queue presentation
+after commit state has been applied. KMS defers resume until logind has
+finished dispatching and rearms the 100 ms retry while DRM master is
+unavailable. The nested backend drains buffered replies in a deferred
+job after a synchronous pump, since those replies may never trigger
+another readable notification.
 
 IPC watches keep the caller's fd and change the event mask in place.
 Writable readiness is enabled while output is queued. Each fd is unwatched
@@ -43,4 +54,5 @@ transactions and the backend completion path resolves native presentation
 samples. That boundary also has to carry output membership and input
 focus. The final part of the cutover removes the legacy event-loop
 watch, backend adapters, and XKB bridge, then checks production linkage
-and measures desktop frame workloads against 0.8.13.
+and reruns the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
+against 0.8.13.

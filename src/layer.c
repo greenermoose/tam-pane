@@ -41,7 +41,6 @@ struct tp_layer_popup {
 	struct wlr_xdg_popup *parent_popup; /* NULL for a first-level popup */
 	struct tp_server *server;
 	struct tp_scene_node *tp_tree;
-	struct wl_event_source *reject_idle;
 	struct wl_listener map;
 	struct tp_rect constrain_box;
 	struct wl_listener commit;
@@ -52,7 +51,6 @@ struct tp_layer_popup {
 
 static void popup_reject(void *data) {
 	struct tp_layer_popup *p = data;
-	p->reject_idle = NULL;
 	wlr_xdg_popup_destroy(p->popup);
 }
 
@@ -60,7 +58,8 @@ static void popup_commit(struct wl_listener *l, void *data) {
 	struct tp_layer_popup *p = wl_container_of(l, p, commit);
 	if (p->popup->base->initial_commit) {
 		if (p->server->locked && p->popup->seat) {
-			p->reject_idle = wl_event_loop_add_idle(p->server->loop, popup_reject, p);
+			if (tam_loop_defer(p->server->event_loop, popup_reject, p) < 0)
+				tam_log_error("cannot queue locked layer popup rejection");
 			return;
 		}
 		wlr_xdg_popup_unconstrain_from_box(p->popup,
@@ -89,8 +88,8 @@ static void popup_map(struct wl_listener *l, void *data) {
 	if (p->popup->seat != s->seat)
 		return;
 	if (s->locked) {
-		if (!p->reject_idle)
-			p->reject_idle = wl_event_loop_add_idle(s->loop, popup_reject, p);
+		if (tam_loop_defer(s->event_loop, popup_reject, p) < 0)
+			tam_log_error("cannot queue locked layer popup rejection");
 		return;
 	}
 	s->layer_popup = p->popup;
@@ -126,8 +125,7 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 			}
 		}
 	}
-	if (p->reject_idle)
-		wl_event_source_remove(p->reject_idle);
+	tam_loop_defer_cancel(s->event_loop, popup_reject, p);
 	wl_list_remove(&p->map.link);
 	wl_list_remove(&p->commit.link);
 	wl_list_remove(&p->reposition.link);

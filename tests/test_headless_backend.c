@@ -77,8 +77,10 @@ static void test_lifecycle(void) {
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	CHECK(loop != NULL);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
 
-	struct wlr_backend *backend = tp_headless_backend_create(loop);
+	struct wlr_backend *backend = tp_headless_backend_create(dispatch, loop);
 	CHECK(backend != NULL);
 	CHECK(tp_backend_is_tam_headless(backend));
 
@@ -107,11 +109,11 @@ static void test_lifecycle(void) {
 	CHECK(wlr_output_commit_state(first, &state));
 	wlr_output_state_finish(&state);
 
-	CHECK(wl_event_loop_dispatch(loop, 0) >= 0); /* idle present */
+	CHECK(tam_loop_iterate(dispatch, 0) >= 0); /* idle present */
 	CHECK(ow.presents >= 1);
 
 	/* Wait for the ~16 ms frame timer. */
-	CHECK(wl_event_loop_dispatch(loop, 30) >= 0);
+	CHECK(tam_loop_iterate(dispatch, 30) >= 0);
 	CHECK(ow.frames >= 1);
 
 	/* Disable does not schedule another frame/present on this path. */
@@ -121,8 +123,8 @@ static void test_lifecycle(void) {
 	wlr_output_state_set_enabled(&state, false);
 	CHECK(wlr_output_commit_state(first, &state));
 	wlr_output_state_finish(&state);
-	CHECK(wl_event_loop_dispatch(loop, 0) >= 0);
-	CHECK(wl_event_loop_dispatch(loop, 30) >= 0);
+	CHECK(tam_loop_iterate(dispatch, 0) >= 0);
+	CHECK(tam_loop_iterate(dispatch, 30) >= 0);
 	CHECK(ow.presents == presents_before);
 	CHECK(ow.frames == frames_before);
 
@@ -151,9 +153,9 @@ static void test_lifecycle(void) {
 	wlr_output_state_finish(&state);
 	CHECK(first->width == 1024);
 	CHECK(first->height == 768);
-	CHECK(wl_event_loop_dispatch(loop, 0) >= 0);
+	CHECK(tam_loop_iterate(dispatch, 0) >= 0);
 	CHECK(ow.presents >= 1);
-	CHECK(wl_event_loop_dispatch(loop, 30) >= 0);
+	CHECK(tam_loop_iterate(dispatch, 30) >= 0);
 	CHECK(ow.frames >= 1);
 
 	wl_list_remove(&ow.frame.link);
@@ -161,6 +163,7 @@ static void test_lifecycle(void) {
 	wl_list_remove(&bw.new_output.link);
 	wlr_backend_destroy(backend);
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 

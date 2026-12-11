@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <tam_loop.h>
 #include <wayland-server-core.h>
 
 struct tp_session {
@@ -30,10 +31,10 @@ struct tp_session_ops {
 bool tp_session_env_valid(bool *out_use_tam);
 
 /* Create a DRM session backed by libtam-session.a. */
-struct tp_session *tp_session_create(struct wl_event_loop *loop);
+struct tp_session *tp_session_create(tam_loop_t *loop);
 
 /* Create a test session backed by injectable ops (no hardware or logind). */
-struct tp_session *tp_session_create_with_ops(struct wl_event_loop *loop,
+struct tp_session *tp_session_create_with_ops(tam_loop_t *loop,
 	bool initial_active, const struct tp_session_ops *ops, void *ops_ctx);
 
 void tp_session_destroy(struct tp_session *session);

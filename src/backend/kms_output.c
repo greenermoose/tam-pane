@@ -166,7 +166,7 @@ struct tp_kms_output *tp_kms_output_create(struct tp_kms_backend *b,
 
 	struct wlr_output_state init_state;
 	wlr_output_state_init(&init_state);
-	wlr_output_init(&out->wlr, &b->wlr, &tp_kms_output_impl, b->loop, &init_state);
+	wlr_output_init(&out->wlr, &b->wlr, &tp_kms_output_impl, b->output_loop, &init_state);
 	wlr_output_state_finish(&init_state);
 
 	wlr_output_set_name(&out->wlr, out->name);
@@ -314,10 +314,7 @@ static void output_destroy(struct wlr_output *wlr_out) {
 	if (!out)
 		return;
 	struct tp_kms_backend *b = out->backend;
-	if (out->frame_idle) {
-		wl_event_source_remove(out->frame_idle);
-		out->frame_idle = NULL;
-	}
+	tp_kms_cancel_idle_frame(out);
 	wl_list_remove(&out->link);
 	/* Emit events.destroy and clean up wlroots output state while name/modes
 	 * are still intact, before freeing the backend output struct. */

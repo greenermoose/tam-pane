@@ -3,15 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W142 (native cutover started)
+Updated: 2026-12-11, with W143 (backend dispatch)
 
 
 STATE
 
-  0.8.14 is in progress (W142). The live compositor drives tam_loop
-  for IPC, signals, idle power, layout, and deferred work. The legacy
-  runtime still supplies Wayland requests and backend events. Native
-  SHM can release on upload. See arch/native-cutover.md.
+  0.8.14 is in progress (W142–W143). The live compositor and its
+  backend event sources use tam_loop. The legacy loop still serves
+  Wayland clients and the wlroots output ABI. Native SHM can release on
+  upload. See arch/native-cutover.md and perf/PR16-backend-dispatch.md.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
   and native surface state. Pixman remains at the wlroots boundary.

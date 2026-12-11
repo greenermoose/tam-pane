@@ -135,13 +135,15 @@ static void test_registry_headless(void) {
 	struct wl_display *display = wl_display_create();
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
 
 	struct output_watch watch = {0};
 	struct tp_backend_registry r;
 	tp_backend_registry_init(&r);
 	tp_backend_registry_set_new_output_callback(&r, on_new_output, &watch);
 
-	struct wlr_backend *b1 = tp_headless_backend_create(loop);
+	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
 	CHECK(b1 != NULL);
 	CHECK(tp_backend_registry_add(&r, b1, TP_BACKEND_HEADLESS));
 	CHECK(tp_backend_registry_len(&r) == 1);
@@ -176,6 +178,7 @@ static void test_registry_headless(void) {
 	tp_backend_registry_destroy(&r);
 	CHECK(tp_backend_registry_len(&r) == 0);
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 
@@ -186,14 +189,16 @@ static void test_registry_two_backends_and_cap(void) {
 	struct wl_display *display = wl_display_create();
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
 
 	struct output_watch w2 = {0};
 	struct tp_backend_registry r;
 	tp_backend_registry_init(&r);
 	tp_backend_registry_set_new_output_callback(&r, on_new_output, &w2);
 
-	struct wlr_backend *b1 = tp_headless_backend_create(loop);
-	struct wlr_backend *b2 = tp_headless_backend_create(loop);
+	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
+	struct wlr_backend *b2 = tp_headless_backend_create(dispatch, loop);
 	CHECK(b1 != NULL && b2 != NULL);
 	CHECK(tp_backend_registry_add(&r, b1, TP_BACKEND_HEADLESS));
 	/* Callback swap applies to already-registered entries. */
@@ -223,9 +228,9 @@ static void test_registry_two_backends_and_cap(void) {
 
 	/* Cap: two slots used, two more fit, the fifth is refused and
 	 * stays caller-owned. */
-	struct wlr_backend *b3 = tp_headless_backend_create(loop);
-	struct wlr_backend *b4 = tp_headless_backend_create(loop);
-	struct wlr_backend *b5 = tp_headless_backend_create(loop);
+	struct wlr_backend *b3 = tp_headless_backend_create(dispatch, loop);
+	struct wlr_backend *b4 = tp_headless_backend_create(dispatch, loop);
+	struct wlr_backend *b5 = tp_headless_backend_create(dispatch, loop);
 	CHECK(b3 != NULL && b4 != NULL && b5 != NULL);
 	CHECK(tp_backend_registry_add(&r, b3, TP_BACKEND_HEADLESS));
 	CHECK(tp_backend_registry_add(&r, b4, TP_BACKEND_HEADLESS));
@@ -234,6 +239,7 @@ static void test_registry_two_backends_and_cap(void) {
 
 	tp_backend_registry_destroy(&r);
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 
@@ -242,8 +248,10 @@ static void test_child_self_destroy_safe(void) {
 	struct wl_display *display = wl_display_create();
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
-	struct wlr_backend *b1 = tp_headless_backend_create(loop);
-	struct wlr_backend *b2 = tp_headless_backend_create(loop);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
+	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
+	struct wlr_backend *b2 = tp_headless_backend_create(dispatch, loop);
 	CHECK(b1 != NULL && b2 != NULL);
 
 	struct tp_backend_registry r;
@@ -259,6 +267,7 @@ static void test_child_self_destroy_safe(void) {
 
 	tp_backend_registry_destroy(&r);
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 

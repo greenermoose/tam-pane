@@ -302,17 +302,15 @@ static void pending_resolution(struct wlr_output *output,
 	*height = output->height;
 }
 
+static void on_present_idle(void *data);
+
 void tp_nested_clear_present_idle(struct tp_nested_output *output) {
-	if (output->present_idle) {
-		wl_event_source_remove(output->present_idle);
-		output->present_idle = NULL;
-	}
+	tam_loop_defer_cancel(output->backend->loop, on_present_idle, output);
 	output->present_pending = false;
 }
 
 static void on_present_idle(void *data) {
 	struct tp_nested_output *output = data;
-	output->present_idle = NULL;
 	if (!output->present_pending)
 		return;
 	output->present_pending = false;
@@ -327,10 +325,10 @@ static void defer_present(struct tp_nested_output *output,
 	uint32_t commit_seq) {
 	output->pending_present_seq = commit_seq;
 	output->present_pending = true;
-	if (output->present_idle)
-		return;
-	output->present_idle = wl_event_loop_add_idle(output->backend->event_loop,
-		on_present_idle, output);
+	if (tam_loop_defer(output->backend->loop, on_present_idle, output) < 0) {
+		output->present_pending = false;
+		tam_log_error("cannot queue output presentation");
+	}
 }
 
 static void surface_attach(struct tp_nested_backend *backend,
@@ -933,10 +931,7 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		wl_list_remove(&backend->event_loop_destroy.link);
 		backend->event_loop_destroy.link.prev = NULL;
 	}
-	if (backend->remote_src) {
-		wl_event_source_remove(backend->remote_src);
-		backend->remote_src = NULL;
-	}
+	tp_nested_wire_unwatch(backend);
 
 	wlr_backend_finish(wlr);
 	wlr_drm_format_set_finish(&backend->shm_format_set);
@@ -964,8 +959,9 @@ static void handle_event_loop_destroy(struct wl_listener *listener,
 	backend_destroy(&backend->wlr);
 }
 
-struct wlr_backend *tp_nested_backend_create(struct wl_event_loop *loop) {
-	if (!loop)
+struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
+	struct wl_event_loop *output_loop) {
+	if (!loop || !output_loop)
 		return NULL;
 
 	struct tp_nested_backend *backend = calloc(1, sizeof(*backend));
@@ -975,7 +971,8 @@ struct wlr_backend *tp_nested_backend_create(struct wl_event_loop *loop) {
 	}
 
 	wlr_backend_init(&backend->wlr, &tp_nested_backend_impl);
-	backend->event_loop = loop;
+	backend->event_loop = output_loop;
+	backend->loop = loop;
 	wl_list_init(&backend->outputs);
 	wl_list_init(&backend->seats);
 	wl_list_init(&backend->buffers);
@@ -1026,15 +1023,13 @@ struct wlr_backend *tp_nested_backend_create(struct wl_event_loop *loop) {
 		goto error_wire;
 	backend->wlr.buffer_caps = WLR_BUFFER_CAP_SHM;
 
-	backend->remote_src = tp_nested_wire_add_fd_source(backend);
-	if (!backend->remote_src) {
+	if (!tp_nested_wire_watch(backend)) {
 		tam_log_error("tam nested: failed to add remote display fd");
 		goto error_wire;
 	}
-	wl_event_source_check(backend->remote_src);
 
 	backend->event_loop_destroy.notify = handle_event_loop_destroy;
-	wl_event_loop_add_destroy_listener(loop, &backend->event_loop_destroy);
+	wl_event_loop_add_destroy_listener(output_loop, &backend->event_loop_destroy);
 
 	tam_log_info("nested: tam (SHM, %zu outputs pending)",
 		backend->requested_outputs);

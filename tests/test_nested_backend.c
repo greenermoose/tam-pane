@@ -96,11 +96,14 @@ static void test_create_without_parent(void) {
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	CHECK(loop != NULL);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
 
 	/* Without a parent compositor the create must fail cleanly. */
-	CHECK(tp_nested_backend_create(loop) == NULL);
+	CHECK(tp_nested_backend_create(dispatch, loop) == NULL);
 
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	if (had_runtime)
 		setenv("XDG_RUNTIME_DIR", old_runtime_copy, 1);
 	else
@@ -440,14 +443,17 @@ static void test_fake_parent_session(void) {
 	CHECK(display != NULL);
 	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	CHECK(loop != NULL);
+	tam_loop_t *dispatch = tam_loop_new();
+	CHECK(dispatch != NULL);
 
-	struct wlr_backend *backend = tp_nested_backend_create(loop);
+	struct wlr_backend *backend = tp_nested_backend_create(dispatch, loop);
 	CHECK(backend != NULL);
 	if (backend == NULL) {
 		close(sv[0]);
 		fp.stop = true;
 		pthread_join(thread, NULL);
 		wl_display_destroy(display);
+		tam_loop_free(dispatch);
 		return;
 	}
 	CHECK(tp_backend_is_nested(backend));
@@ -466,7 +472,7 @@ static void test_fake_parent_session(void) {
 	/* Preferred scale 1.25 arrives over the wire; adoption fires
 	 * on the nested dispatch tail. */
 	for (int i = 0; i < 100 && watch.calls == 0; i++)
-		wl_event_loop_dispatch(loop, 20);
+		tam_loop_iterate(dispatch, 20);
 	CHECK(watch.calls >= 1);
 	CHECK(watch.scale > 1.24f && watch.scale < 1.26f);
 	CHECK(tp_nested_output_host_scale(output) > 1.24f);
@@ -508,6 +514,7 @@ static void test_fake_parent_session(void) {
 	if (alloc)
 		wlr_allocator_destroy(alloc);
 	wl_display_destroy(display);
+	tam_loop_free(dispatch);
 	unsetenv("WLR_WL_OUTPUTS");
 }
 
