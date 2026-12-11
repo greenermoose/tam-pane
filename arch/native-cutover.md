@@ -78,12 +78,38 @@ The role host must own leaf placement, subsurface stacking, and teardown.
 The interoperability test uses a real client and EGL and verifies that
 reusing a released SHM buffer preserves the old frame until the next attach.
 
+## Native role placement
+
+The private native display adopts a connected client on the headless
+compositor's existing loop. A single output snapshot supplies layer-box
+geometry and popup constraints. Native layer reservations move the
+private toplevel root to the usable area's origin. The public display
+uses its existing layout and input policy.
+
+Each native surface has one primary scene buffer in a persistent content
+tree. XDG geometry shifts the content tree, while popups live above it
+in the parent role's outer tree. For subsurfaces, the host reads the
+applied child list bottom to top and stacks the children around the
+parent's buffer. A synchronized commit never publishes its pending
+position, order, or content ahead of the parent transaction. An
+unmapped parent disables its descendants. The wire server reports
+subsurface unlink immediately, so the host can park the subtree even
+when the parent makes no further commits. Parking keeps already-uploaded
+SHM available while its surface lives and preserves the renderer
+association for reset-safe cleanup. Surface destruction removes
+its scene nodes and releases their buffer and texture references.
+Shutdown destroys the native display while the scene, renderer, and
+event loop can still process those callbacks.
+
+The headless integration check captures the normal compositor output
+and verifies pixels for both shell roles, nested popups, subsurface
+ordering, unmap, remap, and resource teardown.
+
 ## Remaining integration
 
-0.8.14 provides dispatch and scene-buffer groundwork. Native role hosts
-take ownership of placement and teardown in 0.8.15. Output membership
-and input focus follow in 0.8.16, with native presentation and lock
-completion in 0.8.17. The [roadmap](../ROADMAP.md#native-compositor-cutover)
-places the public display switch in 0.8.23 and adapter removal in 0.8.24.
-Both repeat the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
+Output membership and input focus follow in 0.8.16, with native
+presentation and lock completion in 0.8.17. The
+[roadmap](../ROADMAP.md#native-compositor-cutover) places the public
+display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
+the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
 against 0.8.13.

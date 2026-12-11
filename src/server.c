@@ -668,6 +668,7 @@ void tp_server_finish(struct tp_server *s) {
 		return;
 	}
 	s->stopping = true;
+	tp_server_finish_native_scene(s);
 	tp_arrange_finish(s);
 	tp_presentations_finish(s);
 	if (s->reload_idle) {

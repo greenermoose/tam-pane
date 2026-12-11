@@ -87,7 +87,7 @@ CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/colo
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
 # The compositor proper.
-WM_SRCS = src/main.c src/server.c src/security.c src/security_policy.c src/events.c src/ipc.c \
+WM_SRCS = src/main.c src/server.c src/native_scene.c src/security.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
@@ -783,6 +783,7 @@ test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
 test-input: build/tam-pane build/tests/test_input_headless
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-scene
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

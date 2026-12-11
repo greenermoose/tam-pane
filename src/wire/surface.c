@@ -396,8 +396,14 @@ static void drop_role(struct tp_wire_subsurface *role) {
 		return;
 	unlink_role(&role->parent->children, role, false);
 	unlink_role(&role->parent->pending_children, role, true);
+	bool was_added = role->added;
 	role->parent = NULL;
 	role->added = false;
+	struct tp_wire_surface *child = role->child;
+	struct tp_wire_surface_options *opts =
+		&child->client->display->surface_server->options;
+	if (was_added && opts->subsurface_detached)
+		opts->subsurface_detached(child, opts->data);
 }
 
 static void forget_queue(struct tp_wire_surface *s) {
@@ -426,8 +432,6 @@ static void surface_destroy(void *data) {
 	if (s->layer)
 		tp_wire_resource_destroy(s->client, s->layer->id);
 	tp_wire_surface_outputs_finish(s);
-	if (opts->destroyed)
-		opts->destroyed(s, opts->data);
 	if (s->role) {
 		drop_role(s->role);
 		s->role->child = NULL;
@@ -437,6 +441,8 @@ static void surface_destroy(void *data) {
 		drop_role(child);
 		forget_queue(child->child);
 	}
+	if (opts->destroyed)
+		opts->destroyed(s, opts->data);
 	forget_queue(s);
 	update_finish(&s->pending, !s->pending.committed_buffer);
 	update_finish(&s->current, !s->current.committed_buffer);
@@ -807,6 +813,14 @@ bool tp_wire_surface_consume_shm(struct tp_wire_surface *s,
 	s->current.committed_buffer = false;
 	tp_wire_buffer_unlock(buffer);
 	return true;
+}
+
+void tp_wire_surface_set_data(struct tp_wire_surface *s, void *data) {
+	s->host_data = data;
+}
+
+void *tp_wire_surface_data(const struct tp_wire_surface *s) {
+	return s->host_data;
 }
 
 struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *s) {

@@ -2,6 +2,7 @@
 /* Exercise input delivery to real Wayland clients on a private compositor. */
 #define _GNU_SOURCE
 #include "check.h"
+#include <assert.h>
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/input.h"
@@ -167,7 +168,7 @@ struct test_client {
 	struct zwlr_data_control_manager_v1 *wlr_data_control_mgr;
 	struct ext_data_control_manager_v1 *ext_data_control_mgr;
 	struct zxdg_decoration_manager_v1 *xdg_decoration_mgr;
-	uint32_t layer_shell_name;
+	uint32_t layer_shell_name, subcompositor_name;
 	uint32_t lock_mgr_name;
 	uint32_t screencopy_mgr_name;
 	uint32_t output_mgr_name;
@@ -653,7 +654,7 @@ static const struct zwlr_output_power_v1_listener power_listener = {
 
 struct test_screencopy_state {
 	bool got_buffer, buffer_done, ready, failed;
-	uint32_t format, width, height, stride;
+	uint32_t format, width, height, stride, flags;
 };
 static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *f,
 		uint32_t format, uint32_t w, uint32_t h, uint32_t stride) {
@@ -665,7 +666,7 @@ static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *f,
 	st->stride = stride;
 }
 static void sc_flags(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t flags) { (void)data; (void)f; (void)flags; }
+		uint32_t flags) { ((struct test_screencopy_state *)data)->flags = flags; }
 static void sc_ready(void *data, struct zwlr_screencopy_frame_v1 *f,
 		uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec) {
 	(void)f; (void)sec_hi; (void)sec_lo; (void)nsec;
@@ -4294,6 +4295,318 @@ fail:
 	return 1;
 }
 
+static struct wl_buffer *native_pixels(struct test_client *client, int width,
+	int height, int stride, uint32_t format, uint32_t color, uint32_t **mapping) {
+	int fd = memfd_create("native-scene-pixels", MFD_CLOEXEC);
+	assert(fd >= 0);
+	size_t size = (size_t)stride * height;
+	assert(ftruncate(fd, size) == 0);
+	uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	assert(pixels != MAP_FAILED);
+	for (size_t i = 0; i < size / sizeof(*pixels); i++)
+		pixels[i] = color;
+	struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, fd, size);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height,
+		stride, format);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	if (mapping)
+		*mapping = pixels;
+	else
+		munmap(pixels, size);
+	return buffer;
+}
+
+static uint32_t native_capture_pixel(struct tp_server *server,
+	struct test_client *capture, unsigned x, unsigned y) {
+	struct test_screencopy_state shot = {0};
+	struct zwlr_screencopy_frame_v1 *frame =
+		zwlr_screencopy_manager_v1_capture_output(capture->screencopy_mgr, 0,
+			capture->output);
+	zwlr_screencopy_frame_v1_add_listener(frame, &sc_frame_listener, &shot);
+	assert(client_roundtrip(capture, server));
+	assert(shot.buffer_done && x < shot.width && y < shot.height);
+	bool bgr = shot.format == WL_SHM_FORMAT_XBGR8888 || shot.format == WL_SHM_FORMAT_ABGR8888;
+	assert(bgr || shot.format == WL_SHM_FORMAT_XRGB8888 ||
+		shot.format == WL_SHM_FORMAT_ARGB8888);
+	uint32_t *pixels;
+	struct wl_buffer *buffer = native_pixels(capture, shot.width, shot.height,
+		shot.stride, shot.format, 0, &pixels);
+	zwlr_screencopy_frame_v1_copy(frame, buffer);
+	wlr_output_schedule_frame(server->selmon->output);
+	for (int i = 0; i < 100 && !shot.ready && !shot.failed; i++)
+		assert(pump(capture, server));
+	assert(shot.ready);
+	if (shot.flags & ZWLR_SCREENCOPY_FRAME_V1_FLAGS_Y_INVERT)
+		y = shot.height - y - 1;
+	uint32_t pixel = pixels[y * (shot.stride / 4) + x] & 0xffffff;
+	munmap(pixels, (size_t)shot.stride * shot.height);
+	wl_buffer_destroy(buffer);
+	zwlr_screencopy_frame_v1_destroy(frame);
+	return bgr ? ((pixel & 0xff) << 16) | (pixel & 0xff00) | (pixel >> 16) : pixel;
+}
+
+static void native_registry(void *data, struct wl_registry *registry,
+	uint32_t name, const char *interface, uint32_t version) {
+	struct test_client *client = data;
+	if (!strcmp(interface, wl_shm_interface.name))
+		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+	else if (!strcmp(interface, wl_output_interface.name))
+		client->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
+	else if (!strcmp(interface, wl_compositor_interface.name))
+		client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+	else if (!strcmp(interface, wl_subcompositor_interface.name))
+		client->subcompositor_name = name;
+	else if (!strcmp(interface, xdg_wm_base_interface.name)) {
+		client->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
+		xdg_wm_base_add_listener(client->wm_base, &wm_listener, client);
+	} else if (!strcmp(interface, zwlr_layer_shell_v1_interface.name)) {
+		client->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4);
+	} else if (!strcmp(interface, zwlr_screencopy_manager_v1_interface.name)) {
+		client->has_screencopy = true;
+		client->screencopy_mgr = wl_registry_bind(registry, name,
+			&zwlr_screencopy_manager_v1_interface, 3);
+	}
+}
+
+static const struct wl_registry_listener native_registry_listener = {
+	.global = native_registry,
+};
+
+static void native_disconnect(struct test_client *client) {
+	struct wl_proxy *globals[] = {
+		(struct wl_proxy *)client->registry, (struct wl_proxy *)client->shm,
+		(struct wl_proxy *)client->compositor, (struct wl_proxy *)client->wm_base,
+		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->output,
+		(struct wl_proxy *)client->screencopy_mgr,
+	};
+	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
+		if (globals[i])
+			wl_proxy_destroy(globals[i]);
+	wl_display_disconnect(client->display);
+}
+
+static void native_set_buffer(struct wl_surface *surface, struct wl_buffer *buffer) {
+	wl_surface_attach(surface, buffer, 0, 0);
+	wl_surface_damage(surface, 0, 0, INT32_MAX, INT32_MAX);
+	wl_surface_commit(surface);
+}
+
+static void native_popup(struct test_client *client, struct test_popup *popup,
+	struct xdg_surface *parent, struct zwlr_layer_surface_v1 *layer, int offset) {
+	struct xdg_positioner *pos = xdg_wm_base_create_positioner(client->wm_base);
+	xdg_positioner_set_size(pos, 16, 16);
+	xdg_positioner_set_anchor_rect(pos, offset, offset, 1, 1);
+	xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
+	xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+	popup->client = client;
+	popup->surface = wl_compositor_create_surface(client->compositor);
+	popup->xdg_surface = xdg_wm_base_get_xdg_surface(client->wm_base, popup->surface);
+	xdg_surface_add_listener(popup->xdg_surface, &popup_surface_listener, popup);
+	popup->popup = xdg_surface_get_popup(popup->xdg_surface, parent, pos);
+	xdg_popup_add_listener(popup->popup, &popup_listener, popup);
+	if (layer)
+		zwlr_layer_surface_v1_get_popup(layer, popup->popup);
+	xdg_positioner_destroy(pos);
+	wl_surface_commit(popup->surface);
+}
+
+static void native_popup_destroy(struct test_popup *popup) {
+	xdg_popup_destroy(popup->popup);
+	xdg_surface_destroy(popup->xdg_surface);
+	wl_surface_destroy(popup->surface);
+}
+
+static int test_native_scene(struct tp_server *server) {
+	struct test_client native = {.shm_fd = -1}, capture = {0};
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	assert(tp_server_adopt_native_scene(server, pair[0]));
+	native.display = wl_display_connect_to_fd(pair[1]);
+	assert(native.display);
+	native.registry = wl_display_get_registry(native.display);
+	wl_registry_add_listener(native.registry, &native_registry_listener, &native);
+	assert(client_roundtrip(&native, server));
+	assert(native.shm && native.compositor && native.wm_base && native.layer_shell);
+	CHECK(!native.has_screencopy);
+	assert(native.subcompositor_name);
+	struct wl_subcompositor *subcompositor = wl_registry_bind(native.registry,
+		native.subcompositor_name, &wl_subcompositor_interface, 1);
+
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	struct wl_client *grant = wl_client_create(server->display, pair[0]);
+	assert(grant && tp_security_add_capture_client(server, grant));
+	capture.display = wl_display_connect_to_fd(pair[1]);
+	assert(capture.display);
+	capture.registry = wl_display_get_registry(capture.display);
+	wl_registry_add_listener(capture.registry, &native_registry_listener, &capture);
+	assert(client_roundtrip(&capture, server));
+	assert(capture.screencopy_mgr && capture.output && capture.shm);
+	uint32_t background = native_capture_pixel(server, &capture, 4, 4);
+
+	struct wl_buffer *red = native_pixels(&native, 64, 64, 256,
+		WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
+	struct wl_buffer *green = native_pixels(&native, 16, 16, 64,
+		WL_SHM_FORMAT_XRGB8888, 0xff00ff00, NULL);
+	struct wl_buffer *blue = native_pixels(&native, 16, 16, 64,
+		WL_SHM_FORMAT_XRGB8888, 0xff0000ff, NULL);
+	struct test_window window;
+	configure_window(&native, &window, "Native scene");
+	window.buffer = red;
+	for (int i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(window.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	struct wl_surface *child = wl_compositor_create_surface(native.compositor);
+	struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor,
+		child, window.surface);
+	wl_subsurface_set_position(sub, 2, 2);
+	native_set_buffer(child, blue);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	wl_surface_commit(window.surface);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
+	wl_subsurface_place_below(sub, window.surface);
+	wl_surface_commit(window.surface);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	wl_subsurface_place_above(sub, window.surface);
+	wl_surface_commit(window.surface);
+	wl_subsurface_set_desync(sub);
+	native_set_buffer(child, green);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x00ff00);
+	wl_subsurface_destroy(sub);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	/* A parked SHM leaf outlives the renderer that uploaded it. */
+	wl_signal_emit_mutable(&server->renderer->events.lost, NULL);
+	assert(client_roundtrip(&native, server));
+	CHECK(server->renderer_recoveries == 1);
+	wl_surface_destroy(child);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	child = wl_compositor_create_surface(native.compositor);
+	sub = wl_subcompositor_get_subsurface(subcompositor, child, window.surface);
+	native_set_buffer(child, blue);
+	wl_surface_commit(window.surface);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
+	wl_subsurface_destroy(sub);
+	wl_surface_destroy(child);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	native.buffer = blue;
+	struct test_popup popup = {0}, nested = {0};
+	native_popup(&native, &popup, window.xdg_surface, NULL, 20);
+	for (int i = 0; i < 20 && !popup.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(popup.configured);
+	assert(client_roundtrip(&native, server));
+	native.buffer = green;
+	native_popup(&native, &nested, popup.xdg_surface, NULL, 2);
+	for (int i = 0; i < 20 && !nested.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(nested.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 20, 20) == 0x0000ff);
+	CHECK(native_capture_pixel(server, &capture, 24, 24) == 0x00ff00);
+	native_set_buffer(window.surface, NULL);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == background);
+	CHECK(native_capture_pixel(server, &capture, 24, 24) == background);
+	native_popup_destroy(&nested);
+	native_popup_destroy(&popup);
+	window.configured = false;
+	wl_surface_commit(window.surface);
+	for (int i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(window.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	struct test_layer layer;
+	native.buffer = green;
+	const uint32_t anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+	create_layer(&native, &layer, ZWLR_LAYER_SHELL_V1_LAYER_TOP, anchor,
+		16, 16, 16, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+	for (int i = 0; i < 20 && !layer.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(layer.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x00ff00);
+	CHECK(native_capture_pixel(server, &capture, 4, 20) == 0xff0000);
+	struct test_popup panel_popup = {0};
+	native.buffer = blue;
+	native_popup(&native, &panel_popup, NULL, layer.layer_surface, 2);
+	for (int i = 0; i < 20 && !panel_popup.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(panel_popup.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
+	native_set_buffer(layer.surface, NULL);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	native_popup_destroy(&panel_popup);
+	layer.configured = false;
+	native.buffer = green;
+	zwlr_layer_surface_v1_set_anchor(layer.layer_surface, anchor);
+	zwlr_layer_surface_v1_set_size(layer.layer_surface, 16, 16);
+	wl_surface_commit(layer.surface);
+	for (int i = 0; i < 20 && !layer.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(layer.configured);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x00ff00);
+	destroy_layer(&layer);
+	assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	wl_buffer_destroy(red);
+	wl_buffer_destroy(green);
+	wl_buffer_destroy(blue);
+	/* Disconnect with a mapped role and applied child, then check for stale pixels. */
+	child = wl_compositor_create_surface(native.compositor);
+	sub = wl_subcompositor_get_subsurface(subcompositor, child, window.surface);
+	wl_surface_commit(window.surface);
+	assert(client_roundtrip(&native, server));
+	wl_proxy_destroy((struct wl_proxy *)sub);
+	wl_proxy_destroy((struct wl_proxy *)subcompositor);
+	wl_proxy_destroy((struct wl_proxy *)child);
+	wl_proxy_destroy((struct wl_proxy *)window.toplevel);
+	wl_proxy_destroy((struct wl_proxy *)window.xdg_surface);
+	wl_proxy_destroy((struct wl_proxy *)window.surface);
+	native_disconnect(&native);
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == background);
+	native_disconnect(&capture);
+
+	tp_server_finish_native_scene(server);
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	assert(tp_server_adopt_native_scene(server, pair[0]));
+	native = (struct test_client){.display = wl_display_connect_to_fd(pair[1])};
+	assert(native.display);
+	native.registry = wl_display_get_registry(native.display);
+	wl_registry_add_listener(native.registry, &native_registry_listener, &native);
+	assert(client_roundtrip(&native, server));
+	configure_window(&native, &window, "Native scene shutdown");
+	for (int i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(window.configured && client_roundtrip(&native, server));
+	tp_server_finish(server);
+	wl_proxy_destroy((struct wl_proxy *)window.buffer);
+	wl_proxy_destroy((struct wl_proxy *)window.toplevel);
+	wl_proxy_destroy((struct wl_proxy *)window.xdg_surface);
+	wl_proxy_destroy((struct wl_proxy *)window.surface);
+	native_disconnect(&native);
+	CHECK_DONE("test_native_scene");
+}
+
 int main(int argc, char **argv) {
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
@@ -4305,6 +4618,8 @@ int main(int argc, char **argv) {
 		tp_server_finish(&server);
 		return 1;
 	}
+	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
+		return test_native_scene(&server);
 	wlr_keyboard_init(&keyboard, &keyboard_impl, "test keyboard");
 	tp_keyboard_add(&server, &keyboard.base);
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");

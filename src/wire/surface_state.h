@@ -46,6 +46,7 @@ struct tp_wire_surface {
 	struct tp_wire_shortcut *shortcut;
 	enum tp_wire_surface_role role_kind;
 	uint32_t preferred_scale, preferred_transform, preferred_fractional;
+	void *host_data;
 	struct tp_wire_surface *notify_next;
 	bool notify_pending, had_buffer, idle_visible;
 };

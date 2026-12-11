@@ -45,6 +45,8 @@ struct tp_wire_surface_options {
 	void (*created)(struct tp_wire_surface *, void *);
 	void (*committed)(struct tp_wire_surface *, void *);
 	void (*destroyed)(struct tp_wire_surface *, void *);
+	/* The applied parent link has been removed, including during teardown. */
+	void (*subsurface_detached)(struct tp_wire_surface *, void *);
 	void *data;
 	/* DMA-BUF is advertised only when all three capabilities are supplied.
 	 * Descriptors passed to importable are borrowed for the call. */
@@ -60,6 +62,9 @@ bool tp_wire_surface_enable(struct tp_wire_display *,
 							const struct tp_wire_surface_options *);
 const struct tp_wire_surface_state *tp_wire_surface_current(
 	const struct tp_wire_surface *);
+/* Caller owns this pointer and releases it in the destroyed callback. */
+void tp_wire_surface_set_data(struct tp_wire_surface *, void *);
+void *tp_wire_surface_data(const struct tp_wire_surface *);
 struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *);
 void tp_wire_surface_for_each_child(struct tp_wire_surface *,
 	void (*visit)(struct tp_wire_surface *, int32_t x, int32_t y, bool above,

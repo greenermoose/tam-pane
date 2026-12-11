@@ -1,0 +1,34 @@
+W148 0.8.15 DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+Continues: W147
+
+GUIDANCE
+
+  Fred: "Do 0.8.15 of tam-pane"
+  Fred: "Use a private connection in the real headless compositor
+    (Recommended). This exercises the actual render path."
+  Fred: "Implement the plan."
+
+DONE
+
+  - Connected native XDG windows, layers, popups, and applied subsurfaces
+    to the real headless compositor through a private connection.
+  - Verified map, unmap, remap, stacking, teardown, and a renderer reset
+    with 23 headless checks. make test and make check-protocols passed.
+  - Headless scene and native surface tests passed under ASan and UBSan
+    with LeakSanitizer enabled and a local Mesa EGL suppression for the
+    headless scene run.
+
+FAILED
+
+  - The initial integration test assumed XRGB output capture and tried
+    to destroy a child surface before its role. Corrected both checks.
+
+HANDOFF
+
+  - 0.8.15 in Develop awaits Fred's trial.
+  - 0.8.16 connects live output membership and seat routing.

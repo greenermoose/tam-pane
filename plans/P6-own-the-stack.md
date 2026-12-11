@@ -258,8 +258,9 @@ input or wire modules:
   [arch/region.md](../arch/region.md). The
   [cutover milestones](../ROADMAP.md#native-compositor-cutover) cover
   dispatch and scene-buffer groundwork (`0.8.14`, automated checks passed and
-  [accepted by Fred](../work/W147-0.8.14-acceptance)), then native scene,
-  backend, and protocol integrations (`0.8.15`–`0.8.22`).
+  [accepted by Fred](../work/W147-0.8.14-acceptance)), then native role and
+  subsurface scene integration (`0.8.15`, in Develop) and backend and
+  protocol integrations (`0.8.16`–`0.8.22`).
   Switch the public socket in `0.8.23` and remove the remaining adapters
   in `0.8.24`. Both milestones gate on headless parity with `0.8.13`.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the

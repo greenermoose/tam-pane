@@ -115,6 +115,7 @@ struct tp_server {
 	struct wl_event_loop *loop; /* temporary wlroots display/backend loop */
 	struct tam_loop *event_loop;
 	int legacy_dispatch_error;
+	struct tp_native_scene *native_scene;
 	/* Native backend registry (P6 0.7.56): fixed array, no multi-backend. */
 	struct tp_backend_registry backends;
 	struct tp_session *session;
@@ -280,6 +281,10 @@ bool tp_server_init(struct tp_server *s);
 
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
+
+/* After starting a single-output headless server. Consumes fd on failure too. */
+bool tp_server_adopt_native_scene(struct tp_server *s, int fd);
+void tp_server_finish_native_scene(struct tp_server *s);
 
 /* Run until tp_server_quit or SIGTERM/SIGINT. */
 bool tp_server_watch_signals(struct tp_server *s);
