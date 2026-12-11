@@ -353,3 +353,12 @@ The wlroots checkout at `42c5c04d` informed this port through
 manager stop behavior, and workspace transactions. The implementation uses
 tam-pane's native xdg window state and libtam-wire resources. See
 [arch/wire-desktop-shell.md](arch/wire-desktop-shell.md).
+
+### Native session lock and idle (0.8.9)
+
+wlroots at `42c5c04d` provided the reference in
+`types/wlr_session_lock_v1.c`, `types/wlr_idle_notify_v1.c`,
+`types/wlr_idle_inhibit_v1.c`, and
+`types/wlr_keyboard_shortcuts_inhibit_v1.c`. The native implementation
+uses tam-pane resource ownership, a presentation barrier, one display
+timer, and surface-local shortcut lookup. See [the design](arch/wire-lock-idle.md).

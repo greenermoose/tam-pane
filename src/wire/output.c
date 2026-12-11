@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "desktop_internal.h"
 #include <tam_wire_protocol.h>
@@ -31,6 +32,8 @@ struct tp_wire_output {
 	struct tp_wire_output_state state;
 	struct output_binding *bindings, *xdg;
 	struct tp_wire_membership *members;
+	uint64_t lock_token;
+	bool lock_presented;
 };
 
 enum output_changes {
@@ -239,6 +242,44 @@ static void output_free(void *data) {
 	free(o);
 }
 
+static void reset_lock_frame(struct tp_wire_output *o) {
+	if (++o->display->lock_token == 0)
+		++o->display->lock_token;
+	o->lock_token = o->display->lock_token;
+	o->lock_presented = false;
+}
+
+static void schedule_lock_frame(struct tp_wire_output *o) {
+	struct tp_wire_lock_idle *lock = o->display->lock_idle;
+	if (lock->options.lock_frame_needed)
+		lock->options.lock_frame_needed(o, lock->options.data);
+}
+
+void tp_wire_lock_outputs_reset(struct tp_wire_display *d) {
+	for (struct tp_wire_output *o = d->outputs; o; o = o->next)
+		reset_lock_frame(o);
+	for (struct tp_wire_output *o = d->outputs; o; o = o->next)
+		schedule_lock_frame(o);
+}
+
+bool tp_wire_lock_outputs_ready(struct tp_wire_display *d) {
+	for (struct tp_wire_output *o = d->outputs; o; o = o->next)
+		if (!o->lock_presented)
+			return false;
+	return true;
+}
+
+uint64_t tp_wire_lock_frame_token(const struct tp_wire_output *o) {
+	return o && o->prev && tp_wire_session_locked(o->display) ? o->lock_token : 0;
+}
+
+void tp_wire_lock_frame_presented(struct tp_wire_output *o, uint64_t token) {
+	if (token && token == tp_wire_lock_frame_token(o) && !o->lock_presented) {
+		o->lock_presented = true;
+		tp_wire_lock_maybe_ack(o->display);
+	}
+}
+
 struct tp_wire_output *tp_wire_output_create(struct tp_wire_display *d,
 	const struct tp_wire_output_state *s) {
 	if (!d || !valid_state(s))
@@ -265,6 +306,10 @@ struct tp_wire_output *tp_wire_output_create(struct tp_wire_display *d,
 	if (o->next)
 		o->next->prev = &o->next;
 	d->outputs = o;
+	if (tp_wire_session_locked(d)) {
+		reset_lock_frame(o);
+		schedule_lock_frame(o);
+	}
 	return o;
 }
 
@@ -292,6 +337,12 @@ bool tp_wire_output_update(struct tp_wire_output *o,
 		return true;
 	if (!store_state(o, s))
 		return false;
+	if (tp_wire_session_locked(o->display) &&
+		(changes & (GEOMETRY | MODE | SCALE | POSITION | LOGICAL_SIZE))) {
+		reset_lock_frame(o);
+		tp_wire_lock_output_changed(o);
+		schedule_lock_frame(o);
+	}
 
 	for (struct output_binding *b = o->bindings; b; b = b->next)
 		send_core(b, changes);
@@ -331,6 +382,7 @@ static void membership_drop(struct tp_wire_membership *m, bool leave) {
 void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (!o || !o->prev)
 		return;
+	tp_wire_lock_output_gone(o);
 	tp_wire_layer_output_removed(o);
 	if (o->display->desktop) {
 		tp_wire_foreign_output_removed(o);
@@ -348,6 +400,7 @@ void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (o->next)
 		o->next->prev = o->prev;
 	o->prev = NULL;
+	tp_wire_lock_maybe_ack(o->display);
 	free_state(&o->state);
 	o->state = (struct tp_wire_output_state){0};
 	tp_wire_global_remove(o->display, o->global);

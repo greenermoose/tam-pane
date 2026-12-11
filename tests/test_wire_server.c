@@ -4,6 +4,7 @@
 #include "tam-pane/security.h"
 #include "tam-pane/wire/data.h"
 #include "tam-pane/wire/desktop.h"
+#include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/wire/seat.h"
 #include "security-context-v1-client-protocol.h"
@@ -102,7 +103,7 @@ static struct wl_display *adopt(unsigned roles) {
 struct globals {
 	uint32_t fixes, fixes_version, security, locker, capture, compositor, unknown;
 	uint32_t last_removed, data, primary, wlr_control, ext_control;
-	unsigned added, removed, desktop;
+	unsigned added, removed, desktop, idle_privileged, idle_public;
 };
 
 static void on_global(void *data, struct wl_registry *registry, uint32_t name,
@@ -131,6 +132,11 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
 	else if (!strcmp(iface, "zwlr_foreign_toplevel_manager_v1") ||
 		!strcmp(iface, "ext_foreign_toplevel_list_v1") || !strcmp(iface, "ext_workspace_manager_v1"))
 		globals->desktop++;
+	else if (!strcmp(iface, "ext_idle_notifier_v1") ||
+		!strcmp(iface, "zwp_keyboard_shortcuts_inhibit_manager_v1"))
+		globals->idle_privileged++;
+	else if (!strcmp(iface, "zwp_idle_inhibit_manager_v1"))
+		globals->idle_public++;
 	else if (!strcmp(iface, unknown_iface.name))
 		globals->unknown = name;
 }
@@ -382,6 +388,7 @@ static void test_security(const char *socket_name) {
 	struct globals direct = {0};
 	struct wl_registry *registry = watch_registry(broker, &direct);
 	CHECK(!direct.locker && !direct.capture);
+	CHECK(direct.idle_public == 1 && direct.idle_privileged == 2);
 	CHECK(direct.data && direct.primary && direct.wlr_control && direct.ext_control);
 	CHECK(direct.desktop == 3);
 	struct wp_security_context_manager_v1 *manager = bind_manager(registry, &direct);
@@ -413,6 +420,7 @@ static void test_security(const char *socket_name) {
 	registry = watch_registry(child, &restricted);
 	CHECK(restricted.fixes && restricted.compositor == compositor_name);
 	CHECK(!restricted.security && !restricted.locker && !restricted.capture);
+	CHECK(restricted.idle_public == 1 && restricted.idle_privileged == 0);
 	CHECK(!restricted.unknown);
 	CHECK(restricted.data == direct.data && restricted.primary == direct.primary);
 	CHECK(!restricted.wlr_control && !restricted.ext_control);
@@ -534,6 +542,14 @@ int main(void) {
 	REQUIRE(tp_wire_surface_enable(server, NULL));
 	REQUIRE(tp_wire_shell_enable(server, NULL));
 	REQUIRE(tp_wire_desktop_enable(server, NULL));
+	REQUIRE(tp_wire_lock_idle_enable(server, NULL));
+	struct wl_display *locker_peer = adopt(TP_WIRE_ROLE_LOCKER);
+	struct globals locker_globals = {0};
+	struct wl_registry *locker_registry = watch_registry(locker_peer, &locker_globals);
+	locker_name = locker_globals.locker;
+	wl_registry_destroy(locker_registry);
+	wl_display_disconnect(locker_peer);
+	pump_server();
 	const char *name = tp_wire_display_listen(server, "test-wire");
 	REQUIRE(name);
 	struct tp_wire_display *other = tp_wire_display_create(loop);
@@ -541,13 +557,9 @@ int main(void) {
 	CHECK(!tp_wire_display_listen(other, name));
 	tp_wire_display_destroy(other);
 
-	static const struct tam_wire_interface locker = {
-		.name = "ext_session_lock_manager_v1", .version = 1,
-	};
 	static const struct tam_wire_interface capture = {
 		.name = "ext_image_copy_capture_manager_v1", .version = 1,
 	};
-	locker_name = tp_wire_global_add(server, &locker, 1, NULL, NULL, NULL);
 	capture_name = tp_wire_global_add(server, &capture, 1, NULL, NULL, NULL);
 	compositor_name = tp_wire_global_add(server, &tam_wire_compositor_interface,
 										 1, compositor_bind, NULL, NULL);

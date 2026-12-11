@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W136 (0.8.8 native desktop shell)
+Updated: 2026-12-10, with W137 (0.8.9 native lock and idle)
 
 
 STATE
+
+  0.8.9 on dev (W137) adds native lock, idle, and shortcut inhibition.
+  See arch/wire-lock-idle.md and perf/PR10-wire-lock-idle.md.
+  Live integration follows at the 0.8.14 cutover.
 
   0.8.8 on dev (W136): native window lists and controls, plus per-output
   workspaces. See arch/wire-desktop-shell.md for the host contract
@@ -810,9 +814,8 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.9: port session lock, idle notification, idle
-     inhibition, and shortcut inhibition to the private native display.
-     The desktop shell host contract is in arch/wire-desktop-shell.md.
+  1. Phase P6 0.8.10: port output management, output power, and gamma
+     control to the private native display.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

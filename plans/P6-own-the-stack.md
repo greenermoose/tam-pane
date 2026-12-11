@@ -244,8 +244,10 @@ input or wire modules:
   (`0.8.7`, done on `dev`; see [arch/wire-data-device.md](../arch/wire-data-device.md)
   and `make bench-wire-data`), add the native desktop shell
   (`0.8.8`, done on `dev`; see [arch/wire-desktop-shell.md](../arch/wire-desktop-shell.md)
-  and `make bench-wire-desktop`), port the remaining Wayland globals in grouped
-  milestones (`0.8.9`–`0.8.12`;
+  and `make bench-wire-desktop`), add native session lock, idle, and shortcut
+  inhibition (`0.8.9`, done on `dev`; see [arch/wire-lock-idle.md](../arch/wire-lock-idle.md)
+  and `make bench-wire-lock-idle`), port the remaining Wayland globals in grouped
+  milestones (`0.8.10`–`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all

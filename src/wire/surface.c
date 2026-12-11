@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "data_internal.h"
 #include "tam-pane/wire/linux-dmabuf-v1.h"
@@ -251,8 +252,11 @@ static void finish_notification(struct commit_batch *batch) {
 		tp_wire_shell_committed(s);
 		if (s->layer)
 			tp_wire_layer_committed(s);
+		tp_wire_lock_surface_committed(s);
 		if (opts->committed && !s->client->fatal)
 			opts->committed(s, opts->data);
+		if (s->idle_inhibitors)
+			tp_wire_idle_recheck(s->client->display);
 		s = next;
 	}
 }
@@ -295,10 +299,12 @@ static void commit(struct tp_wire_surface *s) {
 		return;
 	}
 	if ((s->window && !tp_wire_shell_precommit(s)) ||
-		(s->layer && !tp_wire_layer_precommit(s)))
+		(s->layer && !tp_wire_layer_precommit(s)) || !tp_wire_lock_precommit(s))
 		return;
 	if (s->role)
 		pending->state.dx = pending->state.dy = 0;
+	if (pending->state.buffer)
+		s->had_buffer = true;
 	if (pending->dirty & TP_ATTACH) {
 		tp_wire_buffer_lock(pending->state.buffer);
 		tp_wire_buffer_unref(pending->state.buffer);
@@ -410,6 +416,9 @@ static void forget_queue(struct tp_wire_surface *s) {
 static void surface_destroy(void *data) {
 	struct tp_wire_surface *s = data;
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
+	tp_wire_idle_surface_gone(s);
+	tp_wire_lock_surface_gone(s);
+	tp_wire_shortcut_surface_gone(s);
 	tp_wire_data_surface_gone(s, true);
 	tp_wire_seat_surface_destroyed(s);
 	tp_wire_shell_surface_destroyed(s);
@@ -463,7 +472,7 @@ static void surface_request(struct tp_wire_client *client,
 	const union tam_wire_arg *a = r->args;
 	switch (r->opcode) {
 	case 0: /* destroy */
-		if (s->role || s->layer)
+		if (s->role || s->layer || s->lock_surface)
 			tp_wire_error(client, s->id, 4, "destroy the surface role first");
 		else if (tp_wire_shell_surface_destroy_request(s))
 			tp_wire_resource_destroy(client, s->id);

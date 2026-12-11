@@ -27,10 +27,11 @@ struct tp_wire_update {
 enum tp_wire_surface_role {
 	TP_SURFACE_NO_ROLE, TP_SURFACE_SUBSURFACE, TP_SURFACE_CURSOR,
 	TP_SURFACE_XDG_TOPLEVEL, TP_SURFACE_XDG_POPUP, TP_SURFACE_LAYER, TP_SURFACE_DRAG_ICON,
+	TP_SURFACE_LOCK,
 };
 struct tp_wire_surface {
 	struct tp_wire_client *client;
-	uint32_t id, version;
+	uint32_t id, version, idle_inhibitors;
 	uint64_t identity;
 	struct tp_wire_update pending, current;
 	struct tp_wire_update *first, *last;
@@ -40,10 +41,12 @@ struct tp_wire_surface {
 	struct tp_wire_membership *outputs;
 	struct tp_wire_window *window;
 	struct tp_wire_layer *layer;
+	struct tp_wire_lock_surface *lock_surface;
+	struct tp_wire_shortcut *shortcut;
 	enum tp_wire_surface_role role_kind;
 	uint32_t preferred_scale, preferred_transform, preferred_fractional;
 	struct tp_wire_surface *notify_next;
-	bool notify_pending;
+	bool notify_pending, had_buffer, idle_visible;
 };
 struct tp_wire_extension {
 	struct tp_wire_surface *surface;

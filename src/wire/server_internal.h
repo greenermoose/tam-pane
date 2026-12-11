@@ -65,6 +65,7 @@ struct tp_wire_display {
 	struct tp_wire_shell *shell;
 	struct tp_wire_layers *layers;
 	struct tp_wire_desktop *desktop;
+	struct tp_wire_lock_idle *lock_idle;
 	uint32_t xdg_output_global;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;
@@ -75,7 +76,7 @@ struct tp_wire_display {
 	char socket_name[108], socket_path[108];
 	uid_t uid;
 	uint32_t serial, global_name;
-	uint64_t surface_identity;
+	uint64_t surface_identity, lock_token;
 };
 
 void tp_wire_client_flush_batch(struct tp_wire_client *);

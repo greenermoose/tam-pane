@@ -1,0 +1,36 @@
+W137 NATIVE LOCK AND IDLE
+
+Date: 2026-12-10
+AI harness: Codex CLI 0.176.0
+AI model: gpt-6.2-sol
+Continues: W136
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Do 0.8.9 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred: "Implement the plan."
+
+DONE
+
+  - Implemented the four native protocol globals and the per-output
+    presentation barrier. See arch/wire-lock-idle.md.
+  - Checked protocol parity, the full test suite, and native interop
+    under ASan and UBSan. Added cases for malformed lock surface
+    requests, lock recovery, input isolation, and idle policy.
+  - Benchmarked idle notification activity against wlroots with one and
+    32 subscriptions. See perf/PR10-wire-lock-idle.md.
+
+FAILED
+
+  - Early interop runs exposed missing proxy teardown in the test client.
+    Explicit proxy cleanup passed LeakSanitizer.
+
+HANDOFF
+
+  - Continue with output management, power, and gamma in 0.8.10. Native
+    desktop integration and hardware acceptance follow in 0.8.14 and
+    0.8.15.

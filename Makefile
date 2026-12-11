@@ -124,7 +124,10 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/wlr-data-control-unstable-v1.o build/wire/ext-data-control-v1.o \
 	build/wire/xdg-activation-v1.o build/wire/xdg-decoration-unstable-v1.o \
 	build/wire/foreign.o build/wire/workspaces.o build/wire/ext-workspace-v1.o \
-	build/wire/ext-foreign-toplevel-list-v1.o build/wire/wlr-foreign-toplevel-management-unstable-v1.o
+	build/wire/ext-foreign-toplevel-list-v1.o build/wire/wlr-foreign-toplevel-management-unstable-v1.o \
+	build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o \
+	build/wire/ext-session-lock-v1.o build/wire/ext-idle-notify-v1.o \
+	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -879,7 +882,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o: build/%.o: src/%.c build/.sanitize
+build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -893,7 +896,7 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -903,6 +906,7 @@ test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface bui
 	./build/tests/test_wire_layer
 	./build/tests/test_wire_data
 	./build/tests/test_wire_desktop
+	./build/tests/test_wire_lock_idle
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -1032,3 +1036,22 @@ bench-wire-desktop: build/tests/bench_wire_desktop
 build/tests/bench_wire_desktop: tests/bench_wire_desktop.c tests/test_wire_desktop.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+WIRE_LOCK_IDLE_PROTOCOLS = ext-session-lock-v1 ext-idle-notify-v1 idle-inhibit-unstable-v1 keyboard-shortcuts-inhibit-unstable-v1
+WIRE_LOCK_IDLE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_LOCK_IDLE_PROTOCOLS)))
+WIRE_LOCK_IDLE_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_LOCK_IDLE_PROTOCOLS)))
+
+$(WIRE_LOCK_IDLE_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_lock_idle: tests/test_wire_lock_idle.c tests/wire_seat_client.h $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-lock-idle
+bench-wire-lock-idle: build/tests/bench_wire_lock_idle
+	./build/tests/bench_wire_lock_idle
+
+build/tests/bench_wire_lock_idle: tests/bench_wire_lock_idle.c tests/test_wire_lock_idle.c tests/wire_seat_client.h $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server

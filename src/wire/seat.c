@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include "lock_idle_internal.h"
 #include "shell_internal.h"
 #include "data_internal.h"
 #include <tam_wire_protocol.h>
@@ -220,6 +221,7 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
 	++s->keyboard_focus_generation;
 	s->keyboard_focus = surface;
+	tp_wire_shortcut_focus(s->display, surface);
 	tp_wire_data_focus(s->display, surface ? surface->client : NULL);
 	struct tp_wire_seat_resource *res = keyboards(s);
 	if (!res)
@@ -231,9 +233,22 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 		keyboard_enter(s, res, serial, keys, count);
 }
 
+static bool focus_allowed(struct tp_wire_surface *surface) {
+	if (tp_wire_session_locked(surface->client->display))
+		return tp_wire_lock_focus_allowed(surface);
+	for (; surface; surface = tp_wire_surface_parent(surface))
+		if (surface->role_kind == TP_SURFACE_LOCK)
+			return false;
+	return true;
+}
+
+struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *d) {
+	return d->seat ? d->seat->keyboard_focus : NULL;
+}
+
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface) {
 	if (surface && (!(s->capabilities & TP_WIRE_KEYBOARD) ||
-		surface->client->display != s->display || is_icon(surface)))
+		surface->client->display != s->display || is_icon(surface) || !focus_allowed(surface)))
 		return;
 	set_keyboard_focus(s, surface, true);
 }
@@ -421,7 +436,7 @@ void tp_wire_seat_drag_end(struct tp_wire_display *d) {
 void tp_wire_seat_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface,
 	int32_t x, int32_t y) {
 	if (surface && (!(s->capabilities & TP_WIRE_POINTER) ||
-		surface->client->display != s->display || is_icon(surface)))
+		surface->client->display != s->display || is_icon(surface) || !focus_allowed(surface)))
 		return;
 	struct tp_wire_data *d = s->display->data_device;
 	if (d && d->origin) {
@@ -832,4 +847,20 @@ void tp_wire_seat_shell_unmap(struct tp_wire_surface *surface) {
 			break;
 		}
 	}
+}
+
+void tp_wire_seat_lock_reset(struct tp_wire_display *d) {
+	struct tp_wire_seat *s = d->seat;
+	if (!s)
+		return;
+	set_keyboard_focus(s, NULL, true);
+	set_pointer_focus(s, NULL, 0, 0, true);
+	memset(s->keys, 0, sizeof(s->keys));
+	memset(s->buttons, 0, sizeof(s->buttons));
+	memset(s->swallowed, 0, sizeof(s->swallowed));
+	memset(s->modifiers, 0, sizeof(s->modifiers));
+	memset(s->stamps, 0, sizeof(s->stamps));
+	memset(s->scroll, 0, sizeof(s->scroll));
+	s->button_count = s->grab_button = s->grab_serial = 0;
+	s->frame_has_source = false;
 }

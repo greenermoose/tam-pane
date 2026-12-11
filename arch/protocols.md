@@ -135,6 +135,12 @@ ext-workspace as of 0.8.8. The registry exposes them to direct same-UID
 connections and filters them from security-context clients. See
 [Native desktop shell](wire-desktop-shell.md).
 
+## Native session lock and idle (0.8.9)
+
+The private server handles session lock, idle notifier v2, idle inhibition,
+and keyboard shortcut inhibition. See [wire-lock-idle.md](wire-lock-idle.md)
+for the physical presentation contract and idle policy.
+
 ## Active globals
 
 | Interface | Class | Why it is here |
