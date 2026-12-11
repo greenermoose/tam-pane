@@ -20,7 +20,12 @@ after commit state has been applied. KMS defers resume until logind has
 finished dispatching and rearms the 100 ms retry while DRM master is
 unavailable. The nested backend drains buffered replies in a deferred
 job after a synchronous pump, since those replies may never trigger
-another readable notification.
+another readable notification. A readable event can also generate new
+requests, such as binding a pointer when the host announces a seat
+capability. The dispatch tail flushes queued requests in the same turn.
+It watches writable readiness only while the send queue is blocked.
+The dispatch and flush paths in the wlroots nested backend
+(`backend/wayland/backend.c` at `42c5c04d`) served as a reference.
 
 IPC watches keep the caller's fd and change the event mask in place.
 Writable readiness is enabled while output is queued. Each fd is unwatched
@@ -61,7 +66,11 @@ buffer, its imported texture, or scanout retains it. The remaining renderer
 and backend ABI uses a `wlr_buffer` view of that storage. Logical bounds and
 the native input region drive hit testing. The viewport follows the
 scale and inverse-transform order in `wlr_surface_get_buffer_source_box`
-at `42c5c04d`. Surface-coordinate damage is clipped to the logical bounds.
+at `42c5c04d`. Without a crop, the source rectangle is the full raw buffer.
+Comparing source rectangles catches a change in sampling when the buffer
+size changes underneath a fixed viewport destination. A geometry or
+sampling change damages the old and new leaf bounds. With stable geometry,
+surface-coordinate damage is clipped to the logical bounds.
 Buffer-coordinate damage conservatively redraws the whole affected leaf.
 
 The scene operation consumes SHM in one primary leaf per native surface.
@@ -71,11 +80,10 @@ reusing a released SHM buffer preserves the old frame until the next attach.
 
 ## Remaining integration
 
-The public socket moves after the live role hosts apply native surface
-transactions to their scene trees and backend completion resolves native
-presentation samples and lock tokens. The native hosts also need output
-membership and input focus. The final part of the cutover removes the
-legacy event-loop watch, backend adapters, and XKB bridge, then checks
-production linkage and reruns the
-[headless presentation comparison](../perf/PR16-backend-dispatch.md) against
-0.8.13.
+0.8.14 provides dispatch and scene-buffer groundwork. Native role hosts
+take ownership of placement and teardown in 0.8.15. Output membership
+and input focus follow in 0.8.16, with native presentation and lock
+completion in 0.8.17. The [roadmap](../ROADMAP.md#native-compositor-cutover)
+places the public display switch in 0.8.23 and adapter removal in 0.8.24.
+Both repeat the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
+against 0.8.13.

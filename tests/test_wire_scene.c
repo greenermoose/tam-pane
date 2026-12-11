@@ -32,6 +32,12 @@ struct fixture {
 	unsigned released;
 };
 
+static struct tp_region scene_damage;
+
+static void on_damage(struct tp_server *server, int x, int y, int w, int h) {
+	assert(tp_region_union_rect(&scene_damage, &scene_damage, x, y, w, h));
+}
+
 static void global(void *data, struct wl_registry *registry, uint32_t name,
 	const char *interface, uint32_t version) {
 	struct fixture *f = data;
@@ -186,6 +192,8 @@ int main(void) {
 	struct wl_buffer *shm = wl_shm_pool_create_buffer(pool, 0, 4, 2, 24,
 		WL_SHM_FORMAT_XRGB8888);
 	wl_buffer_add_listener(shm, &buffer_listener, &f);
+	struct wl_buffer *smaller = wl_shm_pool_create_buffer(pool, 0, 2, 2, 24,
+		WL_SHM_FORMAT_XRGB8888);
 	wl_shm_pool_destroy(pool);
 	close(fd);
 
@@ -231,6 +239,24 @@ int main(void) {
 	check_pixels(tp_scene_node_buffer(f.node), 0xff445566);
 	check_texture(f.node, 0xff445566);
 	wlr_buffer_unlock(first);
+
+	/* A fixed logical destination still needs repaint when the implicit
+	 * source changes size. Isolate it from any client damage request. */
+	wl_fixed_t unset = wl_fixed_from_int(-1);
+	wp_viewport_set_source(viewport, unset, unset, unset, unset);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	tp_region_init(&scene_damage);
+	tp_scene_node_set_damager(on_damage);
+	wl_surface_attach(surface, smaller, 0, 0);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	const struct tp_box32 *damage = tp_region_extents(&scene_damage);
+	assert(tp_region_n_rects(&scene_damage) == 1);
+	assert(damage->x1 == 0 && damage->y1 == 0 && damage->x2 == 7 && damage->y2 == 8);
+	tp_scene_node_set_damager(NULL);
+	tp_region_fini(&scene_damage);
+	wl_buffer_destroy(smaller);
 
 	wl_surface_attach(surface, NULL, 0, 0);
 	wl_surface_commit(surface);

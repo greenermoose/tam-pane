@@ -893,6 +893,10 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 	enum wl_output_transform transform = state ? state->transform : WL_OUTPUT_TRANSFORM_NORMAL;
 	struct tp_frect source = {0};
 	struct wlr_buffer *buffer = new_buffer ? new_buffer : node->buffer;
+	if (has_buffer) {
+		source.w = buffer->width;
+		source.h = buffer->height;
+	}
 	if (has_buffer && state->has_source) {
 		struct tp_frect crop = {
 			state->source[0] * state->scale, state->source[1] * state->scale,

@@ -390,11 +390,14 @@ See [arch/region.md](arch/region.md) for the reference files and the
 native implementation design. The comparison measures the same
 Pixman procedures used by the reference.
 
-## Native compositor cutover (0.8.14, in progress)
+## Native compositor cutover groundwork (0.8.14)
 
 Consulted wlroots at `42c5c04d`. The SHM upload contract follows the
 release ordering in `types/wlr_compositor.c` and
-`types/buffer/client.c`. The surrounding design also uses
+`types/buffer/client.c`. The source rectangle follows the compositor’s
+full-buffer default and inverse viewport transform. The nested dispatch
+uses `backend/wayland/backend.c` as a reference for dispatch and flushing.
+The surrounding design also uses
 `types/scene/surface.c`, `types/seat/wlr_seat_keyboard.c`, and
 `backend/drm/drm.c` as references for frame pacing, focus and key
 delivery, and DRM flip completion. See

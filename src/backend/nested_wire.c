@@ -593,7 +593,9 @@ static void dispatch_remote(int fd, unsigned mask, void *data) {
 	if ((mask & TAM_FD_ERROR) || backend->wire_broken ||
 			tam_wire_failed(backend->wire))
 		goto disconnect;
-	if ((mask & TAM_FD_WRITE) || mask == 0) {
+	/* Readable events can queue requests, for example when a host seat
+	 * gains a pointer. Flush them even if write readiness wasn't armed. */
+	if ((mask & TAM_FD_WRITE) || tam_wire_wants_write(backend->wire)) {
 		if (tp_nested_wire_flush(backend) < 0)
 			goto disconnect;
 	}

@@ -3,17 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W145 (cutover roadmap)
+Updated: 2026-12-11, with W146 (0.8.14 Develop)
 
 
 STATE
 
-  0.8.14 is in progress (W142–W144). The compositor and its backend
-  sources use tam_loop. Native attachments can feed the scene's EGL
-  upload and hit paths. The public Wayland socket and output ABI still
-  use wlroots. See arch/native-cutover.md and perf/PR16-backend-dispatch.md.
-  ROADMAP.md now stages the remaining cutover in 0.8.15–0.8.24, followed
-  by bosgame acceptance in 0.8.25 and final unlink in 0.8.26.
+  0.8.14 in Develop (W146) moves compositor and backend dispatch onto
+  tam_loop and applies native SHM and DMA-BUF attachments to scene leaves.
+  Automated acceptance passed. Fred’s trial is pending. The public display
+  uses wlroots through 0.8.22. See arch/native-cutover.md and
+  perf/PR17-milestone-0.8.14.md.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
   and native surface state. Pixman remains at the wlroots boundary.
@@ -839,8 +838,7 @@ STATE
 
 NEXT
 
-  1. Close 0.8.14 after the existing milestone acceptance checks.
-     In 0.8.15, connect native role lifetimes and subsurface order to
+  1. In 0.8.15, connect native role lifetimes and subsurface order to
      scene leaves and verify map, unmap, and teardown. ROADMAP.md lists
      the subsequent host integrations and cutover gates.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
@@ -855,6 +853,7 @@ NEXT
 
 WAITING FOR FRED
 
+  - Trial of tam-pane 0.8.14 before marking the milestone Done.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

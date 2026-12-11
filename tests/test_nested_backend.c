@@ -9,6 +9,7 @@
 #include <drm_fourcc.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -115,7 +116,7 @@ static void test_create_without_parent(void) {
 
 struct fake_parent {
 	int fd;
-	volatile bool stop;
+	atomic_bool stop, send_capabilities;
 	struct tam_wire *wire;
 	uint32_t compositor_id, shm_id, seat_id, xdg_wm_base_id;
 	uint32_t viewporter_id, fscale_mgr_id;
@@ -125,7 +126,7 @@ struct fake_parent {
 	bool saw_frame, saw_dest, configured_sent;
 	int32_t dest_w, dest_h;
 	int binds;
-	int pointers, keyboards;
+	atomic_int pointers, keyboards;
 };
 
 static void fake_send(struct fake_parent *fp, uint32_t obj, uint16_t opcode,
@@ -240,7 +241,7 @@ static void fake_handle(struct fake_parent *fp,
 		}
 		if (bound == &tam_wire_seat_interface) {
 			union tam_wire_arg args[1];
-			args[0].u = 3u; /* pointer|keyboard */
+			args[0].u = 0u;
 			fake_send(fp, id, 0u, args, 1u);
 			args[0].s = "fake-seat";
 			fake_send(fp, id, 1u, args, 1u);
@@ -392,6 +393,12 @@ static void *fake_parent_thread(void *arg) {
 			fake_handle(fp, &closure);
 			tam_wire_closure_release(&closure);
 		}
+		if (fp->seat_id && atomic_exchange(&fp->send_capabilities, false)) {
+			union tam_wire_arg caps = {
+				.u = WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD,
+			};
+			fake_send(fp, fp->seat_id, 0u, &caps, 1u);
+		}
 		tam_wire_flush(fp->wire, &err);
 	}
 	tam_wire_destroy(fp->wire);
@@ -427,9 +434,7 @@ static void test_fake_parent_session(void) {
 	CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
 		0, sv) == 0);
 
-	struct fake_parent fp;
-	memset(&fp, 0, sizeof(fp));
-	fp.fd = sv[1];
+	struct fake_parent fp = {.fd = sv[1]};
 	pthread_t thread;
 	CHECK(pthread_create(&thread, NULL, fake_parent_thread, &fp) == 0);
 
@@ -458,6 +463,12 @@ static void test_fake_parent_session(void) {
 	}
 	CHECK(tp_backend_is_nested(backend));
 	CHECK(wlr_backend_start(backend));
+
+	/* A capability change must send requests even with no output traffic. */
+	fp.send_capabilities = true;
+	for (int i = 0; i < 100 && (!fp.pointers || !fp.keyboards); i++)
+		tam_loop_iterate(dispatch, 20);
+	CHECK(fp.pointers == 1 && fp.keyboards == 1);
 
 	struct wlr_output *output = tp_nested_add_output(backend);
 	CHECK(output != NULL);
