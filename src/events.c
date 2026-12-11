@@ -51,15 +51,16 @@ static void copy_str(char *dst, size_t dst_size, const char *src) {
 	dst[len] = '\0';
 }
 
-static int drain_events_timer(void *data);
+static bool drain_events_timer(void *data);
 
-/* Hook-caused events wait for the timer, so epoll runs between batches. */
+/* Hook-caused events wait for the timer, so polling runs between batches. */
 static void schedule_later(struct tp_server *s) {
 	struct tp_event_queue *q = &s->events;
-	if (!q->timer)
-		q->timer = wl_event_loop_add_timer(s->loop, drain_events_timer, s);
-	if (q->timer)
-		wl_event_source_timer_update(q->timer, 1);
+	if (q->timer <= 0) {
+		q->timer = tam_loop_timer(s->event_loop, 1, drain_events_timer, s);
+		if (q->timer < 0)
+			tam_log_error("cannot schedule next hook batch");
+	}
 }
 
 static bool event_has_listeners(const struct tp_server *s,
@@ -92,19 +93,21 @@ static void drain_events(struct tp_server *s) {
 	q->draining = false;
 	q->depth = 0;
 
-	if (q->len > 0 && !s->stopping && s->loop)
+	if (q->len > 0 && !s->stopping && s->event_loop)
 		schedule_later(s);
 }
 
 static void drain_events_idle(void *data) {
 	struct tp_server *s = data;
-	s->events.idle = NULL;
+	s->events.deferred = false;
 	drain_events(s);
 }
 
-static int drain_events_timer(void *data) {
-	drain_events(data);
-	return 0;
+static bool drain_events_timer(void *data) {
+	struct tp_server *s = data;
+	s->events.timer = 0;
+	drain_events(s);
+	return false;
 }
 
 void tp_events_init(struct tp_server *s) {
@@ -113,14 +116,12 @@ void tp_events_init(struct tp_server *s) {
 
 void tp_events_finish(struct tp_server *s) {
 	struct tp_event_queue *q = &s->events;
-	if (q->idle) {
-		wl_event_source_remove(q->idle);
-		q->idle = NULL;
+	if (s->event_loop) {
+		tam_loop_defer_cancel(s->event_loop, drain_events_idle, s);
+		tam_loop_timer_cancel(s->event_loop, q->timer);
 	}
-	if (q->timer) {
-		wl_event_source_remove(q->timer);
-		q->timer = NULL;
-	}
+	q->deferred = false;
+	q->timer = 0;
 	free(q->items);
 	q->items = NULL;
 	q->head = 0;
@@ -129,7 +130,7 @@ void tp_events_finish(struct tp_server *s) {
 }
 
 void tp_events_emit(struct tp_server *s, const struct tp_event *ev) {
-	if (!s || !ev || s->stopping || !s->loop)
+	if (!s || !ev || s->stopping || !s->event_loop)
 		return;
 	if (!event_has_listeners(s, ev->kind))
 		return;
@@ -171,8 +172,11 @@ void tp_events_emit(struct tp_server *s, const struct tp_event *ev) {
 	q->len++;
 
 	/* While hooks run, drain_events schedules the next batch itself. */
-	if (!q->draining && !q->idle)
-		q->idle = wl_event_loop_add_idle(s->loop, drain_events_idle, s);
+	if (!q->draining && !q->deferred && q->timer <= 0) {
+		q->deferred = tam_loop_defer(s->event_loop, drain_events_idle, s) == 0;
+		if (!q->deferred)
+			tam_log_error("cannot schedule compositor events");
+	}
 }
 
 void tp_events_emit_window(struct tp_server *s, enum tp_event_kind kind,

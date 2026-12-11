@@ -112,7 +112,9 @@ struct tp_server {
 	struct tp_event_queue events;
 
 	struct wl_display *display;
-	struct wl_event_loop *loop;
+	struct wl_event_loop *loop; /* temporary wlroots display/backend loop */
+	struct tam_loop *event_loop;
+	int legacy_dispatch_error;
 	/* Native backend registry (P6 0.7.56): fixed array, no multi-backend. */
 	struct tp_backend_registry backends;
 	struct tp_session *session;
@@ -141,7 +143,7 @@ struct tp_server {
 	struct wl_list clients;		/* tp_client.link, stacking-independent */
 	struct wl_list presentations;
 	struct wl_listener presentation_surface;
-	struct wl_event_source *presentations_idle;
+	bool presentations_idle;
 	struct wl_list focus_stack; /* tp_client.flink, most recent first */
 	uint64_t next_client_id;
 	struct tp_client *focused_client; /* explicitly focused window, or NULL */
@@ -174,7 +176,7 @@ struct tp_server {
 	struct tp_scene_node *lock_bg_tree;
 	bool locked;
 
-	struct wl_event_source *idle_blank_timer, *idle_suspend_timer, *idle_wake_timer;
+	int idle_blank_timer, idle_suspend_timer, idle_wake_timer;
 	struct wl_listener idle_session_active;
 	bool idle_inhibited, idle_blanked, idle_wake_pending, idle_suspend_requested;
 	unsigned int idle_wake_retries;
@@ -259,10 +261,9 @@ struct tp_server {
 	struct wl_listener cursor_frame;
 	struct tp_pointer_grab grab;
 
-	struct wl_event_source *sigterm, *sigint, *sighup;
-	struct wl_event_source *reload_idle;
-	struct wl_event_source *arrange_idle;
-	struct wl_event_source *renderer_lost_idle;
+	bool reload_idle;
+	bool arrange_idle;
+	bool renderer_lost_idle;
 	/* Switch to VT n (1..12) for Ctrl+Alt+F-keys. Set only when tam-pane
 	 * owns a session (DRM); NULL nested or headless. Tests may set their
 	 * own. */
@@ -281,7 +282,9 @@ bool tp_server_init(struct tp_server *s);
 bool tp_server_start(struct tp_server *s);
 
 /* Run until tp_server_quit or SIGTERM/SIGINT. */
-void tp_server_run(struct tp_server *s);
+bool tp_server_watch_signals(struct tp_server *s);
+int tp_server_dispatch(struct tp_server *s, int timeout_ms);
+int tp_server_run(struct tp_server *s);
 void tp_server_quit(struct tp_server *s);
 
 /* Set the configuration path used for live reloads (empty = default path). */

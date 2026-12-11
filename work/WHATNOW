@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W141 (0.8.13 native regions)
+Updated: 2026-12-11, with W142 (native cutover started)
 
 
 STATE
+
+  0.8.14 is in progress (W142). The live compositor drives tam_loop
+  for IPC, signals, idle power, layout, and deferred work. The legacy
+  runtime still supplies Wayland requests and backend events. Native
+  SHM can release on upload. See arch/native-cutover.md.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
   and native surface state. Pixman remains at the wlroots boundary.
@@ -832,8 +837,10 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.14: cut the live compositor over to the native
-     Wayland server and remove the wlroots adapters and XKB bridge.
+  1. Phase P6 0.8.14: connect applied native surface state to the scene
+     and route frame completion to native presentation and lock handlers.
+     Move the public socket and remaining backend and desktop integrations,
+     remove the adapters, then check linkage and headless frame parity.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

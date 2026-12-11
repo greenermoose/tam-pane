@@ -67,16 +67,28 @@ static bool seat_active(const struct tp_server *s) {
 	return !s->session || s->session->active;
 }
 
+static bool blank_outputs(void *data);
+static bool wake_outputs(void *data);
+static bool suspend_after_idle(void *data);
+
+static void arm_timer(struct tp_server *s, int *id, uint64_t delay_ms,
+					  tam_loop_timer_fn callback) {
+	tam_loop_timer_cancel(s->event_loop, *id);
+	*id = delay_ms ? tam_loop_timer(s->event_loop, delay_ms, callback, s) : 0;
+	if (*id < 0)
+		tam_log_error("cannot schedule idle power timer");
+}
+
 static void arm_idle_timers(struct tp_server *s) {
-	if (!s->idle_blank_timer || s->stopping)
+	if (!s->idle_notifier || !s->idle_inhibit_mgr || s->stopping)
 		return;
 	bool can_idle = seat_active(s) && !s->idle_inhibited;
-	wl_event_source_timer_update(s->idle_blank_timer,
+	arm_timer(s, &s->idle_blank_timer,
 		can_idle && !s->locked && !s->idle_blanked ?
-			s->settings.idle_blank_after * 1000 : 0);
-	wl_event_source_timer_update(s->idle_suspend_timer,
+			(uint64_t)s->settings.idle_blank_after * 1000 : 0, blank_outputs);
+	arm_timer(s, &s->idle_suspend_timer,
 		can_idle && s->session && !s->idle_suspend_requested ?
-			s->settings.idle_suspend_after * 1000 : 0);
+			(uint64_t)s->settings.idle_suspend_after * 1000 : 0, suspend_after_idle);
 }
 
 void tp_idle_output_added(struct tp_monitor *m, bool was_dark) {
@@ -87,22 +99,24 @@ void tp_idle_output_added(struct tp_monitor *m, bool was_dark) {
 		m->idle_powered_off = !was_dark;
 }
 
-static int blank_outputs(void *data) {
+static bool blank_outputs(void *data) {
 	struct tp_server *s = data;
+	s->idle_blank_timer = 0;
 	if (!seat_active(s) || s->idle_inhibited || s->locked ||
 		!s->settings.idle_blank_after)
-		return 0;
+		return false;
 	s->idle_blanked = true;
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link)
 		tp_idle_output_added(m, false);
-	return 0;
+	return false;
 }
 
-static int wake_outputs(void *data) {
+static bool wake_outputs(void *data) {
 	struct tp_server *s = data;
+	s->idle_wake_timer = 0;
 	if (!s->idle_wake_pending || s->idle_blanked || !seat_active(s))
-		return 0;
+		return false;
 	bool retry = false;
 	struct tp_monitor *m;
 	wl_list_for_each(m, &s->monitors, link) {
@@ -117,9 +131,9 @@ static int wake_outputs(void *data) {
 	s->idle_wake_pending = retry;
 	if (retry && s->idle_wake_retries > 0) {
 		s->idle_wake_retries--;
-		wl_event_source_timer_update(s->idle_wake_timer, 100);
+		arm_timer(s, &s->idle_wake_timer, 100, wake_outputs);
 	}
-	return 0;
+	return false;
 }
 
 static void end_blank(struct tp_server *s) {
@@ -130,21 +144,21 @@ static void end_blank(struct tp_server *s) {
 		wl_list_for_each(p, &s->parked_monitors, link)
 			p->idle_was_dark = false;
 	}
-	if (s->idle_wake_timer)
-		wl_event_source_timer_update(s->idle_wake_timer, 0);
+	tam_loop_timer_cancel(s->event_loop, s->idle_wake_timer);
 	s->idle_wake_retries = 10;
 	wake_outputs(s);
 }
 
-static int suspend_after_idle(void *data) {
+static bool suspend_after_idle(void *data) {
 	struct tp_server *s = data;
+	s->idle_suspend_timer = 0;
 	if (!s->session || !s->session->active || s->idle_inhibited ||
 		s->idle_suspend_requested || !s->settings.idle_suspend_after)
-		return 0;
+		return false;
 	s->idle_suspend_requested = true;
 	const char *argv[] = {s->settings.idle_suspend_command, NULL};
 	tp_spawn_argv(argv);
-	return 0;
+	return false;
 }
 
 static void on_session_active(struct wl_listener *listener, void *data) {
@@ -152,7 +166,7 @@ static void on_session_active(struct wl_listener *listener, void *data) {
 	struct tp_server *s = wl_container_of(listener, s, idle_session_active);
 	arm_idle_timers(s);
 	if (s->session->active && s->idle_wake_pending && !s->idle_blanked)
-		wl_event_source_timer_update(s->idle_wake_timer, 1);
+		arm_timer(s, &s->idle_wake_timer, 1, wake_outputs);
 }
 
 void tp_idle_reconfigure(struct tp_server *s) {
@@ -162,10 +176,10 @@ void tp_idle_reconfigure(struct tp_server *s) {
 }
 
 void tp_idle_lock_changed(struct tp_server *s) {
-	if (s->idle_blank_timer)
-		wl_event_source_timer_update(s->idle_blank_timer,
+	if (s->idle_notifier && !s->stopping)
+		arm_timer(s, &s->idle_blank_timer,
 			!s->locked && seat_active(s) && !s->idle_inhibited &&
-			!s->idle_blanked ? s->settings.idle_blank_after * 1000 : 0);
+			!s->idle_blanked ? (uint64_t)s->settings.idle_blank_after * 1000 : 0, blank_outputs);
 }
 
 void tp_idle_update_inhibit(struct tp_server *s) {
@@ -222,13 +236,6 @@ bool tp_idle_init(struct tp_server *s) {
 		tam_log_error("cannot create zwp_idle_inhibit_manager_v1");
 		return false;
 	}
-	s->idle_blank_timer = wl_event_loop_add_timer(s->loop, blank_outputs, s);
-	s->idle_suspend_timer = wl_event_loop_add_timer(s->loop, suspend_after_idle, s);
-	s->idle_wake_timer = wl_event_loop_add_timer(s->loop, wake_outputs, s);
-	if (!s->idle_blank_timer || !s->idle_suspend_timer || !s->idle_wake_timer) {
-		tam_log_error("cannot create idle power timers");
-		return false;
-	}
 	if (s->session) {
 		s->idle_session_active.notify = on_session_active;
 		wl_signal_add(&s->session->events.active, &s->idle_session_active);
@@ -244,12 +251,10 @@ void tp_idle_finish(struct tp_server *s) {
 		return;
 	if (s->idle_session_active.notify)
 		wl_list_remove(&s->idle_session_active.link);
-	if (s->idle_blank_timer)
-		wl_event_source_remove(s->idle_blank_timer);
-	if (s->idle_suspend_timer)
-		wl_event_source_remove(s->idle_suspend_timer);
-	if (s->idle_wake_timer)
-		wl_event_source_remove(s->idle_wake_timer);
+	tam_loop_timer_cancel(s->event_loop, s->idle_blank_timer);
+	tam_loop_timer_cancel(s->event_loop, s->idle_suspend_timer);
+	tam_loop_timer_cancel(s->event_loop, s->idle_wake_timer);
+	s->idle_blank_timer = s->idle_suspend_timer = s->idle_wake_timer = 0;
 	if (s->new_idle_inhibitor.notify) {
 		wl_list_remove(&s->new_idle_inhibitor.link);
 		s->new_idle_inhibitor.notify = NULL;

@@ -33,7 +33,6 @@
 #include "tam-pane/xcursor.h"
 #include "tam-pane/xdg_activation.h"
 #include <errno.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,7 +67,7 @@ static struct wlr_backend *primary_backend(struct tp_server *s) {
 
 static void on_renderer_lost_idle(void *data) {
 	struct tp_server *s = data;
-	s->renderer_lost_idle = NULL;
+	s->renderer_lost_idle = false;
 	if (!s || s->stopping)
 		return;
 
@@ -147,20 +146,41 @@ static void on_renderer_lost(struct wl_listener *l, void *data) {
 		wl_list_remove(&s->renderer_lost.link);
 		s->renderer_lost.notify = NULL;
 	}
-	if (!s->renderer_lost_idle && s->loop)
-		s->renderer_lost_idle =
-			wl_event_loop_add_idle(s->loop, on_renderer_lost_idle, s);
+	if (!s->renderer_lost_idle && s->event_loop) {
+		s->renderer_lost_idle = tam_loop_defer(s->event_loop, on_renderer_lost_idle, s) == 0;
+		if (!s->renderer_lost_idle) {
+			/* Leave recovery armed if scheduling failed. */
+			s->renderer_lost.notify = on_renderer_lost;
+			wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
+		}
+	}
 }
 
-static int on_signal(int signo, void *data) {
+static void on_signal(int signo, void *data) {
 	tam_log_info("signal %d: shutting down", signo);
 	tp_server_quit(data);
-	return 0;
+}
+
+bool tp_server_watch_signals(struct tp_server *s) {
+	if (tam_loop_add_signal(s->event_loop, SIGTERM, on_signal, s) == 0 &&
+		tam_loop_add_signal(s->event_loop, SIGINT, on_signal, s) == 0 &&
+		tam_loop_add_signal(s->event_loop, SIGHUP, on_signal, s) == 0)
+		return true;
+	tam_log_error("cannot watch compositor shutdown signals: %s", strerror(errno));
+	return false;
+}
+
+/* Dispatch legacy I/O in the fd phase so jobs queued by surface requests
+ * run in the same turn, before their replies are flushed. */
+static void legacy_loop_ready(int fd, unsigned events, void *data) {
+	struct tp_server *s = data;
+	if (wl_event_loop_dispatch(s->loop, 0) < 0)
+		s->legacy_dispatch_error = errno ? errno : EIO;
 }
 
 static void on_reload_idle(void *data) {
 	struct tp_server *s = data;
-	s->reload_idle = NULL;
+	s->reload_idle = false;
 	if (s->stopping)
 		return;
 	tp_server_reload(s, NULL, 0);
@@ -391,9 +411,13 @@ bool tp_server_init(struct tp_server *s) {
 		return false;
 	}
 	s->loop = wl_display_get_event_loop(s->display);
-	s->sigterm = wl_event_loop_add_signal(s->loop, SIGTERM, on_signal, s);
-	s->sigint = wl_event_loop_add_signal(s->loop, SIGINT, on_signal, s);
-	s->sighup = wl_event_loop_add_signal(s->loop, SIGHUP, on_signal, s);
+	s->event_loop = tam_loop_new();
+	if (!s->event_loop ||
+		tam_loop_watch(s->event_loop, wl_event_loop_get_fd(s->loop),
+					   TAM_FD_READ, legacy_loop_ready, s) < 0) {
+		tam_log_error("cannot initialize the compositor event loop: %s", strerror(errno));
+		return false;
+	}
 
 	if (!create_backend(s)) {
 		tam_log_error("cannot create a backend");
@@ -493,39 +517,44 @@ bool tp_server_start(struct tp_server *s) {
 	return true;
 }
 
-/* One pass of event handling longer than this is logged: while it runs no
- * window gets a frame, a buffer back or input (stall evidence, 2026-12-06). */
-#define TP_SLOW_DISPATCH_MS 250.0
-
-static double loop_ms(void) {
-	struct timespec ts;
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+/* Drain work queued before blocking, including wlroots frame idles
+ * scheduled while starting the backends. The remaining legacy sources
+ * share one readiness watch until the native display and backends take over. */
+int tp_server_dispatch(struct tp_server *s, int timeout_ms) {
+	wl_event_loop_dispatch_idle(s->loop);
+	wl_display_flush_clients(s->display);
+	if (s->quit_requested)
+		return 0;
+	s->legacy_dispatch_error = 0;
+	if (tam_loop_iterate(s->event_loop, timeout_ms) < 0)
+		return -1;
+	if (s->legacy_dispatch_error) {
+		errno = s->legacy_dispatch_error;
+		return -1;
+	}
+	if (!s->quit_requested)
+		wl_event_loop_dispatch_idle(s->loop);
+	uint64_t now = tam_loop_now_ms(NULL);
+	uint64_t dispatched = tam_loop_now_ms(s->event_loop);
+	if (now >= dispatched && now - dispatched >= 250)
+		tam_log_warn("main loop: one pass took %llu ms",
+					 (unsigned long long)(now - dispatched));
+	wl_display_flush_clients(s->display);
+	return 0;
 }
 
-/* wl_display_run(), split so the wait is not counted: flush clients, sleep
- * in poll() until the loop has work, then time one non-blocking dispatch.
- * tp_server_quit() sets quit_requested and its wl_display_terminate()
- * wakes the poll. */
-void tp_server_run(struct tp_server *s) {
-	struct pollfd pfd = {.fd = wl_event_loop_get_fd(s->loop), .events = POLLIN};
+int tp_server_run(struct tp_server *s) {
 	while (!s->quit_requested) {
-		wl_display_flush_clients(s->display);
-		if (poll(&pfd, 1, -1) < 0 && errno != EINTR) {
-			tam_log_error("main loop: poll failed: %s", strerror(errno));
-			break;
+		if (tp_server_dispatch(s, -1) < 0) {
+			tam_log_error("main loop: dispatch failed: %s", strerror(errno));
+			return 1;
 		}
-		double started = loop_ms();
-		wl_event_loop_dispatch(s->loop, 0);
-		double took = loop_ms() - started;
-		if (took >= TP_SLOW_DISPATCH_MS)
-			tam_log_warn("main loop: one pass took %.0f ms", took);
 	}
+	return 0;
 }
 
 void tp_server_quit(struct tp_server *s) {
 	s->quit_requested = true;
-	wl_display_terminate(s->display);
 }
 
 void tp_server_set_config_path(struct tp_server *s, const char *path) {
@@ -618,9 +647,11 @@ bool tp_server_reload(struct tp_server *s, char *err_buf, size_t err_buf_size) {
 }
 
 void tp_server_request_reload(struct tp_server *s) {
-	if (!s || s->stopping || !s->loop || s->reload_idle)
+	if (!s || s->stopping || !s->event_loop || s->reload_idle)
 		return;
-	s->reload_idle = wl_event_loop_add_idle(s->loop, on_reload_idle, s);
+	s->reload_idle = tam_loop_defer(s->event_loop, on_reload_idle, s) == 0;
+	if (!s->reload_idle)
+		tam_log_error("cannot schedule config reload: %s", strerror(errno));
 }
 
 /*
@@ -640,12 +671,12 @@ void tp_server_finish(struct tp_server *s) {
 	tp_arrange_finish(s);
 	tp_presentations_finish(s);
 	if (s->reload_idle) {
-		wl_event_source_remove(s->reload_idle);
-		s->reload_idle = NULL;
+		tam_loop_defer_cancel(s->event_loop, on_reload_idle, s);
+		s->reload_idle = false;
 	}
 	if (s->renderer_lost_idle) {
-		wl_event_source_remove(s->renderer_lost_idle);
-		s->renderer_lost_idle = NULL;
+		tam_loop_defer_cancel(s->event_loop, on_renderer_lost_idle, s);
+		s->renderer_lost_idle = false;
 	}
 	tp_ipc_finish(s);
 	tp_events_finish(s);
@@ -675,15 +706,11 @@ void tp_server_finish(struct tp_server *s) {
 	tp_backend_registry_destroy(&s->backends); /* outputs and devices go here */
 	tp_keyboards_finish(s);
 	tp_input_devices_finish(s);
-	if (s->sigterm)
-		wl_event_source_remove(s->sigterm);
-	if (s->sigint)
-		wl_event_source_remove(s->sigint);
-	if (s->sighup)
-		wl_event_source_remove(s->sighup);
 
 	/* Globals (shell, seat, layout, compositor) go with the display; the
 	 * allocator and renderer outlive everything that used them. */
+	tam_loop_free(s->event_loop);
+	s->event_loop = NULL;
 	wl_display_destroy(s->display);
 	s->display = NULL;
 	if (s->renderer_lost.notify) {

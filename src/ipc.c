@@ -48,7 +48,6 @@ struct tp_ipc_client {
 	struct wl_list link;
 	struct tp_ipc_server *ipc;
 	int fd;
-	struct wl_event_source *source;
 	char rbuf[TP_IPC_MAX_LINE + 1];
 	size_t rlen;
 	tam_str_t wbuf;
@@ -60,7 +59,6 @@ struct tp_ipc_client {
 struct tp_ipc_server {
 	struct tp_server *server;
 	int listen_fd;
-	struct wl_event_source *listen_source;
 	char socket_path[PATH_MAX];
 	bool socket_created;
 	struct wl_list clients; /* tp_ipc_client.link */
@@ -72,32 +70,28 @@ static void ipc_client_destroy(struct tp_ipc_client *c) {
 	if (!c)
 		return;
 	struct tp_ipc_server *ipc = c->ipc;
-	if (ipc) {
-		for (int k = 0; k < TP_EVENT_COUNT; k++) {
-			if ((c->sub_mask & (1u << k)) && ipc->sub_counts[k] > 0)
-				ipc->sub_counts[k]--;
-		}
-		if (ipc->client_count > 0)
-			ipc->client_count--;
+	for (int k = 0; k < TP_EVENT_COUNT; k++) {
+		if ((c->sub_mask & (1u << k)) && ipc->sub_counts[k] > 0)
+			ipc->sub_counts[k]--;
 	}
-	if (c->source)
-		wl_event_source_remove(c->source);
-	if (c->fd >= 0)
-		close(c->fd);
+	ipc->client_count--;
+	tam_loop_unwatch(ipc->server->event_loop, c->fd);
+	close(c->fd);
 	tam_str_free(c->wbuf);
 	wl_list_remove(&c->link);
 	free(c);
 }
 
+static void on_client_event(int fd, unsigned events, void *data);
+
 static void ipc_client_update_events(struct tp_ipc_client *c) {
-	if (!c || !c->source)
-		return;
-	uint32_t mask = WL_EVENT_HANGUP | WL_EVENT_ERROR;
+	unsigned events = 0;
 	if (!c->close_after_write)
-		mask |= WL_EVENT_READABLE;
+		events |= TAM_FD_READ;
 	if (c->wbuf && c->woff < tam_str_len(c->wbuf))
-		mask |= WL_EVENT_WRITABLE;
-	wl_event_source_fd_update(c->source, mask);
+		events |= TAM_FD_WRITE;
+	/* The client already has a watch, so changing readiness allocates nothing. */
+	tam_loop_watch(c->ipc->server->event_loop, c->fd, events, on_client_event, c);
 }
 
 static bool ipc_client_flush(struct tp_ipc_client *c) {
@@ -897,27 +891,27 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 	return ipc_send_err(c, "unknown command");
 }
 
-static int on_client_event(int fd, uint32_t mask, void *data) {
+static void on_client_event(int fd, unsigned events, void *data) {
 	struct tp_ipc_client *c = data;
 
-	if (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP)) {
+	if (events & TAM_FD_ERROR) {
 		ipc_client_destroy(c);
-		return 0;
+		return;
 	}
 
-	if (mask & WL_EVENT_WRITABLE) {
+	if (events & TAM_FD_WRITE) {
 		if (!ipc_client_flush(c)) {
 			ipc_client_destroy(c);
-			return 0;
+			return;
 		}
 		if (c->close_after_write && (!c->wbuf || c->woff >= tam_str_len(c->wbuf))) {
 			ipc_client_destroy(c);
-			return 0;
+			return;
 		}
 		ipc_client_update_events(c);
 	}
 
-	if ((mask & WL_EVENT_READABLE) && !c->close_after_write) {
+	if ((events & TAM_FD_READ) && !c->close_after_write) {
 		for (;;) {
 			size_t avail = TP_IPC_MAX_LINE - c->rlen;
 			if (avail == 0) {
@@ -925,10 +919,10 @@ static int on_client_event(int fd, uint32_t mask, void *data) {
 				c->close_after_write = true;
 				if (!c->wbuf || c->woff >= tam_str_len(c->wbuf)) {
 					ipc_client_destroy(c);
-					return 0;
+					return;
 				}
 				ipc_client_update_events(c);
-				return 0;
+				return;
 			}
 			ssize_t n = read(fd, c->rbuf + c->rlen, avail);
 			if (n < 0) {
@@ -937,21 +931,21 @@ static int on_client_event(int fd, uint32_t mask, void *data) {
 				if (errno == EAGAIN || errno == EWOULDBLOCK)
 					break;
 				ipc_client_destroy(c);
-				return 0;
+				return;
 			}
 			if (n == 0) {
 				ipc_client_destroy(c);
-				return 0;
+				return;
 			}
 			if (memchr(c->rbuf + c->rlen, '\0', (size_t)n) != NULL) {
 				ipc_send_err(c, "NUL byte in request");
 				c->close_after_write = true;
 				if (!c->wbuf || c->woff >= tam_str_len(c->wbuf)) {
 					ipc_client_destroy(c);
-					return 0;
+					return;
 				}
 				ipc_client_update_events(c);
-				return 0;
+				return;
 			}
 			c->rlen += (size_t)n;
 
@@ -966,19 +960,18 @@ static int on_client_event(int fd, uint32_t mask, void *data) {
 					memmove(c->rbuf, c->rbuf + consumed, c->rlen);
 				if (!ok) {
 					ipc_client_destroy(c);
-					return 0;
+					return;
 				}
 			}
 		}
 	}
 
-	return 0;
 }
 
-static int on_accept(int fd, uint32_t mask, void *data) {
+static void on_accept(int fd, unsigned events, void *data) {
 	struct tp_ipc_server *ipc = data;
-	if (mask & (WL_EVENT_ERROR | WL_EVENT_HANGUP))
-		return 0;
+	if (events & TAM_FD_ERROR)
+		return;
 
 	for (;;) {
 		int cfd = accept4(fd, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -1011,11 +1004,8 @@ static int on_accept(int fd, uint32_t mask, void *data) {
 		}
 		c->ipc = ipc;
 		c->fd = cfd;
-		c->source = wl_event_loop_add_fd(
-			ipc->server->loop, cfd,
-			WL_EVENT_READABLE | WL_EVENT_HANGUP | WL_EVENT_ERROR,
-			on_client_event, c);
-		if (!c->source) {
+		if (tam_loop_watch(ipc->server->event_loop, cfd, TAM_FD_READ,
+						   on_client_event, c) < 0) {
 			close(cfd);
 			free(c);
 			continue;
@@ -1023,11 +1013,10 @@ static int on_accept(int fd, uint32_t mask, void *data) {
 		wl_list_insert(&ipc->clients, &c->link);
 		ipc->client_count++;
 	}
-	return 0;
 }
 
 bool tp_ipc_start(struct tp_server *s) {
-	if (!s || !s->loop || !s->socket)
+	if (!s || !s->event_loop || !s->socket)
 		return false;
 
 	const char *rdir = getenv("XDG_RUNTIME_DIR");
@@ -1076,9 +1065,7 @@ bool tp_ipc_start(struct tp_server *s) {
 	ipc->socket_created = true;
 	wl_list_init(&ipc->clients);
 
-	ipc->listen_source = wl_event_loop_add_fd(
-		s->loop, fd, WL_EVENT_READABLE | WL_EVENT_ERROR, on_accept, ipc);
-	if (!ipc->listen_source) {
+	if (tam_loop_watch(s->event_loop, fd, TAM_FD_READ, on_accept, ipc) < 0) {
 		close(fd);
 		unlink(path);
 		free(ipc);
@@ -1100,10 +1087,8 @@ void tp_ipc_finish(struct tp_server *s) {
 	wl_list_for_each_safe(c, tmp, &ipc->clients, link) {
 		ipc_client_destroy(c);
 	}
-	if (ipc->listen_source)
-		wl_event_source_remove(ipc->listen_source);
-	if (ipc->listen_fd >= 0)
-		close(ipc->listen_fd);
+	tam_loop_unwatch(s->event_loop, ipc->listen_fd);
+	close(ipc->listen_fd);
 	if (ipc->socket_created && ipc->socket_path[0])
 		unlink(ipc->socket_path);
 	free(ipc);

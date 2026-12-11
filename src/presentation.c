@@ -4,6 +4,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
+#include <tam_loop.h>
 #include <math.h>
 #include "backend/region_wlr.h"
 #include <stdlib.h>
@@ -261,10 +262,12 @@ static void sync_client(struct tp_client *c) {
 	}
 }
 
+static void sync_idle(void *data);
+
 void tp_presentations_sync(struct tp_server *s) {
 	if (s->presentations_idle) {
-		wl_event_source_remove(s->presentations_idle);
-		s->presentations_idle = NULL;
+		tam_loop_defer_cancel(s->event_loop, sync_idle, s);
+		s->presentations_idle = false;
 	}
 	if (wl_list_empty(&s->presentations))
 		return;
@@ -371,13 +374,13 @@ struct surface_watch {
 
 static void sync_idle(void *data) {
 	struct tp_server *s = data;
-	s->presentations_idle = NULL;
+	s->presentations_idle = false;
 	tp_presentations_sync(s);
 }
 
 void tp_presentations_schedule(struct tp_server *s) {
 	if (!s->stopping && !s->presentations_idle && !wl_list_empty(&s->presentations))
-		s->presentations_idle = wl_event_loop_add_idle(s->loop, sync_idle, s);
+		s->presentations_idle = tam_loop_defer(s->event_loop, sync_idle, s) == 0;
 }
 
 static void surface_commit(struct wl_listener *listener, void *data) {
@@ -415,6 +418,8 @@ void tp_presentations_init(struct tp_server *s) {
 void tp_presentations_finish(struct tp_server *s) {
 	if (s->presentation_surface.notify)
 		wl_list_remove(&s->presentation_surface.link);
-	if (s->presentations_idle)
-		wl_event_source_remove(s->presentations_idle);
+	if (s->presentations_idle) {
+		tam_loop_defer_cancel(s->event_loop, sync_idle, s);
+		s->presentations_idle = false;
+	}
 }

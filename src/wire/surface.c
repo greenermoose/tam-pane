@@ -160,7 +160,11 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 	struct tp_wire_buffer *old = current->state.buffer;
 	current->state = u->state;
 	if (u->dirty & TP_ATTACH) {
-		tp_wire_buffer_unlock(old);
+		if (current->committed_buffer)
+			tp_wire_buffer_unlock(old);
+		else
+			tp_wire_buffer_unref(old);
+		current->committed_buffer = u->state.buffer != NULL;
 		current->dirty |= TP_ATTACH;
 		u->dirty &= ~TP_ATTACH;
 	}
@@ -433,7 +437,7 @@ static void surface_destroy(void *data) {
 	}
 	forget_queue(s);
 	update_finish(&s->pending, !s->pending.committed_buffer);
-	update_finish(&s->current, false);
+	update_finish(&s->current, !s->current.committed_buffer);
 	tp_wire_frames_finish(&s->frames, false, 0);
 	tp_wire_surface_extensions_finish(s);
 	s->client->surface_count--;
@@ -786,6 +790,17 @@ const struct tp_wire_surface_state *tp_wire_surface_current(const struct tp_wire
 	return &s->current.state;
 }
 
+bool tp_wire_surface_consume_shm(struct tp_wire_surface *s,
+	bool (*visit)(const void *, uint32_t, size_t, void *), void *data) {
+	struct tp_wire_buffer *buffer = s->current.state.buffer;
+	if (!s->current.committed_buffer || !tp_wire_buffer_read_shm(buffer, visit, data))
+		return false;
+	tp_wire_buffer_ref(buffer);
+	s->current.committed_buffer = false;
+	tp_wire_buffer_unlock(buffer);
+	return true;
+}
+
 struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *s) {
 	return s->role && s->role->added ? s->role->parent : NULL;
 }
@@ -801,7 +816,11 @@ void tp_wire_surface_frame_done(struct tp_wire_surface *s, uint32_t msec) {
 }
 
 void tp_wire_shell_discard_buffer(struct tp_wire_surface *s) {
-	tp_wire_buffer_unlock(s->current.state.buffer);
+	if (s->current.committed_buffer)
+		tp_wire_buffer_unlock(s->current.state.buffer);
+	else
+		tp_wire_buffer_unref(s->current.state.buffer);
+	s->current.committed_buffer = false;
 	s->current.state.buffer = NULL;
 	s->current.state.width = s->current.state.height = 0;
 	if (s->pending.dirty & TP_ATTACH) {

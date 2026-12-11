@@ -47,8 +47,8 @@ their structure. These rules decide how code is written here.
 - Lua (from P2) runs under an instruction budget and a deadline, and it
   gets no blocking calls: no `io.popen`, no `os.execute`. The deadline
   also covers pattern matching, and Lua memory is capped (0.1.8).
-- Events that Lua hooks cause are drained on a timer, never by
-  re-adding an idle source, so epoll always runs between batches (0.1.6).
+- Events that Lua hooks cause are drained on a timer, so I/O can run
+  between batches.
 - Files are read with a size cap.
 
 ## Every dependency earns its place

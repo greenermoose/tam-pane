@@ -39,6 +39,11 @@ use, and the transition to zero uses sends release while the client resource
 is live. Destroying the protocol object removes its event target. Buffers
 retain the pool or plane descriptors until the last storage reference drops.
 
+An upload visitor can consume the current SHM attachment and end its
+compositor use early. The surface retains the attachment's metadata for
+later commits without an attach, and the renderer keeps its own uploaded
+image. See [the cutover design](native-cutover.md).
+
 Each shrink-sealed SHM pool uses one shared read-only mapping. Resize replaces
 the mapping after validating the new extent. The host sees a borrowed pixel
 pointer only during the read callback. For unsealed files, that callback uses

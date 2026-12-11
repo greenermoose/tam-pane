@@ -1355,7 +1355,7 @@ static const struct wl_registry_listener registry_listener = {
 
 static bool pump(struct test_client *client, struct tp_server *server) {
 	if (wl_display_flush(client->display) < 0) return false;
-	if (wl_event_loop_dispatch(server->loop, 0) < 0) return false;
+	if (tp_server_dispatch(server, 0) < 0) return false;
 	wl_display_flush_clients(server->display);
 	int fd = wl_display_get_fd(client->display);
 	struct pollfd pfd = { .fd = fd, .events = POLLIN };
@@ -1960,7 +1960,7 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 	}
 	struct timespec delay = { .tv_nsec = 2000000 };
 	for (int i = 0; i < 1000 && !client.display; i++) {
-		wl_event_loop_dispatch(host->loop, 0);
+		tp_server_dispatch(host, 0);
 		wl_display_flush_clients(host->display);
 		client.display = wl_display_connect(child);
 		if (!client.display)
@@ -2034,7 +2034,7 @@ done:
 	for (int i = 0; i < 100; i++) {
 		if (waitpid(pid, NULL, WNOHANG) == pid)
 			goto reaped;
-		wl_event_loop_dispatch(host->loop, 0);
+		tp_server_dispatch(host, 0);
 		wl_display_flush_clients(host->display);
 		nanosleep(&delay, NULL);
 	}
@@ -4790,7 +4790,7 @@ int main(int argc, char **argv) {
 	chord(&keyboard, KEY_1, false, true);
 	CHECK(tp_focused(&server) == a);
 	tp_client_set_tags(a, tp_tag_mask(9));
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(tp_focused(&server) == b);
 	CHECK(m->focus[1] != a && m->focus[2] != a && m->focus[0] != a);
 	CHECK(!tp_client_scene_is_enabled(a));
@@ -4851,36 +4851,36 @@ int main(int argc, char **argv) {
 	int32_t w0_before = c0->geom.w;
 	tp_focus(&server, c0);
 	chord_mod(&keyboard, KEY_RIGHT, false, false, true);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.w > w0_before);
 	chord_mod(&keyboard, KEY_LEFT, false, false, true);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.w == w0_before);
 
 	int32_t h1_before = c1->geom.h;
 	tp_focus(&server, c1);
 	chord_mod(&keyboard, KEY_DOWN, false, false, true);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.h > h1_before);
 	chord_mod(&keyboard, KEY_UP, false, false, true);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.h == h1_before);
 
 	/* Directional swap: Meta+Shift+Down swaps c1 and c2. */
 	struct tp_rect g1 = c1->geom, g2 = c2->geom;
 	tp_focus(&server, c1);
 	chord_mod(&keyboard, KEY_DOWN, true, false, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.y == g2.y && c2->geom.y == g1.y);
 	CHECK(tp_focused(&server) == c1);
 	chord_mod(&keyboard, KEY_UP, true, false, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.y == g1.y && c2->geom.y == g2.y);
 
 	/* Directional move: Meta+Ctrl+Right moves c0 into c1's slot -> [[c0|c1]/c2]. */
 	tp_focus(&server, c0);
 	chord_mod(&keyboard, KEY_RIGHT, false, true, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.y == c1->geom.y && c0->geom.x < c1->geom.x);
 	CHECK(c2->geom.y > c0->geom.y && c2->geom.w > c0->geom.w);
 
@@ -4893,7 +4893,7 @@ int main(int argc, char **argv) {
 	emit_button(&server, &pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED, 102);
 	CHECK(server.grab.mode == TP_GRAB_RESIZE && server.grab.tiled);
 	emit_motion(&server, &pointer, 80.0, 0.0, 103);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.w > w0_before);
 	emit_button(&server, &pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 104);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 105);
@@ -4914,7 +4914,7 @@ int main(int argc, char **argv) {
 	emit_motion(&server, &pointer, 5.0, 5.0, 109);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 110);
 	CHECK(server.grab.mode == TP_GRAB_NONE);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.x == d0.x && c0->geom.w == d0.w && c1->geom.x == d1.x &&
 		c2->geom.y == d2.y && c2->geom.w == d2.w);
 
@@ -4928,7 +4928,7 @@ int main(int argc, char **argv) {
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 113);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 114);
 	CHECK(server.grab.mode == TP_GRAB_NONE);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.y == d1.y && c1->geom.x == d0.x);
 	CHECK(c1->geom.w > d1.w);
 	CHECK(c0->geom.y == d2.y && c2->geom.y == d2.y);
@@ -4952,7 +4952,7 @@ int main(int argc, char **argv) {
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 119);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 120);
 	CHECK(server.grab.drop_preview == NULL);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.y == d0.y && c1->geom.y == d0.y && c0->geom.x == d0.x);
 	CHECK(c1->geom.x > c0->geom.x && c2->geom.y == d2.y && c2->geom.w == d2.w);
 	for (unsigned int i = 0; i < 20; i++)
@@ -4977,7 +4977,7 @@ int main(int argc, char **argv) {
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 125);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 126);
 	CHECK(server.grab.drop_preview == NULL);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.x == s0.x && c1->geom.x == s0.x);
 	CHECK(c0->geom.y == s0.y && c1->geom.y > c0->geom.y);
 	CHECK(c0->geom.w == c1->geom.w && c0->geom.w > s0.w);
@@ -4998,7 +4998,7 @@ int main(int argc, char **argv) {
 		server.grab.drop_preview_box.h == st1.h);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 131);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 132);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.y == st0.y && c0->geom.y == st1.y);
 
 	/* Stacked: drag c0 onto c1's left third -> back to [c0 | c1]. */
@@ -5017,7 +5017,7 @@ int main(int argc, char **argv) {
 		server.grab.drop_preview_box.h == s0.h);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 137);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 138);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->geom.x == s0.x && c0->geom.y == s0.y && c0->geom.w == s0.w);
 	CHECK(c1->geom.x == s1.x && c1->geom.y == s1.y && c1->geom.w == s1.w);
 	for (unsigned int i = 0; i < 20; i++)
@@ -5114,7 +5114,7 @@ int main(int argc, char **argv) {
 	w0_before = c0->geom.w;
 	emit_motion(&server, &pointer, 60.0, 0.0, 143);
 	emit_motion(&server, &pointer, 60.0, 0.0, 144);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(server.grab.mode == TP_GRAB_RESIZE && server.grab.tiled);
 	CHECK(c0->geom.w != w0_before);
 	emit_button(&server, &pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 145);
@@ -5428,7 +5428,7 @@ int main(int argc, char **argv) {
 	/* Meta+Shift+Period moves focused window c1 from m1 to m2. */
 	tp_focus(&server, c1);
 	chord(&keyboard, KEY_DOT, true, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->mon == m2 && c0->mon == m1);
 	CHECK(c1->geom.x >= m2->usable.x);
 	chord(&keyboard, KEY_DOT, false, false);
@@ -5469,7 +5469,7 @@ int main(int argc, char **argv) {
 	 * 13). Then Meta+Shift+Comma brings it back and it tiles again. */
 	tp_focus(&server, c0);
 	chord(&keyboard, KEY_V, false, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c0->floating && c0->mon == m1);
 	/* The test clients draw a 2x2 buffer: point inside it. */
 	tp_cursor_warp(server.cursor, &pointer.base, c0->float_geom.x + 1.0,
@@ -5499,7 +5499,7 @@ int main(int argc, char **argv) {
 		CHECK(m2->focus[i] != c0);
 	tp_focus(&server, c0);
 	chord(&keyboard, KEY_V, false, false);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(!c0->floating && c0->mon == m1);
 	CHECK(tp_dwindle_find(&tp_monitor_layout(m1)->dwindle, c0) != NULL);
 	tp_monitor_focus(&server, m2);
@@ -5528,7 +5528,7 @@ int main(int argc, char **argv) {
 		CHECK(cb->toplevel->base->geometry.width == 200);
 
 		chord(&keyboard, KEY_V, false, false);
-		wl_event_loop_dispatch(server.loop, 0);
+		tp_server_dispatch(&server, 0);
 		struct tp_rect u2 = m2->usable;
 		int32_t hw = u2.w / 2, hh = u2.h / 2;
 		CHECK(cb->floating && cb->mon == m2);
@@ -5711,7 +5711,7 @@ int main(int argc, char **argv) {
 	CHECK(server.settings.gap_inner == 20);
 	CHECK(server.settings.gap_outer == 30);
 	tp_arrange(c1->mon);
-	wl_event_loop_dispatch(server.loop, 0);
+	tp_server_dispatch(&server, 0);
 	CHECK(c1->geom.x == c1->mon->usable.x + 30);
 	CHECK(c1->geom.y == c1->mon->usable.y + 30);
 	CHECK(c1->geom.w == c1->mon->usable.w - 60);
@@ -6256,6 +6256,7 @@ int main(int argc, char **argv) {
 	send_key(&keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_RELEASED, 327);
 	send_key(&keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 328);
 	send_key(&keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 329);
+	server.quit_requested = false; /* This test continues on the same server. */
 
 	/* ---- 0.1.18: privileged-protocol filter (R1 finding 9) ---- */
 	/* Every global advertised by tam-pane must be explicitly classified. */
@@ -6864,7 +6865,7 @@ int main(int argc, char **argv) {
 		CHECK(server.idle_inhibited);
 		server.settings.idle_blank_after = 1;
 		tp_idle_reconfigure(&server);
-		CHECK(wl_event_source_timer_update(server.idle_blank_timer, 1) == 0);
+		CHECK(server.idle_blank_timer == 0);
 		for (unsigned int i = 0; i < 10; i++) {
 			usleep(10000);
 			if (!pump(&client, &server)) goto fail;
@@ -6949,10 +6950,12 @@ int main(int argc, char **argv) {
 		server.settings.idle_suspend_after = 2;
 		snprintf(server.settings.idle_suspend_command,
 				 sizeof(server.settings.idle_suspend_command), "%s", command);
+		struct tp_session fake = {.active = true};
+		server.session = &fake;
 		tp_idle_reconfigure(&server);
 		for (int i = 0; i < 150 && !server.idle_blanked; i++) {
 			usleep(10000);
-			CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+			CHECK(tp_server_dispatch(&server, 0) >= 0);
 		}
 		CHECK(server.idle_blanked && !m1->output->enabled);
 		CHECK(!dark->enabled);
@@ -6960,15 +6963,12 @@ int main(int argc, char **argv) {
 		CHECK(added && !added->enabled);
 		CHECK(tp_output_power_set(&server, m1->output, false));
 
-		struct tp_session fake = {.active = true};
-		server.session = &fake;
-		CHECK(wl_event_source_timer_update(server.idle_suspend_timer, 1) == 0);
-		usleep(10000);
-		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		for (int i = 0; i < 150 && !server.idle_suspend_requested; i++) {
+			usleep(10000);
+			CHECK(tp_server_dispatch(&server, 0) >= 0);
+		}
 		CHECK(server.idle_suspend_requested);
-		CHECK(wl_event_source_timer_update(server.idle_suspend_timer, 1) == 0);
-		usleep(10000);
-		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		CHECK(server.idle_suspend_timer == 0);
 		struct stat st = {0};
 		for (int i = 0; i < 100 && stat(count, &st) != 0; i++)
 			usleep(10000);
@@ -6980,9 +6980,10 @@ int main(int argc, char **argv) {
 		CHECK(added->enabled && !dark->enabled && !m1->output->enabled);
 		CHECK(!server.idle_suspend_requested && !server.idle_blanked);
 		CHECK(tp_output_power_set(&server, m1->output, true));
-		CHECK(wl_event_source_timer_update(server.idle_blank_timer, 1) == 0);
-		usleep(10000);
-		CHECK(wl_event_loop_dispatch(server.loop, 0) >= 0);
+		for (int i = 0; i < 150 && !server.idle_blanked; i++) {
+			usleep(10000);
+			CHECK(tp_server_dispatch(&server, 0) >= 0);
+		}
 		CHECK(!m1->output->enabled);
 		server.settings.idle_blank_after = 0;
 		server.settings.idle_suspend_after = 0;
@@ -7884,11 +7885,11 @@ int main(int argc, char **argv) {
 		if (m && fc && !fc->floating && !fc->fullscreen) {
 			/* 1) Back-to-back tp_arrange(m) calls coalesce into 1 idle pass,
 			 *    leaving clean monitors untouched. */
-			wl_event_loop_dispatch(server.loop, 0);
+			tp_server_dispatch(&server, 0);
 			struct wlr_output *extra_out =
 				tp_headless_add_output(headless, 640, 480);
 			CHECK(extra_out != NULL);
-			wl_event_loop_dispatch(server.loop, 0);
+			tp_server_dispatch(&server, 0);
 			struct tp_monitor *m_clean = extra_out ? extra_out->data : NULL;
 			CHECK(m_clean != NULL && m_clean != m);
 
@@ -7905,7 +7906,7 @@ int main(int argc, char **argv) {
 			CHECK(m->arrange_dirty);
 			CHECK(m->arrange_count == cnt_m);
 			CHECK(fc->geom.x == before_x);
-			wl_event_loop_dispatch(server.loop, 0);
+			tp_server_dispatch(&server, 0);
 			CHECK(!m->arrange_dirty);
 			CHECK(m->arrange_count == cnt_m + 1);
 			if (m_clean)
@@ -7928,7 +7929,7 @@ int main(int argc, char **argv) {
 				if (peer->fullscreen)
 					tp_client_set_fullscreen(peer, false);
 				tp_client_set_tags(peer, tp_tagview_current(&m->view));
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				int32_t w_before = fc->geom.w;
 				uint64_t cnt_drag = m->arrange_count;
 				tp_cursor_warp(server.cursor, &pointer.base,
@@ -7941,7 +7942,7 @@ int main(int argc, char **argv) {
 				for (int step = 1; step <= 5; step++)
 					emit_motion(&server, &pointer, 8.0, 0.0, 902 + step);
 				CHECK(m->arrange_count == cnt_drag);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(m->arrange_count == cnt_drag + 1);
 				CHECK(fc->geom.w != w_before);
 				emit_button(&server, &pointer, BTN_RIGHT,
@@ -7957,7 +7958,7 @@ int main(int argc, char **argv) {
 				tp_client_set_monitor(fc, m_clean, false);
 				CHECK(m->arrange_dirty && m_clean->arrange_dirty);
 				CHECK(m->arrange_count == c_old && m_clean->arrange_count == c_new);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(m->arrange_count == c_old + 1);
 				CHECK(m_clean->arrange_count == c_new + 1);
 				CHECK(fc->geom.x >= m_clean->usable.x);
@@ -7965,11 +7966,11 @@ int main(int argc, char **argv) {
 				/* Move back to m, then mark m_clean dirty and destroy it
 				 * before idle: idle must skip freed monitor cleanly. */
 				tp_client_set_monitor(fc, m, false);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				tp_arrange(m_clean);
 				CHECK(m_clean->arrange_dirty);
 				wlr_output_destroy(extra_out);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 			}
 
 			/* 4) IPC windows query flushes pending dirty arrange. */
@@ -7985,7 +7986,7 @@ int main(int argc, char **argv) {
 				CHECK(!m->arrange_dirty);
 				CHECK(strstr(rep, want_x) != NULL);
 			} else {
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 			}
 			CHECK(fc->geom.x == before_x);
 
@@ -7997,7 +7998,7 @@ int main(int argc, char **argv) {
 				a.kind = TP_ACT_LAYOUT_SET;
 				a.dir = TP_LAYOUT_MASTER;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_MASTER);
 				if (ipc_sock_path[0]) {
 					char rep[4096];
@@ -8034,7 +8035,7 @@ int main(int argc, char **argv) {
 				a.dir = TP_DIR_RIGHT;
 				a.step = 60;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(fc->geom.w != mw_before);
 
 				/* Switch to scroller: columns sit side by side; focusing
@@ -8042,7 +8043,7 @@ int main(int argc, char **argv) {
 				a.kind = TP_ACT_LAYOUT_SET;
 				a.dir = TP_LAYOUT_SCROLLER;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_SCROLLER);
 				CHECK(tp_client_scene_is_enabled(fc) && tp_client_scene_is_enabled(peer));
 
@@ -8052,31 +8053,31 @@ int main(int argc, char **argv) {
 				a.kind = TP_ACT_LAYOUT_SET;
 				a.dir = TP_LAYOUT_MONOCLE;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_MONOCLE);
 				tp_focus(&server, fc);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_client_scene_is_enabled(fc) && !tp_client_scene_is_enabled(peer));
 				tp_focus(&server, peer);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_client_scene_is_enabled(peer) && !tp_client_scene_is_enabled(fc));
 
 				/* Per-tag independence: tag 2 keeps its own layout (dwindle). */
 				a.kind = TP_ACT_TAG_VIEW;
 				a.tag = 2;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_DWINDLE);
 				a.kind = TP_ACT_TAG_BACK;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_MONOCLE);
 
 				/* Cycle back to dwindle. */
 				a.kind = TP_ACT_LAYOUT_CYCLE;
 				a.dir = 1;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_monitor_layout(m)->kind == TP_LAYOUT_DWINDLE);
 				CHECK(tp_client_scene_is_enabled(fc) && tp_client_scene_is_enabled(peer));
 
@@ -8087,7 +8088,7 @@ int main(int argc, char **argv) {
 				tp_focus(&server, peer);
 				a.kind = TP_ACT_SCRATCHPAD_MOVE;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(peer->scratchpad && !peer->scratchpad_visible &&
 					  peer->floating);
 				CHECK(!tp_client_scene_is_enabled(peer));
@@ -8095,7 +8096,7 @@ int main(int argc, char **argv) {
 
 				a.kind = TP_ACT_SCRATCHPAD_TOGGLE;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(peer->scratchpad && peer->scratchpad_visible);
 				CHECK(tp_client_scene_is_enabled(peer));
 				CHECK(tp_focused(&server) == peer);
@@ -8110,25 +8111,25 @@ int main(int argc, char **argv) {
 				a.kind = TP_ACT_TAG_VIEW;
 				a.tag = 2;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_client_visible(peer) && tp_client_scene_is_enabled(peer));
 				a.kind = TP_ACT_TAG_BACK;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 
 				/* Toggle off hides it again. */
 				a.kind = TP_ACT_SCRATCHPAD_TOGGLE;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(!peer->scratchpad_visible && !tp_client_scene_is_enabled(peer));
 
 				/* Toggle back on and release via scratchpad move. */
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(tp_focused(&server) == peer);
 				a.kind = TP_ACT_SCRATCHPAD_MOVE;
 				tp_action_run(&server, &a);
-				wl_event_loop_dispatch(server.loop, 0);
+				tp_server_dispatch(&server, 0);
 				CHECK(!peer->scratchpad && !peer->scratchpad_visible);
 			}
 		}
@@ -8155,7 +8156,7 @@ int main(int argc, char **argv) {
 		CHECK(server.renderer_recoveries == 0);
 
 		wl_signal_emit_mutable(&server.renderer->events.lost, NULL);
-		wl_event_loop_dispatch(server.loop, 0);
+		tp_server_dispatch(&server, 0);
 		CHECK(server.renderer_recoveries == 1);
 		CHECK(server.renderer != NULL && server.renderer != r0);
 		CHECK(server.allocator != NULL && server.allocator != a0);
@@ -8170,7 +8171,7 @@ int main(int argc, char **argv) {
 		struct wlr_renderer *r1 = server.renderer;
 		struct wlr_allocator *a1 = server.allocator;
 		wl_signal_emit_mutable(&server.renderer->events.lost, NULL);
-		wl_event_loop_dispatch(server.loop, 0);
+		tp_server_dispatch(&server, 0);
 		CHECK(server.renderer_recoveries == 2);
 		CHECK(server.renderer != NULL && server.renderer != r1);
 		CHECK(server.allocator != NULL && server.allocator != a1);
@@ -8251,7 +8252,7 @@ int main(int argc, char **argv) {
 			CHECK(write(sub_fd, sub_cmd, strlen(sub_cmd)) ==
 				  (ssize_t)strlen(sub_cmd));
 			for (unsigned int i = 0; i < 10; i++)
-				wl_event_loop_dispatch(server.loop, 5);
+				tp_server_dispatch(&server, 5);
 			char sbuf[1024] = {0};
 			ssize_t sn = read(sub_fd, sbuf, sizeof(sbuf) - 1);
 			CHECK(sn > 0 && strncmp(sbuf, "OK\n", 3) == 0);
@@ -8265,7 +8266,7 @@ int main(int argc, char **argv) {
 
 			memset(sbuf, 0, sizeof(sbuf));
 			for (unsigned int i = 0; i < 10 && !sbuf[0]; i++) {
-				wl_event_loop_dispatch(server.loop, 5);
+				tp_server_dispatch(&server, 5);
 				sn = read(sub_fd, sbuf, sizeof(sbuf) - 1);
 				if (sn < 0)
 					sbuf[0] = '\0';
@@ -8281,7 +8282,7 @@ int main(int argc, char **argv) {
 
 			memset(sbuf, 0, sizeof(sbuf));
 			for (unsigned int i = 0; i < 10 && !sbuf[0]; i++) {
-				wl_event_loop_dispatch(server.loop, 5);
+				tp_server_dispatch(&server, 5);
 				sn = read(sub_fd, sbuf, sizeof(sbuf) - 1);
 				if (sn < 0)
 					sbuf[0] = '\0';
@@ -8387,7 +8388,7 @@ int main(int argc, char **argv) {
 
 				memset(sbuf, 0, sizeof(sbuf));
 				for (unsigned int i = 0; i < 10 && !sbuf[0]; i++) {
-					wl_event_loop_dispatch(server.loop, 5);
+					tp_server_dispatch(&server, 5);
 					sn = read(sub_fd, sbuf, sizeof(sbuf) - 1);
 					if (sn < 0)
 						sbuf[0] = '\0';
@@ -8432,7 +8433,7 @@ int main(int argc, char **argv) {
 
 				memset(sbuf, 0, sizeof(sbuf));
 				for (unsigned int i = 0; i < 10 && !sbuf[0]; i++) {
-					wl_event_loop_dispatch(server.loop, 5);
+					tp_server_dispatch(&server, 5);
 					sn = read(sub_fd, sbuf, sizeof(sbuf) - 1);
 					if (sn < 0)
 						sbuf[0] = '\0';
@@ -8441,7 +8442,7 @@ int main(int argc, char **argv) {
 
 				wl_display_disconnect(lc.display);
 				for (unsigned int i = 0; i < 10; i++)
-					wl_event_loop_dispatch(server.loop, 5);
+					tp_server_dispatch(&server, 5);
 				CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
 										"lock_state\n", rep, sizeof(rep)));
 				CHECK(strstr(rep, "lock\tlocked=0\tactive=0\tlocker_running=0\tsurfaces=0\toutputs=") != NULL);

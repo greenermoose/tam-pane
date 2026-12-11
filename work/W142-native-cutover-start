@@ -1,0 +1,36 @@
+W142 NATIVE CUTOVER START
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Do 0.8.14 of tam-pane. Consult [redacted: local path] as a
+    reference. Ensure code correctness. Document your design decisions in
+    arch/. The goal is to do Wayland compositing faster and better with
+    our own code than wlroots."
+  Fred: "Gate on headless parity with 0.8.13 and record wlroots comparisons"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Moved compositor dispatch, IPC, signals, idle power, and deferred
+    work onto tam_loop. Legacy request dispatch wakes the outer loop.
+  - Added a native SHM upload path that releases the client's buffer while
+    retaining metadata. Interop exercises single-buffer reuse.
+  - Full regression, protocol parity, and output client checks passed.
+    Native surface interop passed under ASan and UBSan with leak detection.
+    See arch/native-cutover.md and perf/PR15-native-cutover-reference.md.
+
+FAILED
+
+  - Early regression runs exposed dispatch ordering and test harness
+    shutdown handling errors. Both were corrected before the full run.
+
+HANDOFF
+
+  - Connect native surfaces, outputs, and presentation to the live backend
+    and scene, then move the server socket and remove the ABI adapters.
+    Headless parity is a gate for that cutover.

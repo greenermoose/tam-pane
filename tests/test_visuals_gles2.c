@@ -233,7 +233,7 @@ static void pump(struct tp_server *s, struct vis_client *vc, int iters) {
 			wl_display_flush(vc->dpy);
 			wl_display_dispatch_pending(vc->dpy);
 		}
-		wl_event_loop_dispatch(s->loop, 5);
+		tp_server_dispatch(s, 5);
 		wl_display_flush_clients(s->display);
 		if (vc && vc->dpy) {
 			struct pollfd pfd = {
@@ -396,7 +396,7 @@ int main(void) {
 	/* 3. Idle desktop draws 0 frames. */
 	uint64_t vis_before = st.frames_visual;
 	for (int i = 0; i < 20; i++)
-		wl_event_loop_dispatch(s.loop, 10);
+		tp_server_dispatch(&s, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.frames_visual == vis_before);
 

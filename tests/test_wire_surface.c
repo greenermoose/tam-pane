@@ -190,6 +190,51 @@ static bool inspect_pixels(const void *pixels, uint32_t format, size_t stride, v
 	return !memcmp(pixels, "test", 4);
 }
 
+static bool reject_pixels(const void *pixels, uint32_t format, size_t stride, void *data) {
+	assert(inspect_pixels(pixels, format, stride, data));
+	return false;
+}
+
+static void test_shm_consumed_on_upload(void) {
+	struct fixture f;
+	setup(&f, false);
+	int fd = make_pixels(true);
+	struct wl_shm_pool *pool = wl_shm_create_pool(f.shm, fd, 4096);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 4, 4, 16,
+		WL_SHM_FORMAT_XRGB8888);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	unsigned released = 0;
+	wl_buffer_add_listener(buffer, &buffer_listener, &released);
+	struct wl_surface *surface = wl_compositor_create_surface(f.compositor);
+	wl_surface_attach(surface, buffer, 0, 0);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	struct tp_wire_surface *native = f.surfaces[0];
+	assert(!tp_wire_surface_consume_shm(native, reject_pixels, NULL));
+	sync_client(&f);
+	assert(released == 0);
+	for (unsigned use = 1; use <= 2; use++) {
+		assert(tp_wire_surface_consume_shm(native, inspect_pixels, NULL));
+		assert(!tp_wire_surface_consume_shm(native, inspect_pixels, NULL));
+		sync_client(&f);
+		assert(released == use);
+		wl_surface_commit(surface);
+		sync_client(&f);
+		assert(tp_wire_surface_current(native)->width == 4 && released == use);
+		if (use == 1) {
+			wl_surface_attach(surface, buffer, 0, 0);
+			wl_surface_commit(surface);
+			sync_client(&f);
+		}
+	}
+	wl_buffer_destroy(buffer);
+	wl_surface_destroy(surface);
+	sync_client(&f);
+	assert(released == 2);
+	finish(&f);
+}
+
 static void preferred(void *data, struct wp_fractional_scale_v1 *scale, uint32_t value) {
 	*(uint32_t *)data = value;
 }
@@ -702,6 +747,7 @@ static void test_outputs(void) {
 int main(void) {
 	unsigned initial_fds = open_fd_count();
 	test_shm_and_extensions();
+	test_shm_consumed_on_upload();
 	test_subsurfaces();
 	test_outputs();
 	test_dmabuf();

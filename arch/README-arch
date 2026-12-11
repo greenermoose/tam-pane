@@ -43,6 +43,7 @@ IN THIS REPOSITORY
   hyprland-evaluation.md the same for Hyprland
   session-ownership.md   session contract and owner options (open)
   region.md              native region algebra and wlroots boundary (0.8.13)
+  native-cutover.md      dispatch and SHM ownership during the 0.8.14 cutover
   wire-surfaces.md       native buffer and surface lifetimes (0.8.3)
   wire-output-seat.md    native output and input protocols (0.8.4)
   wire-window-shell.md   native xdg shell, decoration, activation (0.8.5)

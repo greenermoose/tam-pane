@@ -5,6 +5,7 @@
 #include "tam-pane/spawn.h"
 #include <getopt.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,10 +107,22 @@ int main(int argc, char *argv[]) {
 	}
 	double t_lua = monotonic_ms();
 
+	/* Block before initializing backends or EGL, which may start threads. */
+	sigset_t signals;
+	sigemptyset(&signals);
+	sigaddset(&signals, SIGTERM);
+	sigaddset(&signals, SIGINT);
+	sigaddset(&signals, SIGHUP);
+	if (sigprocmask(SIG_BLOCK, &signals, NULL) < 0) {
+		tam_log_error("cannot block compositor shutdown signals");
+		tp_server_finish(&server);
+		return 1;
+	}
+
 	int status = 1;
 	if (tp_server_init(&server)) {
 		double t_init = monotonic_ms();
-		if (tp_server_start(&server)) {
+		if (tp_server_watch_signals(&server) && tp_server_start(&server)) {
 			double t_start = monotonic_ms();
 			tam_log_info("tam-pane %s running on WAYLAND_DISPLAY=%s", TP_VERSION,
 						 server.socket);
@@ -118,8 +131,7 @@ int main(int argc, char *argv[]) {
 						 t_start - t0);
 			if (startup)
 				tp_spawn(startup);
-			tp_server_run(&server);
-			status = 0;
+			status = tp_server_run(&server);
 		}
 	}
 	tp_server_finish(&server);

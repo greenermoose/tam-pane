@@ -2,16 +2,9 @@
 /*
  * Deferred compositor event queue for Lua hooks.
  *
- * Events are snapshotted as plain values after the compositor finishes its
- * own state change and drained from a Wayland idle callback so Lua hooks
- * never run re-entrantly inside a wlroots signal handler.
- *
- * Events that hooks cause while they run are drained by a timer instead,
- * never by a new idle source: libwayland runs idle sources until none are
- * left, so re-adding one would starve epoll. Each event carries the depth
- * of the hook cascade that caused it, and the cascade is cut after
- * TP_EVENT_CASCADE_MAX rounds, so a hook that re-triggers itself costs a
- * few milliseconds rather than the session.
+ * Events are snapshotted as plain values and drained on tam_loop after
+ * I/O. A hook may enqueue a batch for the next timer turn. The cascade
+ * depth bounds hooks that trigger themselves.
  */
 #ifndef TAM_PANE_SERVER_EVENTS_H
 #define TAM_PANE_SERVER_EVENTS_H
@@ -23,7 +16,6 @@
 struct tp_client;
 struct tp_monitor;
 struct tp_server;
-struct wl_event_source;
 
 enum {
 	TP_EVENT_CASCADE_MAX = 16, /* rounds of hook-caused events allowed */
@@ -39,8 +31,8 @@ struct tp_event_queue {
 	size_t head;
 	size_t len;
 	size_t cap;
-	struct wl_event_source *idle;  /* first batch, after this dispatch */
-	struct wl_event_source *timer; /* hook-caused batches, after epoll */
+	bool deferred;                /* first batch, after I/O */
+	int timer;                    /* positive while a later batch is armed */
 	bool draining;				   /* hooks are running now */
 	unsigned int depth;			   /* depth of the event being handled */
 };

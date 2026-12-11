@@ -76,6 +76,12 @@ const struct tp_wire_dmabuf *tp_wire_buffer_dmabuf(const struct tp_wire_buffer *
 /* Pixel pointer is valid only for the duration of the visitor. */
 bool tp_wire_buffer_read_shm(struct tp_wire_buffer *,
 	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);
+/* Copy the current SHM attachment into compositor-owned storage. A
+ * successful visitor ends the surface's use. Geometry and buffer metadata
+ * stay current, but pixel access through this call needs a new attach.
+ * The visitor must leave the surface and its attachment intact. */
+bool tp_wire_surface_consume_shm(struct tp_wire_surface *,
+	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);
 
 struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *);
 struct tp_wire_presented {

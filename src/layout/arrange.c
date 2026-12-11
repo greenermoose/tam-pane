@@ -8,6 +8,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
+#include <tam_loop.h>
 #include <limits.h>
 #include <stdlib.h>
 
@@ -110,14 +111,14 @@ static void arrange_monitor(struct tp_monitor *m) {
 
 static void on_arrange_idle(void *data) {
 	struct tp_server *s = data;
-	s->arrange_idle = NULL;
+	s->arrange_idle = false;
 	tp_arrange_flush(s);
 }
 
 static void schedule_arrange(struct tp_server *s) {
-	if (!s || s->stopping || !s->loop || s->arrange_idle)
+	if (!s || s->stopping || !s->event_loop || s->arrange_idle)
 		return;
-	s->arrange_idle = wl_event_loop_add_idle(s->loop, on_arrange_idle, s);
+	s->arrange_idle = tam_loop_defer(s->event_loop, on_arrange_idle, s) == 0;
 }
 
 void tp_arrange(struct tp_monitor *m) {
@@ -144,8 +145,8 @@ void tp_arrange_flush(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->arrange_idle) {
-		wl_event_source_remove(s->arrange_idle);
-		s->arrange_idle = NULL;
+		tam_loop_defer_cancel(s->event_loop, on_arrange_idle, s);
+		s->arrange_idle = false;
 	}
 	if (s->stopping) {
 		struct tp_monitor *m;
@@ -185,7 +186,7 @@ void tp_arrange_finish(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->arrange_idle) {
-		wl_event_source_remove(s->arrange_idle);
-		s->arrange_idle = NULL;
+		tam_loop_defer_cancel(s->event_loop, on_arrange_idle, s);
+		s->arrange_idle = false;
 	}
 }

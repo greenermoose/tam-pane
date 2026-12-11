@@ -389,3 +389,13 @@ damage-ring behavior, output-state ownership and renderer clipping.
 See [arch/region.md](arch/region.md) for the reference files and the
 native implementation design. The comparison measures the same
 Pixman procedures used by the reference.
+
+## Native compositor cutover (0.8.14, in progress)
+
+Consulted wlroots at `42c5c04d`. The SHM upload contract follows the
+release ordering in `types/wlr_compositor.c` and
+`types/buffer/client.c`. The surrounding design also uses
+`types/scene/surface.c`, `types/seat/wlr_seat_keyboard.c`, and
+`backend/drm/drm.c` as references for frame pacing, focus and key
+delivery, and DRM flip completion. See
+[arch/native-cutover.md](arch/native-cutover.md).
