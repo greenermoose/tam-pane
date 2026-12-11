@@ -18,6 +18,7 @@ struct tp_monitor;
 struct tp_server;
 struct wlr_surface;
 
+void tp_session_lock_set_native(struct tp_server *, bool);
 bool tp_session_lock_init(struct tp_server *s);
 void tp_session_lock_finish(struct tp_server *s);
 

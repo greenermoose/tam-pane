@@ -92,6 +92,7 @@ bool tp_wire_buffer_read_shm(struct tp_wire_buffer *,
 bool tp_wire_surface_consume_shm(struct tp_wire_surface *,
 	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);
 
+bool tp_wire_surface_has_feedback(const struct tp_wire_surface *);
 struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *);
 struct tp_wire_presented {
 	struct timespec timestamp; /* CLOCK_MONOTONIC */

@@ -4,10 +4,27 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 
 struct tp_server;
 struct tp_monitor;
 struct tp_wire_scroll;
+struct tp_wire_surface;
+struct wlr_output_event_commit;
+struct wlr_output_event_present;
+
+bool tp_server_adopt_native_peer(struct tp_server *, int fd, unsigned roles);
+bool tp_native_lock_has_owner(const struct tp_server *);
+size_t tp_native_lock_surface_count(const struct tp_server *);
+void tp_native_idle_activity(struct tp_server *);
+void tp_native_idle_external(struct tp_server *, bool);
+bool tp_native_shortcuts_inhibited(const struct tp_server *);
+void tp_native_frame_begin(struct tp_monitor *);
+void tp_native_frame_sample(struct tp_monitor *, struct tp_wire_surface *, bool direct);
+void tp_native_frame_sample_cursor(struct tp_monitor *);
+void tp_native_frame_failed(struct tp_monitor *);
+void tp_native_frame_presented(struct tp_monitor *, const struct wlr_output_event_present *);
+void tp_native_output_committed(struct tp_monitor *, const struct wlr_output_event_commit *);
 struct wlr_keyboard_modifiers;
 
 void tp_native_outputs_changed(struct tp_server *);

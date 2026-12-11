@@ -170,6 +170,7 @@ struct tp_server {
 	struct wlr_session_lock_manager_v1 *session_lock_mgr;
 	struct wl_listener new_session_lock;
 	struct wlr_session_lock_v1 *active_lock;
+	bool native_lock, native_idle_inhibited;
 	struct wl_listener lock_new_surface;
 	struct wl_listener lock_unlock;
 	struct wl_listener lock_destroy;

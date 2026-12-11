@@ -9,6 +9,7 @@
  */
 #define _GNU_SOURCE
 #include "tam-pane/ipc.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/cursor.h"
@@ -543,7 +544,8 @@ static tam_str_t build_lock_state(struct tp_server *s) {
 	out = tam_str_cat_printf(
 		out,
 		"lock\tlocked=%d\tactive=%d\tlocker_running=%d\tsurfaces=%zu\toutputs=%zu\n",
-		s->locked ? 1 : 0, s->active_lock ? 1 : 0, s->locker_client ? 1 : 0,
+		s->locked ? 1 : 0, (s->active_lock || tp_native_lock_has_owner(s)) ? 1 : 0,
+		(s->locker_client || tp_native_lock_has_owner(s)) ? 1 : 0,
 		surfaces, outputs);
 	return tam_str_cat(out, "END\n");
 }

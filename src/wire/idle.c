@@ -198,6 +198,12 @@ void tp_wire_idle_recheck(struct tp_wire_display *d) {
 			inhibited = true;
 			break;
 		}
+	if (s->local_inhibited != inhibited) {
+		s->local_inhibited = inhibited;
+		if (s->options.idle_inhibited_changed)
+			s->options.idle_inhibited_changed(inhibited, s->options.data);
+	}
+	inhibited = s->local_inhibited || s->external_inhibited;
 	if (s->inhibited == inhibited)
 		return;
 	s->inhibited = inhibited;
@@ -206,8 +212,14 @@ void tp_wire_idle_recheck(struct tp_wire_display *d) {
 		s->uninhibited_at = now;
 	cancel_timer(d);
 	arm_earlier(d, earliest(s), now);
-	if (s->options.idle_inhibited_changed)
-		s->options.idle_inhibited_changed(inhibited, s->options.data);
+}
+
+void tp_wire_idle_external_inhibited(struct tp_wire_display *d, bool inhibited) {
+	struct tp_wire_lock_idle *s = d ? d->lock_idle : NULL;
+	if (s && s->external_inhibited != inhibited) {
+		s->external_inhibited = inhibited;
+		tp_wire_idle_recheck(d);
+	}
 }
 
 void tp_wire_idle_surface_visible(struct tp_wire_surface *surface, bool visible) {

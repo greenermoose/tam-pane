@@ -171,10 +171,7 @@ static void on_lock_new_surface(struct wl_listener *l, void *data) {
 	wl_signal_add(&lsurf->events.destroy, &ls->destroy);
 }
 
-static void on_lock_unlock(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, lock_unlock);
-	detach_active_lock_listeners(s);
-	s->active_lock = NULL;
+static void leave_lock(struct tp_server *s) {
 	s->locked = false;
 	tp_keyboard_cancel_pending_releases(s);
 
@@ -190,6 +187,13 @@ static void on_lock_unlock(struct wl_listener *l, void *data) {
 	tp_idle_lock_changed(s);
 	tp_events_emit_session_lock(s, false);
 	tam_log_info("session unlocked");
+}
+
+static void on_lock_unlock(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, lock_unlock);
+	detach_active_lock_listeners(s);
+	s->active_lock = NULL;
+	leave_lock(s);
 }
 
 static void on_lock_destroy(struct wl_listener *l, void *data) {
@@ -212,20 +216,10 @@ static void on_lock_destroy(struct wl_listener *l, void *data) {
 	}
 }
 
-static void on_new_lock(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_session_lock);
-	struct wlr_session_lock_v1 *lock = data;
-
-	if (s->active_lock) {
-		tam_log_warn("session already locked by an active locker; refusing second lock");
-		wlr_session_lock_v1_destroy(lock);
-		return;
-	}
-
+static void enter_lock(struct tp_server *s) {
 	s->locked = true;
 	tp_layer_popup_cancel(s);
 	tp_keyboard_cancel_pending_releases(s);
-	s->active_lock = lock;
 	tp_capture_unfreeze(s);
 	tp_pointer_cancel_grab(s, NULL);
 	tp_shortcuts_inhibit_update(s);
@@ -244,6 +238,39 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 	set_non_lock_layers_enabled(s, false);
 	tp_native_lock_changed(s);
 	rebuild_bg_covers(s);
+}
+
+static void notify_locked(struct tp_server *s) {
+	tp_idle_update_inhibit(s);
+	tp_idle_lock_changed(s);
+	tp_events_emit_session_lock(s, true);
+	tam_log_info("session locked");
+}
+
+void tp_session_lock_set_native(struct tp_server *s, bool locked) {
+	if (s->stopping)
+		return;
+	s->native_lock = locked;
+	if (locked) {
+		enter_lock(s);
+		notify_locked(s);
+	} else {
+		leave_lock(s);
+	}
+}
+
+static void on_new_lock(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, new_session_lock);
+	struct wlr_session_lock_v1 *lock = data;
+
+	if (s->active_lock || s->native_lock) {
+		tam_log_warn("session already locked by an active locker; refusing second lock");
+		wlr_session_lock_v1_destroy(lock);
+		return;
+	}
+
+	s->active_lock = lock;
+	enter_lock(s);
 
 	s->lock_new_surface.notify = on_lock_new_surface;
 	wl_signal_add(&lock->events.new_surface, &s->lock_new_surface);
@@ -253,10 +280,7 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 	wl_signal_add(&lock->events.destroy, &s->lock_destroy);
 
 	wlr_session_lock_v1_send_locked(lock);
-	tp_idle_update_inhibit(s);
-	tp_idle_lock_changed(s);
-	tp_events_emit_session_lock(s, true);
-	tam_log_info("session locked");
+	notify_locked(s);
 }
 
 size_t tp_session_lock_mapped_surface_count(const struct tp_server *s) {
@@ -269,7 +293,7 @@ size_t tp_session_lock_mapped_surface_count(const struct tp_server *s) {
 			ls->lock_surface->surface->mapped)
 			n++;
 	}
-	return n;
+	return n + tp_native_lock_surface_count(s);
 }
 
 bool tp_session_lock_init(struct tp_server *s) {
@@ -293,6 +317,7 @@ void tp_session_lock_finish(struct tp_server *s) {
 	}
 	detach_active_lock_listeners(s);
 	s->active_lock = NULL;
+	s->native_lock = false;
 	s->locked = false;
 	if (s->lock_bg_tree) {
 		tp_scene_node_destroy(s->lock_bg_tree);

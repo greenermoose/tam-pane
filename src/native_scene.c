@@ -2,6 +2,10 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/input.h"
+#include "tam-pane/idle.h"
+#include "tam-pane/scene.h"
+#include "tam-pane/session_lock.h"
+#include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/output_layout.h"
@@ -23,12 +27,22 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
 
+struct frame_sample {
+	struct frame_sample *next;
+	struct tp_wire_presentation *feedback;
+	bool direct;
+};
+
 struct native_output {
 	struct wl_list link;
 	struct tp_monitor *monitor;
 	struct tp_wire_output *wire;
 	struct tp_wire_shell_box usable;
-	bool reserved;
+	struct tp_wire_surface *lock_surface;
+	struct frame_sample *samples;
+	uint64_t lock_token;
+	uint32_t commit_seq;
+	bool reserved, submitting;
 };
 
 struct tp_native_scene {
@@ -38,12 +52,12 @@ struct tp_native_scene {
 	struct wl_list outputs, surfaces;
 	struct native_output *placement;
 	struct tp_wire_seat *seat;
-	struct tp_wire_surface *keyboard, *pointer;
+	struct tp_wire_surface *keyboard, *pointer, *lock_keyboard;
 	struct tp_wire_surface *cursor_surface;
 	struct tp_wire_window *grab;
 	uint64_t buttons[(KEY_CNT + 63) / 64];
 	unsigned button_count;
-	bool finishing, client_cursor, owns_keyboard, outputs_dirty;
+	bool finishing, client_cursor, owns_keyboard, outputs_dirty, syncing_outputs;
 };
 
 struct surface_tree {
@@ -55,6 +69,7 @@ struct surface_tree {
 
 static void schedule_sync(struct tp_native_scene *);
 static void keyboard_focus(struct tp_native_scene *);
+static void lock_surface_changed(struct tp_wire_output *, struct tp_wire_surface *, void *);
 
 static struct native_output *find_output(struct tp_native_scene *scene,
 	const struct tp_monitor *monitor) {
@@ -76,6 +91,110 @@ static void output_hint(struct tp_wire_surface *surface, struct native_output *o
 			output->monitor->output->transform);
 }
 
+static void finish_frame(struct native_output *output,
+	const struct tp_wire_presented *completion) {
+	while (output->samples) {
+		struct frame_sample *sample = output->samples;
+		output->samples = sample->next;
+		struct tp_wire_presented result;
+		if (completion) {
+			result = *completion;
+			if (!sample->direct)
+				result.flags &= ~WLR_OUTPUT_PRESENT_ZERO_COPY;
+		}
+		tp_wire_presentation_finish(sample->feedback, completion ? &result : NULL,
+			output->wire);
+		free(sample);
+	}
+	output->lock_token = 0;
+	output->submitting = false;
+}
+
+static struct native_output *monitor_output(struct tp_monitor *m) {
+	struct tp_native_scene *scene = m->server->native_scene;
+	return scene ? find_output(scene, m) : NULL;
+}
+
+void tp_native_frame_begin(struct tp_monitor *m) {
+	struct native_output *output = monitor_output(m);
+	if (!output)
+		return;
+	finish_frame(output, NULL);
+	output->submitting = true;
+	output->commit_seq = m->output->commit_seq + 1;
+	if (m->server->native_lock && !m->server->native_scene->outputs_dirty)
+		output->lock_token = tp_wire_lock_frame_token(output->wire);
+}
+
+void tp_native_frame_sample(struct tp_monitor *m, struct tp_wire_surface *surface,
+	bool direct) {
+	if (!tp_wire_surface_has_feedback(surface))
+		return;
+	struct native_output *output = monitor_output(m);
+	if (!output || !output->submitting)
+		return;
+	struct frame_sample *sample = malloc(sizeof(*sample));
+	if (!sample) {
+		tp_wire_presentation_finish(tp_wire_surface_sample(surface), NULL, NULL);
+		return;
+	}
+	*sample = (struct frame_sample){
+		.next = output->samples, .feedback = tp_wire_surface_sample(surface),
+		.direct = direct && tp_wire_buffer_dmabuf(tp_wire_surface_current(surface)->buffer),
+	};
+	output->samples = sample;
+}
+
+void tp_native_frame_sample_cursor(struct tp_monitor *m) {
+	if (m->server->native_scene)
+		tp_native_frame_sample(m, m->server->native_scene->cursor_surface, false);
+}
+
+void tp_native_frame_failed(struct tp_monitor *m) {
+	struct native_output *output = monitor_output(m);
+	if (output) {
+		bool retry = tp_wire_lock_frame_token(output->wire) != 0;
+		finish_frame(output, NULL);
+		if (retry)
+			tp_scene_damage_output(m);
+	}
+}
+
+void tp_native_frame_presented(struct tp_monitor *m,
+	const struct wlr_output_event_present *ev) {
+	struct native_output *output = monitor_output(m);
+	if (!output || !ev || !output->submitting || output->commit_seq != ev->commit_seq)
+		return;
+	uint64_t token = output->lock_token;
+	bool presented = ev->presented && m->output->enabled;
+	struct tp_wire_presented result = {
+		.timestamp = ev->when, .sequence = ev->seq, .flags = ev->flags,
+		.refresh_ns = ev->refresh > 0 ? (uint32_t)ev->refresh : 0,
+		.variable_refresh = m->output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED,
+	};
+	finish_frame(output, presented ? &result : NULL);
+	if (presented && !m->server->native_scene->outputs_dirty)
+		tp_wire_lock_frame_presented(output->wire, token);
+	else if (token)
+		tp_scene_damage_output(m);
+}
+
+void tp_native_output_committed(struct tp_monitor *m,
+	const struct wlr_output_event_commit *ev) {
+	struct native_output *output = monitor_output(m);
+	if (!output || !ev || !ev->state)
+		return;
+	uint32_t changed = ev->state->committed;
+	if (output->submitting && (output->commit_seq != m->output->commit_seq ||
+		(changed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE |
+			WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM))))
+		finish_frame(output, NULL);
+	if (changed & WLR_OUTPUT_STATE_ENABLED) {
+		tp_native_outputs_changed(m->server);
+		tp_wire_lock_output_quiescent(output->wire, !m->output->enabled);
+	}
+}
+
 static int coord(int64_t value) {
 	if (value < INT_MIN)
 		return INT_MIN;
@@ -90,6 +209,8 @@ static void surface_destroyed(struct tp_wire_surface *surface, void *data) {
 	struct surface_tree *tree = tp_wire_surface_data(surface);
 	if (!tree)
 		return;
+	if (scene->lock_keyboard == surface)
+		scene->lock_keyboard = NULL;
 	if (scene->keyboard == surface)
 		scene->keyboard = NULL;
 	if (scene->pointer == surface)
@@ -136,8 +257,10 @@ static void detach(struct tp_wire_surface *surface, void *data) {
 }
 
 static void update_buffer(struct surface_tree *tree, struct tp_wire_surface *surface) {
-	if (!tp_scene_buffer_apply_wire(tree->buffer, surface))
+	if (!tp_scene_buffer_apply_wire(tree->buffer, surface)) {
+		tp_scene_buffer_apply_wire(tree->buffer, NULL);
 		tam_log_error("native scene: cannot apply surface buffer");
+	}
 }
 
 struct child_order {
@@ -336,8 +459,9 @@ static void layer_usable(struct tp_wire_output *output,
 static void remove_output(struct tp_native_scene *scene, struct native_output *entry) {
 	if (scene->placement == entry)
 		scene->placement = NULL;
-	wl_list_remove(&entry->link);
+	finish_frame(entry, NULL);
 	tp_wire_output_remove(entry->wire);
+	wl_list_remove(&entry->link);
 	free(entry);
 }
 
@@ -365,6 +489,10 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 		if (entry) {
 			if (!tp_wire_output_update(entry->wire, &state))
 				ok = false;
+			if (entry->lock_surface)
+				lock_surface_changed(entry->wire, entry->lock_surface, scene);
+			if (tp_wire_lock_frame_token(entry->wire))
+				tp_scene_damage_output(m);
 			if (!entry->reserved)
 				entry->usable = (struct tp_wire_shell_box){area.x, area.y, area.w, area.h};
 			continue;
@@ -378,8 +506,11 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 			continue;
 		}
 		entry->monitor = m;
+		tp_wire_lock_output_quiescent(entry->wire, !o->enabled);
 		entry->usable = (struct tp_wire_shell_box){area.x, area.y, area.w, area.h};
 		wl_list_insert(scene->outputs.prev, &entry->link);
+		if (tp_wire_lock_frame_token(entry->wire))
+			tp_scene_damage_output(m);
 	}
 	if (!scene->placement && !wl_list_empty(&scene->outputs))
 		scene->placement = wl_container_of(scene->outputs.next, scene->placement, link);
@@ -401,6 +532,12 @@ static bool surface_visible(struct tp_wire_surface *surface, int *x, int *y) {
 static void sync_membership(struct tp_native_scene *scene, struct surface_tree *tree) {
 	struct tp_rect box = {0};
 	bool visible = surface_visible(tree->surface, &box.x, &box.y);
+	int layer = -1;
+	for (struct tp_scene_node *node = tree->outer; node && layer < 0;
+			node = tp_scene_node_parent(node))
+		layer = tp_scene_node_slot_layer(node);
+	visible = visible && layer >= 0 && scene->server->layer_enabled[layer];
+	bool idle_visible = false;
 	tp_scene_node_wh(tree->buffer, &box.w, &box.h);
 	struct native_output *entry, *best = NULL;
 	wl_list_for_each(entry, &scene->outputs, link) {
@@ -409,10 +546,31 @@ static void sync_membership(struct tp_native_scene *scene, struct surface_tree *
 		if (scene->cursor_surface == tree->surface)
 			entered = tp_cursor_output_box(scene->server->cursor, entry->monitor->output, &hit);
 		tp_wire_surface_output(tree->surface, entry->wire, entered);
+		if (entered && entry->monitor->output->enabled &&
+			scene->cursor_surface != tree->surface)
+			idle_visible = true;
 		if (entered && (!best || entry->monitor->output->scale > best->monitor->output->scale))
 			best = entry;
 	}
 	output_hint(tree->surface, best);
+	if (idle_visible && tp_wire_surface_has_feedback(tree->surface))
+		tp_scene_damage_layout_box(scene->server, box.x, box.y, box.w, box.h);
+	tp_wire_idle_surface_visible(tree->surface, idle_visible);
+}
+
+static struct tp_wire_surface *lock_keyboard(struct tp_native_scene *scene) {
+	int x, y;
+	if (surface_visible(scene->lock_keyboard, &x, &y))
+		return scene->lock_keyboard;
+	struct native_output *output = find_output(scene, scene->server->selmon);
+	if (output && output->monitor->output->enabled &&
+		surface_visible(output->lock_surface, &x, &y))
+		return output->lock_surface;
+	wl_list_for_each(output, &scene->outputs, link)
+		if (output->monitor->output->enabled &&
+			surface_visible(output->lock_surface, &x, &y))
+			return output->lock_surface;
+	return NULL;
 }
 
 static void keyboard_focus(struct tp_native_scene *scene) {
@@ -424,7 +582,8 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 	if (!scene->server->locked && !scene->finishing)
 		target = tp_wire_layer_keyboard_focus(scene->display, target);
 	else
-		target = NULL;
+		target = !scene->finishing && scene->server->native_lock ?
+			lock_keyboard(scene) : NULL;
 	struct tp_server *s = scene->server;
 	bool had_focus = scene->owns_keyboard;
 	scene->owns_keyboard = target != NULL && !wl_list_empty(&s->keyboards);
@@ -465,12 +624,12 @@ static int32_t fixed(double value) {
 
 static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double *x, double *y) {
 	struct tp_server *s = scene->server;
-	if (s->locked || s->grab.mode != TP_GRAB_NONE || s->seat->drag || s->layer_popup ||
+	if ((s->locked && !s->native_lock) || s->grab.mode != TP_GRAB_NONE || s->seat->drag || s->layer_popup ||
 		s->seat->pointer_state.button_count || wlr_seat_pointer_has_grab(s->seat))
 		return NULL;
 	if (!tp_monitor_at(s, s->cursor->x, s->cursor->y))
 		return NULL;
-	for (int layer = TP_LAYER_LOCK; layer >= TP_LAYER_BACKGROUND; --layer) {
+	for (int layer = TP_LAYER_LOCK; layer >= (s->locked ? TP_LAYER_LOCK : TP_LAYER_BACKGROUND); --layer) {
 		if (!s->layer_enabled[layer])
 			continue;
 		struct tp_scene_hit hit;
@@ -492,7 +651,7 @@ bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	int lx, ly;
 	struct tp_wire_surface *hit = NULL;
 	if (scene->button_count) {
-		if (!s->locked && surface_visible(scene->pointer, &lx, &ly)) {
+		if ((!s->locked || s->native_lock) && surface_visible(scene->pointer, &lx, &ly)) {
 			hit = scene->pointer;
 			x = s->cursor->x - lx;
 			y = s->cursor->y - ly;
@@ -523,6 +682,11 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 	if (pressed && !native && !s->locked && scene->grab) {
 		tp_wire_popup_dismiss(scene->grab);
 		return true;
+	}
+	if (pressed && native && s->native_lock) {
+		struct surface_tree *tree = tp_wire_surface_data(scene->pointer);
+		scene->lock_keyboard = tree ? tree->keyboard_owner : NULL;
+		keyboard_focus(scene);
 	}
 	if (pressed && !s->locked) {
 		struct surface_tree *tree = native ? tp_wire_surface_data(scene->pointer) : NULL;
@@ -565,7 +729,13 @@ void tp_native_lock_changed(struct tp_server *s) {
 	if (!scene)
 		return;
 	tp_wire_shell_locked(scene->display, s->locked);
+	memset(scene->buttons, 0, sizeof(scene->buttons));
+	scene->button_count = 0;
+	scene->lock_keyboard = NULL;
+	if (s->locked)
+		tp_wire_seat_lock_reset(scene->display);
 	keyboard_focus(scene);
+	schedule_sync(scene);
 	tp_native_pointer_motion(s, (uint32_t)tam_monotonic_ms());
 }
 
@@ -598,7 +768,7 @@ bool tp_native_key(struct tp_server *s, uint32_t time, uint32_t key, bool presse
 	if (!scene)
 		return false;
 	keyboard_focus(scene);
-	if (!s->locked || !pressed)
+	if (!s->locked || s->native_lock || !pressed)
 		tp_wire_seat_key(scene->seat, time, key, pressed);
 	return scene->owns_keyboard;
 }
@@ -648,11 +818,116 @@ void tp_native_cursor_frame(struct tp_monitor *monitor, uint32_t time) {
 		tp_wire_surface_frame_done(scene->cursor_surface, time);
 }
 
+static struct native_output *find_wire_output(struct tp_native_scene *scene,
+	struct tp_wire_output *wire) {
+	struct native_output *output;
+	wl_list_for_each(output, &scene->outputs, link)
+		if (output->wire == wire)
+			return output;
+	return NULL;
+}
+
+static bool lock_allowed(void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	if (scene->finishing || s->stopping || (s->locked && !s->native_lock))
+		return false;
+	struct tp_monitor *m;
+	wl_list_for_each(m, &s->monitors, link)
+		if (!m->disabled && m->output->enabled && !find_output(scene, m))
+			return false;
+	return true;
+}
+
+static bool lock_ready(void *data) {
+	struct tp_native_scene *scene = data;
+	return !scene->outputs_dirty && !scene->syncing_outputs && lock_allowed(scene);
+}
+
+static void lock_changed(bool locked, void *data) {
+	struct tp_native_scene *scene = data;
+	tp_session_lock_set_native(scene->server, locked);
+}
+
+static void lock_frame_needed(struct tp_wire_output *wire, void *data) {
+	struct tp_native_scene *scene = data;
+	struct native_output *output = find_wire_output(scene, wire);
+	if (output)
+		tp_scene_damage_output(output->monitor);
+	/* A freshly created wire output schedules after it is linked below. */
+}
+
+static void lock_surface_changed(struct tp_wire_output *wire,
+	struct tp_wire_surface *surface, void *data) {
+	struct tp_native_scene *scene = data;
+	struct native_output *output = find_wire_output(scene, wire);
+	if (!output)
+		return;
+	if (output->lock_surface && output->lock_surface != surface) {
+		if (scene->lock_keyboard == output->lock_surface)
+			scene->lock_keyboard = NULL;
+		detach(output->lock_surface, scene);
+	}
+	output->lock_surface = surface;
+	if (surface) {
+		struct tp_rect area = output->monitor->area;
+		struct surface_tree *tree = surface_tree(scene, surface);
+		if (tree) {
+			tree->keyboard_owner = surface;
+			place_role(scene, surface, scene->layers[TP_LAYER_LOCK], area.x, area.y,
+				0, 0, output->monitor->output->enabled);
+		}
+	}
+	schedule_sync(scene);
+}
+
+static void idle_inhibited_changed(bool inhibited, void *data) {
+	struct tp_native_scene *scene = data;
+	scene->server->native_idle_inhibited = inhibited;
+	if (!scene->finishing && !scene->server->stopping)
+		tp_idle_update_inhibit(scene->server);
+}
+
+void tp_native_idle_external(struct tp_server *s, bool inhibited) {
+	if (s->native_scene)
+		tp_wire_idle_external_inhibited(s->native_scene->display, inhibited);
+}
+
+void tp_native_idle_activity(struct tp_server *s) {
+	if (s->native_scene)
+		tp_wire_idle_activity(s->native_scene->display);
+}
+
+bool tp_native_shortcuts_inhibited(const struct tp_server *s) {
+	return s->native_scene && s->native_scene->owns_keyboard &&
+		tp_wire_shortcuts_inhibited(s->native_scene->display);
+}
+
+bool tp_native_lock_has_owner(const struct tp_server *s) {
+	return s->native_scene && tp_wire_lock_has_owner(s->native_scene->display);
+}
+
+size_t tp_native_lock_surface_count(const struct tp_server *s) {
+	if (!s->native_scene)
+		return 0;
+	size_t count = 0;
+	struct native_output *output;
+	wl_list_for_each(output, &s->native_scene->outputs, link)
+		if (output->lock_surface && output->monitor->output->enabled)
+			count++;
+	return count;
+}
+
 static void sync_scene(void *data) {
 	struct tp_native_scene *scene = data;
 	if (scene->outputs_dirty) {
 		scene->outputs_dirty = false;
-		if (!sync_outputs(scene))
+		scene->syncing_outputs = true;
+		bool ok = sync_outputs(scene);
+		scene->syncing_outputs = false;
+		if (ok)
+			tp_wire_lock_maybe_ack(scene->display);
+		else
 			tam_log_error("native scene: cannot publish output state");
 	}
 	select_layer_output(scene);
@@ -684,9 +959,9 @@ void tp_native_output_removed(struct tp_monitor *monitor) {
 	if (!scene)
 		return;
 	struct native_output *entry = find_output(scene, monitor);
+	tp_native_outputs_changed(monitor->server);
 	if (entry)
 		remove_output(scene, entry);
-	tp_native_outputs_changed(monitor->server);
 }
 
 void tp_server_finish_native_scene(struct tp_server *server) {
@@ -696,7 +971,13 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 	scene->finishing = true;
 	tam_loop_defer_cancel(server->event_loop, sync_scene, scene);
 	server->native_scene = NULL;
+	struct native_output *output;
+	wl_list_for_each(output, &scene->outputs, link)
+		finish_frame(output, NULL);
 	tp_wire_display_destroy(scene->display);
+	server->native_idle_inhibited = false;
+	if (!server->stopping)
+		tp_idle_update_inhibit(server);
 	if (scene->owns_keyboard && !server->stopping && !server->locked)
 		tp_focus_refresh(server);
 	struct native_output *entry, *next;
@@ -711,6 +992,16 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 }
 
 bool tp_server_adopt_native_scene(struct tp_server *server, int fd) {
+	return tp_server_adopt_native_peer(server, fd, 0);
+}
+
+bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned roles) {
+	if (server->stopping || (roles & ~TP_WIRE_ROLE_LOCKER)) {
+		close(fd);
+		return false;
+	}
+	if (server->native_scene)
+		return tp_wire_display_adopt(server->native_scene->display, fd, roles);
 	struct tp_monitor *monitor = server->selmon;
 	if (!server->socket || server->stopping || server->native_scene ||
 		server->backends.len != 1 || server->backends.entries[0].kind != TP_BACKEND_HEADLESS ||
@@ -725,6 +1016,7 @@ bool tp_server_adopt_native_scene(struct tp_server *server, int fd) {
 	wl_list_init(&scene->surfaces);
 	const enum tp_layer layers[] = {
 		TP_LAYER_BACKGROUND, TP_LAYER_BOTTOM, TP_LAYER_TILE, TP_LAYER_TOP, TP_LAYER_OVERLAY,
+		TP_LAYER_LOCK,
 	};
 	for (size_t i = 0; i < sizeof(layers) / sizeof(layers[0]); i++) {
 		scene->layers[layers[i]] = tp_scene_tree_anchor(server, layers[i], TP_SCENE_ANCHOR_AFTER);
@@ -757,7 +1049,11 @@ bool tp_server_adopt_native_scene(struct tp_server *server, int fd) {
 	});
 	if (!scene->seat || !tp_wire_seat_keymap(scene->seat, &server->tam_keymap,
 			server->settings.repeat_rate, server->settings.repeat_delay) ||
-		!sync_outputs(scene))
+		!tp_wire_lock_idle_enable(scene->display, &(struct tp_wire_lock_idle_options){
+			.lock_allowed = lock_allowed, .lock_ready = lock_ready, .lock_changed = lock_changed,
+			.lock_frame_needed = lock_frame_needed, .lock_surface_changed = lock_surface_changed,
+			.idle_inhibited_changed = idle_inhibited_changed, .data = scene,
+		}) || !sync_outputs(scene))
 		goto fail_scene;
 	scene->placement = find_output(scene, monitor);
 	if (!scene->placement || !sync_outputs(scene))
@@ -772,7 +1068,8 @@ bool tp_server_adopt_native_scene(struct tp_server *server, int fd) {
 			if (!tp_keyboard_key_consumed(server, keyboard->keycodes[i]))
 				tp_wire_seat_key(scene->seat, time, keyboard->keycodes[i], true);
 	}
-	if (tp_wire_display_adopt(scene->display, fd, 0))
+	tp_idle_update_inhibit(server);
+	if (tp_wire_display_adopt(scene->display, fd, roles))
 		return true;
 	tp_server_finish_native_scene(server);
 	return false;

@@ -38,6 +38,10 @@ bool tp_wire_session_locked(const struct tp_wire_display *d) {
 	return d && d->lock_idle && d->lock_idle->locked;
 }
 
+bool tp_wire_lock_has_owner(const struct tp_wire_display *d) {
+	return d && d->lock_idle && d->lock_idle->owner;
+}
+
 static void publish_surface(struct tp_wire_lock_surface *ls, struct tp_wire_surface *s) {
 	struct tp_wire_lock_idle *state = ls->lock->client->display->lock_idle;
 	if (!state->stopping && state->options.lock_surface_changed)
@@ -63,6 +67,8 @@ bool tp_wire_lock_focus_allowed(struct tp_wire_surface *s) {
 void tp_wire_lock_maybe_ack(struct tp_wire_display *d) {
 	struct tp_wire_lock *lock = d->lock_idle ? d->lock_idle->owner : NULL;
 	if (!lock || lock->acknowledged || !tp_wire_lock_outputs_ready(d) ||
+		(d->lock_idle->options.lock_ready &&
+		 !d->lock_idle->options.lock_ready(d->lock_idle->options.data)) ||
 		!tp_wire_event(lock->client, lock->id, 0, NULL, 0))
 		return;
 	lock->acknowledged = true;
@@ -294,7 +300,8 @@ static void lock_manager_request(struct tp_wire_client *c, struct tam_wire_closu
 	struct tp_wire_display *d = c->display;
 	struct tp_wire_lock_idle *state = d->lock_idle;
 	uint32_t id = r->args[0].n;
-	if (state->owner) {
+	if (state->owner || (state->options.lock_allowed &&
+		!state->options.lock_allowed(state->options.data))) {
 		if (tp_wire_bind_child(c, id, &lock_handlers, NULL))
 			tp_wire_event(c, id, 1, NULL, 0);
 		return;

@@ -10,6 +10,7 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/renderer.h"
 #include "tam-pane/visuals.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/gamma.h"
 #include <wlr/render/color.h>
 #include "tam-pane/client.h"
@@ -1070,6 +1071,7 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	glVertexAttribPointer((GLuint)p->a_uv, 2, GL_FLOAT, GL_FALSE, 0, uv);
 	glEnableVertexAttribArray((GLuint)p->a_uv);
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+	tp_native_frame_sample(fc->m, tp_scene_node_wire_surface(leaf), false);
 	glDisableVertexAttribArray((GLuint)p->a_uv);
 	glDisableVertexAttribArray((GLuint)p->a_pos);
 	glBindTexture(tex_target, 0);
@@ -1486,6 +1488,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		}
 	}
 
+	tp_native_frame_begin(m);
 	if (need_draw) {
 		struct tp_egl_saved saved;
 		if (!tp_visuals_egl_enter(s, &saved)) {
@@ -1494,6 +1497,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
+			tp_native_frame_failed(m);
 			return false;
 		}
 
@@ -1504,6 +1508,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
+			tp_native_frame_failed(m);
 			return false;
 		}
 
@@ -1518,6 +1523,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
+			tp_native_frame_failed(m);
 			return false;
 		}
 
@@ -1556,6 +1562,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	 * its GL texture back to the buffer now. DMABUF is unaffected. */
 	if (need_draw && !tp_renderer_readback_buffer(s->renderer, buf)) {
 		tam_log_error("visuals: SHM target readback failed");
+		tp_native_frame_failed(m);
 		tp_damage_ring_add_whole(ring);
 	}
 
@@ -1565,10 +1572,12 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		struct wlr_render_pass *pass =
 			wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
 		if (pass) {
-			tp_cursor_add_to_render_pass(s->cursor, pass, m->output,
-				&buffer_damage);
+			bool cursor = tp_cursor_add_to_render_pass(s->cursor, pass,
+				m->output, &buffer_damage);
 			if (!wlr_render_pass_submit(pass))
 				tp_damage_ring_add_whole(ring);
+			else if (cursor)
+				tp_native_frame_sample_cursor(m);
 		}
 	}
 
@@ -1576,8 +1585,10 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	if (tp_region_not_empty(&output_damage))
 		tp_wlr_region_set_damage(&state, &output_damage);
 	bool ok = tp_gamma_commit_output(s, m, &state);
-	if (!ok)
+	if (!ok) {
+		tp_native_frame_failed(m);
 		tp_damage_ring_add_whole(ring);
+	}
 
 	tp_region_fini(&buffer_damage);
 	tp_region_fini(&output_damage);

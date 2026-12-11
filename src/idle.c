@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/idle.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/client.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/monitor.h"
@@ -193,6 +194,8 @@ void tp_idle_update_inhibit(struct tp_server *s) {
 			break;
 		}
 	}
+	tp_native_idle_external(s, inhibited);
+	inhibited = inhibited || s->native_idle_inhibited;
 	wlr_idle_notifier_v1_set_inhibited(s->idle_notifier, inhibited);
 	if (s->idle_inhibited != inhibited) {
 		s->idle_inhibited = inhibited;
@@ -272,6 +275,7 @@ void tp_idle_finish(struct tp_server *s) {
 void tp_idle_notify_activity(struct tp_server *s) {
 	if (!s || !s->idle_notifier || !s->seat)
 		return;
+	tp_native_idle_activity(s);
 	wlr_idle_notifier_v1_notify_activity(s->idle_notifier, s->seat);
 	/* Retain failed wake requests on their monitors until a commit succeeds. */
 	if (s->idle_blanked || s->idle_wake_pending)

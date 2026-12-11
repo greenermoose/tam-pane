@@ -132,9 +132,28 @@ The cursor renderer uses the native surface's retained scene buffer, source
 crop, logical size, and transform. Named cursors use the existing theme
 loader. A client cursor receives frame callbacks while visible.
 
+## Native presentation, lock, and idle
+
+Visible native content is sampled by the on-screen render paths. Each
+output retains its samples until the backend completes the matching
+buffer commit. A dropped frame discards its feedback. Captures do not
+consume feedback or confirm lock tokens.
+
+The private headless display uses the same compositor lock state as the
+public display. Both use the lock layer and the compositor's input gates.
+The native locker receives its acknowledgment after a secure frame
+completes on each powered output. Temporary power-off keeps the output's
+wire identity and clears its requirement until power-on. Output removal
+retires its samples before withdrawing the wire object. A disconnected
+locker leaves the covers active for a replacement.
+
+Physical input feeds both idle notifiers. Effective inhibition from either
+display applies to ordinary idle notices and compositor power timers.
+The active native keyboard focus shares the existing shortcut binding gate.
+
 ## Remaining integration
 
-Native presentation and lock completion follow in 0.8.17. The
+Native selection and drag-and-drop follow in 0.8.18. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)

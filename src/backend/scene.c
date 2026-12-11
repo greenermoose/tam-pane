@@ -3,6 +3,7 @@
 #include "tam-pane/renderer.h"
 #include "tam-pane/cursor.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/native_scene.h"
 #include "region_wlr.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
@@ -491,6 +492,8 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			}
 			if (surf)
 				wlr_presentation_surface_textured_on_output(surf, output);
+			else if (track_own_damage && it->sp_color[3] > 0.0f)
+				tp_native_frame_sample(st->monitor, tp_scene_node_wire_surface(e->tp), false);
 			tp_region_fini(&it->clip);
 			continue;
 		}
@@ -529,6 +532,8 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 		}, &it->clip);
 		if (surf)
 			wlr_presentation_surface_textured_on_output(surf, output);
+		else if (track_own_damage && alpha > 0.0f)
+			tp_native_frame_sample(st->monitor, tp_scene_node_wire_surface(e->tp), false);
 		tp_region_fini(&it->clip);
 	}
 	return true;
@@ -608,9 +613,10 @@ static bool paint_to_buffer(struct tp_monitor *m,
 
 	bool painted = paint_entries_culled(st, pass, m->server->renderer, output, &ctx,
 		&buffer_damage, buf->width, buf->height, rotate_damage);
-	if (painted && software_cursors && m->server && m->server->cursor)
-		tp_cursor_add_to_render_pass(m->server->cursor, pass, output,
-			&buffer_damage);
+	if (painted && software_cursors && m->server && m->server->cursor &&
+		tp_cursor_add_to_render_pass(m->server->cursor, pass, output, &buffer_damage) &&
+		rotate_damage)
+		tp_native_frame_sample_cursor(m);
 
 	bool submitted = wlr_render_pass_submit(pass);
 	if (!submitted || !painted) {
@@ -738,7 +744,10 @@ static bool try_direct_scanout(struct tp_monitor *m,
 			tp_scene_node_surface(st->entries[i].tp));
 	tp_scene_surface_outputs_end(output);
 
+	tp_native_frame_begin(m);
+	tp_native_frame_sample(m, tp_scene_node_wire_surface(top->tp), true);
 	if (!tp_gamma_commit_output(s, m, state)) {
+		tp_native_frame_failed(m);
 		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
 		state->buffer = NULL;
 		return false;
@@ -791,7 +800,9 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 
 	struct tp_region buffer_damage;
 	tp_region_init(&buffer_damage);
+	tp_native_frame_begin(m);
 	if (!paint_to_buffer(m, st, buf, true, true, &buffer_damage)) {
+		tp_native_frame_failed(m);
 		wlr_buffer_unlock(buf);
 		wlr_output_state_finish(&state);
 		tp_region_fini(&buffer_damage);
@@ -803,6 +814,7 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 		tp_wlr_region_set_damage(&state, &buffer_damage);
 	bool ok = tp_gamma_commit_output(s, m, &state);
 	if (!ok) {
+		tp_native_frame_failed(m);
 		log_commit_step_fail("commit output state", output);
 		tp_damage_ring_add_whole(&st->damage);
 	}

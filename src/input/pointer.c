@@ -531,6 +531,11 @@ static void on_button(struct wl_listener *l, void *data) {
 	tp_idle_notify_activity(s);
 
 	if (s->locked) {
+		if (s->native_lock) {
+			tp_native_pointer_button(s, ev->time_msec, ev->button,
+				ev->state == WL_POINTER_BUTTON_STATE_PRESSED);
+			return;
+		}
 		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED)
 			tp_native_pointer_button(s, ev->time_msec, ev->button, false);
 		if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {

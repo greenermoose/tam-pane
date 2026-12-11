@@ -254,7 +254,7 @@ static void on_key(struct wl_listener *l, void *data) {
 		return;
 	}
 
-	bool inhibited = tp_shortcuts_inhibited(s);
+	bool inhibited = tp_shortcuts_inhibited(s) || tp_native_shortcuts_inhibited(s);
 
 	/* A release binding owns the physical key from the instant it matches.
 	 * The key-up may arrive with different modifiers or layout. */

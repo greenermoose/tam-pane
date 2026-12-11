@@ -225,7 +225,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.14** | Move compositor and backend dispatch to `tam_loop`. Apply native SHM and DMA-BUF attachments to scene leaves, with buffer lifetime and EGL readback coverage. [Design](arch/native-cutover.md). | Done (2026-12-11) [Fred’s acceptance](work/W147-0.8.14-acceptance) |
 | **0.8.15** | Connect native XDG windows, layer surfaces, and popups to the scene. Apply subsurface transactions in stacking order and verify map, unmap, and teardown. [Design](arch/native-cutover.md#native-role-placement). | Done in Develop (2026-12-11), automated checks passed |
 | **0.8.16** | Connect native outputs and seat to the compositor. Verify output membership, preferred scale, keyboard and pointer focus, cursor updates, and keymap delivery. [Design](arch/native-cutover.md#native-outputs-and-seat). | Done in Develop (2026-12-11) |
-| **0.8.17** | Route completed backend frames to native presentation feedback and session-lock tokens. Connect idle notification, idle inhibition, and shortcut inhibition. | Planned |
+| **0.8.17** | Route completed backend frames to native presentation feedback and session-lock tokens. Connect idle notification, idle inhibition, and shortcut inhibition. [Design](arch/native-cutover.md#native-presentation-lock-and-idle). | Done in Develop (2026-12-11) |
 | **0.8.18** | Connect native clipboard, primary selection, data control, and drag-and-drop to the live seat. | Planned |
 | **0.8.19** | Connect native foreign-toplevel and workspace protocols to compositor state. Verify `tam-dock` updates and actions. | Planned |
 | **0.8.20** | Connect native output management, power, and gamma to backend state. Verify `tam-pane-output`, DPMS, and night light. | Planned |

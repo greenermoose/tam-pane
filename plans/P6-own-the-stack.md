@@ -261,8 +261,10 @@ input or wire modules:
   [accepted by Fred](../work/W147-0.8.14-acceptance)), then native role and
   subsurface scene integration (`0.8.15`, in Develop). Native outputs
   and seat routing are integrated on the private connection (`0.8.16`,
-  in Develop), followed by the remaining protocol integrations
-  (`0.8.17`–`0.8.22`).
+  in Develop). Presentation, lock, idle, and shortcut inhibition follow
+  on the same private connection (0.8.17, in Develop), ahead of the
+  remaining protocol integrations
+  (`0.8.18`–`0.8.22`).
   Switch the public socket in `0.8.23` and remove the remaining adapters
   in `0.8.24`. Both milestones gate on headless parity with `0.8.13`.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the

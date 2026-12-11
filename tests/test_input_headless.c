@@ -14,6 +14,8 @@
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
+#include "tam-pane/wire/lock_idle.h"
+#include "presentation-time-client-protocol.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
@@ -143,6 +145,7 @@ struct test_client {
 	struct wl_data_device_manager *data_device_mgr;
 	struct wl_surface *pointer_focus;
 	double pointer_x, pointer_y;
+	struct wp_presentation *presentation;
 	struct wp_viewporter *viewporter;
 	struct wp_fractional_scale_manager_v1 *fractional_manager;
 	struct xdg_wm_base *wm_base;
@@ -4380,6 +4383,17 @@ static void native_registry(void *data, struct wl_registry *registry,
 	struct test_client *client = data;
 	if (!strcmp(interface, wl_shm_interface.name))
 		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+	else if (!strcmp(interface, wp_presentation_interface.name))
+		client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, version);
+	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
+		client->lock_mgr = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
+	else if (!strcmp(interface, ext_idle_notifier_v1_interface.name))
+		client->idle_notifier = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, version);
+	else if (!strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name))
+		client->idle_inhibit_mgr = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
+	else if (!strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name))
+		client->shortcuts_inhibit_mgr = wl_registry_bind(registry, name,
+			&zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
 	else if (!strcmp(interface, wp_fractional_scale_manager_v1_interface.name))
 		client->fractional_manager = wl_registry_bind(registry, name,
 			&wp_fractional_scale_manager_v1_interface, 1);
@@ -4422,6 +4436,9 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->seat,
 		(struct wl_proxy *)client->keyboard, (struct wl_proxy *)client->pointer,
 		(struct wl_proxy *)client->screencopy_mgr, (struct wl_proxy *)client->fractional_manager,
+		(struct wl_proxy *)client->presentation, (struct wl_proxy *)client->lock_mgr,
+		(struct wl_proxy *)client->idle_notifier, (struct wl_proxy *)client->idle_inhibit_mgr,
+		(struct wl_proxy *)client->shortcuts_inhibit_mgr,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
@@ -4558,6 +4575,298 @@ static void test_native_seat(struct tp_server *server, struct test_client *nativ
 	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 16);
 	assert(client_roundtrip(native, server));
 	CHECK(!native->pointer_focus && native->pointer_buttons == 2);
+}
+
+struct held_present {
+	struct wl_listener listener;
+	struct tp_monitor *monitor;
+	struct wlr_output_event_present event;
+	bool ready;
+};
+
+static void hold_present(struct wl_listener *listener, void *data) {
+	struct held_present *held = wl_container_of(listener, held, listener);
+	held->event = *(struct wlr_output_event_present *)data;
+	held->ready = true;
+}
+
+static void hold_output(struct held_present *held, struct tp_monitor *monitor) {
+	*held = (struct held_present){.monitor = monitor, .listener.notify = hold_present};
+	wl_list_remove(&monitor->present.link);
+	wl_signal_add(&monitor->output->events.present, &held->listener);
+}
+
+static void restore_output(struct held_present *held) {
+	wl_list_remove(&held->listener.link);
+	wl_signal_add(&held->monitor->output->events.present, &held->monitor->present);
+}
+
+struct native_feedback {
+	struct wl_output *output;
+	struct timespec time;
+	unsigned presented, discarded;
+};
+
+static void feedback_output(void *data, struct wp_presentation_feedback *feedback,
+	struct wl_output *output) {
+	((struct native_feedback *)data)->output = output;
+}
+
+static void feedback_presented(void *data, struct wp_presentation_feedback *feedback,
+	uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec, uint32_t refresh,
+	uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
+	struct native_feedback *result = data;
+	result->time = (struct timespec){
+		.tv_sec = ((uint64_t)sec_hi << 32) | sec_lo, .tv_nsec = nsec,
+	};
+	result->presented++;
+	wp_presentation_feedback_destroy(feedback);
+}
+
+static void feedback_discarded(void *data, struct wp_presentation_feedback *feedback) {
+	((struct native_feedback *)data)->discarded++;
+	wp_presentation_feedback_destroy(feedback);
+}
+
+static const struct wp_presentation_feedback_listener native_feedback_listener = {
+	.sync_output = feedback_output, .presented = feedback_presented,
+	.discarded = feedback_discarded,
+};
+
+static void native_connect(struct test_client *client, struct tp_server *server,
+	unsigned roles, bool public) {
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	if (public) {
+		struct wl_client *grant = wl_client_create(server->display, pair[0]);
+		assert(grant && tp_security_add_capture_client(server, grant));
+		if (roles & TP_WIRE_ROLE_LOCKER)
+			tp_security_set_locker_client(server, grant);
+	} else {
+		assert(tp_server_adopt_native_peer(server, pair[0], roles));
+	}
+	client->display = wl_display_connect_to_fd(pair[1]);
+	assert(client->display);
+	client->registry = wl_display_get_registry(client->display);
+	wl_registry_add_listener(client->registry, &native_registry_listener, client);
+	assert(client_roundtrip(client, server));
+}
+
+static void wait_held(struct test_client *client, struct tp_server *server,
+	struct held_present *held) {
+	for (unsigned i = 0; i < 200 && !held->ready; i++) {
+		usleep(1000);
+		assert(client_roundtrip(client, server));
+	}
+	assert(held->ready);
+}
+
+static void native_lock_configure(void *data, struct ext_session_lock_surface_v1 *role,
+	uint32_t serial, uint32_t width, uint32_t height) {
+	struct test_lock_surf_state *state = data;
+	ext_session_lock_surface_v1_ack_configure(role, serial);
+	struct wl_buffer *white = native_pixels(state->client, width, height, width * 4,
+		WL_SHM_FORMAT_XRGB8888, 0xffffffff, NULL);
+	native_set_buffer(state->surface, white);
+	wl_buffer_destroy(white);
+	state->configured = true;
+}
+
+static const struct ext_session_lock_surface_v1_listener native_lock_listener = {
+	.configure = native_lock_configure,
+};
+
+static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client native = {0}, locker = {0}, public = {0};
+	struct tp_monitor *primary = server->selmon;
+	native_connect(&native, server, 0, false);
+	native_connect(&locker, server, TP_WIRE_ROLE_LOCKER, false);
+	native_connect(&public, server, TP_WIRE_ROLE_LOCKER, true);
+	CHECK(!native.lock_mgr && locker.lock_mgr && public.lock_mgr);
+	assert(native.presentation && native.idle_notifier && native.idle_inhibit_mgr &&
+		native.shortcuts_inhibit_mgr);
+	struct test_window window;
+	configure_window(&native, &window, "Native present");
+	struct wl_buffer *red = native_pixels(&native, 64, 64, 256,
+		WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
+	window.buffer = red;
+	for (unsigned i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(window.configured && client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &public, 4, 4) == 0xff0000);
+
+	struct held_present first;
+	struct native_feedback shown = {0}, dropped = {0};
+	hold_output(&first, primary);
+	wp_presentation_feedback_add_listener(
+		wp_presentation_feedback(native.presentation, window.surface),
+		&native_feedback_listener, &shown);
+	wl_surface_commit(window.surface);
+	wait_held(&native, server, &first);
+	CHECK(!shown.presented && !shown.discarded);
+	struct wlr_output_event_present stale = first.event;
+	stale.commit_seq--;
+	primary->present.notify(&primary->present, &stale);
+	assert(client_roundtrip(&native, server));
+	CHECK(!shown.presented && !shown.discarded);
+	primary->present.notify(&primary->present, &first.event);
+	assert(client_roundtrip(&native, server));
+	CHECK(shown.presented == 1 && shown.output == native.output &&
+		shown.time.tv_sec == first.event.when.tv_sec &&
+		shown.time.tv_nsec == first.event.when.tv_nsec);
+	first.ready = false;
+	wp_presentation_feedback_add_listener(
+		wp_presentation_feedback(native.presentation, window.surface),
+		&native_feedback_listener, &dropped);
+	wl_surface_commit(window.surface);
+	wait_held(&native, server, &first);
+	first.event.presented = false;
+	primary->present.notify(&primary->present, &first.event);
+	assert(client_roundtrip(&native, server));
+	CHECK(!dropped.presented && dropped.discarded == 1);
+	restore_output(&first);
+
+	struct zwp_idle_inhibitor_v1 *inhibitor =
+		zwp_idle_inhibit_manager_v1_create_inhibitor(native.idle_inhibit_mgr, window.surface);
+	struct test_idle_state normal = {0}, input = {0};
+	struct ext_idle_notification_v1 *notice =
+		ext_idle_notifier_v1_get_idle_notification(native.idle_notifier, 0, native.seat);
+	struct ext_idle_notification_v1 *raw =
+		ext_idle_notifier_v1_get_input_idle_notification(native.idle_notifier, 0, native.seat);
+	ext_idle_notification_v1_add_listener(notice, &idle_notif_listener, &normal);
+	ext_idle_notification_v1_add_listener(raw, &idle_notif_listener, &input);
+	assert(client_roundtrip(&native, server));
+	CHECK(server->idle_inhibited && !normal.idled && input.idled);
+	assert(tp_cursor_warp(server->cursor, &pointer->base, 8, 8));
+	emit_motion(server, pointer, 1, 1, 10);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 11);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 12);
+	struct test_shortcut_inhibit_state shortcut = {0};
+	struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_object =
+		zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(
+			native.shortcuts_inhibit_mgr, window.surface, native.seat);
+	zwp_keyboard_shortcuts_inhibitor_v1_add_listener(
+		shortcut_object, &test_si_listener, &shortcut);
+	assert(client_roundtrip(&native, server));
+	CHECK(input.resumed && !normal.resumed && shortcut.active &&
+		tp_native_shortcuts_inhibited(server));
+	const char bind[] = "tp.bind('F9', function() end)";
+	assert(tp_lua_exec_string(server->lua, bind, sizeof(bind) - 1, "native-shortcut",
+		100000, 100, &server->settings, &server->settings, NULL, 0));
+	send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 13);
+	CHECK(!key_consumed(server, KEY_F9));
+	send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 14);
+	assert(client_roundtrip(&native, server));
+	CHECK(native.key_events == 2 && native.keys[0] == KEY_F9);
+	native.key_events = 0;
+
+	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
+	assert(extra && client_roundtrip(&locker, server));
+	struct tp_monitor *other = extra->data;
+	struct held_present second;
+	hold_output(&first, primary);
+	hold_output(&second, other);
+	struct test_lock_state state = {0}, denied = {0};
+	struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker.lock_mgr);
+	ext_session_lock_v1_add_listener(lock, &lock_listener, &state);
+	wait_held(&locker, server, &first);
+	wait_held(&locker, server, &second);
+	CHECK(server->locked && !state.locked);
+	struct ext_session_lock_v1 *rival = ext_session_lock_manager_v1_lock(public.lock_mgr);
+	ext_session_lock_v1_add_listener(rival, &lock_listener, &denied);
+	assert(client_roundtrip(&public, server));
+	CHECK(denied.finished && !denied.locked);
+	ext_session_lock_v1_destroy(rival);
+	stale = first.event;
+	stale.commit_seq--;
+	primary->present.notify(&primary->present, &stale);
+	other->present.notify(&other->present, &second.event);
+	assert(client_roundtrip(&locker, server));
+	CHECK(!state.locked);
+	primary->present.notify(&primary->present, &first.event);
+	assert(client_roundtrip(&locker, server));
+	CHECK(state.locked);
+	restore_output(&first);
+	restore_output(&second);
+	CHECK(native_capture_pixel(server, &public, 4, 4) == 0);
+	assert(client_roundtrip(&native, server));
+	CHECK(normal.idled && !server->idle_inhibited && !tp_native_shortcuts_inhibited(server));
+	CHECK(!native.keyboard_focus && !native.pointer_focus);
+
+	/* Only the acknowledged native locker receives input. */
+	struct wl_surface *surface = wl_compositor_create_surface(locker.compositor);
+	struct ext_session_lock_surface_v1 *role = ext_session_lock_v1_get_lock_surface(
+		lock, surface, locker.output);
+	struct test_lock_surf_state configured = {.client = &locker, .surface = surface};
+	ext_session_lock_surface_v1_add_listener(role, &native_lock_listener, &configured);
+	assert(client_roundtrip(&locker, server));
+	assert(client_roundtrip(&locker, server));
+	CHECK(configured.configured && tp_native_lock_surface_count(server) == 1);
+	CHECK(native_capture_pixel(server, &public, 4, 4) == 0xffffff);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 20);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 21);
+	assert(client_roundtrip(&locker, server));
+	CHECK(locker.keyboard_focus == surface && locker.key_events == 2);
+	assert(client_roundtrip(&native, server));
+	CHECK(native.key_events == 0 && normal.resumed);
+
+	wl_proxy_destroy((struct wl_proxy *)role);
+	wl_proxy_destroy((struct wl_proxy *)surface);
+	wl_proxy_destroy((struct wl_proxy *)lock);
+	native_disconnect(&locker);
+	assert(client_roundtrip(&native, server));
+	CHECK(server->locked && !tp_native_lock_has_owner(server));
+	CHECK(native_capture_pixel(server, &public, 4, 4) == 0);
+
+	locker = (struct test_client){0};
+	native_connect(&locker, server, TP_WIRE_ROLE_LOCKER, false);
+	hold_output(&second, other);
+	state = (struct test_lock_state){0};
+	lock = ext_session_lock_manager_v1_lock(locker.lock_mgr);
+	ext_session_lock_v1_add_listener(lock, &lock_listener, &state);
+	wait_held(&locker, server, &second);
+	CHECK(!state.locked);
+	CHECK(tp_output_power_set(server, extra, false));
+	assert(client_roundtrip(&locker, server));
+	second.ready = false;
+	CHECK(tp_output_power_set(server, extra, true));
+	uint32_t power_commit = extra->commit_seq;
+	for (unsigned i = 0; i < 200 &&
+			(!second.ready || second.event.commit_seq == power_commit); i++) {
+		usleep(1000);
+		assert(client_roundtrip(&locker, server));
+	}
+	CHECK(second.ready && second.event.commit_seq != power_commit &&
+		second.event.presented && server->locked);
+	restore_output(&second);
+	wlr_output_destroy(extra);
+	for (unsigned i = 0; i < 200 && !state.locked; i++) {
+		usleep(1000);
+		assert(client_roundtrip(&locker, server));
+	}
+	CHECK(state.locked);
+	ext_session_lock_v1_unlock_and_destroy(lock);
+	assert(client_roundtrip(&locker, server));
+	CHECK(!server->locked && native_capture_pixel(server, &public, 4, 4) == 0xff0000);
+	assert(client_roundtrip(&native, server));
+	CHECK(server->idle_inhibited);
+
+	zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_object);
+	zwp_idle_inhibitor_v1_destroy(inhibitor);
+	ext_idle_notification_v1_destroy(notice);
+	ext_idle_notification_v1_destroy(raw);
+	wl_buffer_destroy(red);
+	xdg_toplevel_destroy(window.toplevel);
+	xdg_surface_destroy(window.xdg_surface);
+	wl_surface_destroy(window.surface);
+	native_disconnect(&native);
+	native_disconnect(&locker);
+	native_disconnect(&public);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_lock_idle");
 }
 
 static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
@@ -4824,6 +5133,8 @@ int main(int argc, char **argv) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (argc == 2 && strcmp(argv[1], "--native-lock-idle") == 0)
+		return test_native_lock_idle(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

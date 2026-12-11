@@ -161,6 +161,7 @@ PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
 	build/protocols/xdg-output-unstable-v1-protocol.c
 PROTO_OBJS = $(PROTO_SRCS:.c=.o)
 CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
+	build/protocols/presentation-time-client-protocol.h \
 	build/protocols/viewporter-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
 	build/protocols/security-context-v1-client-protocol.h \
@@ -189,6 +190,7 @@ CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
 # xdg-shell-protocol.c lives in PROTO_SRCS (needed by test_input_headless;
 # the nested backend speaks libtam-wire since 0.7.55).
 CLIENT_PROTO_SRCS = \
+	build/protocols/presentation-time-protocol.c \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 	build/protocols/security-context-v1-protocol.c \
 	build/protocols/wlr-foreign-toplevel-management-unstable-v1-protocol.c \
@@ -330,6 +332,14 @@ build/protocols/ext-session-lock-v1-client-protocol.h: protocols/ext-session-loc
 	$(WAYLAND_SCANNER) client-header $< $@
 
 build/protocols/ext-session-lock-v1-protocol.c: protocols/ext-session-lock-v1.xml
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+build/protocols/presentation-time-client-protocol.h: protocols/presentation-time.xml
+	@mkdir -p $(@D)
+	$(WAYLAND_SCANNER) client-header $< $@
+
+build/protocols/presentation-time-protocol.c: protocols/presentation-time.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -784,6 +794,7 @@ test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 
 test-input: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-scene
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-lock-idle
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

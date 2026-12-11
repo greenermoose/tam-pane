@@ -192,6 +192,10 @@ static void presentation_request(struct tp_wire_client *client,
 
 const struct tp_wire_handlers tp_wire_presentation_handlers = { .request = presentation_request };
 
+bool tp_wire_surface_has_feedback(const struct tp_wire_surface *s) {
+	return s && s->current.feedback;
+}
+
 struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *s) {
 	struct tp_wire_presentation *p = s->current.feedback;
 	s->current.feedback = NULL;

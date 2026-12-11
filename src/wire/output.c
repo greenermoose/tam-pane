@@ -36,7 +36,7 @@ struct tp_wire_output {
 	struct tp_wire_membership *members;
 	struct tp_wire_control_head *control_head;
 	uint64_t lock_token;
-	bool lock_presented;
+	bool lock_presented, lock_quiescent;
 };
 
 enum output_changes {
@@ -254,7 +254,7 @@ static void reset_lock_frame(struct tp_wire_output *o) {
 
 static void schedule_lock_frame(struct tp_wire_output *o) {
 	struct tp_wire_lock_idle *lock = o->display->lock_idle;
-	if (lock->options.lock_frame_needed)
+	if (!o->lock_quiescent && lock->options.lock_frame_needed)
 		lock->options.lock_frame_needed(o, lock->options.data);
 }
 
@@ -267,13 +267,27 @@ void tp_wire_lock_outputs_reset(struct tp_wire_display *d) {
 
 bool tp_wire_lock_outputs_ready(struct tp_wire_display *d) {
 	for (struct tp_wire_output *o = d->outputs; o; o = o->next)
-		if (!o->lock_presented)
+		if (!o->lock_quiescent && !o->lock_presented)
 			return false;
 	return true;
 }
 
+void tp_wire_lock_output_quiescent(struct tp_wire_output *o, bool quiescent) {
+	if (!o || !o->prev || o->lock_quiescent == quiescent)
+		return;
+	o->lock_quiescent = quiescent;
+	if (!tp_wire_session_locked(o->display))
+		return;
+	reset_lock_frame(o);
+	if (quiescent)
+		tp_wire_lock_maybe_ack(o->display);
+	else
+		schedule_lock_frame(o);
+}
+
 uint64_t tp_wire_lock_frame_token(const struct tp_wire_output *o) {
-	return o && o->prev && tp_wire_session_locked(o->display) ? o->lock_token : 0;
+	return o && o->prev && !o->lock_quiescent && !o->lock_presented &&
+		tp_wire_session_locked(o->display) ? o->lock_token : 0;
 }
 
 void tp_wire_lock_frame_presented(struct tp_wire_output *o, uint64_t token) {

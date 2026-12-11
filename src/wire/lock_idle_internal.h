@@ -5,6 +5,7 @@
 #include "tam-pane/wire/lock_idle.h"
 
 struct tp_wire_lock_idle {
+	bool local_inhibited, external_inhibited;
 	struct tp_wire_lock_idle_options options;
 	struct tp_wire_lock *owner;
 	struct tp_wire_idle_notification *pending, *idled;
@@ -15,7 +16,6 @@ struct tp_wire_lock_idle {
 	bool locked, inhibited, stopping;
 };
 
-void tp_wire_lock_maybe_ack(struct tp_wire_display *);
 bool tp_wire_lock_outputs_ready(struct tp_wire_display *);
 void tp_wire_lock_outputs_reset(struct tp_wire_display *);
 void tp_wire_lock_output_changed(struct tp_wire_output *);
@@ -28,7 +28,6 @@ struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *);
 void tp_wire_shortcut_surface_gone(struct tp_wire_surface *);
 struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *);
 void tp_wire_shortcut_surface_gone(struct tp_wire_surface *);
-void tp_wire_seat_lock_reset(struct tp_wire_display *);
 void tp_wire_shortcut_focus(struct tp_wire_display *, struct tp_wire_surface *);
 void tp_wire_idle_surface_gone(struct tp_wire_surface *);
 void tp_wire_idle_recheck(struct tp_wire_display *);

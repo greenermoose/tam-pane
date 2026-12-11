@@ -63,6 +63,7 @@ static const char *monitor_name(const struct tp_monitor *m) {
 static void scene_commit(struct tp_monitor *m) {
 	if (tp_scene_commit_output(m))
 		return;
+	tp_native_frame_failed(m);
 	m->commit_fail_count++;
 	double t = now_ms();
 	if (m->commit_fail_logged_ms == 0.0 ||
@@ -89,7 +90,7 @@ static void on_frame(struct wl_listener *l, void *data) {
 	 * backends) counts as active inside tp_session_is_active. */
 	if (s && !tp_session_is_active(s->session))
 		return;
-	if (s && tp_visuals_needs_render(s))
+	if (s && !s->native_lock && tp_visuals_needs_render(s))
 		committed = tp_visuals_commit_output(s, m);
 	if (!committed) {
 		/* Night-light gamma is applied inside tp_scene_commit_output via
@@ -115,6 +116,7 @@ static void on_frame(struct wl_listener *l, void *data) {
 static void on_output_present(struct wl_listener *l, void *data) {
 	struct tp_monitor *m = wl_container_of(l, m, present);
 	struct wlr_output_event_present *ev = data;
+	tp_native_frame_presented(m, ev);
 	if (m->frame_commit_ms == 0.0)
 		return;
 	double waited = now_ms() - m->frame_commit_ms;
@@ -137,6 +139,7 @@ static void log_modeset(struct wlr_output *o) {
 static void on_output_commit(struct wl_listener *l, void *data) {
 	struct tp_monitor *m = wl_container_of(l, m, commit);
 	struct wlr_output_event_commit *ev = data;
+	tp_native_output_committed(m, ev);
 	if (!m->output->enabled)
 		m->frame_commit_ms = 0.0; /* no present will follow */
 	if (!ev || !ev->state || !m->output->enabled)
