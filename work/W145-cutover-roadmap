@@ -1,0 +1,31 @@
+W145 NATIVE CUTOVER ROADMAP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Consider the work remaining to complete 0.8.14 of tam-pane.
+    Revise tam-pane's ROADMAP to list each work slice as a separate
+    milestone. Renumber them (i.e., add new 0.8.15, 0.8.16, etc. and
+    bump the existing 0.8.15 and 0.8.16 accordingly)."
+  Fred: "Implement the plan."
+
+DONE
+
+  - Kept the existing groundwork in 0.8.14 and put each remaining
+    cutover slice on the roadmap. Moved hardware acceptance to 0.8.25
+    and final unlink to 0.8.26.
+  - Aligned the P6 plan and WHATNOW with the roadmap. Checked the
+    milestone sequence, links, and whitespace.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  - Close 0.8.14 after its acceptance checks. Connect native role
+    lifetimes and subsurface order to scene leaves in 0.8.15.

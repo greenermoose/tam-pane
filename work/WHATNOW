@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W144 (native scene buffers)
+Updated: 2026-12-11, with W145 (cutover roadmap)
 
 
 STATE
@@ -12,6 +12,8 @@ STATE
   sources use tam_loop. Native attachments can feed the scene's EGL
   upload and hit paths. The public Wayland socket and output ABI still
   use wlroots. See arch/native-cutover.md and perf/PR16-backend-dispatch.md.
+  ROADMAP.md now stages the remaining cutover in 0.8.15–0.8.24, followed
+  by bosgame acceptance in 0.8.25 and final unlink in 0.8.26.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
   and native surface state. Pixman remains at the wlroots boundary.
@@ -19,21 +21,21 @@ STATE
 
   0.8.12 in Develop (W140) adds native text input, input methods,
   popup placement, and keyboard grabs. See arch/wire-ime.md.
-  The live server adopts the module in 0.8.14.
+  Compositor integration is planned for 0.8.22.
 
   0.8.11 in Develop (W139) adds native SHM and DMA-BUF output and window
   capture. See arch/wire-capture.md and perf/PR12-wire-capture.md. The
-  private protocol and real EGL copy tests pass. Live integration
-  follows at 0.8.14.
+  private protocol and real EGL copy tests pass. Compositor integration
+  is planned for 0.8.21.
 
   0.8.10 on dev (W138) adds native management, power, and gamma control
   and ports tam-pane-output to libtam-wire. Full regression and focused
   ASan/UBSan checks passed. See arch/wire-output-control.md and
-  perf/PR11-wire-output-control.md. Live integration follows in 0.8.14.
+  perf/PR11-wire-output-control.md. Compositor integration is 0.8.20.
 
   0.8.9 on dev (W137) adds native lock, idle, and shortcut inhibition.
   See arch/wire-lock-idle.md and perf/PR10-wire-lock-idle.md.
-  Live integration follows at the 0.8.14 cutover.
+  Compositor integration is planned for 0.8.17.
 
   0.8.8 on dev (W136): native window lists and controls, plus per-output
   workspaces. See arch/wire-desktop-shell.md for the host contract
@@ -61,7 +63,7 @@ STATE
   DMA-BUF storage, viewport, fractional scale, and presentation.
   Native interop and sanitizers pass. The socket benchmark compares
   two SHM workloads with wlroots 0.20.2. See arch/wire-surfaces.md
-  and perf/PR04-wire-surfaces.md. The full desktop cutover is 0.8.14.
+  and perf/PR04-wire-surfaces.md. The public socket moves in 0.8.23.
 
   0.8.2 on dev (W130): native display, registry, sync callbacks,
   wl_fixes v2, and security contexts on libtam-wire and tam_loop.
@@ -113,8 +115,8 @@ STATE
   DRM_IOCTL_SET_MASTER) and retries deferred restores on a
   100 ms timer instead of waiting for a coincidental commit.
   Remaining ROADMAP milestones incremented by one on Fred's
-  instruction (retire-symbols is now 0.7.54; roadmap ends
-  0.8.16). Gates green outside sandbox (make test,
+  instruction (retire-symbols moved to 0.7.54). Gates green outside
+  sandbox (make test,
   SANITIZE=1 unit). Installed ~/.local/bin 0.7.53
   (50a1a9d2...). Live VT cycles verified prompt on bosgame
   (09:10 deferrals :28/:33 restored ~:34; 09:15 first-attempt
@@ -837,10 +839,10 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.14: connect native role lifetimes and subsurface order to
-     scene leaves. Route frame completion to native presentation and lock.
-     Move the public socket and remaining backend and desktop integrations,
-     remove the adapters, then check linkage and headless frame parity.
+  1. Close 0.8.14 after the existing milestone acceptance checks.
+     In 0.8.15, connect native role lifetimes and subsurface order to
+     scene leaves and verify map, unmap, and teardown. ROADMAP.md lists
+     the subsequent host integrations and cutover gates.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
