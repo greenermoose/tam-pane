@@ -1,0 +1,447 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#define _GNU_SOURCE
+#include "tam-pane/wire/ime.h"
+#include "tam-pane/wire/lock_idle.h"
+#include "tam-pane/wire/seat.h"
+#include "tam-pane/wire/surface.h"
+#include "input-method-unstable-v2-client-protocol.h"
+#include "text-input-unstable-v3-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
+#include "security-context-v1-client-protocol.h"
+#include "wire_seat_client.h"
+#include <linux/input-event-codes.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+struct peer {
+	struct wire_peer wire;
+	struct zwp_text_input_manager_v3 *text_manager;
+	struct zwp_input_method_manager_v2 *method_manager;
+	struct ext_session_lock_manager_v1 *lock_manager;
+	struct wl_shm *shm;
+	uint32_t ime_global;
+	struct wp_security_context_manager_v1 *security;
+	struct wl_surface *surface;
+	unsigned enters, leaves, text_done, methods_done, activates, deactivates;
+	unsigned edits, unavailable, keys, keymaps, repeats, modifiers, rectangles;
+	uint32_t serial;
+	char text[64], surround[64];
+	struct tp_wire_shell_box rect;
+};
+
+struct fixture {
+	tam_loop_t *loop;
+	struct tp_wire_display *display;
+	struct tp_wire_seat *seat;
+	struct tp_wire_surface *last;
+	struct tp_wire_shell_box popup;
+	unsigned shown, hidden;
+};
+
+static void text_enter(void *data, struct zwp_text_input_v3 *t, struct wl_surface *s) {
+	++((struct peer *)data)->enters;
+}
+static void text_leave(void *data, struct zwp_text_input_v3 *t, struct wl_surface *s) {
+	++((struct peer *)data)->leaves;
+}
+static void preedit(void *data, struct zwp_text_input_v3 *t, const char *s, int32_t a, int32_t b) {
+	if (s)
+		assert(!strcmp(s, "かな") && a == 0 && b == 6);
+}
+static void insert(void *data, struct zwp_text_input_v3 *t, const char *s) {
+	struct peer *p = data;
+	++p->edits;
+	snprintf(p->text, sizeof(p->text), "%s", s);
+}
+static void deletion(void *data, struct zwp_text_input_v3 *t, uint32_t a, uint32_t b) {
+	assert(a == 2 && b == 0);
+}
+static void text_done(void *data, struct zwp_text_input_v3 *t, uint32_t serial) {
+	struct peer *p = data;
+	++p->text_done;
+	p->serial = serial;
+}
+static const struct zwp_text_input_v3_listener text_events = {
+	.enter = text_enter, .leave = text_leave, .preedit_string = preedit,
+	.commit_string = insert, .delete_surrounding_text = deletion, .done = text_done,
+};
+static void activate(void *data, struct zwp_input_method_v2 *im) {
+	++((struct peer *)data)->activates;
+}
+static void deactivate(void *data, struct zwp_input_method_v2 *im) {
+	++((struct peer *)data)->deactivates;
+}
+static void surrounding(void *data, struct zwp_input_method_v2 *im, const char *text,
+	uint32_t cursor, uint32_t anchor) {
+	struct peer *p = data;
+	assert(cursor <= strlen(text) && anchor <= strlen(text));
+	snprintf(p->surround, sizeof(p->surround), "%s", text);
+}
+static void cause(void *data, struct zwp_input_method_v2 *im, uint32_t cause) {}
+static void content(void *data, struct zwp_input_method_v2 *im, uint32_t hint, uint32_t purpose) {}
+static void done(void *data, struct zwp_input_method_v2 *im) {
+	++((struct peer *)data)->methods_done;
+}
+static void unavailable(void *data, struct zwp_input_method_v2 *im) {
+	++((struct peer *)data)->unavailable;
+}
+static const struct zwp_input_method_v2_listener method_events = {
+	activate, deactivate, surrounding, cause, content, done, unavailable,
+};
+
+static void grab_map(void *data, struct zwp_input_method_keyboard_grab_v2 *g,
+	uint32_t fmt, int32_t fd, uint32_t size) {
+	assert(fmt == 1 && size > 100);
+	const char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+	assert(map != MAP_FAILED && map[size - 1] == 0 && strstr(map, "xkb_keymap"));
+	munmap((void *)map, size);
+	close(fd);
+	++((struct peer *)data)->keymaps;
+}
+static void grab_key(void *data, struct zwp_input_method_keyboard_grab_v2 *g,
+	uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
+	struct peer *p = data;
+	assert(p->keymaps && p->repeats && serial && code == KEY_A);
+	++p->keys;
+}
+static void grab_mods(void *data, struct zwp_input_method_keyboard_grab_v2 *g,
+	uint32_t serial, uint32_t d, uint32_t l, uint32_t k, uint32_t group) {
+	++((struct peer *)data)->modifiers;
+}
+static void grab_repeat(void *data, struct zwp_input_method_keyboard_grab_v2 *g,
+	int32_t rate, int32_t delay) {
+	assert(rate == 25 && delay == 600);
+	++((struct peer *)data)->repeats;
+}
+static const struct zwp_input_method_keyboard_grab_v2_listener grab_events = {
+	grab_map, grab_key, grab_mods, grab_repeat,
+};
+static void popup_rect(void *data, struct zwp_input_popup_surface_v2 *p,
+	int32_t x, int32_t y, int32_t w, int32_t h) {
+	struct peer *peer = data;
+	peer->rect = (struct tp_wire_shell_box){x, y, w, h};
+	++peer->rectangles;
+}
+static const struct zwp_input_popup_surface_v2_listener popup_events = {popup_rect};
+
+static void global(void *data, struct wl_registry *r, uint32_t name,
+	const char *interface, uint32_t version) {
+	struct peer *p = data;
+	seat_global(&p->wire, r, name, interface, version);
+	if (!strcmp(interface, zwp_text_input_manager_v3_interface.name)) {
+		assert(version == 1);
+		p->text_manager = wl_registry_bind(r, name, &zwp_text_input_manager_v3_interface, 1);
+	} else if (!strcmp(interface, zwp_input_method_manager_v2_interface.name)) {
+		p->ime_global = name;
+		p->method_manager = wl_registry_bind(r, name, &zwp_input_method_manager_v2_interface, 1);
+	} else if (!strcmp(interface, wp_security_context_manager_v1_interface.name))
+		p->security = wl_registry_bind(r, name, &wp_security_context_manager_v1_interface, 1);
+	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
+		p->lock_manager = wl_registry_bind(r, name, &ext_session_lock_manager_v1_interface, 1);
+	else if (!strcmp(interface, "wl_shm"))
+		p->shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+}
+static void removed(void *data, struct wl_registry *r, uint32_t name) {}
+static const struct wl_registry_listener globals = {global, removed};
+
+static void sync_peer(struct fixture *f, struct peer *p) {
+	bool seen = false;
+	wl_callback_add_listener(wl_display_sync(p->wire.display), &sync_listener, &seen);
+	for (unsigned n = 0; n < 100 && !seen; ++n) {
+		assert(wl_display_flush(p->wire.display) >= 0);
+		assert(tam_loop_iterate(f->loop, 0) == 0);
+		assert(read_peer(p->wire.display) >= 0);
+	}
+	assert(seen);
+}
+
+static void connect_peer(struct fixture *f, struct peer *p, unsigned roles) {
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	assert(tp_wire_display_adopt(f->display, pair[0], roles));
+	p->wire.version = 7;
+	p->wire.display = wl_display_connect_to_fd(pair[1]);
+	assert(p->wire.display);
+	p->wire.registry = wl_display_get_registry(p->wire.display);
+	wl_registry_add_listener(p->wire.registry, &globals, p);
+	sync_peer(f, p);
+	assert(p->text_manager && p->method_manager && p->wire.seat && p->wire.compositor);
+}
+
+static void created(struct tp_wire_surface *s, void *data) {
+	((struct fixture *)data)->last = s;
+}
+static void placed(struct tp_wire_surface *s, const struct tp_wire_shell_box *box, void *data) {
+	struct fixture *f = data;
+	if (box) {
+		f->popup = *box;
+		++f->shown;
+	} else {
+		++f->hidden;
+	}
+}
+
+static void setup(struct fixture *f) {
+	f->loop = tam_loop_new();
+	f->display = tp_wire_display_create(f->loop);
+	assert(f->display && tp_wire_surface_enable(f->display,
+		&(struct tp_wire_surface_options){.created = created, .data = f}));
+	f->seat = tp_wire_seat_enable(f->display, &(struct tp_wire_seat_options){.name = "seat0"});
+	struct tam_keymap map;
+	assert(f->seat && tam_keymap_compile(&map, &(struct tam_keymap_spec){.layouts = "us"}, NULL)
+		== TAM_KEYMAP_OK);
+	assert(tp_wire_seat_keymap(f->seat, &map, 25, 600));
+	assert(tp_wire_seat_capabilities(f->seat, TP_WIRE_KEYBOARD));
+	assert(tp_wire_lock_idle_enable(f->display, NULL));
+	assert(tp_wire_ime_enable(f->display, &(struct tp_wire_ime_options){.data = f, .popup = placed}));
+	assert(!tp_wire_ime_enable(f->display, NULL));
+}
+
+static struct zwp_input_method_v2 *method(struct peer *p) {
+	struct zwp_input_method_v2 *im =
+		zwp_input_method_manager_v2_get_input_method(p->method_manager, p->wire.seat);
+	zwp_input_method_v2_add_listener(im, &method_events, p);
+	return im;
+}
+
+static void enable_text(struct zwp_text_input_v3 *t) {
+	zwp_text_input_v3_enable(t);
+	zwp_text_input_v3_set_surrounding_text(t, "é漢", 2, 5);
+	zwp_text_input_v3_set_content_type(t, 0, 0);
+	zwp_text_input_v3_set_cursor_rectangle(t, 90, 90, 4, 8);
+	zwp_text_input_v3_commit(t);
+}
+
+static void edit_text(struct zwp_input_method_v2 *im, uint32_t serial) {
+	zwp_input_method_v2_set_preedit_string(im, "かな", 0, 6);
+	zwp_input_method_v2_delete_surrounding_text(im, 2, 0);
+	zwp_input_method_v2_commit_string(im, "漢字");
+	zwp_input_method_v2_commit(im, serial);
+}
+
+static void disconnect_peer(struct peer *p) {
+	if (p->surface)
+		wl_surface_destroy(p->surface);
+	if (p->lock_manager)
+		ext_session_lock_manager_v1_destroy(p->lock_manager);
+	if (p->shm)
+		wl_shm_destroy(p->shm);
+	wl_compositor_destroy(p->wire.compositor);
+	wl_seat_destroy(p->wire.seat);
+	zwp_text_input_manager_v3_destroy(p->text_manager);
+	if (p->method_manager)
+		zwp_input_method_manager_v2_destroy(p->method_manager);
+	if (p->security)
+		wp_security_context_manager_v1_destroy(p->security);
+	wl_registry_destroy(p->wire.registry);
+	wl_display_disconnect(p->wire.display);
+}
+
+static void expect_protocol_error(struct fixture *f, struct peer *p,
+	const struct wl_interface *expected, uint32_t expected_code) {
+	assert(wl_display_flush(p->wire.display) >= 0);
+	for (unsigned n = 0; n < 100; ++n) {
+		assert(tam_loop_iterate(f->loop, 0) == 0);
+		if (read_peer(p->wire.display) < 0) {
+			const struct wl_interface *interface = NULL;
+			assert(wl_display_get_protocol_error(p->wire.display, &interface, NULL) ==
+				expected_code);
+			assert(interface == expected);
+			return;
+		}
+	}
+	assert(!"expected a protocol error");
+}
+
+static void restricted_client(struct fixture *f, struct peer *broker) {
+	char path[] = "/tmp/tam-pane-ime-XXXXXX";
+	assert(mkdtemp(path));
+	struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/wayland", path);
+	int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	int lifetime[2];
+	assert(listener >= 0 && pipe2(lifetime, O_CLOEXEC) == 0);
+	assert(bind(listener, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+	assert(listen(listener, 1) == 0);
+	struct wp_security_context_v1 *ctx = wp_security_context_manager_v1_create_listener(
+		broker->security, listener, lifetime[0]);
+	close(listener);
+	close(lifetime[0]);
+	wp_security_context_v1_set_sandbox_engine(ctx, "test");
+	wp_security_context_v1_commit(ctx);
+	wp_security_context_v1_destroy(ctx);
+	sync_peer(f, broker);
+
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	assert(fd >= 0 && connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+	struct peer child = {.wire.version = 7};
+	child.wire.display = wl_display_connect_to_fd(fd);
+	assert(child.wire.display);
+	child.wire.registry = wl_display_get_registry(child.wire.display);
+	wl_registry_add_listener(child.wire.registry, &globals, &child);
+	sync_peer(f, &child);
+	assert(child.text_manager && !child.ime_global);
+	child.method_manager = wl_registry_bind(child.wire.registry, broker->ime_global,
+		&zwp_input_method_manager_v2_interface, 1);
+	expect_protocol_error(f, &child, &wl_display_interface, WL_DISPLAY_ERROR_INVALID_OBJECT);
+	disconnect_peer(&child);
+	close(lifetime[1]);
+	assert(unlink(addr.sun_path) == 0 && rmdir(path) == 0);
+}
+
+static void role_conflict(struct fixture *f) {
+	struct peer p = {0};
+	connect_peer(f, &p, 0);
+	p.surface = wl_compositor_create_surface(p.wire.compositor);
+	struct zwp_input_method_v2 *im = method(&p);
+	struct zwp_input_popup_surface_v2 *first =
+		zwp_input_method_v2_get_input_popup_surface(im, p.surface);
+	struct zwp_input_popup_surface_v2 *second =
+		zwp_input_method_v2_get_input_popup_surface(im, p.surface);
+	expect_protocol_error(f, &p, &zwp_input_method_v2_interface, ZWP_INPUT_METHOD_V2_ERROR_ROLE);
+	wl_proxy_destroy((struct wl_proxy *)first);
+	wl_proxy_destroy((struct wl_proxy *)second);
+	wl_proxy_destroy((struct wl_proxy *)im);
+	disconnect_peer(&p);
+}
+
+int main(void) {
+	struct fixture f = {0};
+	struct peer app = {0}, ime = {0}, locker = {0};
+	setup(&f);
+	connect_peer(&f, &app, 0);
+	restricted_client(&f, &app);
+	role_conflict(&f);
+	connect_peer(&f, &ime, 0);
+	connect_peer(&f, &locker, TP_WIRE_ROLE_LOCKER);
+	app.surface = wl_compositor_create_surface(app.wire.compositor);
+	struct zwp_text_input_v3 *t = zwp_text_input_manager_v3_get_text_input(
+		app.text_manager, app.wire.seat);
+	zwp_text_input_v3_add_listener(t, &text_events, &app);
+	sync_peer(&f, &app);
+	struct tp_wire_surface *focus = f.last;
+	tp_wire_seat_keyboard_focus(f.seat, focus);
+	sync_peer(&f, &app);
+	assert(app.enters == 1);
+	enable_text(t);
+	sync_peer(&f, &app);
+	assert(app.serial == 1);
+
+	struct zwp_input_method_v2 *im = method(&ime), *duplicate = method(&ime);
+	sync_peer(&f, &ime);
+	assert(ime.unavailable == 1 && ime.methods_done == 1 && ime.activates == 1);
+	assert(!strcmp(ime.surround, "é漢"));
+	zwp_input_method_v2_destroy(duplicate);
+	zwp_text_input_v3_set_surrounding_text(t, "wrong", -1, 3);
+	zwp_text_input_v3_set_surrounding_text(t, "\xff", 0, 0);
+	zwp_text_input_v3_set_surrounding_text(t, "é", 1, 2);
+	zwp_text_input_v3_commit(t);
+	sync_peer(&f, &app);
+	sync_peer(&f, &ime);
+	assert(ime.methods_done == 2 && !strcmp(ime.surround, "é漢"));
+	edit_text(im, 1);
+	sync_peer(&f, &ime);
+	sync_peer(&f, &app);
+	assert(app.edits == 1 && app.serial == 2 && !strcmp(app.text, "漢字"));
+
+	struct zwp_input_method_keyboard_grab_v2 *g = zwp_input_method_v2_grab_keyboard(im);
+	struct zwp_input_method_keyboard_grab_v2 *extra = zwp_input_method_v2_grab_keyboard(im);
+	zwp_input_method_keyboard_grab_v2_add_listener(g, &grab_events, &ime);
+	zwp_input_method_keyboard_grab_v2_release(extra);
+	sync_peer(&f, &ime);
+	assert(ime.keymaps == 1 && ime.repeats == 1 && ime.modifiers == 1);
+	assert(!tp_wire_seat_key(f.seat, 10, KEY_A, true));
+	sync_peer(&f, &ime);
+	assert(ime.keys == 1);
+	zwp_input_method_keyboard_grab_v2_release(g);
+	sync_peer(&f, &ime);
+	assert(!tp_wire_seat_key(f.seat, 11, KEY_A, false));
+
+	ime.surface = wl_compositor_create_surface(ime.wire.compositor);
+	struct zwp_input_popup_surface_v2 *popup =
+		zwp_input_method_v2_get_input_popup_surface(im, ime.surface);
+	zwp_input_popup_surface_v2_add_listener(popup, &popup_events, &ime);
+	tp_wire_ime_geometry(focus, 0, 0, &(struct tp_wire_shell_box){0, 0, 100, 100});
+	int fd = memfd_create("ime-popup", MFD_CLOEXEC);
+	assert(fd >= 0 && ftruncate(fd, 1600) == 0);
+	struct wl_shm_pool *pool = wl_shm_create_pool(ime.shm, fd, 1600);
+	close(fd);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, 20, 20, 80, WL_SHM_FORMAT_ARGB8888);
+	wl_shm_pool_destroy(pool);
+	wl_surface_attach(ime.surface, buffer, 0, 0);
+	wl_surface_commit(ime.surface);
+	sync_peer(&f, &ime);
+	assert(f.shown == 1 && f.popup.x == 80 && f.popup.y == 70);
+	assert(ime.rectangles == 1 && ime.rect.x == 10 && ime.rect.y == 20);
+	wl_surface_commit(ime.surface);
+	sync_peer(&f, &ime);
+	assert(f.shown == 1 && ime.rectangles == 1);
+
+	enable_text(t);
+	sync_peer(&f, &app);
+	sync_peer(&f, &ime);
+	assert(ime.activates == 2 && ime.deactivates == 1 && ime.methods_done == 4);
+	edit_text(im, 2);
+	sync_peer(&f, &ime);
+	sync_peer(&f, &app);
+	assert(app.edits == 1);
+	struct wl_surface *other = wl_compositor_create_surface(app.wire.compositor);
+	sync_peer(&f, &app);
+	tp_wire_seat_keyboard_focus(f.seat, f.last);
+	sync_peer(&f, &app);
+	assert(app.enters == 2 && app.leaves == 1);
+	enable_text(t);
+	sync_peer(&f, &app);
+	sync_peer(&f, &ime);
+	g = zwp_input_method_v2_grab_keyboard(im);
+	zwp_input_method_keyboard_grab_v2_add_listener(g, &grab_events, &ime);
+	sync_peer(&f, &ime);
+	assert(!tp_wire_seat_key(f.seat, 12, KEY_A, true));
+	assert(tp_wire_seat_capabilities(f.seat, 0));
+	sync_peer(&f, &ime);
+	assert(ime.keys == 3); /* Press and synthetic release. */
+	assert(tp_wire_seat_capabilities(f.seat, TP_WIRE_KEYBOARD));
+	assert(!tp_wire_seat_key(f.seat, 13, KEY_A, true));
+	assert(!tp_wire_seat_key(f.seat, 14, KEY_A, false));
+	sync_peer(&f, &ime);
+	assert(ime.keys == 5); /* A replacement keyboard needs no old release. */
+	tp_wire_seat_keyboard_focus(f.seat, f.last);
+	sync_peer(&f, &app);
+	enable_text(t);
+	sync_peer(&f, &app);
+	sync_peer(&f, &ime);
+
+	unsigned deactivates = ime.deactivates;
+	struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker.lock_manager);
+	sync_peer(&f, &locker);
+	sync_peer(&f, &ime);
+	assert(ime.deactivates == deactivates + 1);
+	tp_wire_seat_key(f.seat, 12, KEY_A, true);
+	tp_wire_seat_key(f.seat, 13, KEY_A, false);
+	edit_text(im, ime.methods_done);
+	sync_peer(&f, &ime);
+	sync_peer(&f, &app);
+	assert(ime.keys == 5 && app.edits == 1 && app.leaves == 3);
+	assert(tp_wire_seat_capabilities(f.seat, 0));
+
+	zwp_input_method_v2_destroy(im);
+	sync_peer(&f, &ime);
+	zwp_input_method_keyboard_grab_v2_release(g);
+	zwp_input_popup_surface_v2_destroy(popup);
+	wl_buffer_destroy(buffer);
+	disconnect_peer(&ime);
+	ext_session_lock_v1_destroy(lock);
+	disconnect_peer(&locker);
+	zwp_text_input_v3_destroy(t);
+	wl_surface_destroy(other);
+	disconnect_peer(&app);
+	tp_wire_display_destroy(f.display);
+	tam_loop_free(f.loop);
+	puts("wire IME passed");
+	return 0;
+}

@@ -27,7 +27,7 @@ struct tp_wire_update {
 enum tp_wire_surface_role {
 	TP_SURFACE_NO_ROLE, TP_SURFACE_SUBSURFACE, TP_SURFACE_CURSOR,
 	TP_SURFACE_XDG_TOPLEVEL, TP_SURFACE_XDG_POPUP, TP_SURFACE_LAYER, TP_SURFACE_DRAG_ICON,
-	TP_SURFACE_LOCK,
+	TP_SURFACE_LOCK, TP_SURFACE_IME_POPUP,
 };
 struct tp_wire_surface {
 	struct tp_wire_client *client;
@@ -42,6 +42,7 @@ struct tp_wire_surface {
 	struct tp_wire_window *window;
 	struct tp_wire_layer *layer;
 	struct tp_wire_lock_surface *lock_surface;
+	struct tp_wire_ime_popup *ime_popup;
 	struct tp_wire_shortcut *shortcut;
 	enum tp_wire_surface_role role_kind;
 	uint32_t preferred_scale, preferred_transform, preferred_fractional;

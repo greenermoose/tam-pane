@@ -100,6 +100,12 @@ The native display handles the core data device, primary selection, and
 both data-control protocols. See [wire-data-device.md](wire-data-device.md)
 for selection ownership, descriptor forwarding, and drag lifetime.
 
+## Native text input and input methods (0.8.12)
+
+The text-input and input-method managers advertise interface version 1.
+See [wire-ime.md](wire-ime.md) for composition, keyboard grabs, popup
+placement, and lock handling on the native display.
+
 ## Access policy
 
 - **Unprivileged globals:** offered to every client.

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include "ime_internal.h"
 #include "capture_internal.h"
 #include "lock_idle_internal.h"
 #include "shell_internal.h"
@@ -56,6 +57,7 @@ struct tp_wire_seat {
 	uint32_t keymap_size, modifiers[4];
 	int32_t repeat_rate, repeat_delay;
 	uint64_t keys[(KEY_CNT + 63) / 64];
+	uint64_t ime_keys[(KEY_CNT + 63) / 64], ime_swallowed[(KEY_CNT + 63) / 64];
 };
 
 struct shape_device {
@@ -180,6 +182,66 @@ static void send_modifiers(struct tp_wire_seat *s,
 	resource_event(res, 4, args, 5);
 }
 
+static bool ime_grab_active(const struct tp_wire_seat *s) {
+	const struct tp_wire_ime *ime = s->display->ime;
+	return ime && ime->grab_client && !ime->grab_client->dead &&
+		!ime->grab_client->fatal && (s->capabilities & TP_WIRE_KEYBOARD) &&
+		!tp_wire_session_locked(s->display);
+}
+
+static void ime_event(struct tp_wire_seat *s, unsigned op,
+	const union tam_wire_arg *args, size_t n) {
+	struct tp_wire_ime *ime = s->display->ime;
+	tp_wire_event(ime->grab_client, ime->grab_id, op, args, n);
+}
+
+static void ime_modifiers(struct tp_wire_seat *s) {
+	union tam_wire_arg args[] = {{.u = next_serial(s)}, {.u = s->modifiers[0]},
+		{.u = s->modifiers[1]}, {.u = s->modifiers[2]}, {.u = s->modifiers[3]}};
+	ime_event(s, 2, args, 5);
+}
+
+void tp_wire_ime_sync_grab(struct tp_wire_display *d) {
+	struct tp_wire_seat *s = d->seat;
+	if (!s || !ime_grab_active(s))
+		return;
+	union tam_wire_arg map[] = {{.u = 1}, {.h = s->keymap_fd}, {.u = s->keymap_size}};
+	union tam_wire_arg repeat[] = {{.i = s->repeat_rate}, {.i = s->repeat_delay}};
+	ime_event(s, 0, map, 3);
+	ime_event(s, 3, repeat, 2);
+	ime_modifiers(s);
+}
+
+void tp_wire_seat_ime_changed(struct tp_wire_display *d, bool sync_modifiers) {
+	struct tp_wire_seat *s = d->seat;
+	if (!s || (d->ime && d->ime->stopping))
+		return;
+	struct tp_wire_ime *ime = d->ime;
+	bool release = ime && ime->grab_client && !ime->grab_client->dead &&
+		!ime->grab_client->fatal;
+	for (size_t i = 0; i < sizeof(s->ime_keys) / sizeof(s->ime_keys[0]); ++i) {
+		uint64_t keys = s->ime_keys[i];
+		s->ime_swallowed[i] |= keys;
+		s->ime_keys[i] = 0;
+		/* A suspended grab can resume with the same resource. Stop any
+		 * repeat it started using only keys already sent to that grab. */
+		while (release && keys) {
+			unsigned bit = __builtin_ctzll(keys);
+			union tam_wire_arg args[] = {{.u = next_serial(s)}, {.u = input_msec()},
+				{.u = i * 64 + bit}, {.u = 0}};
+			ime_event(s, 1, args, 4);
+			keys &= keys - 1;
+		}
+	}
+	struct tp_wire_seat_resource *res = sync_modifiers && !tp_wire_session_locked(d) ?
+		keyboards(s) : NULL;
+	if (res) {
+		uint32_t serial = next_serial(s);
+		for (; res; res = res->next)
+			send_modifiers(s, res, serial);
+	}
+}
+
 static size_t held_keys(const struct tp_wire_seat *s, uint32_t keys[KEY_CNT]) {
 	size_t count = 0;
 	for (size_t word = 0; word < sizeof(s->keys) / sizeof(s->keys[0]); word++) {
@@ -222,6 +284,7 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
 	++s->keyboard_focus_generation;
 	s->keyboard_focus = surface;
+	tp_wire_ime_focus(s->display, surface, notify_leave);
 	tp_wire_shortcut_focus(s->display, surface);
 	tp_wire_data_focus(s->display, surface ? surface->client : NULL);
 	struct tp_wire_seat_resource *res = keyboards(s);
@@ -249,7 +312,8 @@ struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *d)
 
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface) {
 	if (surface && (!(s->capabilities & TP_WIRE_KEYBOARD) ||
-		surface->client->display != s->display || is_icon(surface) || !focus_allowed(surface)))
+		surface->client->display != s->display || is_icon(surface) ||
+		surface->role_kind == TP_SURFACE_IME_POPUP || !focus_allowed(surface)))
 		return;
 	set_keyboard_focus(s, surface, true);
 }
@@ -259,7 +323,26 @@ uint32_t tp_wire_seat_key(struct tp_wire_seat *s, uint32_t time, uint32_t evdev,
 	if (!(s->capabilities & TP_WIRE_KEYBOARD) || evdev >= KEY_CNT)
 		return 0;
 	uint64_t bit = UINT64_C(1) << (evdev % 64);
-	uint64_t *word = &s->keys[evdev / 64];
+	size_t index = evdev / 64;
+	uint64_t *word = &s->keys[index];
+	if (s->ime_swallowed[index] & bit) {
+		if (!pressed)
+			s->ime_swallowed[index] &= ~bit;
+		return 0;
+	}
+	bool grabbed = ime_grab_active(s);
+	uint64_t *ime = &s->ime_keys[index];
+	if ((*ime & bit) || (pressed && grabbed && !(*word & bit))) {
+		if (!!(*ime & bit) != pressed) {
+			*ime ^= bit;
+			if (grabbed) {
+				union tam_wire_arg args[] = {{.u = next_serial(s)}, {.u = time},
+					{.u = evdev}, {.u = pressed}};
+				ime_event(s, 1, args, 4);
+			}
+		}
+		return 0;
+	}
 	if (!!(*word & bit) == pressed)
 		return 0;
 	*word ^= bit;
@@ -282,6 +365,10 @@ void tp_wire_seat_modifiers(struct tp_wire_seat *s, uint32_t depressed,
 	if (!memcmp(s->modifiers, modifiers, sizeof(modifiers)))
 		return;
 	memcpy(s->modifiers, modifiers, sizeof(modifiers));
+	if (ime_grab_active(s)) {
+		ime_modifiers(s);
+		return;
+	}
 	struct tp_wire_seat_resource *res = keyboards(s);
 	if (res) {
 		uint32_t serial = next_serial(s);
@@ -324,6 +411,7 @@ bool tp_wire_seat_keymap(struct tp_wire_seat *s, const struct tam_keymap *map,
 	s->keymap_size = size;
 	s->repeat_rate = rate;
 	s->repeat_delay = delay;
+	tp_wire_ime_sync_grab(s->display);
 	for (struct tp_wire_client *c = s->display->clients; c; c = c->next)
 		for (struct tp_wire_seat_resource *res = c->keyboards; res; res = res->next)
 			send_keymap(s, res);
@@ -781,9 +869,16 @@ bool tp_wire_seat_capabilities(struct tp_wire_seat *s, unsigned caps) {
 	if (lost & TP_WIRE_KEYBOARD) {
 		set_keyboard_focus(s, NULL, true);
 		memset(s->keys, 0, sizeof(s->keys));
+		tp_wire_seat_ime_changed(s->display, false);
+		/* The device may be gone for good. A replacement can press
+		 * the same key without a release from the previous device. */
+		memset(s->ime_swallowed, 0, sizeof(s->ime_swallowed));
 		memset(s->modifiers, 0, sizeof(s->modifiers));
 	}
+	unsigned gained = caps & ~s->capabilities;
 	s->capabilities = caps;
+	if (gained & TP_WIRE_KEYBOARD)
+		tp_wire_ime_sync_grab(s->display);
 	s->ever |= caps;
 	for (struct tp_wire_client *c = s->display->clients; c; c = c->next) {
 		if (lost & TP_WIRE_POINTER)

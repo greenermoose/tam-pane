@@ -42,6 +42,7 @@ struct tp_wire_removal {
 
 #define TP_SURFACE_LIMIT 1024u
 struct tp_wire_client {
+	struct tp_wire_text_input *text_inputs;
 	struct tp_wire_client *next, **prev, *shell_flush_next;
 	struct tp_wire_display *display;
 	struct tam_wire *wire;
@@ -58,6 +59,7 @@ struct tp_wire_client {
 };
 
 struct tp_wire_display {
+	struct tp_wire_ime *ime;
 	struct tp_wire_surface_server *surface_server;
 	struct tp_wire_output *outputs;
 	struct tp_wire_output_control *output_control;

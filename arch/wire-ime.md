@@ -1,0 +1,69 @@
+# Native Wayland text input and input methods
+
+0.8.12 implements text-input-v3 and input-method-v2 on the private
+libtam-wire display. Both managers advertise interface version 1, the
+version used by the current session. The checked-in XML defines the
+protocol. wlroots at `42c5c04d` provided a reference for focus and
+activation events, popup roles, keyboard grabs, and inert resources.
+The live session switches to these handlers in 0.8.14.
+
+## Focus and edits
+
+The native seat drives focus. Every text-input object on the focused
+client receives enter, even if an input method has yet to connect.
+Each connection owns its list, so focus changes visit only the old and
+new clients. An enabled object represents one editing context. A
+committed enable starts a fresh context, including when two fields in
+one surface use the same object. Focus loss clears that context and
+discards pending state.
+
+Requests double-buffer the editor state. A validated surrounding string
+moves from pending to current at commit. Commits with unchanged
+surrounding text reuse its storage. Byte offsets must be on UTF-8
+boundaries. Malformed field updates leave previously accepted fields
+intact. The IME receives activation, initial context, and done as one
+transaction. The application receives edits followed by done carrying
+its own request count.
+
+IME commit counts and application commit counts are independent. Older
+acknowledgments from the current activation still deliver edits, in
+accord with the XML. wlroots drops those edits. The native server keeps
+the first done count of the current activation and rejects serials
+outside that interval, using a half-range window across wire counter
+wrap. This prevents a delayed edit from reaching a different field.
+No history of surrounding text is needed for this check.
+
+## Access, grab, and popup ownership
+
+Applications can bind text input, including through a security context.
+Input methods follow the existing direct same-UID registry policy.
+One method owns the seat. A duplicate gets unavailable and remains
+inert. Releasing the grab or losing either client clears the relevant
+resources. Lock clears the editor context and suspends the grab until
+unlock. The seat synthesizes releases only for presses already sent
+to a suspended grab.
+
+The seat reuses its sealed keymap descriptor and repeat settings. A
+key press belongs to the ordinary keyboard path or to the active grab.
+Grabbed keys stay out of ordinary keyboard enter arrays and activation
+serials. Releases for a retired grab are swallowed. The host handles
+compositor shortcuts and chooses which physical input to send to the
+seat before this routing.
+
+The host enables the module with `tp_wire_ime_enable` and supplies the
+focused surface origin and current output bounds through
+`tp_wire_ime_geometry`. Pass updated geometry when the focus surface
+moves or its output bounds change. The placement callback gives a
+layout box or withdraws the popup with NULL. The host places it above
+normal content and handles ordinary surface damage and frame callbacks.
+Use the seat's effective focus throughout, including layer surfaces
+and subsurfaces. Callbacks run on the display thread and must defer
+dispatch and destruction until return.
+
+The popup uses a permanent surface role. It shows only while there
+is a buffered popup, an active context, and placement bounds. Cursor
+geometry falls back to the focused surface origin. Placement flips and
+slides at output edges and caches the last rectangle and layout box.
+The protocol object can outlive an input method or disconnected surface
+as an inert destructor target. Either teardown order removes the scene
+placement while the surface is valid.

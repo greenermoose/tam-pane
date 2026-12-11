@@ -130,6 +130,7 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o \
 	build/wire/wlr-output-management-unstable-v1.o build/wire/wlr-output-power-management-unstable-v1.o \
 	build/wire/wlr-gamma-control-unstable-v1.o \
+	build/wire/ime.o build/wire/ime_popup.o build/wire/text-input-unstable-v3.o build/wire/input-method-unstable-v2.o \
 	build/wire/capture.o build/wire/wlr-screencopy-unstable-v1.o \
 	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
@@ -889,7 +890,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/capture.o build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
+build/wire/ime.o build/wire/ime_popup.o build/wire/capture.o build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -903,7 +904,7 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture build/tests/test_wire_ime
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -916,6 +917,7 @@ test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface bui
 	./build/tests/test_wire_lock_idle
 	./build/tests/test_wire_output_control
 	./build/tests/test_wire_capture
+	./build/tests/test_wire_ime
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -1115,3 +1117,22 @@ test-capture-egl: build/tests/test_capture_egl
 build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) $(LIBTAM) $(PKG_LIBS) -lm
+
+WIRE_IME_PROTOCOLS = input-method-unstable-v2 text-input-unstable-v3 security-context-v1
+WIRE_IME_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_IME_PROTOCOLS)))
+WIRE_IME_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_IME_PROTOCOLS)))
+
+$(WIRE_IME_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_ime: tests/test_wire_ime.c tests/wire_seat_client.h $(WIRE_IME_HEADERS) $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-ime
+bench-wire-ime: build/tests/bench_wire_ime
+	./build/tests/bench_wire_ime
+
+build/tests/bench_wire_ime: tests/bench_wire_ime.c tests/test_wire_ime.c tests/wire_seat_client.h $(WIRE_IME_HEADERS) $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server -lxkbcommon

@@ -373,3 +373,11 @@ timer, and surface-local shortcut lookup. See [the design](arch/wire-lock-idle.m
   gates, file layout, and control lifetimes against the pinned XML.
   The native implementations and client use libtam-wire. See
   [arch/wire-output-control.md](arch/wire-output-control.md).
+
+## Native text input and input method (0.8.12)
+
+The wlroots checkout at `42c5c04d`, especially
+`types/wlr_text_input_v3.c` and `types/wlr_input_method_v2.c`, served as
+a reference for resource lifetimes, popup roles, serials, and keyboard
+grab initialization. The native relay uses tam-pane seat and surface
+state. See [arch/wire-ime.md](arch/wire-ime.md).

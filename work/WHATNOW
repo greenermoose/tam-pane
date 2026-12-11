@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W139 (0.8.11 native capture)
+Updated: 2026-12-11, with W140 (0.8.12 native IME)
 
 
 STATE
+
+  0.8.12 in Develop (W140) adds native text input, input methods,
+  popup placement, and keyboard grabs. See arch/wire-ime.md.
+  The live server adopts the module in 0.8.14.
 
   0.8.11 in Develop (W139) adds native SHM and DMA-BUF output and window
   capture. See arch/wire-capture.md and perf/PR12-wire-capture.md. The
@@ -824,8 +828,8 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.12: port text input and input method to the private
-     native display.
+  1. Phase P6 0.8.13: replace pixman region operations with the native
+     region algebra and verify under ASan/UBSan.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

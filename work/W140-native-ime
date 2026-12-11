@@ -1,0 +1,30 @@
+W140 NATIVE TEXT INPUT AND INPUT METHODS
+
+Date: 2026-12-11
+AI harness: Codex 0.177.0
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Do 0.8.12 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Implemented native composition, candidate popups, and keyboard grabs.
+  - Checked same-context and older-context serials, UTF-8, the registry
+    filter, popup placement and roles, grab teardown, capability loss,
+    and session lock with libwayland clients.
+  - Protocol parity, the full regression suite, and the focused IME
+    test under ASan/UBSan with leak detection passed.
+  - Compared composition and grabbed key delivery against wlroots.
+    See arch/wire-ime.md and perf/PR13-wire-ime.md.
+
+HANDOFF
+
+  - 0.8.13 replaces pixman region operations with native region algebra.
+    The live compositor takes over the native IME in 0.8.14.

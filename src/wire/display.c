@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include "ime_internal.h"
 #include "capture_internal.h"
 #include "lock_idle_internal.h"
 #include "layer_internal.h"
@@ -318,8 +319,12 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 		display->lock_idle->stopping = true;
 	if (display->output_control)
 		display->output_control->stopping = true;
+	if (display->ime)
+		display->ime->stopping = true;
 	while (display->clients)
 		client_destroy(display->clients);
+	free(display->ime);
+	display->ime = NULL;
 	tp_wire_capture_finish(display);
 	tp_wire_output_control_finish(display);
 	tp_wire_lock_idle_finish(display);

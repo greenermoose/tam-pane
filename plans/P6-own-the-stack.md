@@ -250,9 +250,10 @@ input or wire modules:
   and gamma (`0.8.10`, done on `dev`; see
   [arch/wire-output-control.md](../arch/wire-output-control.md)), add
   native SHM and DMA-BUF capture (`0.8.11`, done in Develop; see [arch/wire-capture.md](../arch/wire-capture.md)),
-  then port text input and input method (`0.8.12`;
-  dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
-  unless a real client requires explicit sync), replace `pixman_region32_*`
+  add native text input and input method (`0.8.12`, done in Develop;
+  see [arch/wire-ime.md](../arch/wire-ime.md)). The native server drops
+  legacy `wl_drm` and defers `wp_linux_drm_syncobj_manager_v1` until a
+  client requires explicit sync. Next, replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all
   `wlr_*` shims and the `xkbcommon` bridge (`0.8.14`), complete `bosgame`
   hardware acceptance (`0.8.15`), and unlink `libwlroots-0.20`,

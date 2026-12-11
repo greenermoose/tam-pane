@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "ime_internal.h"
 #include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "data_internal.h"
@@ -253,6 +254,7 @@ static void finish_notification(struct commit_batch *batch) {
 		if (s->layer)
 			tp_wire_layer_committed(s);
 		tp_wire_lock_surface_committed(s);
+		tp_wire_ime_popup_committed(s);
 		if (opts->committed && !s->client->fatal)
 			opts->committed(s, opts->data);
 		if (s->idle_inhibitors)
@@ -418,6 +420,7 @@ static void surface_destroy(void *data) {
 	struct tp_wire_surface_options *opts = &s->client->display->surface_server->options;
 	tp_wire_idle_surface_gone(s);
 	tp_wire_lock_surface_gone(s);
+	tp_wire_ime_popup_gone(s);
 	tp_wire_shortcut_surface_gone(s);
 	tp_wire_data_surface_gone(s, true);
 	tp_wire_seat_surface_destroyed(s);
@@ -472,7 +475,7 @@ static void surface_request(struct tp_wire_client *client,
 	const union tam_wire_arg *a = r->args;
 	switch (r->opcode) {
 	case 0: /* destroy */
-		if (s->role || s->layer || s->lock_surface)
+		if (s->role || s->layer || s->lock_surface || s->ime_popup)
 			tp_wire_error(client, s->id, 4, "destroy the surface role first");
 		else if (tp_wire_shell_surface_destroy_request(s))
 			tp_wire_resource_destroy(client, s->id);

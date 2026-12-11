@@ -197,3 +197,10 @@ libwayland-client. The native output-control server uses libtam-wire,
 tam_loop, and a lazy libc worker for gamma file reads. Interop tests
 still use libwayland-client and the benchmark links wlroots as its
 reference server. See [wire-output-control.md](wire-output-control.md).
+
+## Native text input and input methods (0.8.12)
+
+The private display uses the existing libtam-wire and libtam-keymap
+archives and borrows the seat keymap descriptor. libwayland-client
+drives the interop test. The comparative benchmark alone links the
+reference IME libraries. See [wire-ime.md](wire-ime.md).
