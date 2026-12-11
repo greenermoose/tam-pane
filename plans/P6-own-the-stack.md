@@ -248,8 +248,9 @@ input or wire modules:
   inhibition (`0.8.9`, done on `dev`; see [arch/wire-lock-idle.md](../arch/wire-lock-idle.md)
   and `make bench-wire-lock-idle`), add native output management, power,
   and gamma (`0.8.10`, done on `dev`; see
-  [arch/wire-output-control.md](../arch/wire-output-control.md)), then port
-  capture and input-method globals (`0.8.11`–`0.8.12`;
+  [arch/wire-output-control.md](../arch/wire-output-control.md)), add
+  native SHM and DMA-BUF capture (`0.8.11`, done in Develop; see [arch/wire-capture.md](../arch/wire-capture.md)),
+  then port text input and input method (`0.8.12`;
   dropping legacy `wl_drm` and omitting `wp_linux_drm_syncobj_manager_v1`
   unless a real client requires explicit sync), replace `pixman_region32_*`
   with `tp_region` (`0.8.13`), cut over the compositor core and delete all

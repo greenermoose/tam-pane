@@ -97,7 +97,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/security_policy.c src/event
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
 	src/backend/egl_platform.c src/backend/egl_renderer.c src/backend/egl_texture.c \
-	src/backend/egl_pass.c src/backend/egl_format.c \
+	src/backend/egl_pass.c src/backend/egl_format.c src/backend/capture_egl.c \
 	src/backend/cursor.c src/backend/output_layout.c src/backend/swapchain.c \
 	src/backend/shm_allocator.c \
 	src/backend/scene.c src/backend/scene_damage.c \
@@ -129,7 +129,9 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/ext-session-lock-v1.o build/wire/ext-idle-notify-v1.o \
 	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o \
 	build/wire/wlr-output-management-unstable-v1.o build/wire/wlr-output-power-management-unstable-v1.o \
-	build/wire/wlr-gamma-control-unstable-v1.o
+	build/wire/wlr-gamma-control-unstable-v1.o \
+	build/wire/capture.o build/wire/wlr-screencopy-unstable-v1.o \
+	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -887,7 +889,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
+build/wire/capture.o build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -901,7 +903,7 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -913,6 +915,7 @@ test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface bui
 	./build/tests/test_wire_desktop
 	./build/tests/test_wire_lock_idle
 	./build/tests/test_wire_output_control
+	./build/tests/test_wire_capture
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -1080,3 +1083,35 @@ bench-wire-output-control: build/tests/bench_wire_output_control
 build/tests/bench_wire_output_control: tests/bench_wire_output_control.c tests/test_wire_output_control.c $(WIRE_OUTPUT_HEADERS) $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+WIRE_CAPTURE_PROTOCOLS = ext-image-capture-source-v1 ext-image-copy-capture-v1 wlr-screencopy-unstable-v1
+WIRE_CAPTURE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_CAPTURE_PROTOCOLS)))
+WIRE_CAPTURE_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_CAPTURE_PROTOCOLS)))
+
+$(WIRE_CAPTURE_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_capture: tests/test_wire_capture.c build/wire/client/ext-foreign-toplevel-list-v1.o build/wire/client/ext-foreign-toplevel-list-v1-client-protocol.h build/wire/client/xdg-shell.o build/wire/client/xdg-shell-client-protocol.h $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< build/wire/client/ext-foreign-toplevel-list-v1.o build/wire/client/xdg-shell.o $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-capture
+bench-wire-capture: build/tests/bench_wire_capture
+	./build/tests/bench_wire_capture $(CAPTURE_DRM)
+
+CAPTURE_EGL_OBJS = build/backend/capture_egl.o build/backend/egl_platform.o \
+	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
+	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
+	build/backend/shm_allocator.o
+
+build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(CAPTURE_EGL_OBJS) $(WIRE_SURFACE_LINK) $(PKG_LIBS)
+
+.PHONY: test-capture-egl
+test-capture-egl: build/tests/test_capture_egl
+	./build/tests/test_capture_egl
+
+build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) $(LIBTAM)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) $(LIBTAM) $(PKG_LIBS) -lm

@@ -395,7 +395,32 @@ bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {
 	return ok;
 }
 
-static bool pass_submit(struct wlr_render_pass *wlr_pass) {
+static void capture_fence(struct tp_egl *egl, int *fd) {
+	if (!egl->fence_checked) {
+		egl->fence_checked = true;
+		const char *exts = eglQueryString(egl->display, EGL_EXTENSIONS);
+		if (exts && strstr(exts, "EGL_ANDROID_native_fence_sync")) {
+			egl->create_sync = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+			egl->destroy_sync = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+			egl->dup_fence = (PFNEGLDUPNATIVEFENCEFDANDROIDPROC)
+				eglGetProcAddress("eglDupNativeFenceFDANDROID");
+		}
+	}
+	*fd = -1;
+	if (egl->create_sync && egl->destroy_sync && egl->dup_fence) {
+		const EGLint attrs[] = {EGL_NONE};
+		EGLSyncKHR sync = egl->create_sync(egl->display, EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);
+		if (sync != EGL_NO_SYNC_KHR) {
+			glFlush();
+			*fd = egl->dup_fence(egl->display, sync);
+			egl->destroy_sync(egl->display, sync);
+		}
+	}
+	if (*fd < 0)
+		glFinish();
+}
+
+static bool submit(struct wlr_render_pass *wlr_pass, int *fence_fd) {
 	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
 	if (!pass) {
 		return false;
@@ -413,12 +438,24 @@ static bool pass_submit(struct wlr_render_pass *wlr_pass) {
 			tam_log_error("tam egl: SHM readback on submit failed");
 		}
 	}
-	glFlush();
+	if (fence_fd) {
+		capture_fence(pass->buffer->renderer->egl, fence_fd);
+		ok = glGetError() == GL_NO_ERROR && ok;
+	} else
+		glFlush();
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	tp_egl_restore_context(&pass->prev_ctx);
 	wlr_buffer_unlock(pass->buffer->buffer);
 	free(pass);
 	return ok;
+}
+
+static bool pass_submit(struct wlr_render_pass *pass) {
+	return submit(pass, NULL);
+}
+
+bool tp_egl_capture_submit(struct wlr_render_pass *pass, int *fence_fd) {
+	return submit(pass, fence_fd);
 }
 
 static const struct wlr_render_pass_impl tp_pass_impl = {

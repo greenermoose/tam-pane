@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "capture_internal.h"
 #include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "desktop_internal.h"
@@ -320,6 +321,9 @@ bool tp_wire_output_update(struct tp_wire_output *o,
 	if (!o || !o->prev || !valid_state(s) || strcmp(s->name, o->state.name))
 		return false;
 	const struct tp_wire_output_state *old = &o->state;
+	bool capture_geometry = s->width != old->width || s->height != old->height ||
+		s->transform != old->transform || s->scale != old->scale ||
+		s->logical_width != old->logical_width || s->logical_height != old->logical_height;
 	unsigned changes = 0;
 	if (s->mm_width != old->mm_width || s->mm_height != old->mm_height ||
 		s->subpixel != old->subpixel || s->transform != old->transform ||
@@ -339,6 +343,8 @@ bool tp_wire_output_update(struct tp_wire_output *o,
 		return true;
 	if (!store_state(o, s))
 		return false;
+	if (capture_geometry)
+		tp_wire_capture_output_geometry(o->display, o);
 	if (tp_wire_session_locked(o->display) &&
 		(changes & (GEOMETRY | MODE | SCALE | POSITION | LOGICAL_SIZE))) {
 		reset_lock_frame(o);
@@ -384,6 +390,7 @@ static void membership_drop(struct tp_wire_membership *m, bool leave) {
 void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (!o || !o->prev)
 		return;
+	tp_wire_capture_forget(o->display, o);
 	tp_wire_output_control_remove(o);
 	tp_wire_lock_output_gone(o);
 	tp_wire_layer_output_removed(o);

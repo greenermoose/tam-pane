@@ -60,6 +60,10 @@ struct tp_egl {
 	bool ext_device_drm_render_node;
 	bool ext_display_reference;
 	bool has_modifiers;
+	bool fence_checked;
+	PFNEGLCREATESYNCKHRPROC create_sync;
+	PFNEGLDESTROYSYNCKHRPROC destroy_sync;
+	PFNEGLDUPNATIVEFENCEFDANDROIDPROC dup_fence;
 
 	PFNEGLGETPLATFORMDISPLAYEXTPROC eglGetPlatformDisplayEXT;
 	PFNEGLCREATEIMAGEKHRPROC eglCreateImageKHR;
@@ -78,6 +82,8 @@ struct tp_egl {
  * egl_platform.c). Exposed for tests. */
 int tp_dri_sibling_paths(const char *sysfs_drm_root, const char *node,
 	char ***out_paths);
+
+bool tp_egl_capture_submit(struct wlr_render_pass *, int *fence_fd);
 
 struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd);
 void tp_egl_destroy(struct tp_egl *egl);

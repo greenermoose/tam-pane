@@ -193,4 +193,5 @@ transactions, output lifetimes, and the native client.
 
 `ext_foreign_toplevel_image_capture_source_manager_v1` is classified
 as privileged in `src/security_policy.c` and reserved for `tp.capture`
-connections. It is pending a working window capture source (B36, 0.8.11).
+connections. The private display implements the window source in
+[0.8.11](wire-capture.md). The live display picks it up at the cutover.

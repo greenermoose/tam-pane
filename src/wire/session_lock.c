@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "capture_internal.h"
 #include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "shell_internal.h"
@@ -310,6 +311,7 @@ static void lock_manager_request(struct tp_wire_client *c, struct tam_wire_closu
 	state->owner = lock;
 	if (!state->locked) {
 		state->locked = true;
+		tp_wire_capture_lock(d);
 		tp_wire_shell_locked(d, true);
 		tp_wire_seat_lock_reset(d);
 		tp_wire_idle_recheck(d);

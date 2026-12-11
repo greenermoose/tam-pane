@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include "capture_internal.h"
 #include "lock_idle_internal.h"
 #include "shell_internal.h"
 #include "data_internal.h"
@@ -863,4 +864,9 @@ void tp_wire_seat_lock_reset(struct tp_wire_display *d) {
 	memset(s->scroll, 0, sizeof(s->scroll));
 	s->button_count = s->grab_button = s->grab_serial = 0;
 	s->frame_has_source = false;
+}
+
+bool tp_wire_pointer_has_resource(struct tp_wire_client *c, uint32_t id) {
+	struct tp_wire_seat_resource *r = tp_wire_resource_data(c, id, &pointer_handlers);
+	return r && r->prev;
 }

@@ -67,6 +67,7 @@ struct tp_wire_display {
 	struct tp_wire_layers *layers;
 	struct tp_wire_desktop *desktop;
 	struct tp_wire_lock_idle *lock_idle;
+	struct tp_wire_capture_server *capture;
 	uint32_t xdg_output_global;
 	tam_loop_t *loop;
 	struct tp_wire_client *clients;

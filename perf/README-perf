@@ -69,3 +69,4 @@ IN THIS REPOSITORY
     PR09-wire-desktop.md              0.8.8 desktop shell update timing
     PR10-wire-lock-idle.md            0.8.9 idle notification activity timing
     PR11-wire-output-control.md       0.8.10 output snapshot publication
+    PR12-wire-capture.md              0.8.11 SHM and DMA-BUF capture

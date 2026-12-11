@@ -6,6 +6,7 @@
 
 struct tp_wire_pool;
 struct tp_wire_buffer {
+	bool capture_busy;
 	struct tp_wire_client *client;
 	uint32_t id;
 	size_t refs, busy;

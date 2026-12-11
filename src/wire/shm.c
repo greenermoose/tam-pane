@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include "capture_internal.h"
 #include "surface_internal.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -10,9 +13,9 @@
 #include <unistd.h>
 
 struct tp_wire_pool {
-	int fd;
+	int fd, write_fd;
 	size_t size, refs;
-	void *mapping;
+	void *mapping, *write_mapping;
 	bool sealed;
 };
 
@@ -22,6 +25,10 @@ static void pool_unref(void *data) {
 		return;
 	if (pool->mapping)
 		munmap(pool->mapping, pool->size);
+	if (pool->write_mapping)
+		munmap(pool->write_mapping, pool->size);
+	if (pool->write_fd >= 0)
+		close(pool->write_fd);
 	close(pool->fd);
 	free(pool);
 }
@@ -131,6 +138,10 @@ static bool pool_grow(struct tp_wire_pool *pool, int32_t size) {
 			munmap(pool->mapping, pool->size);
 		pool->mapping = mapping;
 	}
+	if (pool->write_mapping) {
+		munmap(pool->write_mapping, pool->size);
+		pool->write_mapping = NULL;
+	}
 	pool->size = size;
 	return true;
 }
@@ -204,6 +215,7 @@ static void shm_request(struct tp_wire_client *client, struct tam_wire_closure *
 		return;
 	}
 	pool->fd = tam_wire_closure_take_fd(r, 1);
+	pool->write_fd = -1;
 	pool->refs = 1;
 	pool->sealed = seals >= 0 && (seals & F_SEAL_SHRINK);
 	if (!pool_grow(pool, size)) {
@@ -235,4 +247,54 @@ static void shm_bind(struct tp_wire_client *client, uint32_t id, uint32_t versio
 uint32_t tp_wire_shm_global(struct tp_wire_display *display) {
 	return tp_wire_global_add(display, &tam_wire_shm_interface, 2,
 							  shm_bind, NULL, NULL);
+}
+
+bool tp_wire_capture_write_shm(struct tp_wire_buffer *b, const void *pixels,
+	size_t stride, const struct tp_wire_capture_box *src,
+	const struct tp_wire_capture_box *damage) {
+	struct tp_wire_pool *pool = b->pool;
+	size_t bytes = (size_t)damage->width * 4;
+	size_t end = b->offset + (size_t)b->stride * b->height;
+	if (pool->sealed && !pool->write_mapping) {
+		void *mapping = mmap(NULL, pool->size, PROT_WRITE, MAP_SHARED, pool->fd, 0);
+		if (mapping != MAP_FAILED)
+			pool->write_mapping = mapping;
+	}
+	if (!pool->write_mapping && pool->write_fd < 0) {
+		/* Reopen to give capture an independent file description. The
+		 * client can change O_APPEND on its original description. */
+		char path[64];
+		snprintf(path, sizeof(path), "/proc/self/fd/%d", pool->fd);
+		pool->write_fd = open(path, O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+		if (pool->write_fd < 0)
+			return false;
+	}
+	bool ok = pool->write_mapping || file_covers(pool->write_fd, end);
+	const char *first = (const char *)pixels +
+		(size_t)(src->y + damage->y) * stride + (size_t)(src->x + damage->x) * 4;
+	size_t offset = b->offset + (size_t)damage->y * b->stride + (size_t)damage->x * 4;
+	int32_t rows = damage->height;
+	if (stride == bytes && (size_t)b->stride == bytes) {
+		bytes *= (size_t)rows;
+		rows = 1;
+	}
+	for (int32_t y = 0; ok && y < rows; y++) {
+		const char *row = first + (size_t)y * stride;
+		size_t start = offset + (size_t)y * b->stride;
+		if (pool->write_mapping) {
+			memcpy((char *)pool->write_mapping + start, row, bytes);
+			continue;
+		}
+		for (size_t written = 0; written < bytes;) {
+			ssize_t n = pwrite(pool->write_fd, row + written, bytes - written, start + written);
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n <= 0) {
+				ok = false;
+				break;
+			}
+			written += (size_t)n;
+		}
+	}
+	return ok;
 }

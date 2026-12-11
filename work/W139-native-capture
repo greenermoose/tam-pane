@@ -1,0 +1,35 @@
+W139 NATIVE CAPTURE
+
+Date: 2026-12-10
+AI harness: Codex 0.177.0
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Do 0.8.11 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots"
+  Fred: "tam-pane 0.8.11 should support shared memory and DMA-BUF.
+  Update the plan."
+  Fred: "Implement the plan."
+
+DONE
+
+  - Added the native capture protocols and an EGL copy adapter.
+  - Protocol parity, the full suite, the capture sanitizer test, and
+    real Renoir DMA-BUF pixel and completion checks passed.
+  - Compared pixel-checked SHM and DMA-BUF capture with wlroots.
+    See arch/wire-capture.md and perf/PR12-wire-capture.md.
+
+FAILED
+
+  - LeakSanitizer reported Mesa EGL initialization allocations in
+    the standalone GPU test. It passed ASan/UBSan with leak checking
+    disabled. The native protocol test passed with leak checking.
+
+HANDOFF
+
+  - Port text input and input method in 0.8.12. Capture's live scene
+    and compositor connections arrive at the 0.8.14 cutover.

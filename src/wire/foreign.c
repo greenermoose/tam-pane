@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "capture_internal.h"
 #include "desktop_internal.h"
 #include "tam-pane/wire/ext-foreign-toplevel-list-v1.h"
 #include "tam-pane/wire/wlr-foreign-toplevel-management-unstable-v1.h"
@@ -271,6 +272,7 @@ void tp_wire_foreign_unmap(struct tp_wire_window *w) {
 	struct tp_wire_foreign *f = w->foreign;
 	if (!f)
 		return;
+	tp_wire_capture_forget(w->base->client->display, w);
 	while (f->handles) {
 		struct foreign_handle *h = f->handles;
 		tp_wire_event(h->client, h->id, h->ext ? 0 : 6, NULL, 0);
@@ -351,4 +353,9 @@ void tp_wire_foreign_output_removed(struct tp_wire_output *o) {
 	for (struct tp_wire_foreign *f = d->windows; f; f = f->next)
 		if (f->output == o)
 			tp_wire_desktop_window_state(f->window, NULL, f->activated, f->fullscreen);
+}
+
+struct tp_wire_window *tp_wire_foreign_from_resource(struct tp_wire_client *c, uint32_t id) {
+	struct foreign_handle *h = tp_wire_resource_data(c, id, &handle_handlers);
+	return h && h->ext && h->foreign ? h->foreign->window : NULL;
 }
