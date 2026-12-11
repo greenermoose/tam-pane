@@ -3,15 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W146 (0.8.14 Develop)
+Updated: 2026-12-11, with W147 (0.8.14 acceptance)
 
 
 STATE
 
   0.8.14 in Develop (W146) moves compositor and backend dispatch onto
   tam_loop and applies native SHM and DMA-BUF attachments to scene leaves.
-  Automated acceptance passed. Fred’s trial is pending. The public display
-  uses wlroots through 0.8.22. See arch/native-cutover.md and
+  Automated checks passed. Fred accepted 0.8.14 on 2026-12-11 and
+  reported it was working fine (W147). The public display uses
+  wlroots through 0.8.22. See arch/native-cutover.md and
   perf/PR17-milestone-0.8.14.md.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
@@ -853,7 +854,6 @@ NEXT
 
 WAITING FOR FRED
 
-  - Trial of tam-pane 0.8.14 before marking the milestone Done.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

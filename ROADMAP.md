@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.13` (branch `dev`)
+- **Current version:** `0.8.14` (branch `dev`)
 - **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.26` mapped to `wlroots` exit).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.14` in Develop) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.14` accepted in Develop) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -220,7 +220,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| **0.8.14** | Move compositor and backend dispatch to `tam_loop`. Apply native SHM and DMA-BUF attachments to scene leaves, with buffer lifetime and EGL readback coverage. [Design](arch/native-cutover.md). | Awaiting Fred’s trial |
+| **0.8.14** | Move compositor and backend dispatch to `tam_loop`. Apply native SHM and DMA-BUF attachments to scene leaves, with buffer lifetime and EGL readback coverage. [Design](arch/native-cutover.md). | Done (2026-12-11) [Fred’s acceptance](work/W147-0.8.14-acceptance) |
 | **0.8.15** | Connect native XDG windows, layer surfaces, and popups to the scene. Apply subsurface transactions in stacking order and verify map, unmap, and teardown. | Planned |
 | **0.8.16** | Connect native outputs and seat to the compositor. Verify output membership, preferred scale, keyboard and pointer focus, cursor updates, and keymap delivery. | Planned |
 | **0.8.17** | Route completed backend frames to native presentation feedback and session-lock tokens. Connect idle notification, idle inhibition, and shortcut inhibition. | Planned |

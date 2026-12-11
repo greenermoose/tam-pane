@@ -1,0 +1,27 @@
+W147 0.8.14 ACCEPTANCE
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+Continues: W146
+
+GUIDANCE
+
+  Fred: "I accept tam-pane 0.8.14. It's working fine. Update the tam-page
+    repo with this report."
+
+DONE
+
+  - Fred accepted the 0.8.14 Develop milestone prepared in b53f894.
+  - Marked 0.8.14 Done in the roadmap and updated the P6 plan and
+    WHATNOW.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  - 0.8.15 connects native role lifetimes and subsurface order to the
+    scene leaves. B19 still tracks the Chromium first-paint issue.
