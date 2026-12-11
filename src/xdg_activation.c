@@ -41,6 +41,10 @@ static void on_request_activate(struct wl_listener *l, void *data) {
 }
 
 bool tp_xdg_activation_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->xdg_activation = wlr_xdg_activation_v1_create(s->display);
 	if (!s->xdg_activation) {
 		tam_log_error("cannot create xdg_activation_v1");
@@ -50,6 +54,8 @@ bool tp_xdg_activation_init(struct tp_server *s) {
 	wl_signal_add(&s->xdg_activation->events.request_activate,
 				  &s->request_activate);
 	return true;
+
+#endif
 }
 
 void tp_xdg_activation_finish(struct tp_server *s) {

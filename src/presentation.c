@@ -7,7 +7,6 @@
 #include "tam-pane/server.h"
 #include <tam_loop.h>
 #include <math.h>
-#include "backend/region_wlr.h"
 #include <stdlib.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -76,14 +75,13 @@ static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
 		return false;
 	*x = copy->input_x + *x * copy->input_w / dw;
 	*y = copy->input_y + *y * copy->input_h / dh;
-	struct wlr_surface *surf = tp_scene_node_surface(node);
-	if (!surf) {
-		struct tp_wire_surface *wire = tp_scene_node_wire_surface(node);
-		const struct tp_region *input = wire ? tp_wire_surface_current(wire)->input : NULL;
+	struct tp_wire_surface *wire = tp_scene_node_wire_surface(node);
+	if (wire) {
+		const struct tp_region *input = tp_wire_surface_current(wire)->input;
 		return !input || tp_region_contains_point(input, (int32_t)*x, (int32_t)*y);
 	}
-	return tp_wlr_region_point(&surf->input_region, (int)*x,
-		(int)*y);
+	/* Legacy fixture copies without wire surfaces accept the whole buffer. */
+	return true;
 }
 
 static struct scene_copy *ensure_tp_copy(struct presentation *p,

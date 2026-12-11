@@ -29,6 +29,10 @@
 #include <wlr/types/wlr_screencopy_v1.h>
 
 bool tp_capture_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->screencopy_mgr = wlr_screencopy_manager_v1_create(s->display);
 	if (!s->screencopy_mgr) {
 		tam_log_error("cannot create zwlr_screencopy_manager_v1");
@@ -50,6 +54,7 @@ bool tp_capture_init(struct tp_server *s) {
 	 * offered until a window capture source exists (roadmap 0.8.11);
 	 * advertising it made window capture fail silently. */
 	return true;
+#endif
 }
 
 void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {

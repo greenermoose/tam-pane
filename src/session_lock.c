@@ -298,6 +298,10 @@ size_t tp_session_lock_mapped_surface_count(const struct tp_server *s) {
 }
 
 bool tp_session_lock_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	wl_list_init(&s->lock_surfaces);
 	s->session_lock_mgr = wlr_session_lock_manager_v1_create(s->display);
 	if (!s->session_lock_mgr) {
@@ -307,6 +311,8 @@ bool tp_session_lock_init(struct tp_server *s) {
 	s->new_session_lock.notify = on_new_lock;
 	wl_signal_add(&s->session_lock_mgr->events.new_lock, &s->new_session_lock);
 	return true;
+
+#endif
 }
 
 void tp_session_lock_finish(struct tp_server *s) {

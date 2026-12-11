@@ -84,6 +84,10 @@ static void on_new_decoration(struct wl_listener *l, void *data) {
 }
 
 bool tp_decoration_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->xdg_decoration_mgr = wlr_xdg_decoration_manager_v1_create(s->display);
 	if (!s->xdg_decoration_mgr) {
 		tam_log_error("cannot create zxdg_decoration_manager_v1");
@@ -93,6 +97,8 @@ bool tp_decoration_init(struct tp_server *s) {
 	wl_signal_add(&s->xdg_decoration_mgr->events.new_toplevel_decoration,
 				  &s->new_xdg_decoration);
 	return true;
+
+#endif
 }
 
 void tp_decoration_finish(struct tp_server *s) {

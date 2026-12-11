@@ -143,6 +143,10 @@ bool tp_security_allow_capture(const struct tp_server *s,
 }
 
 bool tp_security_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	wl_list_init(&s->capture_clients);
 	s->security_context_mgr =
 		wlr_security_context_manager_v1_create(s->display);
@@ -152,6 +156,8 @@ bool tp_security_init(struct tp_server *s) {
 	}
 	wl_display_set_global_filter(s->display, global_filter, s);
 	return true;
+
+#endif
 }
 
 void tp_security_finish(struct tp_server *s) {

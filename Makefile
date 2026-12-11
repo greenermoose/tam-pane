@@ -87,7 +87,7 @@ CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/colo
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
 # The compositor proper.
-WM_SRCS = src/main.c src/server.c src/native_scene.c src/security.c src/security_policy.c src/events.c src/ipc.c \
+WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c src/security.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
@@ -112,6 +112,17 @@ WM_SRCS = src/main.c src/server.c src/native_scene.c src/security.c src/security
 CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
+# Production links the stub; in-process fixtures link the real installer.
+FIXTURE_OBJS = build/server_fixture.o
+TEST_WM_OBJS = $(filter-out build/main.o build/server_fixture_stub.o,$(WM_OBJS)) $(FIXTURE_OBJS)
+# Compositor objects compiled without legacy protocol-manager creates.
+PROD_PROTOCOL_SRCS = src/capture.c src/idle.c src/session_lock.c src/workspace.c \
+	src/security.c src/output_mgmt.c src/output_power.c src/foreign_toplevel.c \
+	src/decoration.c src/xdg_activation.c src/text_input.c src/shortcuts_inhibit.c \
+	src/input/pointer.c
+PROD_PROTOCOL_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_PROTOCOL_SRCS))
+PROD_WM_OBJS = $(filter-out $(patsubst src/%.c,build/%.o,$(PROD_PROTOCOL_SRCS)),$(WM_OBJS)) \
+	$(PROD_PROTOCOL_OBJS)
 WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
@@ -224,8 +235,8 @@ build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-un
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
 
-build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
-	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm
+build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o: VERSION
@@ -239,9 +250,13 @@ $(PROTO_OBJS): %.o: %.c | $(PROTO_HEADERS)
 
 build/main.o build/ipc.o build/lua.o: VERSION
 
-$(WM_OBJS): build/%.o: src/%.c | $(PROTO_HEADERS)
+$(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c | $(PROTO_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
+
+$(PROD_PROTOCOL_OBJS): build/prod/%.o: src/%.c | $(PROTO_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
 
 $(CORE_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
@@ -669,18 +684,18 @@ build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS) \
 	build/wire/client/linux-dmabuf-v1-client-protocol.h build/wire/client/linux-dmabuf-v1.o
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -Ibuild/wire/client -o $@ $< \
 		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) \
 	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
@@ -689,7 +704,7 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
 		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 		$(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
@@ -780,6 +795,12 @@ test-retirement: build/tam-pane build/tam-pane-output
 
 	@if nm -u build/tam-pane | grep -Eq ' wlr_gles2_| wlr_egl_| wlr_renderer_autocreate| wlr_allocator_autocreate| wlr_shm_allocator_create| wlr_swapchain| wlr_color_transform| wlr_renderer_is_gles2| wlr_texture_is_gles2'; then \
 		echo "ERROR: build/tam-pane still references retired P6 0.7.54 renderer-stack symbols"; exit 1; \
+	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_renderer_begin_buffer_pass$$| wlr_render_pass_submit$$'; then \
+		echo "ERROR: the compositor must begin and submit passes through the native EGL renderer"; exit 1; \
+	fi
+	@if nm -u build/tam-pane | grep -Eq ' wlr_compositor_create$$| wlr_xdg_shell_create$$| wlr_layer_shell_v1_create$$| wlr_subcompositor_create$$| wlr_viewporter_create$$| wlr_presentation_create$$| wlr_data_device_manager_create$$| wlr_screencopy_manager_v1_create$$| wlr_session_lock_manager_v1_create$$| wlr_foreign_toplevel_manager_v1_create$$| wlr_ext_workspace_manager_v1_create$$'; then \
+		echo "ERROR: production still references legacy fixture protocol managers"; exit 1; \
 	fi
 	@if readelf -d build/tam-pane | grep -q 'libwayland-client.so.0'; then \
 		echo "ERROR: build/tam-pane still links libwayland-client.so.0 (P6 0.7.55)"; exit 1; \

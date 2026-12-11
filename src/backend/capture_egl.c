@@ -76,7 +76,7 @@ static bool copy_dmabuf(void *data, const struct tp_wire_dmabuf *dst,
 		return false;
 	struct capture_destination out = {.attrs = dst};
 	wlr_buffer_init(&out.base, &destination_impl, dst->width, dst->height);
-	struct wlr_render_pass *pass = tp_begin_buffer_pass(renderer, &out.base);
+	struct tp_egl_render_pass *pass = tp_egl_begin_pass(s->renderer, &out.base);
 	if (!pass) {
 		wlr_buffer_drop(&out.base);
 		return false;

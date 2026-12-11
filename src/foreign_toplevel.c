@@ -52,6 +52,10 @@ static void on_request_close(struct wl_listener *l, void *data) {
 }
 
 bool tp_foreign_toplevel_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->foreign_toplevel_mgr = wlr_foreign_toplevel_manager_v1_create(s->display);
 	if (!s->foreign_toplevel_mgr) {
 		tam_log_error("cannot create zwlr_foreign_toplevel_manager_v1");
@@ -64,6 +68,8 @@ bool tp_foreign_toplevel_init(struct tp_server *s) {
 		return false;
 	}
 	return true;
+
+#endif
 }
 
 void tp_foreign_toplevel_finish(struct tp_server *s) {
@@ -73,6 +79,10 @@ void tp_foreign_toplevel_finish(struct tp_server *s) {
 }
 
 void tp_foreign_toplevel_map(struct tp_client *c) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)c;
+	return;
+#else
 	if (!c || c->foreign)
 		return;
 	struct tp_server *s = c->server;
@@ -126,6 +136,8 @@ void tp_foreign_toplevel_map(struct tp_client *c) {
 		ft->ext_handle->data = c;
 
 	c->foreign = ft;
+
+#endif
 }
 
 void tp_foreign_toplevel_unmap(struct tp_client *c) {

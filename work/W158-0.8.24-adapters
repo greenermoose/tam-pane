@@ -1,0 +1,46 @@
+W158 0.8.24 NATIVE ADAPTERS AND FIXTURE SPLIT
+
+Date: 2026-12-11
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: this commit
+Continues: W157
+
+GUIDANCE
+
+  Fred: "Finish tam-pane 0.8.24 after Codex handoff"
+  Fred: "Implement the plan as specified"
+
+DONE
+
+  - Took over the exclusive tam-pane claim from Codex after the usage
+    limit. Preserved the uncommitted render-pass and fixture WIP.
+  - Production begins and submits EGL passes through tp_egl_begin_pass /
+    tp_egl_submit_pass. test-retirement rejects wlr_renderer_begin_buffer_pass
+    and wlr_render_pass_submit.
+  - Wire surfaces use tp_region for opaque cull, transparency, and
+    presentation hit-testing. region_wlr remains for legacy fixture
+    surfaces and output-damage ABI edges.
+  - Legacy protocol managers live in server_fixture.c for tests only.
+    Production links server_fixture_stub.c and TP_NATIVE_PRODUCTION
+    objects so fixture create_* symbols leave build/tam-pane.
+  - Desktop, output-control, capture, and desktop-selector suites run on
+    the native public socket. Lock-idle, data, ime, and scene suites keep
+    the private adopt path via the legacy fixture where needed.
+  - make test-unit, test-retirement, test-headless, test-input,
+    check-protocols, check-output-client, and test-capture-egl passed.
+    Headless presentation vs 0.8.13 @ 2c3b7e8 passed (PR20).
+
+FAILED
+
+  - Full replacement of wlr_output / wlr_buffer / wlr_seat / wlr_renderer
+    types is still open. Those shells stay linked until 0.8.26 unlink.
+  - This environment has no /dev/dri inside the agent sandbox; capture
+    colour and DMA-BUF checks soft-skip without DRM and re-ran outside
+    the sandbox for test-capture-egl.
+
+HANDOFF
+
+  - 0.8.25: bosgame hardware acceptance of the integrated cutover.
+  - 0.8.26: drop wlroots, wayland-server, xkbcommon, and pixman from the
+    production NEEDED list once the remaining type shells are native.

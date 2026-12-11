@@ -234,6 +234,10 @@ bool tp_idle_init(struct tp_server *s) {
 		s->idle_session_active.notify = on_session_active;
 		wl_signal_add(&s->session->events.active, &s->idle_session_active);
 	}
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	if (s->native_public)
 		return true;
 	s->idle_notifier = wlr_idle_notifier_v1_create(s->display);
@@ -250,6 +254,7 @@ bool tp_idle_init(struct tp_server *s) {
 	wl_signal_add(&s->idle_inhibit_mgr->events.new_inhibitor,
 				  &s->new_idle_inhibitor);
 	return true;
+#endif
 }
 
 void tp_idle_finish(struct tp_server *s) {

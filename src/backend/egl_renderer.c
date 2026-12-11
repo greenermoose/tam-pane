@@ -471,24 +471,13 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 	free(renderer);
 }
 
-static struct wlr_render_pass *tp_begin_pass_trampoline(
-		struct wlr_renderer *wlr_renderer, struct wlr_buffer *buffer,
-		const struct wlr_buffer_pass_options *options) {
-	(void)options;
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
-	if (!renderer) {
-		return NULL;
-	}
-	return tp_begin_buffer_pass(renderer, buffer);
-}
-
 static const struct wlr_renderer_impl tp_renderer_impl_obj = {
 	.destroy = tp_renderer_destroy,
 	.get_texture_formats = tp_get_texture_formats,
 	.get_render_formats = tp_get_render_formats,
 	.get_drm_fd = tp_get_drm_fd,
 	.texture_from_buffer = tp_texture_from_buffer_impl,
-	.begin_buffer_pass = tp_begin_pass_trampoline,
+	.begin_buffer_pass = tp_egl_begin_legacy_pass,
 	.render_timer_create = tp_render_timer_create,
 };
 

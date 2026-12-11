@@ -7,7 +7,6 @@
  * path blits the cursor topmost via tp_cursor_add_to_render_pass. */
 #include "tam-pane/renderer.h"
 #include "tam-pane/cursor.h"
-#include "region_wlr.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,7 +141,7 @@ static void prod_texture_destroy(void *ctx, struct wlr_texture *texture) {
 }
 
 static bool prod_add_texture_to_pass(void *ctx,
-	struct wlr_render_pass *pass, struct wlr_output *output,
+	struct tp_egl_render_pass *pass, struct wlr_output *output,
 	struct wlr_texture *texture, const struct tp_rect *dst_box,
 	const struct tp_region *clip) {
 	(void)ctx;
@@ -1017,7 +1016,7 @@ bool tp_cursor_needs_software(struct tp_cursor *cur, struct wlr_output *output) 
 }
 
 bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
-	struct wlr_render_pass *pass, struct wlr_output *output,
+	struct tp_egl_render_pass *pass, struct wlr_output *output,
 	const struct tp_region *clip) {
 	if (!cur || !cur->state || !pass || !output)
 		return false;

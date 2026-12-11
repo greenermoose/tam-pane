@@ -78,15 +78,20 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd);
 struct tp_region;
 bool tp_egl_texture_upload(struct wlr_texture *texture, struct wlr_buffer *buffer,
 	const struct tp_region *damage);
-struct wlr_render_pass;
+struct tp_egl_render_pass;
+/* A successful begin holds buffer until submit, which consumes the pass. */
+struct tp_egl_render_pass *tp_egl_begin_pass(struct wlr_renderer *renderer,
+	struct wlr_buffer *buffer);
+bool tp_egl_submit_pass(struct tp_egl_render_pass *pass);
+
 struct wlr_render_rect_options;
 struct wlr_render_texture_options;
 
 /* Native clips for the compositor's own EGL passes. The wlroots option
  * fields supply the draw parameters. Their ABI clip field is unused here. */
-void tp_egl_add_rect(struct wlr_render_pass *pass,
+void tp_egl_add_rect(struct tp_egl_render_pass *pass,
 	const struct wlr_render_rect_options *options, const struct tp_region *clip);
-void tp_egl_add_texture(struct wlr_render_pass *pass,
+void tp_egl_add_texture(struct tp_egl_render_pass *pass,
 	const struct wlr_render_texture_options *options, const struct tp_region *clip);
 
 #endif

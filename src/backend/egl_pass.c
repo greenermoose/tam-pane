@@ -231,9 +231,8 @@ static struct tp_egl_render_pass *get_pass(struct wlr_render_pass *wlr_pass) {
 	return wl_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
 }
 
-static void add_texture(struct wlr_render_pass *wlr_pass,
+static void add_texture(struct tp_egl_render_pass *pass,
 		const struct wlr_render_texture_options *options, struct tp_render_clip clip) {
-	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
 	if (!pass || !options->texture) {
 		return;
 	}
@@ -295,9 +294,8 @@ static void add_texture(struct wlr_render_pass *wlr_pass,
 	render_clipped(pass, &dst_box, clip, shader->pos_attrib);
 }
 
-static void add_rect(struct wlr_render_pass *wlr_pass,
+static void add_rect(struct tp_egl_render_pass *pass,
 		const struct wlr_render_rect_options *options, struct tp_render_clip clip) {
-	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
 	if (!pass) {
 		return;
 	}
@@ -327,20 +325,20 @@ static void add_rect(struct wlr_render_pass *wlr_pass,
 
 static void pass_add_texture(struct wlr_render_pass *pass,
 	const struct wlr_render_texture_options *options) {
-	add_texture(pass, options, tp_render_clip_wlr(options->clip));
+	add_texture(get_pass(pass), options, tp_render_clip_wlr(options->clip));
 }
 
 static void pass_add_rect_options(struct wlr_render_pass *pass,
 	const struct wlr_render_rect_options *options) {
-	add_rect(pass, options, tp_render_clip_wlr(options->clip));
+	add_rect(get_pass(pass), options, tp_render_clip_wlr(options->clip));
 }
 
-void tp_egl_add_texture(struct wlr_render_pass *pass,
+void tp_egl_add_texture(struct tp_egl_render_pass *pass,
 	const struct wlr_render_texture_options *options, const struct tp_region *clip) {
 	add_texture(pass, options, tp_render_clip_native(clip));
 }
 
-void tp_egl_add_rect(struct wlr_render_pass *pass,
+void tp_egl_add_rect(struct tp_egl_render_pass *pass,
 	const struct wlr_render_rect_options *options, const struct tp_region *clip) {
 	add_rect(pass, options, tp_render_clip_native(clip));
 }
@@ -413,8 +411,7 @@ static void capture_fence(struct tp_egl *egl, int *fd) {
 		glFinish();
 }
 
-static bool submit(struct wlr_render_pass *wlr_pass, int *fence_fd) {
-	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
+static bool submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 	if (!pass) {
 		return false;
 	}
@@ -443,11 +440,15 @@ static bool submit(struct wlr_render_pass *wlr_pass, int *fence_fd) {
 	return ok;
 }
 
-static bool pass_submit(struct wlr_render_pass *pass) {
+bool tp_egl_submit_pass(struct tp_egl_render_pass *pass) {
 	return submit(pass, NULL);
 }
 
-bool tp_egl_capture_submit(struct wlr_render_pass *pass, int *fence_fd) {
+static bool pass_submit(struct wlr_render_pass *pass) {
+	return tp_egl_submit_pass(get_pass(pass));
+}
+
+bool tp_egl_capture_submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 	return submit(pass, fence_fd);
 }
 
@@ -457,8 +458,11 @@ static const struct wlr_render_pass_impl tp_pass_impl = {
 	.add_rect = pass_add_rect_options,
 };
 
-struct wlr_render_pass *tp_begin_buffer_pass(
-		struct tp_egl_renderer *renderer, struct wlr_buffer *wlr_buffer) {
+struct tp_egl_render_pass *tp_egl_begin_pass(
+		struct wlr_renderer *wlr_renderer, struct wlr_buffer *wlr_buffer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+	if (!renderer)
+		return NULL;
 	struct tp_saved_ctx prev;
 	if (!tp_egl_make_current(renderer->egl, &prev)) {
 		return NULL;
@@ -489,7 +493,6 @@ struct wlr_render_pass *tp_begin_buffer_pass(
 		tp_egl_restore_context(&prev);
 		return NULL;
 	}
-	wlr_render_pass_init(&pass->base, &tp_pass_impl);
 	wlr_buffer_lock(wlr_buffer);
 	pass->buffer = buffer;
 	pass->prev_ctx = prev;
@@ -500,5 +503,15 @@ struct wlr_render_pass *tp_begin_buffer_pass(
 	glActiveTexture(GL_TEXTURE0);
 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glDisable(GL_SCISSOR_TEST);
+	return pass;
+}
+
+struct wlr_render_pass *tp_egl_begin_legacy_pass(
+		struct wlr_renderer *renderer, struct wlr_buffer *buffer,
+		const struct wlr_buffer_pass_options *options) {
+	struct tp_egl_render_pass *pass = tp_egl_begin_pass(renderer, buffer);
+	if (!pass)
+		return NULL;
+	wlr_render_pass_init(&pass->base, &tp_pass_impl);
 	return &pass->base;
 }

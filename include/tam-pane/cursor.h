@@ -12,7 +12,7 @@
 struct wlr_buffer;
 struct wlr_input_device;
 struct wlr_output;
-struct wlr_render_pass;
+struct tp_egl_render_pass;
 struct wlr_texture;
 struct tp_output_layout;
 struct wlr_surface;
@@ -59,7 +59,7 @@ struct tp_cursor_ops {
 		bool *out_owned);
 	void (*texture_destroy)(void *ctx, struct wlr_texture *texture);
 	bool (*add_texture_to_pass)(void *ctx,
-		struct wlr_render_pass *pass, struct wlr_output *output,
+		struct tp_egl_render_pass *pass, struct wlr_output *output,
 		struct wlr_texture *texture, const struct tp_rect *dst_box,
 		const struct tp_region *clip);
 	/* Damage one cursor box (scaled space) on output. */
@@ -112,7 +112,7 @@ void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
  * buffer-space target box (origin at the hotspot). The caller gives
  * the frame damage as clip (buffer space); returns true if painted. */
 bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
-	struct wlr_render_pass *pass, struct wlr_output *output,
+	struct tp_egl_render_pass *pass, struct wlr_output *output,
 	const struct tp_region *clip);
 
 /* Damaged buffer-space cursor box for output (move/image/show/hide),

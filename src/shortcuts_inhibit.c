@@ -91,6 +91,10 @@ static void on_kb_focus_change(struct wl_listener *l, void *data) {
 }
 
 bool tp_shortcuts_inhibit_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	wl_list_init(&s->shortcut_inhibitors);
 	s->active_shortcut_inhibitor = NULL;
 	s->shortcuts_inhibit_mgr =
@@ -106,6 +110,8 @@ bool tp_shortcuts_inhibit_init(struct tp_server *s) {
 	wl_signal_add(&s->seat->keyboard_state.events.focus_change,
 				  &s->kb_focus_change);
 	return true;
+
+#endif
 }
 
 void tp_shortcuts_inhibit_finish(struct tp_server *s) {

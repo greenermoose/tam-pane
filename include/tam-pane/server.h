@@ -287,6 +287,9 @@ bool tp_server_init(struct tp_server *s);
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
 bool tp_server_init_legacy_fixture(struct tp_server *s);
+/* Installs wlroots protocol managers for in-process fixtures. Production
+ * links a stub that returns false. */
+bool tp_fixture_install_protocols(struct tp_server *s);
 
 /* After starting a single-output headless server. Consumes fd on failure too. */
 bool tp_server_adopt_native_scene(struct tp_server *s, int fd);

@@ -442,6 +442,10 @@ static void on_focused_surface_destroy(struct wl_listener *l, void *data) {
 /* ---- public API ---- */
 
 bool tp_text_input_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->text_input_mgr = wlr_text_input_manager_v3_create(s->display);
 	if (!s->text_input_mgr) {
 		tam_log_error("cannot create zwp_text_input_manager_v3");
@@ -470,6 +474,8 @@ bool tp_text_input_init(struct tp_server *s) {
 
 	s->im_relay = relay;
 	return true;
+
+#endif
 }
 
 void tp_text_input_finish(struct tp_server *s) {

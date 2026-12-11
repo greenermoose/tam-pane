@@ -247,12 +247,18 @@ own XKB keymap. The native seat continues to send `XKB_V1` to clients.
 
 The scene sends native regions for nested output damage and cached EGL
 texture refresh. Software cursor damage goes directly to the scene as
-an output-local box. Pixman still serves legacy surfaces and renderer
-callbacks where those objects cross the wlroots ABI.
+an output-local box. Production paint paths for wire surfaces use
+`tp_region`. Pixman remains only for legacy fixture surfaces and
+renderer callbacks that still cross the wlroots ABI.
+
+Production begins and submits EGL passes through the native renderer.
+Legacy protocol managers install only for in-process fixtures; the
+production binary links a stub and `TP_NATIVE_PRODUCTION` objects so
+those `create_*` symbols stay out of `nm -u build/tam-pane`.
 
 ## Remaining integration
 
-The [roadmap](../ROADMAP.md#native-compositor-cutover) schedules adapter
-removal for 0.8.24. Both 0.8.23 and 0.8.24 run
-the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
-against 0.8.13.
+`0.8.24` closed the adapter and fixture-split Develop gate with
+[headless parity against 0.8.13](../perf/PR20-native-adapters.md).
+`0.8.25` is hardware acceptance. `0.8.26` unlinks the remaining
+type-level wlroots shells and retired shared libraries.

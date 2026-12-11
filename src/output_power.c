@@ -76,6 +76,10 @@ static void on_set_mode(struct wl_listener *l, void *data) {
 }
 
 bool tp_output_power_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->output_power_mgr = wlr_output_power_manager_v1_create(s->display);
 	if (!s->output_power_mgr) {
 		tam_log_error("cannot create zwlr_output_power_manager_v1");
@@ -85,6 +89,8 @@ bool tp_output_power_init(struct tp_server *s) {
 	wl_signal_add(&s->output_power_mgr->events.set_mode,
 				  &s->output_power_set_mode);
 	return true;
+
+#endif
 }
 
 void tp_output_power_finish(struct tp_server *s) {

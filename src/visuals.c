@@ -26,7 +26,6 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <math.h>
-#include "backend/region_wlr.h"
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -546,15 +545,15 @@ static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 		return true;
 	if (tp_scene_node_buffer(leaf) && wlr_buffer_is_opaque(tp_scene_node_buffer(leaf)))
 		return false;
-	struct wlr_surface *surf = tp_scene_node_surface(leaf);
-	if (!surf) {
-		struct tp_wire_surface *wire = tp_scene_node_wire_surface(leaf);
-		const struct tp_wire_surface_state *state = wire ? tp_wire_surface_current(wire) : NULL;
-		struct tp_box32 bounds = {0, 0, dw, dh};
-		return !state || !state->opaque || tp_region_contains_rectangle(state->opaque, &bounds) != TP_REGION_IN;
-	}
-	struct tp_box32 box = {0, 0, dw, dh};
-	return !tp_wlr_region_covers(&surf->opaque_region, box);
+	struct tp_wire_surface *wire = tp_scene_node_wire_surface(leaf);
+	const struct tp_wire_surface_state *state =
+		wire ? tp_wire_surface_current(wire) : NULL;
+	struct tp_box32 bounds = {0, 0, dw, dh};
+	if (state)
+		return !state->opaque ||
+			tp_region_contains_rectangle(state->opaque, &bounds) != TP_REGION_IN;
+	/* Legacy fixture leaves without a wire surface: treat as transparent. */
+	return tp_scene_node_surface(leaf) != NULL;
 }
 
 static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
@@ -1587,13 +1586,12 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
 	if (tp_region_not_empty(&buffer_damage) && s->cursor) {
-		struct wlr_buffer_pass_options pass_opts = {0};
-		struct wlr_render_pass *pass =
-			wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
+		struct tp_egl_render_pass *pass =
+			tp_egl_begin_pass(s->renderer, buf);
 		if (pass) {
 			bool cursor = tp_cursor_add_to_render_pass(s->cursor, pass,
 				m->output, &buffer_damage);
-			if (!wlr_render_pass_submit(pass))
+			if (!tp_egl_submit_pass(pass))
 				tp_damage_ring_add_whole(ring);
 			else if (cursor)
 				tp_native_frame_sample_cursor(m);

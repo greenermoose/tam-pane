@@ -9,6 +9,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
+#include "tam-pane/wire/surface.h"
 #include <math.h>
 #include <stdint.h>
 #include <time.h>
@@ -297,12 +298,12 @@ static bool single_pixel_color(struct wlr_buffer *buffer, float alpha,
 	return true;
 }
 
-/* Subtract a surface's opaque region (translated to buffer coords) from
- * remaining, and report whether it completely covers clip. */
-static bool surface_opaque_cull(struct wlr_surface *surf,
+/* Subtract opaque rects (translated to buffer coords) from remaining, and
+ * report whether they completely cover clip. */
+static bool opaque_rects_cull(const struct tp_box32 *rects, size_t count,
 	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
 	const struct tp_region *clip, struct tp_region *remaining) {
-	if (!surf || !tp_wlr_region_view(&surf->opaque_region).count)
+	if (!rects || !count)
 		return false;
 	/* Only subtract surface-local opaque rects when scale is integral or
 	 * exact: fractional scale rounds outward for damage, so shrink inward
@@ -310,9 +311,8 @@ static bool surface_opaque_cull(struct wlr_surface *surf,
 	bool frac = floorf(ctx->scale) != ctx->scale;
 	struct tp_region opq;
 	tp_region_init(&opq);
-	struct tp_wlr_region_view view = tp_wlr_region_view(&surf->opaque_region);
-	for (size_t i = 0; i < view.count; i++) {
-		struct tp_box32 rect = tp_wlr_region_box(view, i);
+	for (size_t i = 0; i < count; i++) {
+		struct tp_box32 rect = rects[i];
 		struct tp_rect b = {
 			.x = e->lx + rect.x1,
 			.y = e->ly + rect.y1,
@@ -347,12 +347,45 @@ static bool surface_opaque_cull(struct wlr_surface *surf,
 	return covers_clip;
 }
 
+static bool wire_opaque_cull(const struct tp_region *opaque,
+	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
+	const struct tp_region *clip, struct tp_region *remaining) {
+	size_t count = 0;
+	const struct tp_box32 *rects = opaque ?
+		tp_region_rectangles(opaque, &count) : NULL;
+	return opaque_rects_cull(rects, count, e, ctx, clip, remaining);
+}
+
+/* Legacy fixture surfaces still carry Pixman opaque regions. */
+static bool surface_opaque_cull(struct wlr_surface *surf,
+	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
+	const struct tp_region *clip, struct tp_region *remaining) {
+	if (!surf)
+		return false;
+	struct tp_wlr_region_view view = tp_wlr_region_view(&surf->opaque_region);
+	/* pixman_box32_t and tp_box32 share x1,y1,x2,y2 layout. */
+	return opaque_rects_cull((const struct tp_box32 *)view.boxes, view.count,
+		e, ctx, clip, remaining);
+}
+
+static bool entry_opaque_cull(const struct tp_scene_entry *e,
+	const struct tp_scene_paint_ctx *ctx, const struct tp_region *clip,
+	struct tp_region *remaining) {
+	struct tp_wire_surface *wire = tp_scene_node_wire_surface(e->tp);
+	const struct tp_wire_surface_state *state =
+		wire ? tp_wire_surface_current(wire) : NULL;
+	if (state && state->opaque)
+		return wire_opaque_cull(state->opaque, e, ctx, clip, remaining);
+	return surface_opaque_cull(tp_scene_node_surface(e->tp), e, ctx, clip,
+		remaining);
+}
+
 /* Lazy frame-time front-to-back opaque occlusion culling + bottom-to-top paint
  * (0.7.58): computes visibility directly against buffer_damage so occluded
  * wallpaper/windows and the background clear are skipped completely, and
  * opaque draws run with WLR_RENDER_BLEND_MODE_NONE (no framebuffer readback). */
 static bool paint_entries_culled(struct tp_scene_output_state *st,
-	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
+	struct tp_egl_render_pass *pass, struct wlr_renderer *renderer,
 	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
 	const struct tp_region *buffer_damage, int buf_w, int buf_h,
 	bool track_own_damage) {
@@ -436,8 +469,8 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 					(unsigned)it->dst.w, (unsigned)it->dst.h);
 				tp_region_subtract(&remaining, &remaining, &box_reg);
 				tp_region_fini(&box_reg);
-			} else if (surf) {
-				it->blend_none = surface_opaque_cull(surf, e, ctx,
+			} else if (surf || tp_scene_node_wire_surface(e->tp)) {
+				it->blend_none = entry_opaque_cull(e, ctx,
 					&it->clip, &remaining);
 			}
 		}
@@ -606,9 +639,8 @@ static bool paint_to_buffer(struct tp_monitor *m,
 			(unsigned)buf->width, (unsigned)buf->height);
 	}
 
-	struct wlr_buffer_pass_options pass_opts = {0};
-	struct wlr_render_pass *pass =
-		wlr_renderer_begin_buffer_pass(m->server->renderer, buf, &pass_opts);
+	struct tp_egl_render_pass *pass =
+		tp_egl_begin_pass(m->server->renderer, buf);
 	if (!pass) {
 		log_commit_step_fail("begin buffer pass", output);
 		if (rotate_damage)
@@ -624,7 +656,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		rotate_damage)
 		tp_native_frame_sample_cursor(m);
 
-	bool submitted = wlr_render_pass_submit(pass);
+	bool submitted = tp_egl_submit_pass(pass);
 	if (!submitted || !painted) {
 		log_commit_step_fail(painted ? "pass submit" : "prepare paint clips", output);
 		if (rotate_damage) {
@@ -725,13 +757,13 @@ static bool try_direct_scanout(struct tp_monitor *m,
 			 src_box.h != (double)scan_buf->height))
 		return false;
 
-	struct wlr_surface *surf = tp_scene_node_surface(top->tp);
 	bool opaque = wlr_buffer_is_opaque(buffer);
-	if (!opaque && surf && tp_wlr_region_view(&surf->opaque_region).count) {
+	if (!opaque && (tp_scene_node_surface(top->tp) ||
+			tp_scene_node_wire_surface(top->tp))) {
 		struct tp_region rem;
 		tp_region_init_rect(&rem, 0, 0, (unsigned)output->width,
 			(unsigned)output->height);
-		opaque = surface_opaque_cull(surf, top, &ctx, &rem, &rem);
+		opaque = entry_opaque_cull(top, &ctx, &rem, &rem);
 		tp_region_fini(&rem);
 	}
 	if (!opaque)
@@ -758,6 +790,7 @@ static bool try_direct_scanout(struct tp_monitor *m,
 		state->buffer = NULL;
 		return false;
 	}
+	struct wlr_surface *surf = tp_scene_node_surface(top->tp);
 	if (surf)
 		wlr_presentation_surface_scanned_out_on_output(surf, output);
 	tp_damage_ring_add_whole(&st->damage);
@@ -852,7 +885,7 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 }
 
 struct tree_paint {
-	struct wlr_render_pass *pass;
+	struct tp_egl_render_pass *pass;
 	struct wlr_renderer *renderer;
 	int origin_x, origin_y;
 };
@@ -914,9 +947,8 @@ struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
 	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf)
 		return NULL;
-	struct wlr_buffer_pass_options pass_opts = {0};
-	struct wlr_render_pass *pass =
-		wlr_renderer_begin_buffer_pass(server->renderer, buf, &pass_opts);
+	struct tp_egl_render_pass *pass =
+		tp_egl_begin_pass(server->renderer, buf);
 	if (!pass) {
 		wlr_buffer_unlock(buf);
 		return NULL;
@@ -936,7 +968,7 @@ struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
 		.pass = pass, .renderer = server->renderer, .origin_x = ox, .origin_y = oy,
 	};
 	tp_scene_visit_node(root, ox - px, oy - py, paint_tree_leaf, &paint);
-	if (!wlr_render_pass_submit(pass)) {
+	if (!tp_egl_submit_pass(pass)) {
 		wlr_buffer_unlock(buf);
 		return NULL;
 	}

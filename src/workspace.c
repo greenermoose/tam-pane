@@ -339,6 +339,10 @@ static void on_commit(struct wl_listener *l, void *data) {
 }
 
 bool tp_workspace_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->workspace_mgr = wlr_ext_workspace_manager_v1_create(s->display, 1);
 	if (!s->workspace_mgr) {
 		tam_log_error("cannot create ext_workspace_manager_v1");
@@ -347,6 +351,8 @@ bool tp_workspace_init(struct tp_server *s) {
 	s->workspace_commit.notify = on_commit;
 	wl_signal_add(&s->workspace_mgr->events.commit, &s->workspace_commit);
 	return true;
+
+#endif
 }
 
 void tp_workspace_finish(struct tp_server *s) {
@@ -358,6 +364,10 @@ void tp_workspace_finish(struct tp_server *s) {
 }
 
 void tp_workspace_monitor_init(struct tp_monitor *m) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)m;
+	return;
+#else
 	if (!m || !m->server || !m->server->workspace_mgr || m->workspaces)
 		return;
 	struct tp_server *s = m->server;
@@ -399,6 +409,8 @@ void tp_workspace_monitor_init(struct tp_monitor *m) {
 
 	m->workspaces = mw;
 	tp_workspace_sync_monitor(m);
+
+#endif
 }
 
 void tp_workspace_monitor_finish(struct tp_monitor *m) {

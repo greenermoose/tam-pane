@@ -83,7 +83,8 @@ struct tp_egl {
 int tp_dri_sibling_paths(const char *sysfs_drm_root, const char *node,
 	char ***out_paths);
 
-bool tp_egl_capture_submit(struct wlr_render_pass *, int *fence_fd);
+struct tp_egl_render_pass;
+bool tp_egl_capture_submit(struct tp_egl_render_pass *, int *fence_fd);
 
 struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd);
 void tp_egl_destroy(struct tp_egl *egl);
@@ -203,8 +204,9 @@ const struct wlr_renderer_impl *tp_renderer_impl(void);
 const struct wlr_texture_impl *tp_texture_impl(void);
 
 /* Render pass entry (src/backend/egl_pass.c). */
-struct wlr_render_pass *tp_begin_buffer_pass(
-	struct tp_egl_renderer *renderer, struct wlr_buffer *buffer);
+struct wlr_render_pass *tp_egl_begin_legacy_pass(
+	struct wlr_renderer *renderer, struct wlr_buffer *buffer,
+	const struct wlr_buffer_pass_options *options);
 bool tp_buffer_readback_current(struct tp_egl_buffer *tb);
 
 /* ---- Pixel formats (src/backend/egl_format.c) ---- */

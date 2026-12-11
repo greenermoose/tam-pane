@@ -16,6 +16,10 @@
 #include "tam-pane/xdg_output.h"
 
 void tp_output_mgmt_update(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return;
+#else
 	if (!s || !s->output_mgr || s->stopping || s->output_mgmt_applying)
 		return;
 
@@ -42,6 +46,8 @@ void tp_output_mgmt_update(struct tp_server *s) {
 	}
 
 	wlr_output_manager_v1_set_configuration(s->output_mgr, cfg);
+
+#endif
 }
 
 static void apply_or_test(struct tp_server *s,
@@ -129,6 +135,10 @@ static void on_set_gamma(struct wl_listener *l, void *data) {
 }
 
 bool tp_output_mgmt_init(struct tp_server *s) {
+#ifdef TP_NATIVE_PRODUCTION
+	(void)s;
+	return true;
+#else
 	s->xdg_output_mgr =
 		tp_xdg_output_manager_create(s->display, s->output_layout);
 	if (!s->xdg_output_mgr) {
@@ -154,6 +164,8 @@ bool tp_output_mgmt_init(struct tp_server *s) {
 	s->gamma_set.notify = on_set_gamma;
 	wl_signal_add(&s->gamma_mgr->events.set_gamma, &s->gamma_set);
 	return true;
+
+#endif
 }
 
 void tp_output_mgmt_finish(struct tp_server *s) {

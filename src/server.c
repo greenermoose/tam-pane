@@ -371,49 +371,6 @@ static bool create_backend(struct tp_server *s) {
 	return true;
 }
 
-/* Production still needs a display for the wlroots output ABI. Only
- * the integration fixture installs the legacy protocol implementations. */
-static bool init_fixture_protocols(struct tp_server *s) {
-	wlr_renderer_init_wl_display(s->renderer, s->display);
-	s->compositor = wlr_compositor_create(s->display, 6, s->renderer);
-	if (s->compositor)
-		tp_presentations_init(s);
-	if (!s->compositor) {
-		tam_log_error("cannot create compositor global");
-		return false;
-	}
-	wlr_subcompositor_create(s->display);
-	wlr_data_device_manager_create(s->display);
-	s->primary_selection_mgr =
-		wlr_primary_selection_v1_device_manager_create(s->display);
-	s->data_control_mgr = wlr_data_control_manager_v1_create(s->display);
-	s->ext_data_control_mgr =
-		wlr_ext_data_control_manager_v1_create(s->display, 1);
-	wlr_viewporter_create(s->display);
-	wlr_fractional_scale_manager_v1_create(s->display, 1);
-	/* The scene sends the feedback. GTK 4 needs it: without it, GTK times
-	 * frames from the output's refresh, and divides by zero on a nested
-	 * output, whose refresh is 0 (B6). */
-	wlr_presentation_create(s->display, primary_backend(s), 2);
-
-	s->xdg_shell = wlr_xdg_shell_create(s->display, 6);
-	s->layer_shell = wlr_layer_shell_v1_create(s->display, 4);
-	if (!s->xdg_shell || !s->layer_shell) {
-		tam_log_error("cannot create xdg-shell or layer-shell");
-		return false;
-	}
-	if (!tp_security_init(s) || !tp_foreign_toplevel_init(s) ||
-		!tp_workspace_init(s) || !tp_session_lock_init(s) ||
-		!tp_output_power_init(s) || !tp_capture_init(s) ||
-		!tp_output_mgmt_init(s) || !tp_xdg_activation_init(s) ||
-		!tp_decoration_init(s))
-		return false;
-
-	tp_layers_init(s);
-	tp_clients_init(s);
-	return true;
-}
-
 static bool server_init(struct tp_server *s, bool legacy_fixture) {
 	s->native_public = !legacy_fixture;
 	wl_list_init(&s->capture_clients);
@@ -504,7 +461,7 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		tam_log_error("cannot create output layout");
 		return false;
 	}
-	if ((legacy_fixture && !init_fixture_protocols(s)) || !tp_idle_init(s))
+	if ((legacy_fixture && !tp_fixture_install_protocols(s)) || !tp_idle_init(s))
 		return false;
 	tp_monitors_init(s);
 	if (!tp_input_init(s) || !tp_pointer_init(s) ||

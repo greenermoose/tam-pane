@@ -92,7 +92,7 @@ static void fake_texture_destroy(void *ctx, struct wlr_texture *texture) {
 		f->texture_destroy_calls++;
 }
 
-static bool fake_add_texture(void *ctx, struct wlr_render_pass *pass,
+static bool fake_add_texture(void *ctx, struct tp_egl_render_pass *pass,
 	struct wlr_output *output, struct wlr_texture *texture,
 	const struct tp_rect *dst_box, const struct tp_region *clip) {
 	struct fake *f = ctx;

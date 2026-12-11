@@ -723,6 +723,7 @@ bool tp_pointer_init(struct tp_server *s) {
 	(void)set_cursor_named(s, "default");
 	tp_cursor_attach_output_layout(s->cursor, s->output_layout);
 
+	#ifndef TP_NATIVE_PRODUCTION
 	if (!s->native_public) {
 		s->cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(s->display, 1);
 		if (!s->cursor_shape_mgr) {
@@ -733,6 +734,7 @@ bool tp_pointer_init(struct tp_server *s) {
 		wl_signal_add(&s->cursor_shape_mgr->events.request_set_shape,
 					  &s->request_cursor_shape);
 	}
+#endif
 
 	s->cursor_motion.notify = on_motion;
 	wl_signal_add(&s->cursor->events.motion, &s->cursor_motion);

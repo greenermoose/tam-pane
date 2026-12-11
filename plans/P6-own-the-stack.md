@@ -273,12 +273,13 @@ input or wire modules:
   connection (`0.8.22`, in Develop).
   The public socket uses the native server and managed windows in `0.8.23`
   (in Develop). [Headless presentation passes against 0.8.13](../perf/PR18-milestone-0.8.23.md).
-  In `0.8.24`, production has stopped dispatching the legacy loop and
-  uses native keyboard state and frame damage. Finish replacing the
-  wlroots ABIs and moving integration tests before closing the milestone.
-  Repeat the headless comparison on the completed build.
-  Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the
-  retired dependencies and close P6 in `0.8.26`.
+  In `0.8.24`, production has stopped dispatching the legacy loop, uses
+  native keyboard state and frame damage, begins and submits EGL passes
+  on the native path, and keeps legacy protocol managers out of the
+  production binary. [Headless presentation passes against 0.8.13](../perf/PR20-native-adapters.md).
+  Type-level output, buffer, seat, and renderer shells remain linked
+  until unlink. Complete `bosgame` hardware acceptance in `0.8.25`, then
+  unlink the retired dependencies and close P6 in `0.8.26`.
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
