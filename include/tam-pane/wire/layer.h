@@ -17,6 +17,7 @@ struct tp_wire_layer_state {
 
 struct tp_wire_layer_options {
 	void *data;
+	void (*created)(struct tp_wire_layer *, void *);
 	void (*changed)(struct tp_wire_layer *, void *);
 	void (*destroyed)(struct tp_wire_layer *, void *);
 	void (*usable)(struct tp_wire_output *, const struct tp_wire_shell_box *, void *);

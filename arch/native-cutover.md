@@ -81,9 +81,8 @@ reusing a released SHM buffer preserves the old frame until the next attach.
 ## Native role placement
 
 The private native display adopts a connected client on the headless
-compositor's existing loop. A single output snapshot supplies layer-box
-geometry and popup constraints. Native layer reservations move the
-private toplevel root to the usable area's origin. The public display
+compositor's existing loop. The placement output supplies popup constraints and its layer reservations
+move the private toplevel root to the usable area's origin. The public display
 uses its existing layout and input policy.
 
 Each native surface has one primary scene buffer in a persistent content
@@ -105,10 +104,37 @@ The headless integration check captures the normal compositor output
 and verifies pixels for both shell roles, nested popups, subsurface
 ordering, unmap, remap, and resource teardown.
 
+## Native outputs and seat
+
+The private server publishes core and XDG output state from committed
+monitor and layout geometry. One wire identity follows each logical output
+through mode, scale, position, and temporary power changes. Removal sends
+surface leaves before withdrawing the global. The private toplevel root
+uses its placement output until that output disappears, then uses the
+first active monitor in the compositor's list. Explicit layer roles
+follow their bound output.
+
+Scene updates coalesce output membership after applied commits, including
+subsurface transactions. Enabled leaves enter each output they intersect
+and take the highest intersecting scale. Toplevels and layer surfaces
+receive a placement hint before their first configure. Native cursor
+membership follows the rendered cursor box.
+
+The native seat uses the compositor's input events and resolved scene hits.
+Pointer grabs retain a visible pressed target through the final release.
+Click focus uses the owning window or an eligible layer. Popup grabs and
+exclusive layers take precedence. Native keyboard focus leaves the public
+keyboard seat and restoring public focus uses the existing focus policy.
+The native seat receives the configured libtam keymap and repeat settings.
+The public lock clears native focus until unlock.
+
+The cursor renderer uses the native surface's retained scene buffer, source
+crop, logical size, and transform. Named cursors use the existing theme
+loader. A client cursor receives frame callbacks while visible.
+
 ## Remaining integration
 
-Output membership and input focus follow in 0.8.16, with native
-presentation and lock completion in 0.8.17. The
+Native presentation and lock completion follow in 0.8.17. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)

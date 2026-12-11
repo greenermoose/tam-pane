@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/cursor.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
@@ -38,6 +39,7 @@ static void update_area(struct tp_monitor *m) {
 	tp_output_layout_get_box(m->server->output_layout, m->output, &box);
 	m->area = (struct tp_rect){box.x, box.y, box.w, box.h};
 	tp_layers_arrange(m);
+	tp_native_outputs_changed(m->server);
 }
 
 /* Stall evidence (2026-12-06: windows stopped updating for ~10 s while the
@@ -101,6 +103,7 @@ static void on_frame(struct wl_listener *l, void *data) {
 	if (s)
 		tp_cursor_send_frame_done(s->cursor, m->output, &now);
 	tp_client_frame_done_pending(m, &now);
+	tp_native_cursor_frame(m, (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000));
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)
 		tam_log_warn("output %s: frame took %.0f ms to draw and commit",
@@ -139,6 +142,8 @@ static void on_output_commit(struct wl_listener *l, void *data) {
 	if (!ev || !ev->state || !m->output->enabled)
 		return;
 	uint32_t c = ev->state->committed;
+	if (c & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM))
+		tp_native_outputs_changed(m->server);
 	if ((c & WLR_OUTPUT_STATE_BUFFER) && m->frame_commit_ms == 0.0)
 		m->frame_commit_ms = now_ms();
 	if ((c & WLR_OUTPUT_STATE_MODE) ||
@@ -390,6 +395,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	 * own destroy signal; the new listener then outlives the emit and
 	 * wlr_output_finish aborts. Leave + drop listeners first, then remove
 	 * from the layout so nothing can re-enter. */
+	tp_native_output_removed(m);
 	tp_scene_output_abandon(m);
 	tp_output_layout_remove(s->output_layout, m->output);
 
@@ -843,6 +849,7 @@ static struct tp_monitor *deactivate_disabled_monitor(struct tp_server *s,
 	tp_presentations_monitor_finish(m);
 	struct tp_rect area = m->area, usable = m->usable;
 	m->disabled = true;
+	tp_native_outputs_changed(s);
 	m->idle_powered_off = false;
 	m->area = (struct tp_rect){0};
 	m->usable = (struct tp_rect){0};

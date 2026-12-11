@@ -10,6 +10,8 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
+#include "tam-pane/wire/seat.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/scene_node.h"
@@ -82,11 +84,19 @@ static bool set_cursor_named(struct tp_server *s, const char *name) {
 void tp_pointer_refresh_cursor(struct tp_server *s) {
 	if (!s || !s->cursor)
 		return;
-	if (s->grab.mode != TP_GRAB_NONE)
+	if (s->grab.mode != TP_GRAB_NONE || tp_native_has_client_cursor(s))
 		return;
 	const char *name = s->cursor_shape_name ?
 		s->cursor_shape_name : "default";
 	(void)set_cursor_named(s, name);
+}
+
+void tp_pointer_set_shape(struct tp_server *s, uint32_t shape) {
+	const char *name = shape ? wlr_cursor_shape_v1_name(shape) : "default";
+	if (name) {
+		s->cursor_shape_name = name;
+		(void)set_cursor_named(s, name);
+	}
 }
 
 void tp_pointer_invalidate_named_cursor(struct tp_server *s) {
@@ -112,7 +122,7 @@ void tp_pointer_refocus_now(struct tp_server *s) {
 }
 
 void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
-	if (s->grab.mode != TP_GRAB_NONE)
+	if (tp_native_pointer_motion(s, time_msec) || s->grab.mode != TP_GRAB_NONE)
 		return;
 	struct wlr_surface *surface = NULL;
 	double sx = 0, sy = 0;
@@ -521,6 +531,8 @@ static void on_button(struct wl_listener *l, void *data) {
 	tp_idle_notify_activity(s);
 
 	if (s->locked) {
+		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED)
+			tp_native_pointer_button(s, ev->time_msec, ev->button, false);
 		if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 			struct wlr_surface *surface = NULL;
 			tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
@@ -550,6 +562,18 @@ static void on_button(struct wl_listener *l, void *data) {
 		}
 		return;
 	}
+
+	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED &&
+		tp_native_pointer_motion(s, ev->time_msec)) {
+		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+		struct tp_action action = {0};
+		uint32_t mods = kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+		if (mods && tp_bindings_handle_mouse(s, mods, ev->button, &action))
+			return;
+	}
+	if (tp_native_pointer_button(s, ev->time_msec, ev->button,
+			ev->state == WL_POINTER_BUTTON_STATE_PRESSED))
+		return;
 
 	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		struct wlr_surface *surface = NULL;
@@ -629,12 +653,25 @@ static void on_axis(struct wl_listener *l, void *data) {
 			? WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED
 			: WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL;
 	}
+	if (s->native_scene) {
+		double value = delta * 256.0;
+		int32_t distance = value >= INT32_MAX ? INT32_MAX :
+			value <= INT32_MIN ? INT32_MIN : (int32_t)llround(value);
+		struct tp_wire_scroll scroll = {
+			.time = ev->time_msec, .axis = ev->orientation, .source = ev->source,
+			.relative_direction = dir, .distance = distance, .value120 = discrete,
+			.stop = ev->delta == 0.0 && ev->delta_discrete == 0,
+		};
+		if (tp_native_pointer_scroll(s, &scroll))
+			return;
+	}
 	wlr_seat_pointer_notify_axis(s->seat, ev->time_msec, ev->orientation,
 								 delta, discrete, ev->source, dir);
 }
 
 static void on_frame(struct wl_listener *l, void *data) {
 	struct tp_server *s = wl_container_of(l, s, cursor_frame);
+	tp_native_pointer_frame(s);
 	wlr_seat_pointer_notify_frame(s->seat);
 }
 

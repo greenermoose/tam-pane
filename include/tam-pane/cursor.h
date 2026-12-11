@@ -94,6 +94,9 @@ void tp_cursor_warp_absolute(struct tp_cursor *cur,
 
 void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 	int32_t hotspot_x, int32_t hotspot_y, float scale);
+void tp_cursor_set_client_buffer(struct tp_cursor *, struct wlr_buffer *,
+	int32_t hotspot_x, int32_t hotspot_y, int width, int height,
+	const struct tp_frect *, enum wl_output_transform);
 void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	int32_t hotspot_x, int32_t hotspot_y);
 /* Frame done for a client cursor surface shown on output (B28); call once

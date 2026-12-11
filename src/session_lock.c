@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/session_lock.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/focus.h"
@@ -181,6 +182,7 @@ static void on_lock_unlock(struct wl_listener *l, void *data) {
 		return;
 	rebuild_bg_covers(s);
 	set_non_lock_layers_enabled(s, true);
+	tp_native_lock_changed(s);
 	tp_idle_update_inhibit(s);
 	tp_focus_refresh(s);
 	tp_shortcuts_inhibit_update(s);
@@ -240,6 +242,7 @@ static void on_new_lock(struct wl_listener *l, void *data) {
 	}
 
 	set_non_lock_layers_enabled(s, false);
+	tp_native_lock_changed(s);
 	rebuild_bg_covers(s);
 
 	s->lock_new_surface.notify = on_lock_new_surface;

@@ -3,6 +3,7 @@
 #include "tam-pane/bindings.h"
 #include "tam-pane/cursor.h"
 #include "tam-pane/input.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
@@ -62,6 +63,7 @@ void tp_input_update_caps(struct tp_server *s) {
 	if (!wl_list_empty(&s->keyboards))
 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
 	wlr_seat_set_capabilities(s->seat, caps);
+	tp_native_input_caps(s, caps);
 }
 
 /* Registry new-input callback (P6 0.7.56): data is the server. The

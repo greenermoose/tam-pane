@@ -86,6 +86,9 @@ struct tp_cursor_state {
 	struct wl_listener surface_destroy;
 	int32_t hotspot_x, hotspot_y;
 	float buffer_scale;
+	int client_width, client_height;
+	struct tp_frect client_source;
+	enum wl_output_transform client_transform;
 };
 
 static void present_on_outputs(struct tp_cursor *cur, bool force_image);
@@ -358,6 +361,10 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 	float bscale = st->buffer_scale > 0.0f ? st->buffer_scale : 1.0f;
 	double logical_w = (double)buf->width / (double)bscale;
 	double logical_h = (double)buf->height / (double)bscale;
+	if (st->client_width > 0 && st->client_height > 0) {
+		logical_w = st->client_width;
+		logical_h = st->client_height;
+	}
 	if (st->surface && st->surface->current.width > 0 &&
 			st->surface->current.height > 0) {
 		logical_w = (double)st->surface->current.width;
@@ -405,7 +412,7 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 			o->output->impl->move_cursor &&
 			o->output->software_cursor_locks == 0 &&
 			o->output->transform == WL_OUTPUT_TRANSFORM_NORMAL &&
-			pw == buf->width && ph == buf->height;
+			!st->client_width && pw == buf->width && ph == buf->height;
 		bool changed = force_image || !o->image_applied ||
 			o->applied_buf != buf || o->width != pw || o->height != ph ||
 			o->applied_hx != hx || o->applied_hy != hy ||
@@ -923,8 +930,9 @@ void tp_cursor_warp_absolute(struct tp_cursor *cur,
 	present_on_outputs(cur, false);
 }
 
-void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
-	int32_t hotspot_x, int32_t hotspot_y, float scale) {
+static void set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
+	int32_t hotspot_x, int32_t hotspot_y, float scale, int width, int height,
+	const struct tp_frect *source, enum wl_output_transform transform) {
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
@@ -934,6 +942,10 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 	st->hotspot_x = hotspot_x;
 	st->hotspot_y = hotspot_y;
 	st->buffer_scale = scale > 0.0f ? scale : 1.0f;
+	st->client_width = width;
+	st->client_height = height;
+	st->client_source = source ? *source : (struct tp_frect){0};
+	st->client_transform = transform;
 	if (buffer) {
 		st->buffer = wlr_buffer_lock(buffer);
 		if (!st->buffer) {
@@ -942,6 +954,18 @@ void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
 		}
 	}
 	present_on_outputs(cur, true);
+}
+
+void tp_cursor_set_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
+	int32_t hotspot_x, int32_t hotspot_y, float scale) {
+	set_buffer(cur, buffer, hotspot_x, hotspot_y, scale, 0, 0, NULL,
+		WL_OUTPUT_TRANSFORM_NORMAL);
+}
+
+void tp_cursor_set_client_buffer(struct tp_cursor *cur, struct wlr_buffer *buffer,
+	int32_t hotspot_x, int32_t hotspot_y, int width, int height,
+	const struct tp_frect *source, enum wl_output_transform transform) {
+	set_buffer(cur, buffer, hotspot_x, hotspot_y, 1, width, height, source, transform);
 }
 
 void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
@@ -963,6 +987,7 @@ void tp_cursor_set_surface(struct tp_cursor *cur, struct wlr_surface *surface,
 	st->hotspot_x = hotspot_x;
 	st->hotspot_y = hotspot_y;
 	st->buffer_scale = 1.0f;
+	st->client_width = st->client_height = 0;
 	if (!surface) {
 		hide_output_cursors(cur);
 		return;
@@ -1058,11 +1083,16 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 		return false;
 	}
 	bool ok;
-	if (st->ops == &tp_cursor_prod_ops && st->surface) {
-		struct wlr_fbox src_box = {0};
-		wlr_surface_get_buffer_source_box(st->surface, &src_box);
-		enum wl_output_transform surf_tr =
-			tp_transform_invert(st->surface->current.transform);
+	if (st->ops == &tp_cursor_prod_ops && (st->surface || st->client_width)) {
+		struct wlr_fbox src_box = {
+			st->client_source.x, st->client_source.y, st->client_source.w, st->client_source.h,
+		};
+		enum wl_output_transform buffer_transform = st->client_transform;
+		if (st->surface) {
+			wlr_surface_get_buffer_source_box(st->surface, &src_box);
+			buffer_transform = st->surface->current.transform;
+		}
+		enum wl_output_transform surf_tr = tp_transform_invert(buffer_transform);
 		enum wl_output_transform tr =
 			tp_transform_compose(surf_tr, output->transform);
 		tp_egl_add_texture(pass, &(struct wlr_render_texture_options){

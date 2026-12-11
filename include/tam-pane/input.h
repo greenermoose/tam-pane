@@ -79,6 +79,7 @@ void tp_pointer_apply_settings(struct tp_server *s);
 void tp_pointer_refresh_cursor(struct tp_server *s);
 /* Mark the named theme cursor as not live (P6 0.7.45). Call when a
  * client attaches a surface cursor via wl_pointer.set_cursor. */
+void tp_pointer_set_shape(struct tp_server *, uint32_t shape);
 void tp_pointer_invalidate_named_cursor(struct tp_server *s);
 
 /* Re-send pointer focus after windows move under a still cursor. */

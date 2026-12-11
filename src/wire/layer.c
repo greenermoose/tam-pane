@@ -614,6 +614,8 @@ static void manager_request(struct tp_wire_client *c, struct tam_wire_closure *r
 		l->prev = g->tail;
 		*g->tail = l;
 		g->tail = &l->next;
+		if (layers->ops.created)
+			layers->ops.created(l, layers->ops.data);
 	} else {
 		close_layer(l);
 	}

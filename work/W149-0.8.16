@@ -1,0 +1,38 @@
+W149 0.8.16 DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: this commit
+Continues: W148
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.16"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Published committed monitor geometry and scale on the private native
+    display. Connected scene membership and seat input to the running
+    headless compositor.
+  - Exercised late output binding, crossing a surface edge, removal,
+    synchronized subsurfaces, scale before configure, keymap reload,
+    shortcut filtering, pointer grabs, cursor pixels, and focus teardown.
+  - make test and make check-protocols passed. The final native scene
+    run passed 49 checks. Focused native scene and seat ASan/UBSan
+    checks passed.
+
+FAILED
+
+  - The first two-output fixture left the primary output auto-positioned.
+    Explicit positions made the overlap test deterministic.
+  - Moving button accounting into the standalone wire seat changed the
+    layer-shell tests. Kept implicit grab bookkeeping in the scene host.
+  - LeakSanitizer reported allocations rooted in Mesa EGL during the
+    renderer-reset check. The focused rerun used a Mesa EGL suppression.
+
+HANDOFF
+
+  - 0.8.17 connects presentation feedback, lock completion, and idle and
+    shortcut inhibition. Fred's integrated hardware trial is 0.8.25.

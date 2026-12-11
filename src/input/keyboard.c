@@ -4,6 +4,7 @@
 #include "tam-pane/chord_overlay.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
@@ -65,9 +66,9 @@ static void on_modifiers(struct wl_listener *l, void *data) {
 			keyboard_layout_name(s, s->kb_last_layout_group),
 			s->kb_last_layout_group);
 	}
-	if (tp_text_input_forward_modifiers(s, wlr))
-		return;
 	struct wlr_keyboard_modifiers m = sanitized_mods(s, wlr);
+	if (tp_native_modifiers(s, &m) || tp_text_input_forward_modifiers(s, wlr))
+		return;
 	wlr_seat_set_keyboard(s->seat, wlr);
 	wlr_seat_keyboard_notify_modifiers(s->seat, &m);
 }
@@ -96,6 +97,16 @@ static void sync_caps_leds(struct tp_server *s) {
 	wlr_keyboard_led_update(wlr, cur | leds);
 }
 
+static void deliver_key(struct tp_server *s, uint32_t time, uint32_t key, uint32_t state) {
+	if (!tp_native_key(s, time, key, state == WL_KEYBOARD_KEY_STATE_PRESSED))
+		wlr_seat_keyboard_notify_key(s->seat, time, key, state);
+}
+
+static void deliver_modifiers(struct tp_server *s, struct wlr_keyboard_modifiers *mods) {
+	if (!tp_native_modifiers(s, mods))
+		wlr_seat_keyboard_notify_modifiers(s->seat, mods);
+}
+
 /*
  * Synthesize a composed chord (e.g. Ctrl+X or shifted A-Z) to the focused
  * Wayland client. Emits BOTH modifier evdev key press/release events (needed
@@ -120,27 +131,27 @@ static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
 
 	for (size_t i = 0; i < sizeof(mod_keys) / sizeof(mod_keys[0]); i++) {
 		if (mods & mod_keys[i].bit)
-			wlr_seat_keyboard_notify_key(seat, time_msec, mod_keys[i].evdev,
+			deliver_key(s, time_msec, mod_keys[i].evdev,
 										 WL_KEYBOARD_KEY_STATE_PRESSED);
 	}
 
 	struct wlr_keyboard_modifiers synth = sanitized_mods(s, wlr);
 	synth.depressed |= tp_mods_to_wlr(mods);
-	wlr_seat_keyboard_notify_modifiers(seat, &synth);
+	deliver_modifiers(s, &synth);
 
-	wlr_seat_keyboard_notify_key(seat, time_msec, keycode,
+	deliver_key(s, time_msec, keycode,
 								 WL_KEYBOARD_KEY_STATE_PRESSED);
-	wlr_seat_keyboard_notify_key(seat, time_msec, keycode,
+	deliver_key(s, time_msec, keycode,
 								 WL_KEYBOARD_KEY_STATE_RELEASED);
 
 	for (size_t i = sizeof(mod_keys) / sizeof(mod_keys[0]); i > 0; i--) {
 		if (mods & mod_keys[i - 1].bit)
-			wlr_seat_keyboard_notify_key(seat, time_msec, mod_keys[i - 1].evdev,
+			deliver_key(s, time_msec, mod_keys[i - 1].evdev,
 										 WL_KEYBOARD_KEY_STATE_RELEASED);
 	}
 
 	struct wlr_keyboard_modifiers real = sanitized_mods(s, wlr);
-	wlr_seat_keyboard_notify_modifiers(seat, &real);
+	deliver_modifiers(s, &real);
 }
 
 /*
@@ -339,7 +350,8 @@ static void on_key(struct wl_listener *l, void *data) {
 		return;
 	}
 
-	if (tp_text_input_forward_key(s, wlr, ev))
+	if (tp_native_key(s, ev->time_msec, ev->keycode, pressed) ||
+		tp_text_input_forward_key(s, wlr, ev))
 		return;
 	wlr_seat_set_keyboard(s->seat, wlr);
 	wlr_seat_keyboard_notify_key(s->seat, ev->time_msec, ev->keycode,
@@ -530,8 +542,10 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 		wlr_keyboard_set_repeat_info(k->wlr, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
 	}
-	if (keymap)
+	if (keymap) {
 		xkb_keymap_unref(keymap);
+		tp_native_keymap(s);
+	}
 }
 
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
@@ -550,12 +564,12 @@ bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
 	struct wlr_keyboard_modifiers chord = real;
 	chord.depressed = tp_mods_to_wlr(mods);
 	chord.latched = 0;
-	wlr_seat_keyboard_notify_modifiers(s->seat, &chord);
-	wlr_seat_keyboard_notify_key(s->seat, 0, evdev_code,
+	deliver_modifiers(s, &chord);
+	deliver_key(s, 0, evdev_code,
 								 WL_KEYBOARD_KEY_STATE_PRESSED);
-	wlr_seat_keyboard_notify_key(s->seat, 0, evdev_code,
+	deliver_key(s, 0, evdev_code,
 								 WL_KEYBOARD_KEY_STATE_RELEASED);
-	wlr_seat_keyboard_notify_modifiers(s->seat, &real);
+	deliver_modifiers(s, &real);
 	return true;
 }
 
@@ -603,6 +617,8 @@ bool tp_keyboard_key_consumed(const struct tp_server *s, uint32_t code) {
 
 static void keyboard_enter(struct tp_server *s, struct wlr_surface *surface,
 	bool direct) {
+	if (tp_native_has_keyboard_focus(s))
+		return;
 	void (*enter)(struct wlr_seat *, struct wlr_surface *, const uint32_t *,
 		size_t, const struct wlr_keyboard_modifiers *) = direct ?
 		wlr_seat_keyboard_enter : wlr_seat_keyboard_notify_enter;

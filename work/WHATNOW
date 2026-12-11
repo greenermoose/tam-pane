@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W148 (0.8.15 Develop)
+Updated: 2026-12-11, with W149 (0.8.16 Develop)
 
 
 STATE
+
+  0.8.16 in Develop (W149) connects monitor state, surface output
+  membership, scale, and input routing to the private native display.
+  See arch/native-cutover.md.
 
   0.8.15 in Develop (W148) connects native XDG windows, layers, popups,
   and subsurfaces to the scene on a private headless connection.
@@ -843,9 +847,9 @@ STATE
 
 NEXT
 
-  1. In 0.8.16, connect native outputs and seat to the compositor.
-     Verify surface membership, preferred scale, keyboard and pointer
-     focus, cursor updates, and keymap delivery.
+  1. In 0.8.17, route completed backend frames to native presentation
+     feedback and session-lock tokens. Connect idle notification,
+     idle inhibition, and shortcut inhibition.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

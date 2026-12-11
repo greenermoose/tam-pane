@@ -13,6 +13,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
@@ -67,6 +68,7 @@
 #include "wlr-output-management-unstable-v1-client-protocol.h"
 #include "wlr-gamma-control-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "input-method-unstable-v2-client-protocol.h"
@@ -142,6 +144,7 @@ struct test_client {
 	struct wl_surface *pointer_focus;
 	double pointer_x, pointer_y;
 	struct wp_viewporter *viewporter;
+	struct wp_fractional_scale_manager_v1 *fractional_manager;
 	struct xdg_wm_base *wm_base;
 	struct zwlr_layer_shell_v1 *layer_shell;
 	struct wp_security_context_manager_v1 *security_context_mgr;
@@ -195,6 +198,8 @@ struct test_client {
 	struct test_window windows[3];
 	struct wl_surface *keyboard_focus;
 	unsigned int key_events, pointer_enters, pointer_motions, pointer_buttons;
+	unsigned int keymaps, pointer_frames, pointer_axes;
+	bool valid_keymap;
 	uint32_t keys[8], key_states[8];
 	bool slash_on_enter, caps_on_enter;
 	uint32_t seen_locked;
@@ -254,6 +259,21 @@ static const struct xdg_toplevel_listener toplevel_listener = {
 
 static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
 		uint32_t format, int32_t fd, uint32_t size) {
+	struct test_client *client = data;
+	client->keymaps++;
+	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
+		const char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+		if (map != MAP_FAILED) {
+			struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+			struct xkb_keymap *keymap = context && map[size - 1] == '\0' ?
+				xkb_keymap_new_from_string(context, map, XKB_KEYMAP_FORMAT_TEXT_V1,
+					XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+			client->valid_keymap = keymap != NULL;
+			xkb_keymap_unref(keymap);
+			xkb_context_unref(context);
+			munmap((void *)map, size);
+		}
+	}
 	close(fd);
 }
 
@@ -342,9 +362,13 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
 }
 
 static void pointer_axis(void *data, struct wl_pointer *pointer,
-		uint32_t time, uint32_t axis, wl_fixed_t value) {}
+		uint32_t time, uint32_t axis, wl_fixed_t value) {
+	((struct test_client *)data)->pointer_axes++;
+}
 
-static void pointer_frame(void *data, struct wl_pointer *pointer) {}
+static void pointer_frame(void *data, struct wl_pointer *pointer) {
+	((struct test_client *)data)->pointer_frames++;
+}
 static void pointer_axis_source(void *data, struct wl_pointer *pointer,
 		uint32_t source) {}
 static void pointer_axis_stop(void *data, struct wl_pointer *pointer,
@@ -4317,11 +4341,11 @@ static struct wl_buffer *native_pixels(struct test_client *client, int width,
 	return buffer;
 }
 
-static uint32_t native_capture_pixel(struct tp_server *server,
-	struct test_client *capture, unsigned x, unsigned y) {
+static uint32_t native_capture_pixel_with_cursor(struct tp_server *server,
+	struct test_client *capture, unsigned x, unsigned y, bool cursor) {
 	struct test_screencopy_state shot = {0};
 	struct zwlr_screencopy_frame_v1 *frame =
-		zwlr_screencopy_manager_v1_capture_output(capture->screencopy_mgr, 0,
+		zwlr_screencopy_manager_v1_capture_output(capture->screencopy_mgr, cursor,
 			capture->output);
 	zwlr_screencopy_frame_v1_add_listener(frame, &sc_frame_listener, &shot);
 	assert(client_roundtrip(capture, server));
@@ -4346,15 +4370,31 @@ static uint32_t native_capture_pixel(struct tp_server *server,
 	return bgr ? ((pixel & 0xff) << 16) | (pixel & 0xff00) | (pixel >> 16) : pixel;
 }
 
+static uint32_t native_capture_pixel(struct tp_server *server,
+	struct test_client *capture, unsigned x, unsigned y) {
+	return native_capture_pixel_with_cursor(server, capture, x, y, false);
+}
+
 static void native_registry(void *data, struct wl_registry *registry,
 	uint32_t name, const char *interface, uint32_t version) {
 	struct test_client *client = data;
 	if (!strcmp(interface, wl_shm_interface.name))
 		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
-	else if (!strcmp(interface, wl_output_interface.name))
-		client->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
-	else if (!strcmp(interface, wl_compositor_interface.name))
-		client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+	else if (!strcmp(interface, wp_fractional_scale_manager_v1_interface.name))
+		client->fractional_manager = wl_registry_bind(registry, name,
+			&wp_fractional_scale_manager_v1_interface, 1);
+	else if (!strcmp(interface, wl_output_interface.name)) {
+		if (client->output_count < sizeof(client->outputs) / sizeof(client->outputs[0])) {
+			struct wl_output *output = wl_registry_bind(registry, name, &wl_output_interface, 1);
+			client->outputs[client->output_count++] = output;
+			if (!client->output)
+				client->output = output;
+		}
+	} else if (!strcmp(interface, wl_seat_interface.name)) {
+		client->seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 9 ? version : 9);
+		wl_seat_add_listener(client->seat, &seat_listener, client);
+	} else if (!strcmp(interface, wl_compositor_interface.name))
+		client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 6 ? version : 6);
 	else if (!strcmp(interface, wl_subcompositor_interface.name))
 		client->subcompositor_name = name;
 	else if (!strcmp(interface, xdg_wm_base_interface.name)) {
@@ -4369,20 +4409,25 @@ static void native_registry(void *data, struct wl_registry *registry,
 	}
 }
 
+static void native_global_remove(void *data, struct wl_registry *registry, uint32_t name) {}
+
 static const struct wl_registry_listener native_registry_listener = {
-	.global = native_registry,
+	.global = native_registry, .global_remove = native_global_remove,
 };
 
 static void native_disconnect(struct test_client *client) {
 	struct wl_proxy *globals[] = {
 		(struct wl_proxy *)client->registry, (struct wl_proxy *)client->shm,
 		(struct wl_proxy *)client->compositor, (struct wl_proxy *)client->wm_base,
-		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->output,
-		(struct wl_proxy *)client->screencopy_mgr,
+		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->seat,
+		(struct wl_proxy *)client->keyboard, (struct wl_proxy *)client->pointer,
+		(struct wl_proxy *)client->screencopy_mgr, (struct wl_proxy *)client->fractional_manager,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
 			wl_proxy_destroy(globals[i]);
+	for (size_t i = 0; i < client->output_count; i++)
+		wl_proxy_destroy((struct wl_proxy *)client->outputs[i]);
 	wl_display_disconnect(client->display);
 }
 
@@ -4417,7 +4462,106 @@ static void native_popup_destroy(struct test_popup *popup) {
 	wl_surface_destroy(popup->surface);
 }
 
-static int test_native_scene(struct tp_server *server) {
+struct native_membership {
+	unsigned entered, left;
+	int32_t scale;
+	struct test_window *before_configure;
+	bool early_scale;
+};
+
+static void native_enter(void *data, struct wl_surface *surface, struct wl_output *output) {
+	((struct native_membership *)data)->entered++;
+}
+
+static void native_leave(void *data, struct wl_surface *surface, struct wl_output *output) {
+	((struct native_membership *)data)->left++;
+}
+
+static void native_scale(void *data, struct wl_surface *surface, int32_t scale) {
+	struct native_membership *membership = data;
+	membership->scale = scale;
+	if (membership->before_configure && !membership->before_configure->configured)
+		membership->early_scale = true;
+}
+
+static void native_fractional_scale(void *data, struct wp_fractional_scale_v1 *object,
+	uint32_t scale) {
+	*(uint32_t *)data = scale;
+}
+
+static const struct wp_fractional_scale_v1_listener native_fractional_listener = {
+	.preferred_scale = native_fractional_scale,
+};
+
+static void native_transform(void *data, struct wl_surface *surface, uint32_t transform) {}
+
+static const struct wl_surface_listener native_membership_listener = {
+	.enter = native_enter, .leave = native_leave,
+	.preferred_buffer_scale = native_scale, .preferred_buffer_transform = native_transform,
+};
+
+static void test_native_seat(struct tp_server *server, struct test_client *native,
+	struct test_client *public, struct wl_surface *surface, struct wl_buffer *cursor_buffer,
+	struct wlr_keyboard *keyboard, struct wlr_pointer *pointer) {
+	CHECK(native->valid_keymap && native->keymaps == 1);
+	tp_keyboards_apply_settings(server);
+	assert(client_roundtrip(native, server));
+	CHECK(native->valid_keymap && native->keymaps == 2);
+	struct tp_monitor *monitor = server->selmon;
+	assert(tp_cursor_warp(server->cursor, &pointer->base, monitor->area.x + 8, monitor->area.y + 8));
+	emit_motion(server, pointer, 1, 1, 10);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 11);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 12);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 13);
+	assert(client_roundtrip(native, server));
+	assert(client_roundtrip(public, server));
+	CHECK(native->pointer_focus == surface && native->keyboard_focus == surface);
+	CHECK(native->key_events == 2 && native->keys[0] == KEY_A);
+	CHECK(public->key_events == 0 && public->pointer_buttons == 0);
+	server->change_vt = mock_change_vt;
+	last_vt = 0;
+	send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 14);
+	send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 15);
+	send_key(keyboard, KEY_F2, WL_KEYBOARD_KEY_STATE_PRESSED, 16);
+	send_key(keyboard, KEY_F2, WL_KEYBOARD_KEY_STATE_RELEASED, 17);
+	send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 18);
+	send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 19);
+	server->change_vt = NULL;
+	assert(client_roundtrip(native, server));
+	CHECK(last_vt == 2 && native->key_events == 6);
+	struct wl_surface *cursor = wl_compositor_create_surface(native->compositor);
+	wl_pointer_set_cursor(native->pointer, native->pointer_enter_serial, cursor, 2, 2);
+	native_set_buffer(cursor, cursor_buffer);
+	assert(client_roundtrip(native, server));
+	struct tp_rect cursor_box;
+	assert(tp_cursor_output_box(server->cursor, monitor->output, &cursor_box));
+	CHECK(cursor_box.x == 7 && cursor_box.y == 7 && cursor_box.w == 16 && cursor_box.h == 16);
+	CHECK(native_capture_pixel_with_cursor(server, public, 7, 7, true) == 0x0000ff);
+	CHECK(native_capture_pixel_with_cursor(server, public, 6, 6, true) == 0xff0000);
+	wl_surface_offset(cursor, 1, 0);
+	wl_surface_commit(cursor);
+	assert(client_roundtrip(native, server));
+	assert(tp_cursor_output_box(server->cursor, monitor->output, &cursor_box));
+	CHECK(cursor_box.x == 8 && cursor_box.y == 7);
+	wl_surface_destroy(cursor);
+	assert(client_roundtrip(native, server));
+	struct wlr_pointer_axis_event axis = {
+		.pointer = pointer, .time_msec = 14, .source = WL_POINTER_AXIS_SOURCE_WHEEL,
+		.orientation = WL_POINTER_AXIS_VERTICAL_SCROLL, .delta = 15, .delta_discrete = 120,
+	};
+	wl_signal_emit_mutable(&server->cursor->events.axis, &axis);
+	wl_signal_emit_mutable(&server->cursor->events.frame, pointer);
+	emit_motion(server, pointer, 100, 100, 15);
+	assert(client_roundtrip(native, server));
+	CHECK(native->pointer_focus == surface && native->pointer_x > 64);
+	CHECK(native->pointer_axes == 1 && native->pointer_frames > 1);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 16);
+	assert(client_roundtrip(native, server));
+	CHECK(!native->pointer_focus && native->pointer_buttons == 2);
+}
+
+static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
 	int pair[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
@@ -4453,22 +4597,58 @@ static int test_native_scene(struct tp_server *server) {
 	struct test_window window;
 	configure_window(&native, &window, "Native scene");
 	window.buffer = red;
+	struct native_membership membership = {0};
+	wl_surface_add_listener(window.surface, &native_membership_listener, &membership);
 	for (int i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 
+	assert(client_roundtrip(&native, server));
+	CHECK(membership.entered == 1);
+	struct tp_monitor *primary = server->selmon;
+	assert(tp_output_layout_add(server->output_layout, primary->output, 0, 0));
+	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
+	assert(extra);
+	assert(tp_output_layout_add(server->output_layout, extra, 40, 0));
+	assert(tp_monitor_set_scale(server, extra->name, 1.25f));
+	assert(client_roundtrip(&native, server));
+	assert(client_roundtrip(&native, server));
+	for (unsigned i = 0; i < 10 && membership.entered < 2; i++)
+		assert(client_roundtrip(&native, server));
+	CHECK(native.output_count == 2);
+	CHECK(membership.entered == 2);
+	CHECK(membership.scale == 2);
+	assert(tp_output_layout_add(server->output_layout, extra, 64, 0));
+	for (unsigned i = 0; i < 10 && (!membership.left || membership.scale != 1); i++)
+		assert(client_roundtrip(&native, server));
+	CHECK(membership.left == 1 && membership.scale == 1);
+	assert(tp_output_layout_add(server->output_layout, extra, 48, 0));
+	for (unsigned i = 0; i < 10 && membership.entered < 3; i++)
+		assert(client_roundtrip(&native, server));
+	CHECK(membership.entered == 3 && membership.scale == 2);
+	wlr_output_destroy(extra);
+	for (unsigned i = 0; i < 10 && (membership.left < 2 || membership.scale != 1); i++)
+		assert(client_roundtrip(&native, server));
+	CHECK(membership.left == 2 && membership.scale == 1);
+	test_native_seat(server, &native, &capture, window.surface, blue, keyboard, pointer);
+
 	struct wl_surface *child = wl_compositor_create_surface(native.compositor);
+	struct native_membership child_membership = {0};
+	wl_surface_add_listener(child, &native_membership_listener, &child_membership);
 	struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor,
 		child, window.surface);
 	wl_subsurface_set_position(sub, 2, 2);
 	native_set_buffer(child, blue);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	CHECK(child_membership.entered == 0);
 	wl_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
+	assert(client_roundtrip(&native, server));
+	CHECK(child_membership.entered == 1);
 	wl_subsurface_place_below(sub, window.surface);
 	wl_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
@@ -4518,6 +4698,7 @@ static int test_native_scene(struct tp_server *server) {
 	CHECK(native_capture_pixel(server, &capture, 24, 24) == 0x00ff00);
 	native_set_buffer(window.surface, NULL);
 	assert(client_roundtrip(&native, server));
+	CHECK(!native.keyboard_focus);
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == background);
 	CHECK(native_capture_pixel(server, &capture, 24, 24) == background);
 	native_popup_destroy(&nested);
@@ -4576,6 +4757,12 @@ static int test_native_scene(struct tp_server *server) {
 	sub = wl_subcompositor_get_subsurface(subcompositor, child, window.surface);
 	wl_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
+	assert(tp_cursor_warp(server->cursor, &pointer->base, 8, 8));
+	emit_motion(server, pointer, 1, 1, 30);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 31);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 32);
+	assert(client_roundtrip(&native, server));
+	CHECK(native.pointer_focus == window.surface && native.keyboard_focus == window.surface);
 	wl_proxy_destroy((struct wl_proxy *)sub);
 	wl_proxy_destroy((struct wl_proxy *)subcompositor);
 	wl_proxy_destroy((struct wl_proxy *)child);
@@ -4584,6 +4771,7 @@ static int test_native_scene(struct tp_server *server) {
 	wl_proxy_destroy((struct wl_proxy *)window.surface);
 	native_disconnect(&native);
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == background);
+	CHECK(!tp_native_has_keyboard_focus(server));
 	native_disconnect(&capture);
 
 	tp_server_finish_native_scene(server);
@@ -4594,10 +4782,23 @@ static int test_native_scene(struct tp_server *server) {
 	native.registry = wl_display_get_registry(native.display);
 	wl_registry_add_listener(native.registry, &native_registry_listener, &native);
 	assert(client_roundtrip(&native, server));
+	assert(tp_monitor_set_scale(server, server->selmon->output->name, 1.25f));
+	assert(client_roundtrip(&native, server));
 	configure_window(&native, &window, "Native scene shutdown");
+	struct native_membership initial = {.before_configure = &window};
+	wl_surface_add_listener(window.surface, &native_membership_listener, &initial);
+	assert(native.fractional_manager);
+	uint32_t fraction = 0;
+	struct wp_fractional_scale_v1 *fractional =
+		wp_fractional_scale_manager_v1_get_fractional_scale(native.fractional_manager, window.surface);
+	wp_fractional_scale_v1_add_listener(fractional, &native_fractional_listener, &fraction);
 	for (int i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured && client_roundtrip(&native, server));
+	CHECK(initial.early_scale && initial.scale == 2 && fraction == 150);
+	wp_fractional_scale_v1_destroy(fractional);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	wl_proxy_destroy((struct wl_proxy *)window.buffer);
 	wl_proxy_destroy((struct wl_proxy *)window.toplevel);
@@ -4618,13 +4819,13 @@ int main(int argc, char **argv) {
 		tp_server_finish(&server);
 		return 1;
 	}
-	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
-		return test_native_scene(&server);
 	wlr_keyboard_init(&keyboard, &keyboard_impl, "test keyboard");
 	tp_keyboard_add(&server, &keyboard.base);
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
+		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {
 		int status = test_desktop_selector(&server, &keyboard, &pointer);
 		wlr_pointer_finish(&pointer);
