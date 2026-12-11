@@ -1,0 +1,33 @@
+W154 0.8.21 DEVELOP
+
+Date: 2026-12-11
+AI harness: Cursor
+AI model: composer
+Commits: this commit
+Continues: W153
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.21"
+  Fred: plan approved via "Implement the plan as specified"
+
+DONE
+
+  - Enabled native screencopy and ext-image-copy capture on the private
+    display after lock/idle. Private surface enable advertises the
+    renderer DRM device and renderable formats for DMA-BUF.
+  - Capture requests snapshot outputs (scene swapchain) and windows
+    (scene tree) through tp_capture_egl_sample for SHM and DMA-BUF.
+  - CAPTURE role peers see the four capture globals; ordinary peers do not.
+  - --native-capture fixture: 11 checks for role gating, output SHM
+    pixels, DMA-BUF advertise+copy, and window source SHM.
+  - make test and make check-protocols passed.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - 0.8.22 connects native text input and input methods.
+    Fred's integrated hardware trial is 0.8.25.

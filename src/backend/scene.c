@@ -826,7 +826,7 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 }
 
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
-	struct tp_swapchain *swapchain) {
+	struct tp_swapchain *swapchain, bool software_cursors) {
 	if (!m || !m->output || !m->server || !m->server->renderer || !swapchain)
 		return NULL;
 
@@ -838,12 +838,104 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	if (!buf)
 		return NULL;
 
-	if (!paint_to_buffer(m, st, buf, false, true, NULL)) {
+	if (!paint_to_buffer(m, st, buf, false, software_cursors, NULL)) {
 		wlr_buffer_unlock(buf);
 		return NULL;
 	}
 
 	/* Caller owns the lock; acquire already locked once. */
+	return buf;
+}
+
+struct tree_paint {
+	struct wlr_render_pass *pass;
+	struct wlr_renderer *renderer;
+	int origin_x, origin_y;
+};
+
+static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *user) {
+	struct tree_paint *p = user;
+	int w = 0, h = 0;
+	tp_scene_node_wh(leaf, &w, &h);
+	if (w <= 0 || h <= 0)
+		return;
+	struct wlr_surface *surf = tp_scene_node_surface(leaf);
+	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
+	struct wlr_texture *tex = NULL;
+	if (surf)
+		tex = wlr_surface_get_texture(surf);
+	if (!tex && buffer) {
+		struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
+		if (client && client->texture)
+			tex = client->texture;
+		else
+			tex = tp_scene_node_cached_texture(leaf, p->renderer);
+	}
+	if (!tex && tp_scene_node_kind(leaf) == TP_SNODE_RECT) {
+		float color[4];
+		tp_scene_rect_color(leaf, color);
+		struct tp_region clip;
+		tp_region_init_rect(&clip, lx - p->origin_x, ly - p->origin_y,
+			(unsigned)w, (unsigned)h);
+		tp_egl_add_rect(p->pass, &(struct wlr_render_rect_options){
+			.box = {.x = lx - p->origin_x, .y = ly - p->origin_y,
+				.width = w, .height = h},
+			.color = {.r = color[0], .g = color[1], .b = color[2], .a = color[3]},
+		}, &clip);
+		tp_region_fini(&clip);
+		return;
+	}
+	if (!tex)
+		return;
+	float alpha = tp_scene_node_opacity(leaf);
+	struct tp_frect source;
+	tp_scene_buffer_source_box(leaf, &source);
+	struct tp_region clip;
+	tp_region_init_rect(&clip, lx - p->origin_x, ly - p->origin_y,
+		(unsigned)w, (unsigned)h);
+	tp_egl_add_texture(p->pass, &(struct wlr_render_texture_options){
+		.texture = tex,
+		.src_box = {.x = source.x, .y = source.y, .width = source.w, .height = source.h},
+		.dst_box = {.x = lx - p->origin_x, .y = ly - p->origin_y, .width = w, .height = h},
+		.alpha = alpha < 1.0f ? &alpha : NULL,
+		.transform = tp_transform_invert(tp_scene_node_transform(leaf)),
+	}, &clip);
+	tp_region_fini(&clip);
+}
+
+struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
+	struct tp_scene_node *root, struct tp_swapchain *swapchain) {
+	if (!server || !server->renderer || !root || !swapchain)
+		return NULL;
+	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
+	if (!buf)
+		return NULL;
+	struct wlr_buffer_pass_options pass_opts = {0};
+	struct wlr_render_pass *pass =
+		wlr_renderer_begin_buffer_pass(server->renderer, buf, &pass_opts);
+	if (!pass) {
+		wlr_buffer_unlock(buf);
+		return NULL;
+	}
+	struct tp_region full;
+	tp_region_init_rect(&full, 0, 0, (unsigned)buf->width, (unsigned)buf->height);
+	tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
+		.box = {.width = buf->width, .height = buf->height},
+		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
+		.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+	}, &full);
+	tp_region_fini(&full);
+	int ox = 0, oy = 0, px = 0, py = 0;
+	tp_scene_node_coords(root, &ox, &oy);
+	tp_scene_node_position(root, &px, &py);
+	struct tree_paint paint = {
+		.pass = pass, .renderer = server->renderer, .origin_x = ox, .origin_y = oy,
+	};
+	tp_scene_visit_node(root, ox - px, oy - py, paint_tree_leaf, &paint);
+	if (!wlr_render_pass_submit(pass)) {
+		wlr_buffer_unlock(buf);
+		return NULL;
+	}
 	return buf;
 }
 

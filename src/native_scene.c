@@ -7,6 +7,9 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/session_lock.h"
+#include "tam-pane/swapchain.h"
+#include "tam-pane/wire/capture.h"
+#include "tam-pane/wire/capture_egl.h"
 #include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
@@ -27,14 +30,21 @@
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/workspace.h"
+#include <drm_fourcc.h>
 #include <limits.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <tam.h>
+#include <time.h>
 #include <unistd.h>
 #include <wlr/backend.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/drm_format_set.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
@@ -49,6 +59,7 @@ struct native_output {
 	struct wl_list link;
 	struct tp_monitor *monitor;
 	struct tp_wire_output *wire;
+	struct tp_wire_capture *capture;
 	struct tp_wire_shell_box usable;
 	struct tp_wire_surface *lock_surface;
 	struct frame_sample *samples;
@@ -73,6 +84,9 @@ struct tp_native_scene {
 	uint64_t buttons[(KEY_CNT + 63) / 64];
 	unsigned button_count;
 	bool finishing, client_cursor, owns_keyboard, outputs_dirty, syncing_outputs;
+	dev_t device;
+	struct tp_wire_dmabuf_format *formats;
+	size_t format_count;
 };
 
 struct surface_tree {
@@ -80,6 +94,7 @@ struct surface_tree {
 	struct tp_wire_surface *surface;
 	struct tp_wire_surface *keyboard_owner;
 	struct tp_wire_window *window;
+	struct tp_wire_capture *capture;
 	struct tp_scene_node *outer, *content, *buffer;
 	bool fullscreen;
 };
@@ -93,6 +108,10 @@ static void lock_surface_changed(struct tp_wire_output *, struct tp_wire_surface
 static void publish_tags(struct tp_native_scene *);
 static void publish_desktop_windows(struct tp_native_scene *);
 static bool publish_control(struct tp_native_scene *);
+static void publish_output_capture(struct tp_native_scene *, struct native_output *);
+static void publish_window_capture(struct tp_native_scene *, struct surface_tree *);
+static void publish_capture_cursors(struct tp_native_scene *);
+static void capture_request(struct tp_wire_capture *, enum tp_wire_capture_mode, void *);
 static struct native_output *find_wire_output(struct tp_native_scene *,
 	struct tp_wire_output *);
 
@@ -302,6 +321,10 @@ void tp_native_frame_presented(struct tp_monitor *m,
 		.variable_refresh = m->output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED,
 	};
 	finish_frame(output, presented ? &result : NULL);
+	if (presented && output->capture) {
+		tp_wire_capture_damage(output->capture, TP_WIRE_CAPTURE_CONTENT, NULL);
+		tp_wire_capture_damage(output->capture, TP_WIRE_CAPTURE_PAINT_CURSOR, NULL);
+	}
 	if (presented && !m->server->native_scene->outputs_dirty)
 		tp_wire_lock_frame_presented(output->wire, token);
 	else if (token)
@@ -445,6 +468,12 @@ static void surface_committed(struct tp_wire_surface *surface, void *data) {
 	schedule_sync(scene);
 	if (surface == scene->drag_icon || tp_wire_surface_parent(surface))
 		tp_scene_node_set_enabled(tree->outer, tp_scene_node_buffer(tree->buffer) != NULL);
+	if (tree->window)
+		publish_window_capture(scene, tree);
+	else if (tree->capture)
+		tp_wire_capture_damage(tree->capture, TP_WIRE_CAPTURE_CONTENT, NULL);
+	if (surface == scene->cursor_surface)
+		publish_capture_cursors(scene);
 }
 
 static void place_role(struct tp_native_scene *scene, struct tp_wire_surface *surface,
@@ -573,6 +602,9 @@ static void window_changed(struct tp_wire_window *window, void *data) {
 			0, 0, state->geometry.x, state->geometry.y,
 			state->mapped);
 		publish_window(scene, window);
+		tree = tp_wire_surface_data(surface);
+		if (tree)
+			publish_window_capture(scene, tree);
 		return;
 	}
 	struct tp_wire_surface *parent_surface = state->parent ?
@@ -834,6 +866,248 @@ static bool publish_control(struct tp_native_scene *scene) {
 	return ok;
 }
 
+static bool capture_dma(const struct tp_native_scene *scene) {
+	return scene->format_count > 0 && scene->device != 0;
+}
+
+static const struct wlr_drm_format *capture_format(struct tp_server *server) {
+	const struct wlr_drm_format_set *fmts = wlr_renderer_get_texture_formats(
+		server->renderer, server->renderer->render_buffer_caps);
+	const struct wlr_drm_format *fmt = NULL;
+	if (fmts) {
+		fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_XRGB8888);
+		if (!fmt)
+			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_ARGB8888);
+		if (!fmt)
+			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_XBGR8888);
+		if (!fmt)
+			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_ABGR8888);
+	}
+	static struct wlr_drm_format fallback = {.format = DRM_FORMAT_XRGB8888};
+	return fmt ? fmt : &fallback;
+}
+
+static struct wlr_buffer *snapshot_output(struct tp_native_scene *scene,
+	struct native_output *entry, bool paint_cursor) {
+	struct tp_monitor *m = entry->monitor;
+	int w = m->output->width, h = m->output->height;
+	if (w <= 0 || h <= 0 || !scene->server->allocator)
+		return NULL;
+	const struct wlr_drm_format *fmt = capture_format(scene->server);
+	struct tp_swapchain sc;
+	tp_swapchain_init(&sc);
+	if (!tp_swapchain_configure(&sc, scene->server->allocator, w, h, fmt))
+		return NULL;
+	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, &sc, paint_cursor);
+	tp_swapchain_finish(&sc);
+	return buf;
+}
+
+static struct wlr_buffer *snapshot_window(struct tp_native_scene *scene,
+	struct surface_tree *tree, int width, int height) {
+	if (width <= 0 || height <= 0 || !scene->server->allocator || !tree->outer)
+		return NULL;
+	const struct wlr_drm_format *fmt = capture_format(scene->server);
+	struct tp_swapchain sc;
+	tp_swapchain_init(&sc);
+	if (!tp_swapchain_configure(&sc, scene->server->allocator, width, height, fmt))
+		return NULL;
+	struct wlr_buffer *buf =
+		tp_scene_render_tree_to_swapchain(scene->server, tree->outer, &sc);
+	tp_swapchain_finish(&sc);
+	return buf;
+}
+
+static void submit_capture_sample(struct tp_native_scene *scene,
+	struct tp_wire_capture *target, enum tp_wire_capture_mode mode,
+	struct wlr_buffer *source) {
+	if (!source) {
+		tp_wire_capture_sample(target, mode, NULL);
+		return;
+	}
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	struct tp_capture_egl_sample sample;
+	struct tp_wire_capture_sample wire = tp_capture_egl_sample_init(&sample,
+		scene->server->renderer, source, mode, now);
+	tp_wire_capture_sample(target, mode, &wire);
+	tp_capture_egl_sample_finish(&sample);
+	wlr_buffer_unlock(source);
+}
+
+static void capture_request(struct tp_wire_capture *target,
+	enum tp_wire_capture_mode mode, void *data) {
+	struct tp_native_scene *scene = data;
+	if (scene->finishing || scene->server->stopping || scene->server->locked) {
+		tp_wire_capture_sample(target, mode, NULL);
+		return;
+	}
+	struct native_output *entry;
+	wl_list_for_each(entry, &scene->outputs, link) {
+		if (entry->capture != target)
+			continue;
+		if (mode == TP_WIRE_CAPTURE_CURSOR) {
+			struct wlr_buffer *cursor = NULL;
+			if (scene->cursor_surface) {
+				struct surface_tree *tree = tp_wire_surface_data(scene->cursor_surface);
+				if (tree)
+					cursor = tp_scene_node_buffer(tree->buffer);
+			}
+			if (cursor)
+				cursor = wlr_buffer_lock(cursor);
+			submit_capture_sample(scene, target, mode, cursor);
+			return;
+		}
+		submit_capture_sample(scene, target, mode,
+			snapshot_output(scene, entry, mode == TP_WIRE_CAPTURE_PAINT_CURSOR));
+		return;
+	}
+	struct surface_tree *tree;
+	wl_list_for_each(tree, &scene->surfaces, link) {
+		if (tree->capture != target)
+			continue;
+		int width = 0, height = 0;
+		tp_scene_node_wh(tree->buffer, &width, &height);
+		submit_capture_sample(scene, target, mode,
+			snapshot_window(scene, tree, width, height));
+		return;
+	}
+	tp_wire_capture_sample(target, mode, NULL);
+}
+
+static void publish_output_capture(struct tp_native_scene *scene,
+	struct native_output *entry) {
+	if (!entry->wire)
+		return;
+	entry->capture = tp_wire_capture_output(entry->wire);
+	if (!entry->capture)
+		return;
+	struct wlr_output *o = entry->monitor->output;
+	int w = o->width, h = o->height;
+	bool dma = capture_dma(scene) && o->enabled && w > 0 && h > 0;
+	if (w <= 0 || h <= 0 || !o->enabled) {
+		tp_wire_capture_configure(entry->capture, TP_WIRE_CAPTURE_CONTENT, 0, 0, 0, false);
+		tp_wire_capture_configure(entry->capture, TP_WIRE_CAPTURE_PAINT_CURSOR, 0, 0, 0, false);
+		return;
+	}
+	tp_wire_capture_configure(entry->capture, TP_WIRE_CAPTURE_CONTENT, w, h,
+		o->transform, dma);
+	tp_wire_capture_configure(entry->capture, TP_WIRE_CAPTURE_PAINT_CURSOR, w, h,
+		o->transform, dma);
+	tp_wire_capture_damage(entry->capture, TP_WIRE_CAPTURE_CONTENT, NULL);
+	tp_wire_capture_damage(entry->capture, TP_WIRE_CAPTURE_PAINT_CURSOR, NULL);
+}
+
+static void publish_window_capture(struct tp_native_scene *scene,
+	struct surface_tree *tree) {
+	if (!tree->window)
+		return;
+	const struct tp_wire_window_state *state = tp_wire_window_current(tree->window);
+	if (!state || state->role != TP_WIRE_TOPLEVEL || !state->mapped) {
+		tree->capture = NULL;
+		return;
+	}
+	tree->capture = tp_wire_capture_window(tree->window);
+	if (!tree->capture)
+		return;
+	int width = 0, height = 0;
+	tp_scene_node_wh(tree->buffer, &width, &height);
+	bool dma = capture_dma(scene) && width > 0 && height > 0;
+	uint32_t transform = tp_wire_surface_current(tree->surface)->transform;
+	if (width <= 0 || height <= 0) {
+		tp_wire_capture_configure(tree->capture, TP_WIRE_CAPTURE_CONTENT, 0, 0, 0, false);
+		return;
+	}
+	tp_wire_capture_configure(tree->capture, TP_WIRE_CAPTURE_CONTENT, width, height,
+		transform, dma);
+	tp_wire_capture_damage(tree->capture, TP_WIRE_CAPTURE_CONTENT, NULL);
+}
+
+static void publish_capture_cursors(struct tp_native_scene *scene) {
+	struct tp_cursor *cursor = scene->server->cursor;
+	struct native_output *entry;
+	wl_list_for_each(entry, &scene->outputs, link) {
+		if (!entry->capture)
+			continue;
+		struct tp_rect box = {0};
+		bool visible = cursor &&
+			tp_cursor_output_box(cursor, entry->monitor->output, &box);
+		tp_wire_capture_cursor(entry->capture, visible, box.x, box.y, 0, 0);
+		int cw = 0, ch = 0;
+		if (visible && scene->cursor_surface) {
+			struct surface_tree *tree = tp_wire_surface_data(scene->cursor_surface);
+			if (tree)
+				tp_scene_node_wh(tree->buffer, &cw, &ch);
+		}
+		bool dma = capture_dma(scene) && cw > 0 && ch > 0;
+		tp_wire_capture_configure(entry->capture, TP_WIRE_CAPTURE_CURSOR,
+			cw, ch, 0, dma);
+		if (cw > 0 && ch > 0)
+			tp_wire_capture_damage(entry->capture, TP_WIRE_CAPTURE_CURSOR, NULL);
+	}
+}
+
+/* wlroots declares this on the renderer impl; expose the call for format
+ * collection without pulling egl internals into the host. */
+const struct wlr_drm_format_set *wlr_renderer_get_render_formats(
+	struct wlr_renderer *renderer);
+
+static bool dmabuf_importable(const struct tp_wire_dmabuf *dmabuf, void *data) {
+	struct tp_native_scene *scene = data;
+	if (!dmabuf)
+		return false;
+	for (size_t i = 0; i < scene->format_count; i++)
+		if (scene->formats[i].format == dmabuf->format &&
+			scene->formats[i].modifier == dmabuf->modifier)
+			return true;
+	return false;
+}
+
+static bool collect_dmabuf_formats(struct tp_native_scene *scene) {
+	struct wlr_renderer *renderer = scene->server->renderer;
+	int fd = renderer ? wlr_renderer_get_drm_fd(renderer) : -1;
+	if (fd < 0)
+		return true;
+	struct stat st;
+	if (fstat(fd, &st) < 0 || !S_ISCHR(st.st_mode))
+		return true;
+	scene->device = st.st_rdev;
+	const struct wlr_drm_format_set *set = wlr_renderer_get_render_formats(renderer);
+	if (!set)
+		return true;
+	static const uint32_t wanted[] = {
+		DRM_FORMAT_XRGB8888, DRM_FORMAT_ARGB8888,
+	};
+	size_t count = 0;
+	for (size_t wi = 0; wi < sizeof(wanted) / sizeof(wanted[0]); wi++) {
+		const struct wlr_drm_format *fmt = wlr_drm_format_set_get(set, wanted[wi]);
+		if (!fmt)
+			continue;
+		count += fmt->len ? fmt->len : 1;
+	}
+	if (!count)
+		return true;
+	scene->formats = calloc(count, sizeof(*scene->formats));
+	if (!scene->formats)
+		return false;
+	for (size_t wi = 0; wi < sizeof(wanted) / sizeof(wanted[0]); wi++) {
+		const struct wlr_drm_format *fmt = wlr_drm_format_set_get(set, wanted[wi]);
+		if (!fmt)
+			continue;
+		if (!fmt->len) {
+			scene->formats[scene->format_count++] = (struct tp_wire_dmabuf_format){
+				.format = fmt->format, .modifier = DRM_FORMAT_MOD_LINEAR,
+			};
+			continue;
+		}
+		for (size_t mi = 0; mi < fmt->len; mi++)
+			scene->formats[scene->format_count++] = (struct tp_wire_dmabuf_format){
+				.format = fmt->format, .modifier = fmt->modifiers[mi],
+			};
+	}
+	return true;
+}
+
 static bool sync_outputs(struct tp_native_scene *scene) {
 	struct tp_monitor *m;
 	bool ok = true;
@@ -864,6 +1138,7 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 				tp_scene_damage_output(m);
 			if (!entry->reserved)
 				entry->usable = (struct tp_wire_shell_box){area.x, area.y, area.w, area.h};
+			publish_output_capture(scene, entry);
 			continue;
 		}
 		entry = calloc(1, sizeof(*entry));
@@ -878,6 +1153,7 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 		tp_wire_lock_output_quiescent(entry->wire, !o->enabled);
 		entry->usable = (struct tp_wire_shell_box){area.x, area.y, area.w, area.h};
 		wl_list_insert(scene->outputs.prev, &entry->link);
+		publish_output_capture(scene, entry);
 		if (tp_wire_lock_frame_token(entry->wire))
 			tp_scene_damage_output(m);
 	}
@@ -893,6 +1169,8 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 		ok = publish_control(scene);
 	if (ok)
 		publish_tags(scene);
+	if (ok)
+		publish_capture_cursors(scene);
 	return ok;
 }
 
@@ -1199,6 +1477,7 @@ static void update_cursor(const struct tp_wire_cursor_request *request, void *da
 	} else {
 		tp_pointer_set_shape(s, request->kind == TP_WIRE_CURSOR_SHAPE ? request->shape : 0);
 	}
+	publish_capture_cursors(scene);
 	schedule_sync(scene);
 }
 
@@ -1377,6 +1656,7 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 		tp_scene_node_destroy(scene->layers[i]);
 	tp_scene_node_destroy(scene->drag_overlay);
 	tp_scene_node_destroy(scene->parking);
+	free(scene->formats);
 	free(scene);
 }
 
@@ -1385,7 +1665,8 @@ bool tp_server_adopt_native_scene(struct tp_server *server, int fd) {
 }
 
 bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned roles) {
-	if (server->stopping || (roles & ~TP_WIRE_ROLE_LOCKER)) {
+	if (server->stopping ||
+		(roles & ~(TP_WIRE_ROLE_LOCKER | TP_WIRE_ROLE_CAPTURE))) {
 		close(fd);
 		return false;
 	}
@@ -1403,6 +1684,8 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	scene->server = server;
 	wl_list_init(&scene->outputs);
 	wl_list_init(&scene->surfaces);
+	if (!collect_dmabuf_formats(scene))
+		goto fail_scene;
 	const enum tp_layer layers[] = {
 		TP_LAYER_BACKGROUND, TP_LAYER_BOTTOM, TP_LAYER_TILE, TP_LAYER_TOP, TP_LAYER_OVERLAY,
 		TP_LAYER_LOCK,
@@ -1423,11 +1706,18 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 		goto fail_scene;
 	tp_scene_node_set_input_enabled(scene->drag_overlay, false);
 	scene->display = tp_wire_display_create(server->event_loop);
+	struct tp_wire_surface_options surface_opts = {
+		.committed = surface_committed, .destroyed = surface_destroyed,
+		.subsurface_detached = detach, .data = scene,
+	};
+	if (scene->format_count) {
+		surface_opts.device = scene->device;
+		surface_opts.formats = scene->formats;
+		surface_opts.format_count = scene->format_count;
+		surface_opts.importable = dmabuf_importable;
+	}
 	if (!scene->display ||
-		!tp_wire_surface_enable(scene->display, &(struct tp_wire_surface_options){
-			.committed = surface_committed, .destroyed = surface_destroyed,
-			.subsurface_detached = detach, .data = scene,
-		}) ||
+		!tp_wire_surface_enable(scene->display, &surface_opts) ||
 		!tp_wire_shell_enable(scene->display, &(struct tp_wire_shell_options){
 			.initial = window_initial, .changed = window_changed,
 			.destroyed = window_destroyed, .grab_changed = grab_changed, .data = scene,
@@ -1458,6 +1748,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 			.lock_allowed = lock_allowed, .lock_ready = lock_ready, .lock_changed = lock_changed,
 			.lock_frame_needed = lock_frame_needed, .lock_surface_changed = lock_surface_changed,
 			.idle_inhibited_changed = idle_inhibited_changed, .data = scene,
+		}) ||
+		!tp_wire_capture_enable(scene->display, &(struct tp_wire_capture_options){
+			.data = scene, .device = scene->device, .formats = scene->formats,
+			.format_count = scene->format_count, .request = capture_request,
 		}) || !sync_outputs(scene))
 		goto fail_scene;
 	scene->placement = find_output(scene, monitor);

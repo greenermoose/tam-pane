@@ -665,10 +665,11 @@ build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
 	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS) \
+	build/wire/client/linux-dmabuf-v1-client-protocol.h build/wire/client/linux-dmabuf-v1.o
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
-		$(CLIENT_PROTO_SRCS) $(CORE_OBJS) $(LUA_HOST_OBJS) \
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -Ibuild/wire/client -o $@ $< \
+		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(CORE_OBJS) $(LUA_HOST_OBJS) \
 		$(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
@@ -798,6 +799,7 @@ test-input: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-data
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-desktop
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-output-control
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-capture
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

@@ -68,6 +68,9 @@
 #include "wlr-screencopy-unstable-v1-client-protocol.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
+#include <gbm.h>
+#include <glob.h>
 #include "wlr-output-management-unstable-v1-client-protocol.h"
 #include "wlr-gamma-control-unstable-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
@@ -164,6 +167,7 @@ struct test_client {
 	struct ext_image_copy_capture_manager_v1 *image_copy_mgr;
 	struct ext_output_image_capture_source_manager_v1 *output_src_mgr;
 	struct ext_foreign_toplevel_image_capture_source_manager_v1 *toplevel_src_mgr;
+	struct zwp_linux_dmabuf_v1 *linux_dmabuf;
 	struct zwlr_output_manager_v1 *output_mgr;
 	struct zwlr_gamma_control_manager_v1 *gamma_mgr;
 	struct wp_cursor_shape_manager_v1 *cursor_shape_mgr;
@@ -681,8 +685,9 @@ static const struct zwlr_output_power_v1_listener power_listener = {
 };
 
 struct test_screencopy_state {
-	bool got_buffer, buffer_done, ready, failed;
+	bool got_buffer, buffer_done, ready, failed, got_dmabuf;
 	uint32_t format, width, height, stride, flags;
+	uint32_t dmabuf_format, dmabuf_width, dmabuf_height;
 };
 static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *f,
 		uint32_t format, uint32_t w, uint32_t h, uint32_t stride) {
@@ -710,7 +715,12 @@ static void sc_damage(void *data, struct zwlr_screencopy_frame_v1 *f,
 }
 static void sc_linux_dmabuf(void *data, struct zwlr_screencopy_frame_v1 *f,
 		uint32_t fmt, uint32_t w, uint32_t h) {
-	(void)data; (void)f; (void)fmt; (void)w; (void)h;
+	(void)f;
+	struct test_screencopy_state *st = data;
+	st->got_dmabuf = true;
+	st->dmabuf_format = fmt;
+	st->dmabuf_width = w;
+	st->dmabuf_height = h;
 }
 static void sc_buffer_done(void *data, struct zwlr_screencopy_frame_v1 *f) {
 	(void)f;
@@ -729,7 +739,8 @@ static const struct zwlr_screencopy_frame_v1_listener sc_frame_listener = {
 struct test_icc_session_state {
 	uint32_t width, height;
 	uint32_t shm_format;
-	bool has_shm_format, done, stopped;
+	bool has_shm_format, has_dmabuf_device, has_dmabuf_format, done, stopped;
+	uint32_t dmabuf_format;
 };
 static void icc_buffer_size(void *data,
 		struct ext_image_copy_capture_session_v1 *s, uint32_t w, uint32_t h) {
@@ -750,12 +761,16 @@ static void icc_shm_format(void *data,
 }
 static void icc_dmabuf_device(void *data,
 		struct ext_image_copy_capture_session_v1 *s, struct wl_array *dev) {
-	(void)data; (void)s; (void)dev;
+	(void)s; (void)dev;
+	((struct test_icc_session_state *)data)->has_dmabuf_device = true;
 }
 static void icc_dmabuf_format(void *data,
 		struct ext_image_copy_capture_session_v1 *s, uint32_t fmt,
 		struct wl_array *mods) {
-	(void)data; (void)s; (void)fmt; (void)mods;
+	(void)s; (void)mods;
+	struct test_icc_session_state *st = data;
+	st->has_dmabuf_format = true;
+	st->dmabuf_format = fmt;
 }
 static void icc_done(void *data, struct ext_image_copy_capture_session_v1 *s) {
 	(void)s;
@@ -4432,6 +4447,21 @@ static void native_registry(void *data, struct wl_registry *registry,
 		client->has_screencopy = true;
 		client->screencopy_mgr = wl_registry_bind(registry, name,
 			&zwlr_screencopy_manager_v1_interface, 3);
+	} else if (!strcmp(interface, ext_image_copy_capture_manager_v1_interface.name)) {
+		client->has_image_copy = true;
+		client->image_copy_mgr = wl_registry_bind(registry, name,
+			&ext_image_copy_capture_manager_v1_interface, 1);
+	} else if (!strcmp(interface, ext_output_image_capture_source_manager_v1_interface.name)) {
+		client->has_output_capture_src = true;
+		client->output_src_mgr = wl_registry_bind(registry, name,
+			&ext_output_image_capture_source_manager_v1_interface, 1);
+	} else if (!strcmp(interface, ext_foreign_toplevel_image_capture_source_manager_v1_interface.name)) {
+		client->has_toplevel_capture_src = true;
+		client->toplevel_src_mgr = wl_registry_bind(registry, name,
+			&ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1);
+	} else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name)) {
+		client->linux_dmabuf = wl_registry_bind(registry, name,
+			&zwp_linux_dmabuf_v1_interface, version < 4 ? version : 4);
 	} else if (!strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name)) {
 		client->has_wlr_foreign_toplevel = true;
 		client->wlr_ft_mgr = wl_registry_bind(registry, name,
@@ -4478,7 +4508,9 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->compositor, (struct wl_proxy *)client->wm_base,
 		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->seat,
 		(struct wl_proxy *)client->keyboard, (struct wl_proxy *)client->pointer,
-		(struct wl_proxy *)client->screencopy_mgr, (struct wl_proxy *)client->fractional_manager,
+		(struct wl_proxy *)client->screencopy_mgr, (struct wl_proxy *)client->image_copy_mgr,
+		(struct wl_proxy *)client->output_src_mgr, (struct wl_proxy *)client->toplevel_src_mgr,
+		(struct wl_proxy *)client->linux_dmabuf, (struct wl_proxy *)client->fractional_manager,
 		(struct wl_proxy *)client->presentation, (struct wl_proxy *)client->lock_mgr,
 		(struct wl_proxy *)client->idle_notifier, (struct wl_proxy *)client->idle_inhibit_mgr,
 		(struct wl_proxy *)client->shortcuts_inhibit_mgr,
@@ -5323,6 +5355,142 @@ static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *ke
 	CHECK_DONE("test_native_desktop");
 }
 
+static int open_render_node(void) {
+	glob_t nodes = {0};
+	int fd = -1;
+	if (glob("/dev/dri/renderD*", 0, NULL, &nodes) == 0)
+		for (size_t i = 0; i < nodes.gl_pathc && fd < 0; i++)
+			fd = open(nodes.gl_pathv[i], O_RDWR | O_CLOEXEC);
+	globfree(&nodes);
+	return fd;
+}
+
+static struct wl_buffer *native_dmabuf_buffer(struct test_client *client, int width,
+	int height, struct gbm_device **out_gbm, struct gbm_bo **out_bo) {
+	int fd = open_render_node();
+	assert(fd >= 0 && client->linux_dmabuf);
+	struct gbm_device *gbm = gbm_create_device(fd);
+	assert(gbm);
+	struct gbm_bo *bo = gbm_bo_create(gbm, (uint32_t)width, (uint32_t)height,
+		GBM_FORMAT_XRGB8888, GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+	assert(bo);
+	int bo_fd = gbm_bo_get_fd(bo);
+	assert(bo_fd >= 0);
+	uint32_t stride = gbm_bo_get_stride(bo);
+	uint64_t modifier = gbm_bo_get_modifier(bo);
+	struct zwp_linux_buffer_params_v1 *params =
+		zwp_linux_dmabuf_v1_create_params(client->linux_dmabuf);
+	zwp_linux_buffer_params_v1_add(params, bo_fd, 0, 0, stride,
+		(uint32_t)(modifier >> 32), (uint32_t)modifier);
+	struct wl_buffer *buffer = zwp_linux_buffer_params_v1_create_immed(params,
+		width, height, DRM_FORMAT_XRGB8888, 0);
+	zwp_linux_buffer_params_v1_destroy(params);
+	close(bo_fd);
+	close(fd);
+	*out_gbm = gbm;
+	*out_bo = bo;
+	return buffer;
+}
+
+static int test_native_capture(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client ordinary = {0}, capture = {0}, app = {0};
+	native_connect(&ordinary, server, 0, false);
+	CHECK(!ordinary.has_screencopy && !ordinary.has_image_copy &&
+		!ordinary.has_output_capture_src && !ordinary.has_toplevel_capture_src);
+
+	native_connect(&capture, server, TP_WIRE_ROLE_CAPTURE, false);
+	CHECK(capture.has_screencopy && capture.has_image_copy &&
+		capture.has_output_capture_src && capture.has_toplevel_capture_src);
+	assert(capture.screencopy_mgr && capture.image_copy_mgr &&
+		capture.output_src_mgr && capture.toplevel_src_mgr && capture.output &&
+		capture.linux_dmabuf);
+
+	native_connect(&app, server, 0, false);
+	app.buffer = native_pixels(&app, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
+	struct test_window window;
+	configure_window(&app, &window, "Native capture");
+	window.buffer = app.buffer;
+	for (unsigned i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&app, server));
+	assert(window.configured);
+	assert(client_roundtrip(&app, server) && client_roundtrip(&capture, server));
+	CHECK(capture.ft_ext_count >= 1);
+
+	/* Output SHM screencopy returns the red window pixel. */
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	/* Screencopy advertises a DMA-BUF target and completes a GPU copy. */
+	struct test_screencopy_state shot = {0};
+	struct zwlr_screencopy_frame_v1 *frame =
+		zwlr_screencopy_manager_v1_capture_output(capture.screencopy_mgr, 0,
+			capture.output);
+	zwlr_screencopy_frame_v1_add_listener(frame, &sc_frame_listener, &shot);
+	assert(client_roundtrip(&capture, server));
+	CHECK(shot.buffer_done && shot.got_dmabuf);
+	CHECK(shot.dmabuf_format == DRM_FORMAT_XRGB8888);
+	struct gbm_device *gbm = NULL;
+	struct gbm_bo *bo = NULL;
+	struct wl_buffer *dma = native_dmabuf_buffer(&capture, (int)shot.dmabuf_width,
+		(int)shot.dmabuf_height, &gbm, &bo);
+	zwlr_screencopy_frame_v1_copy(frame, dma);
+	wlr_output_schedule_frame(server->selmon->output);
+	for (int i = 0; i < 100 && !shot.ready && !shot.failed; i++)
+		assert(pump(&capture, server));
+	CHECK(shot.ready && !shot.failed);
+	zwlr_screencopy_frame_v1_destroy(frame);
+	wl_buffer_destroy(dma);
+	gbm_bo_destroy(bo);
+	gbm_device_destroy(gbm);
+
+	/* Window source SHM session returns the mapped toplevel pixels. */
+	struct test_icc_session_state sess = {0};
+	struct ext_image_capture_source_v1 *source =
+		ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
+			capture.toplevel_src_mgr, capture.ft_ext[0].handle);
+	struct ext_image_copy_capture_session_v1 *session =
+		ext_image_copy_capture_manager_v1_create_session(capture.image_copy_mgr,
+			source, 0);
+	ext_image_copy_capture_session_v1_add_listener(session, &icc_session_listener, &sess);
+	ext_image_capture_source_v1_destroy(source);
+	for (unsigned i = 0; i < 20 && !sess.done; i++)
+		assert(client_roundtrip(&capture, server));
+	CHECK(sess.done && sess.has_shm_format && sess.width == 64 && sess.height == 64);
+	CHECK(sess.has_dmabuf_device && sess.has_dmabuf_format);
+
+	uint32_t *pixels = NULL;
+	struct wl_buffer *shm = native_pixels(&capture, (int)sess.width, (int)sess.height,
+		(int)sess.width * 4, sess.shm_format, 0, &pixels);
+	struct test_icc_frame_state fst = {0};
+	struct ext_image_copy_capture_frame_v1 *icc_frame =
+		ext_image_copy_capture_session_v1_create_frame(session);
+	ext_image_copy_capture_frame_v1_add_listener(icc_frame, &icc_frame_listener, &fst);
+	ext_image_copy_capture_frame_v1_attach_buffer(icc_frame, shm);
+	ext_image_copy_capture_frame_v1_capture(icc_frame);
+	wlr_output_schedule_frame(server->selmon->output);
+	for (int i = 0; i < 100 && !fst.ready && !fst.failed; i++)
+		assert(pump(&capture, server));
+	CHECK(fst.ready && !fst.failed);
+	CHECK((pixels[0] & 0xffffff) == 0xff0000);
+	munmap(pixels, (size_t)sess.width * sess.height * 4);
+	ext_image_copy_capture_frame_v1_destroy(icc_frame);
+	wl_buffer_destroy(shm);
+	ext_image_copy_capture_session_v1_destroy(session);
+
+	(void)pointer;
+	wl_buffer_destroy(app.buffer);
+	xdg_toplevel_destroy(window.toplevel);
+	xdg_surface_destroy(window.xdg_surface);
+	wl_surface_destroy(window.surface);
+	native_disconnect(&app);
+	native_disconnect(&capture);
+	native_disconnect(&ordinary);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_capture");
+}
+
 static int test_native_output_control(struct tp_server *server, struct wlr_keyboard *keyboard,
 	struct wlr_pointer *pointer) {
 	struct test_client client = {0};
@@ -5731,6 +5899,8 @@ int main(int argc, char **argv) {
 		return test_native_desktop(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-output-control") == 0)
 		return test_native_output_control(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-capture") == 0)
+		return test_native_capture(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

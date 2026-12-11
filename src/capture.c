@@ -117,7 +117,7 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	/* Paint into the offscreen swapchain without rotating the on-screen
 	 * damage ring (intentional divergence from the retired
 	 * wlr_scene_output_build_state custom-swapchain side effect). */
-	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, &sc);
+	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, &sc, true);
 	tp_swapchain_finish(&sc);
 	return buf;
 }

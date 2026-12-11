@@ -229,7 +229,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.18** | Connect native clipboard, primary selection, data control, and drag-and-drop to the live seat. | Done in Develop (2026-12-11) |
 | **0.8.19** | Connect native foreign-toplevel and workspace protocols to compositor state. Verify `tam-dock` updates and actions. | Done in Develop (2026-12-11) |
 | **0.8.20** | Connect native output management, power, and gamma to backend state. Verify `tam-pane-output`, DPMS, and night light. | Done in Develop (2026-12-11) |
-| **0.8.21** | Connect native output and window capture to the renderer. Verify SHM and DMA-BUF targets. | Planned |
+| **0.8.21** | Connect native output and window capture to the renderer. Verify SHM and DMA-BUF targets. | Done in Develop (2026-12-11) |
 | **0.8.22** | Connect native text input and input methods, including popups and keyboard grabs. | Planned |
 | **0.8.23** | Switch `WAYLAND_DISPLAY` to the native server. Preserve global filtering and role grants. Gate the switch on headless parity with `0.8.13`. | Planned |
 | **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Planned |

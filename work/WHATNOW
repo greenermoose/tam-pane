@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W153 (0.8.20 Develop)
+Updated: 2026-12-11, with W154 (0.8.21 Develop)
 
 
 STATE
+
+  0.8.21 in Develop (W154) connects native output and window capture to
+  the renderer on the private display (SHM and DMA-BUF). See
+  arch/native-cutover.md and arch/wire-capture.md.
 
   0.8.20 in Develop (W153) connects native output management, power, and
   gamma to backend and monitor state on the private display. See
@@ -50,7 +54,7 @@ STATE
   0.8.11 in Develop (W139) adds native SHM and DMA-BUF output and window
   capture. See arch/wire-capture.md and perf/PR12-wire-capture.md. The
   private protocol and real EGL copy tests pass. Compositor integration
-  is planned for 0.8.21.
+  landed in 0.8.21.
 
   0.8.10 on dev (W138) adds native management, power, and gamma control
   and ports tam-pane-output to libtam-wire. Full regression and focused
@@ -865,9 +869,9 @@ STATE
 
 NEXT
 
-  1. In 0.8.21, connect native output and window capture to the renderer
-     and verify SHM and DMA-BUF targets.
-  1b. B19: Chromium/Cursor small-then-correct-size first paint
+  1. In 0.8.22, connect native text input and input methods, including
+     popups and keyboard grabs.
+   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record

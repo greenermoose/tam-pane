@@ -10,6 +10,7 @@
 #include <wayland-server-protocol.h>
 
 struct tp_monitor;
+struct tp_scene_node;
 struct tp_server;
 struct wlr_buffer;
 
@@ -110,11 +111,17 @@ bool tp_scene_env_use_tam(void);
 /* Present one output. True means committed or intentionally skipped. */
 bool tp_scene_commit_output(struct tp_monitor *m);
 
-/* Paint the monitor's scene into a custom swapchain buffer (freeze
- * snapshot). Does not rotate the on-screen damage ring. Includes
- * software cursors. Returns a locked buffer or NULL. */
+/* Paint the monitor's scene into a custom swapchain buffer (freeze /
+ * capture snapshot). Does not rotate the on-screen damage ring. Returns
+ * a locked buffer or NULL. software_cursors paints the cursor overlay. */
 struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
-	struct tp_swapchain *swapchain);
+	struct tp_swapchain *swapchain, bool software_cursors);
+
+/* Paint a scene subtree into a configured swapchain (window capture).
+ * Leaf positions are relative to root's layout origin. Returns a locked
+ * buffer or NULL. */
+struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
+	struct tp_scene_node *root, struct tp_swapchain *swapchain);
 
 /* The monitor's embedded output swapchain, created lazily. */
 struct tp_swapchain *tp_scene_output_swapchain(struct tp_monitor *m);

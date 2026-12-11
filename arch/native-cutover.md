@@ -188,9 +188,21 @@ Headless advertises `TP_GAMMA_LUT_SIZE` when the backend reports no LUT
 so Develop can exercise the protocol. Temporary DPMS-off keeps the wire
 identity; management disable still removes the output from the layout.
 
+## Native capture
+
+The private display enables the existing screencopy and ext-image-copy
+capture stack after lock and idle. Output and mapped toplevel sources
+publish buffer-pixel geometry with DMA-BUF targets when the renderer
+device matches linux-dmabuf. Capture requests snapshot the live scene
+(monitor swapchain or window tree) through the EGL sample adapter for
+SHM readback and DMA-BUF copies. Cursor metadata tracks the seat cursor
+for paint-cursor and cursor modes. Session lock stops waiting sessions
+through the existing wire lock path. The public socket still uses the
+wlroots capture managers until the display switch.
+
 ## Remaining integration
 
-Native capture follows in 0.8.21 and text input in 0.8.22. The
+Native text input follows in 0.8.22. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
