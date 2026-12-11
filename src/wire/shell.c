@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
+#include "desktop_internal.h"
 #include "tam-pane/wire/xdg-activation-v1.h"
 #include "tam-pane/wire/xdg-decoration-unstable-v1.h"
 #include <tam_wire_xdg_protocol.h>
@@ -52,6 +53,7 @@ void tp_wire_shell_parent(struct tp_wire_window *w, struct tp_wire_window *paren
 			w->sibling->child_prev = &w->sibling;
 		parent->child = w;
 	}
+	tp_wire_foreign_parent(w);
 }
 
 static void dequeue(struct tp_wire_window *w) {
@@ -269,6 +271,7 @@ static void reset_window(struct tp_wire_window *w) {
 	}
 	tp_wire_popup_reset_grab(w);
 	tp_wire_shell_parent(w, NULL);
+	tp_wire_foreign_unmap(w);
 }
 
 void tp_wire_shell_role_destroy(void *data) {
@@ -489,6 +492,8 @@ void tp_wire_shell_committed(struct tp_wire_surface *s) {
 	if (s->client->fatal)
 		return;
 	w->state.mapped = has_buffer;
+	if (first_map)
+		tp_wire_foreign_map(w);
 	if (!same_box(old, w->state.geometry) || !same_box(old_popup, w->state.popup))
 		reconstrain_children(w);
 	w->state.min_width = w->pending_limits[0];
@@ -496,6 +501,8 @@ void tp_wire_shell_committed(struct tp_wire_surface *s) {
 	w->state.max_width = w->pending_limits[2];
 	w->state.max_height = w->pending_limits[3];
 	tp_wire_shell_changed(w);
+	if (first_map)
+		tp_wire_foreign_publish(w);
 }
 
 static void ack_configure(struct tp_wire_window *w, uint32_t serial) {

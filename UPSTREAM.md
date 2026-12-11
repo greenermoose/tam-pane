@@ -343,3 +343,13 @@ negotiation, and teardown. We consulted `types/data_device/`,
 `types/wlr_ext_data_control_v1.c`, and `types/scene/drag_icon.c`.
 tam-pane implements its own shared source and offer model on libtam-wire.
 See [arch/wire-data-device.md](arch/wire-data-device.md).
+
+### Native desktop shell (0.8.8)
+
+The wlroots checkout at `42c5c04d` informed this port through
+`types/wlr_foreign_toplevel_management_v1.c`,
+`types/wlr_ext_foreign_toplevel_list_v1.c`, and
+`types/wlr_ext_workspace_v1.c`. We compared parent and output event ordering,
+manager stop behavior, and workspace transactions. The implementation uses
+tam-pane's native xdg window state and libtam-wire resources. See
+[arch/wire-desktop-shell.md](arch/wire-desktop-shell.md).

@@ -1,0 +1,39 @@
+W136 NATIVE DESKTOP SHELL
+
+Date: 2026-12-10
+AI harness: Codex CLI 0.176.0
+AI model: gpt-6.2-sol
+Continues: W135
+
+GUIDANCE
+
+  Fred: "Do 0.8.8 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred: "Require correctness, publish the speed results, and reserve
+  frame-performance acceptance for the native desktop cutover"
+  (excerpt).
+  Fred: "Implement the plan."
+
+DONE
+
+  - Implemented both foreign-toplevel protocols and ext-workspace on
+    the native display. See arch/wire-desktop-shell.md for the lifecycle
+    and host contract.
+  - Protocol-table parity, the full test suite, and native ASan/UBSan
+    interop passed. The native suite also checks the link boundary.
+  - Measured desktop protocol updates against wlroots, including CPU
+    and client latency for one and 32 bars. See perf/PR09-wire-desktop.md.
+
+FAILED
+
+  - The new interop test caught misindexed wlr control requests. The
+    corrected cases now pass for real activate, fullscreen, close,
+    destroy, and rectangle requests.
+
+HANDOFF
+
+  - Continue with native lock, idle, and shortcut inhibition in 0.8.9.
+    Desktop integration and frame-performance acceptance follow at
+    the 0.8.14 cutover.

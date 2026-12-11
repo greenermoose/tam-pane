@@ -3,6 +3,8 @@
 #include "check.h"
 #include "tam-pane/security.h"
 #include "tam-pane/wire/data.h"
+#include "tam-pane/wire/desktop.h"
+#include "tam-pane/wire/surface.h"
 #include "tam-pane/wire/seat.h"
 #include "security-context-v1-client-protocol.h"
 
@@ -100,7 +102,7 @@ static struct wl_display *adopt(unsigned roles) {
 struct globals {
 	uint32_t fixes, fixes_version, security, locker, capture, compositor, unknown;
 	uint32_t last_removed, data, primary, wlr_control, ext_control;
-	unsigned added, removed;
+	unsigned added, removed, desktop;
 };
 
 static void on_global(void *data, struct wl_registry *registry, uint32_t name,
@@ -116,7 +118,7 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
 		globals->locker = name;
 	else if (!strcmp(iface, capture_iface.name))
 		globals->capture = name;
-	else if (!strcmp(iface, "wl_compositor"))
+	else if (!strcmp(iface, "wl_compositor") && version == 1)
 		globals->compositor = name;
 	else if (!strcmp(iface, "wl_data_device_manager"))
 		globals->data = name;
@@ -126,6 +128,9 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
 		globals->wlr_control = name;
 	else if (!strcmp(iface, "ext_data_control_manager_v1"))
 		globals->ext_control = name;
+	else if (!strcmp(iface, "zwlr_foreign_toplevel_manager_v1") ||
+		!strcmp(iface, "ext_foreign_toplevel_list_v1") || !strcmp(iface, "ext_workspace_manager_v1"))
+		globals->desktop++;
 	else if (!strcmp(iface, unknown_iface.name))
 		globals->unknown = name;
 }
@@ -378,6 +383,7 @@ static void test_security(const char *socket_name) {
 	struct wl_registry *registry = watch_registry(broker, &direct);
 	CHECK(!direct.locker && !direct.capture);
 	CHECK(direct.data && direct.primary && direct.wlr_control && direct.ext_control);
+	CHECK(direct.desktop == 3);
 	struct wp_security_context_manager_v1 *manager = bind_manager(registry, &direct);
 	int listener = sandbox_listener();
 	int lifetime[2];
@@ -410,6 +416,7 @@ static void test_security(const char *socket_name) {
 	CHECK(!restricted.unknown);
 	CHECK(restricted.data == direct.data && restricted.primary == direct.primary);
 	CHECK(!restricted.wlr_control && !restricted.ext_control);
+	CHECK(!restricted.desktop);
 	struct wl_compositor *compositor =
 		wl_registry_bind(registry, compositor_name, &wl_compositor_interface, 1);
 	REQUIRE(compositor);
@@ -524,6 +531,9 @@ int main(void) {
 	REQUIRE(server);
 	REQUIRE(tp_wire_seat_enable(server, &(struct tp_wire_seat_options){.name = "seat0"}));
 	REQUIRE(tp_wire_data_enable(server, NULL));
+	REQUIRE(tp_wire_surface_enable(server, NULL));
+	REQUIRE(tp_wire_shell_enable(server, NULL));
+	REQUIRE(tp_wire_desktop_enable(server, NULL));
 	const char *name = tp_wire_display_listen(server, "test-wire");
 	REQUIRE(name);
 	struct tp_wire_display *other = tp_wire_display_create(loop);

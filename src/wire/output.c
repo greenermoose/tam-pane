@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
+#include "desktop_internal.h"
 #include <tam_wire_protocol.h>
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/xdg-output-unstable-v1.h"
@@ -164,6 +165,10 @@ static void core_bind(struct tp_wire_client *c, uint32_t id, uint32_t version,
 		return;
 	send_core(b, GEOMETRY | MODE | SCALE | NAME | DESCRIPTION);
 	core_done(b);
+	if (c->display->desktop) {
+		tp_wire_foreign_output_bound(output, c, id);
+		tp_wire_workspace_output_bound(output, c, id);
+	}
 	for (struct tp_wire_membership *m = output->members; m; m = m->next_output)
 		if (m->surface->client == c)
 			surface_event(m->surface, b, true);
@@ -327,6 +332,10 @@ void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (!o || !o->prev)
 		return;
 	tp_wire_layer_output_removed(o);
+	if (o->display->desktop) {
+		tp_wire_foreign_output_removed(o);
+		tp_wire_workspace_output_removed(o);
+	}
 	while (o->members)
 		membership_drop(o->members, true);
 	while (o->xdg) {
@@ -399,4 +408,16 @@ const struct tp_wire_output_state *tp_wire_output_current(const struct tp_wire_o
 
 struct tp_wire_display *tp_wire_output_display(const struct tp_wire_output *o) {
 	return o && o->prev ? o->display : NULL;
+}
+
+bool tp_wire_outputs_for_client(struct tp_wire_output *o, struct tp_wire_client *c,
+	void (*visit)(uint32_t, void *), void *data) {
+	bool found = false;
+	for (struct output_binding *b = o ? o->bindings : NULL; b; b = b->next) {
+		if (b->client == c) {
+			visit(b->id, data);
+			found = true;
+		}
+	}
+	return found;
 }

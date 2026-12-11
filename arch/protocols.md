@@ -130,6 +130,11 @@ for selection ownership, descriptor forwarding, and drag lifetime.
     disconnect) — e.g. a portal backend started in `startup` plus
     explicitly launched screenshot tools (`grim`). Hidden from all other
     clients, including direct same-UID connections.
+The private native display implements both foreign-toplevel protocols and
+ext-workspace as of 0.8.8. The registry exposes them to direct same-UID
+connections and filters them from security-context clients. See
+[Native desktop shell](wire-desktop-shell.md).
+
 ## Active globals
 
 | Interface | Class | Why it is here |

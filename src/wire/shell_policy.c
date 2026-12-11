@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
+#include "desktop_internal.h"
 #include "data_internal.h"
 #include <tam_chk.h>
 #include <stdlib.h>
@@ -86,16 +87,19 @@ static void toplevel_request(struct tp_wire_client *c, struct tam_wire_closure *
 	}
 	case 2:
 	case 3: {
+		char **slot = r->opcode == 2 ? &w->title : &w->app_id;
+		bool changed = strcmp(*slot ? *slot : "", a[0].s) != 0;
 		char *copy = strdup(a[0].s);
 		if (!copy) {
 			tp_wire_nomem(c);
 			return;
 		}
-		char **slot = r->opcode == 2 ? &w->title : &w->app_id;
 		free(*slot);
 		*slot = copy;
 		w->state.title = w->title;
 		w->state.app_id = w->app_id;
+		if (changed)
+			tp_wire_foreign_metadata(w, r->opcode == 2);
 		tp_wire_shell_changed(w);
 		return;
 	}
@@ -368,6 +372,8 @@ void tp_wire_shell_locked(struct tp_wire_display *d, bool locked) {
 	if (!s || s->locked == locked)
 		return;
 	s->locked = locked;
+	if (locked)
+		tp_wire_workspace_lock(d);
 	if (!locked) {
 		tp_wire_layer_focus_changed(d);
 		return;

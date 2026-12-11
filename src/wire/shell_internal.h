@@ -66,6 +66,7 @@ struct tp_wire_window {
 	struct tp_wire_window *base_next, **base_prev, *queue_next, **queue_prev;
 	struct tp_wire_window *child, *sibling, **child_prev, *older_grab;
 	struct tp_wire_window_state state;
+	struct tp_wire_foreign *foreign;
 	struct tp_wire_toplevel_configure desired, sent;
 	struct tp_wire_positioner rules;
 	struct tp_wire_shell_box geometry, pending_geometry, bounds, sent_popup;
