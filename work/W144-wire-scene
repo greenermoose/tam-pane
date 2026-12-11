@@ -1,0 +1,36 @@
+W144 NATIVE SCENE BUFFERS
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: This commit.
+Continues: W143
+
+GUIDANCE
+
+  Fred: "do the remaining work for 0.8.14 of tam-pane"
+
+DONE
+
+  - Applied native surface buffers to scene leaves. Retained SHM pixels
+    across release and metadata-only commits. Held DMA-BUF storage until
+    scene and backend references were dropped.
+  - Carried viewport crop, transform, damage, and input region to the
+    scene and verified attachment reuse, EGL pixel readback, and lifetime
+    with a real Wayland client.
+  - Full regression, protocol parity, output client, and EGL capture
+    checks passed.
+
+FAILED
+
+  - The first full build exposed two test binaries missing the native
+    wire objects. Both linked and passed after the Makefile update.
+  - Private socket adoption failed inside the sandbox. The same
+    interop test passed outside it.
+
+HANDOFF
+
+  - Connect the live role hosts and subsurface order to scene leaves.
+    Route backend presentation to native feedback and lock tokens,
+    switch the public socket, remove the legacy adapters, and run
+    headless parity against 0.8.13 before bumping the version.

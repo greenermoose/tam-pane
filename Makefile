@@ -141,7 +141,7 @@ TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma bui
 	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_node build/tests/test_scene_surface \
+	build/tests/test_scene_node build/tests/test_scene_surface build/tests/test_wire_scene \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
 	build/tests/test_geom build/tests/test_color_transform \
@@ -595,20 +595,18 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		build/backend/scene_env.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
-build/tests/test_scene_node: tests/test_scene_node.c \
-	build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o $(LIBTAM)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+SCENE_NODE_OBJS = build/backend/scene_node.o build/backend/region_wlr.o \
+	build/backend/output_layout.o build/region.o $(WIRE_SERVER_OBJS) \
+	build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
+SCENE_NODE_LIBS = $(PKG_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
-build/tests/test_scene_surface: tests/test_scene_surface.c \
-	build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o $(LIBTAM)
+build/tests/test_scene_node: tests/test_scene_node.c $(SCENE_NODE_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o \
-		$(LIBTAM) $(PKG_LIBS) \
-		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+
+build/tests/test_scene_surface: tests/test_scene_surface.c $(SCENE_NODE_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
 build/tests/test_scene_transform: tests/test_scene_transform.c \
 	build/backend/scene_transform.o $(LIBTAM)
@@ -656,17 +654,17 @@ build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
 		$(CLIENT_PROTO_SRCS) $(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) \
 	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
@@ -675,7 +673,7 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
 		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 		$(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(filter-out build/main.o,$(WM_OBJS)) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(filter-out build/main.o,$(WM_OBJS)) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
@@ -1112,6 +1110,13 @@ CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/
 	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
 	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
 	build/backend/shm_allocator.o
+
+build/tests/test_wire_scene: tests/test_wire_scene.c $(SCENE_NODE_OBJS) \
+	$(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(CAPTURE_EGL_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< \
+		$(WIRE_SURFACE_REFS) $(filter-out build/backend/region_wlr.o,$(CAPTURE_EGL_OBJS)) \
+		$(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
 build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS)
 	@mkdir -p $(@D)

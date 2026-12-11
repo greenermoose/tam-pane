@@ -31,6 +31,8 @@ struct tp_wire_dmabuf {
 struct tp_wire_surface_state {
 	/* Borrowed until the next applied update or surface destruction. */
 	struct tp_wire_buffer *buffer;
+	/* Changes on each applied attach, including reuse of the same object. */
+	uint64_t attachment;
 	int32_t width, height, scale, transform, dx, dy;
 	/* Crop in transformed and scaled buffer coordinates. */
 	bool has_source;
@@ -73,6 +75,8 @@ bool tp_wire_surface_output(struct tp_wire_surface *, struct tp_wire_output *,
 struct tp_wire_buffer *tp_wire_buffer_lock(struct tp_wire_buffer *);
 void tp_wire_buffer_unlock(struct tp_wire_buffer *);
 const struct tp_wire_dmabuf *tp_wire_buffer_dmabuf(const struct tp_wire_buffer *);
+void tp_wire_buffer_size(const struct tp_wire_buffer *, int32_t *width,
+	int32_t *height);
 /* Pixel pointer is valid only for the duration of the visitor. */
 bool tp_wire_buffer_read_shm(struct tp_wire_buffer *,
 	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);

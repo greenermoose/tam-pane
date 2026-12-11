@@ -3,15 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W143 (backend dispatch)
+Updated: 2026-12-11, with W144 (native scene buffers)
 
 
 STATE
 
-  0.8.14 is in progress (W142–W143). The live compositor and its
-  backend event sources use tam_loop. The legacy loop still serves
-  Wayland clients and the wlroots output ABI. Native SHM can release on
-  upload. See arch/native-cutover.md and perf/PR16-backend-dispatch.md.
+  0.8.14 is in progress (W142–W144). The compositor and its backend
+  sources use tam_loop. Native attachments can feed the scene's EGL
+  upload and hit paths. The public Wayland socket and output ABI still
+  use wlroots. See arch/native-cutover.md and perf/PR16-backend-dispatch.md.
 
   0.8.13 in Develop (W141) owns region algebra in the scene, renderer,
   and native surface state. Pixman remains at the wlroots boundary.
@@ -837,8 +837,8 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.14: connect applied native surface state to the scene
-     and route frame completion to native presentation and lock handlers.
+  1. Phase P6 0.8.14: connect native role lifetimes and subsurface order to
+     scene leaves. Route frame completion to native presentation and lock.
      Move the public socket and remaining backend and desktop integrations,
      remove the adapters, then check linkage and headless frame parity.
   1b. B19: Chromium/Cursor small-then-correct-size first paint

@@ -22,6 +22,7 @@
 
 struct tp_scene_node;
 struct tp_server;
+struct tp_wire_surface;
 struct wlr_buffer;
 struct wlr_output;
 struct wlr_renderer;
@@ -55,6 +56,7 @@ struct tp_scene_box {
 struct tp_scene_hit {
 	struct tp_scene_node *node;
 	struct wlr_surface *surface;
+	struct tp_wire_surface *wire_surface;
 	double sx, sy;
 };
 
@@ -133,6 +135,11 @@ void tp_scene_buffer_set_transform(struct tp_scene_node *node,
 void tp_scene_buffer_set_opacity(struct tp_scene_node *node, float opacity);
 void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 	struct wlr_surface *surface);
+/* Apply a native surface to a buffer node on the display thread. The host
+ * owns placement and ordering and must clear the node on surface destruction.
+ * One primary node consumes SHM for each surface. Copies use its scene buffer. */
+bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
+	struct tp_wire_surface *surface);
 /* Crop the buffer when painting. width/height <= 0 clears the crop. */
 void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
 	const struct tp_frect *box);
@@ -173,6 +180,7 @@ struct wlr_buffer *tp_scene_node_buffer(const struct tp_scene_node *node);
 struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
 	struct wlr_renderer *renderer);
 struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node);
+struct tp_wire_surface *tp_scene_node_wire_surface(const struct tp_scene_node *node);
 float tp_scene_node_opacity(const struct tp_scene_node *node);
 enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node);
 

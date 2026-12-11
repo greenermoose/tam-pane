@@ -47,12 +47,35 @@ re-read any pixels the client may have modified. This follows the
 release-after-upload behavior in wlroots' `types/wlr_compositor.c` at
 `42c5c04d`, while preserving the native server's applied-state model.
 
+## Scene buffers
+
+A native surface's applied attachment counter advances on every attach,
+including the reuse of a buffer object. The scene keeps its buffer across
+metadata-only commits. For SHM, the scene copies the active pixels into
+packed, compositor-owned rows before releasing the attachment. EGL can
+then upload from the copy, including after renderer recovery. This adds a
+CPU copy per attachment and needs measurement after the live socket moves.
+
+For DMA-BUF, the scene holds a native buffer lock for as long as the scene
+buffer, its imported texture, or scanout retains it. The remaining renderer
+and backend ABI uses a `wlr_buffer` view of that storage. Logical bounds and
+the native input region drive hit testing. The viewport follows the
+scale and inverse-transform order in `wlr_surface_get_buffer_source_box`
+at `42c5c04d`. Surface-coordinate damage is clipped to the logical bounds.
+Buffer-coordinate damage conservatively redraws the whole affected leaf.
+
+The scene operation consumes SHM in one primary leaf per native surface.
+The role host must own leaf placement, subsurface stacking, and teardown.
+The interoperability test uses a real client and EGL and verifies that
+reusing a released SHM buffer preserves the old frame until the next attach.
+
 ## Remaining integration
 
-The public socket moves when the scene consumes applied native surface
-transactions and the backend completion path resolves native presentation
-samples. That boundary also has to carry output membership and input
-focus. The final part of the cutover removes the legacy event-loop
-watch, backend adapters, and XKB bridge, then checks production linkage
-and reruns the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
-against 0.8.13.
+The public socket moves after the live role hosts apply native surface
+transactions to their scene trees and backend completion resolves native
+presentation samples and lock tokens. The native hosts also need output
+membership and input focus. The final part of the cutover removes the
+legacy event-loop watch, backend adapters, and XKB bridge, then checks
+production linkage and reruns the
+[headless presentation comparison](../perf/PR16-backend-dispatch.md) against
+0.8.13.

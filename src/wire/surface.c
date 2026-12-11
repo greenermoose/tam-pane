@@ -158,7 +158,9 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 						 bool queued, struct commit_batch *batch) {
 	struct tp_wire_update *current = &s->current;
 	struct tp_wire_buffer *old = current->state.buffer;
+	uint64_t attachment = current->state.attachment;
 	current->state = u->state;
+	current->state.attachment = attachment + !!(u->dirty & TP_ATTACH);
 	if (u->dirty & TP_ATTACH) {
 		if (current->committed_buffer)
 			tp_wire_buffer_unlock(old);
@@ -788,6 +790,12 @@ void tp_wire_surface_server_finish(struct tp_wire_display *display) {
 
 const struct tp_wire_surface_state *tp_wire_surface_current(const struct tp_wire_surface *s) {
 	return &s->current.state;
+}
+
+void tp_wire_buffer_size(const struct tp_wire_buffer *buffer, int32_t *width,
+	int32_t *height) {
+	*width = buffer->width;
+	*height = buffer->height;
 }
 
 bool tp_wire_surface_consume_shm(struct tp_wire_surface *s,

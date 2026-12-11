@@ -3,6 +3,8 @@
 #include "tam-pane/scene_node.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
+#include "tam-pane/wire/surface.h"
+#include <drm_fourcc.h>
 #include <math.h>
 #include "region_wlr.h"
 #include <stdlib.h>
@@ -10,6 +12,7 @@
 #include <tam.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
+#include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
@@ -49,6 +52,8 @@ struct tp_scene_node {
 	struct wlr_texture *cached_tex;
 	struct wlr_renderer *cached_tex_renderer;
 	struct wlr_surface *surface;
+	struct tp_wire_surface *wire_surface;
+	uint64_t wire_attachment;
 	struct tp_surface_bind *bind;
 	void *data;
 };
@@ -765,6 +770,180 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return;
 	node->surface = surface;
+	node->wire_surface = NULL;
+}
+
+/* Keep the scene's current buffer ABI at this boundary. SHM storage belongs
+ * to the compositor after release; DMA-BUF descriptors remain borrowed from
+ * a locked native buffer for as long as the scene or backend uses them. */
+struct wire_scene_buffer {
+	struct wlr_buffer base;
+	struct tp_wire_buffer *dmabuf;
+	size_t stride;
+	uint32_t format;
+	unsigned char pixels[];
+};
+
+static void wire_scene_buffer_destroy(struct wlr_buffer *base) {
+	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
+	tp_wire_buffer_unlock(buffer->dmabuf);
+	wlr_buffer_finish(base);
+	free(buffer);
+}
+
+static bool wire_scene_buffer_dmabuf(struct wlr_buffer *base,
+	struct wlr_dmabuf_attributes *out) {
+	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
+	const struct tp_wire_dmabuf *dma = tp_wire_buffer_dmabuf(buffer->dmabuf);
+	if (!dma)
+		return false;
+	*out = (struct wlr_dmabuf_attributes){
+		.width = dma->width, .height = dma->height, .format = dma->format,
+		.modifier = dma->modifier, .n_planes = dma->planes,
+	};
+	for (unsigned i = 0; i < dma->planes; i++) {
+		out->fd[i] = dma->fd[i];
+		out->offset[i] = dma->offset[i];
+		out->stride[i] = dma->stride[i];
+	}
+	return true;
+}
+
+static bool wire_scene_buffer_begin(struct wlr_buffer *base, uint32_t flags,
+	void **pixels, uint32_t *format, size_t *stride) {
+	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
+	if (buffer->dmabuf || (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE))
+		return false;
+	*pixels = buffer->pixels;
+	*format = buffer->format;
+	*stride = buffer->stride;
+	return true;
+}
+
+static void wire_scene_buffer_end(struct wlr_buffer *base) {
+	(void)base;
+}
+
+static const struct wlr_buffer_impl wire_scene_buffer_impl = {
+	.destroy = wire_scene_buffer_destroy,
+	.get_dmabuf = wire_scene_buffer_dmabuf,
+	.begin_data_ptr_access = wire_scene_buffer_begin,
+	.end_data_ptr_access = wire_scene_buffer_end,
+};
+
+struct wire_scene_upload {
+	int32_t width, height;
+	struct wire_scene_buffer *buffer;
+};
+
+static bool wire_scene_copy_shm(const void *pixels, uint32_t format,
+	size_t stride, void *data) {
+	struct wire_scene_upload *upload = data;
+	size_t pitch = (size_t)upload->width * 4;
+	if ((size_t)upload->height > (SIZE_MAX - sizeof(struct wire_scene_buffer)) / pitch)
+		return false;
+	struct wire_scene_buffer *buffer = calloc(1,
+		sizeof(*buffer) + pitch * upload->height);
+	if (!buffer)
+		return false;
+	for (int32_t y = 0; y < upload->height; y++)
+		memcpy(buffer->pixels + y * pitch, (const char *)pixels + y * stride, pitch);
+	buffer->format = format == WL_SHM_FORMAT_ARGB8888 ?
+		DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888;
+	buffer->stride = pitch;
+	upload->buffer = buffer;
+	return true;
+}
+
+static struct wlr_buffer *wire_scene_attach(struct tp_wire_surface *surface,
+	struct tp_wire_buffer *source) {
+	struct wire_scene_upload upload = {0};
+	tp_wire_buffer_size(source, &upload.width, &upload.height);
+	if (tp_wire_buffer_dmabuf(source)) {
+		upload.buffer = calloc(1, sizeof(*upload.buffer));
+		if (!upload.buffer)
+			return NULL;
+		upload.buffer->dmabuf = tp_wire_buffer_lock(source);
+	} else if (!tp_wire_surface_consume_shm(surface, wire_scene_copy_shm, &upload)) {
+		return NULL;
+	}
+	wlr_buffer_init(&upload.buffer->base, &wire_scene_buffer_impl,
+		upload.width, upload.height);
+	return &upload.buffer->base;
+}
+
+bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
+	struct tp_wire_surface *surface) {
+	if (!node || node->kind != TP_SNODE_BUFFER)
+		return false;
+	const struct tp_wire_surface_state *state = surface ?
+		tp_wire_surface_current(surface) : NULL;
+	bool has_buffer = state && state->buffer;
+	bool changed = node->wire_surface != surface ||
+		(state && node->wire_attachment != state->attachment);
+	struct wlr_buffer *new_buffer = NULL;
+	if (has_buffer && (changed || !node->buffer)) {
+		new_buffer = wire_scene_attach(surface, state->buffer);
+		if (!new_buffer)
+			return false;
+	}
+
+	struct tp_scene_box old = {0};
+	bool had = tp_scene_node_bounds(node, &old);
+	enum wl_output_transform transform = state ? state->transform : WL_OUTPUT_TRANSFORM_NORMAL;
+	struct tp_frect source = {0};
+	struct wlr_buffer *buffer = new_buffer ? new_buffer : node->buffer;
+	if (has_buffer && state->has_source) {
+		struct tp_frect crop = {
+			state->source[0] * state->scale, state->source[1] * state->scale,
+			state->source[2] * state->scale, state->source[3] * state->scale,
+		};
+		int width = buffer->width, height = buffer->height;
+		tp_transform_coords(transform, &width, &height);
+		tp_frect_transform(&source, &crop, tp_transform_invert(transform),
+			width, height);
+	}
+	bool full_damage = node->wire_surface != surface || !state ||
+		(node->buffer != NULL) != has_buffer || node->dst_w != state->width ||
+		node->dst_h != state->height || node->transform != transform ||
+		memcmp(&node->src_box, &source, sizeof(source)) != 0 ||
+		(state->buffer_damage && tp_region_not_empty(state->buffer_damage));
+	if (new_buffer || !has_buffer)
+		own_buffer(node, new_buffer);
+	if (new_buffer)
+		wlr_buffer_drop(new_buffer);
+	node->surface = NULL;
+	node->wire_surface = surface;
+	node->wire_attachment = state ? state->attachment : 0;
+	node->dst_w = state ? state->width : 0;
+	node->dst_h = state ? state->height : 0;
+	node->transform = transform;
+	node->src_box = source;
+	struct tp_scene_box now;
+	bool has = tp_scene_node_bounds(node, &now);
+	if (full_damage) {
+		if (had)
+			damage_box(node, &old);
+		if (has)
+			damage_box(node, &now);
+	} else if (has && state->damage && tp_region_not_empty(state->damage)) {
+		size_t count;
+		const struct tp_box32 *rects = tp_region_rectangles(state->damage, &count);
+		for (size_t i = 0; i < count; i++) {
+			const struct tp_box32 *r = &rects[i];
+			int x1 = r->x1 < 0 ? 0 : r->x1;
+			int y1 = r->y1 < 0 ? 0 : r->y1;
+			int x2 = r->x2 > now.w ? now.w : r->x2;
+			int y2 = r->y2 > now.h ? now.h : r->y2;
+			if (x1 < x2 && y1 < y2) {
+				struct tp_scene_box box = {
+					now.x + x1, now.y + y1, x2 - x1, y2 - y1, true,
+				};
+				damage_box(node, &box);
+			}
+		}
+	}
+	return true;
 }
 
 void tp_scene_buffer_set_source_box(struct tp_scene_node *node,
@@ -977,6 +1156,10 @@ struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node) {
 	return node->surface;
 }
 
+struct tp_wire_surface *tp_scene_node_wire_surface(const struct tp_scene_node *node) {
+	return node && node->kind == TP_SNODE_BUFFER ? node->wire_surface : NULL;
+}
+
 float tp_scene_node_opacity(const struct tp_scene_node *node) {
 	return node ? node->opacity : 1.0f;
 }
@@ -1030,11 +1213,17 @@ static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 		} else if (node->surface &&
 			!point_accepts_surface(node->surface, sx, sy)) {
 			return false;
+		} else if (node->wire_surface) {
+			const struct tp_region *input =
+				tp_wire_surface_current(node->wire_surface)->input;
+			if (input && !tp_region_contains_point(input, (int32_t)sx, (int32_t)sy))
+				return false;
 		}
 	}
 	if (hit) {
 		hit->node = node;
 		hit->surface = node->kind == TP_SNODE_BUFFER ? node->surface : NULL;
+		hit->wire_surface = tp_scene_node_wire_surface(node);
 		hit->sx = sx;
 		hit->sy = sy;
 	}
