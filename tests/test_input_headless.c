@@ -1203,13 +1203,16 @@ static const struct zwp_input_method_v2_listener im_listener = {
 };
 
 struct test_im_grab_state {
-	unsigned int key_events;
+	unsigned int key_events, modifiers;
 	uint32_t last_key;
+	bool keymap, repeat;
 };
 static void im_grab_keymap(void *data,
 		struct zwp_input_method_keyboard_grab_v2 *g, uint32_t format,
 		int32_t fd, uint32_t size) {
-	(void)data; (void)g; (void)format; (void)size;
+	(void)g;
+	((struct test_im_grab_state *)data)->keymap =
+		format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 1 && fd >= 0;
 	close(fd);
 }
 static void im_grab_key(void *data,
@@ -1223,12 +1226,14 @@ static void im_grab_key(void *data,
 static void im_grab_modifiers(void *data,
 		struct zwp_input_method_keyboard_grab_v2 *g, uint32_t serial,
 		uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
-	(void)data; (void)g; (void)serial; (void)dep; (void)lat; (void)lock; (void)grp;
+	(void)g; (void)serial; (void)dep; (void)lat; (void)lock; (void)grp;
+	((struct test_im_grab_state *)data)->modifiers++;
 }
 static void im_grab_repeat(void *data,
 		struct zwp_input_method_keyboard_grab_v2 *g, int32_t rate,
 		int32_t delay) {
-	(void)data; (void)g; (void)rate; (void)delay;
+	(void)g;
+	((struct test_im_grab_state *)data)->repeat = rate > 0 && delay > 0;
 }
 static const struct zwp_input_method_keyboard_grab_v2_listener im_grab_listener = {
 	.keymap = im_grab_keymap,
@@ -4410,6 +4415,12 @@ static void native_registry(void *data, struct wl_registry *registry,
 	else if (!strcmp(interface, ext_data_control_manager_v1_interface.name))
 		client->ext_data_control_mgr = wl_registry_bind(registry, name,
 			&ext_data_control_manager_v1_interface, 1);
+	else if (!strcmp(interface, zwp_text_input_manager_v3_interface.name))
+		client->text_input_mgr = wl_registry_bind(registry, name,
+			&zwp_text_input_manager_v3_interface, 1);
+	else if (!strcmp(interface, zwp_input_method_manager_v2_interface.name))
+		client->input_method_mgr = wl_registry_bind(registry, name,
+			&zwp_input_method_manager_v2_interface, 1);
 	else if (!strcmp(interface, wp_presentation_interface.name))
 		client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, version);
 	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
@@ -4519,6 +4530,7 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->wlr_ft_mgr, (struct wl_proxy *)client->ext_ft_list,
 		(struct wl_proxy *)client->ws_mgr, (struct wl_proxy *)client->output_mgr,
 		(struct wl_proxy *)client->output_power_mgr, (struct wl_proxy *)client->gamma_mgr,
+		(struct wl_proxy *)client->text_input_mgr, (struct wl_proxy *)client->input_method_mgr,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
@@ -5627,6 +5639,211 @@ static int test_native_output_control(struct tp_server *server, struct wlr_keybo
 	CHECK_DONE("test_native_output_control");
 }
 
+struct native_ime_rectangle {
+	int32_t x, y, width, height;
+	unsigned events;
+};
+
+static void native_ime_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
+	int32_t x, int32_t y, int32_t width, int32_t height) {
+	(void)popup;
+	struct native_ime_rectangle *rect = data;
+	*rect = (struct native_ime_rectangle){x, y, width, height, rect->events + 1};
+}
+
+static const struct zwp_input_popup_surface_v2_listener native_ime_popup_listener = {
+	.text_input_rectangle = native_ime_rectangle,
+};
+
+static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client editor = {0}, method = {0}, public = {0};
+	native_connect(&editor, server, 0, false);
+	native_connect(&method, server, 0, false);
+	native_connect(&public, server, TP_WIRE_ROLE_LOCKER, true);
+	assert(editor.text_input_mgr && method.input_method_mgr && public.lock_mgr);
+
+	struct test_window window;
+	configure_window(&editor, &window, "Native IME editor");
+	window.buffer = native_pixels(&editor, 64, 64, 256, WL_SHM_FORMAT_XRGB8888,
+		0xffff0000, NULL);
+	struct test_ti_state text = {0};
+	struct zwp_text_input_v3 *ti =
+		zwp_text_input_manager_v3_get_text_input(editor.text_input_mgr, editor.seat);
+	zwp_text_input_v3_add_listener(ti, &ti_listener, &text);
+	for (unsigned i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&editor, server));
+	assert(client_roundtrip(&editor, server));
+	assert(tp_cursor_warp(server->cursor, &pointer->base, 4, 4));
+	tp_native_pointer_button(server, 10, BTN_LEFT, true);
+	tp_native_pointer_button(server, 11, BTN_LEFT, false);
+	assert(client_roundtrip(&editor, server));
+	CHECK(window.configured && text.entered == window.surface);
+
+	struct test_im_state input = {0};
+	struct zwp_input_method_v2 *im =
+		zwp_input_method_manager_v2_get_input_method(method.input_method_mgr, method.seat);
+	zwp_input_method_v2_add_listener(im, &im_listener, &input);
+	assert(client_roundtrip(&method, server));
+	zwp_text_input_v3_enable(ti);
+	zwp_text_input_v3_set_surrounding_text(ti, "hello", 5, 5);
+	zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
+	zwp_text_input_v3_commit(ti);
+	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+	CHECK(input.active && strcmp(input.surrounding, "hello") == 0);
+	zwp_input_method_v2_set_preedit_string(im, "nihao", 0, 5);
+	zwp_input_method_v2_commit_string(im, "ok");
+	zwp_input_method_v2_commit(im, input.dones);
+	assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+	CHECK(!strcmp(text.preedit, "nihao") && !strcmp(text.commit, "ok") && text.dones);
+
+	struct wl_surface *surface = wl_compositor_create_surface(method.compositor);
+	struct zwp_input_popup_surface_v2 *popup =
+		zwp_input_method_v2_get_input_popup_surface(im, surface);
+	struct native_ime_rectangle rect = {0};
+	zwp_input_popup_surface_v2_add_listener(popup, &native_ime_popup_listener, &rect);
+	struct wl_buffer *candidate = native_pixels(&method, 16, 16, 64,
+		WL_SHM_FORMAT_XRGB8888, 0xff00ff00, NULL);
+	native_set_buffer(surface, candidate);
+	assert(client_roundtrip(&method, server));
+	CHECK(rect.events && rect.x == 0 && rect.y == -4 && rect.width == 2);
+	CHECK(native_capture_pixel(server, &public, 12, 16) == 0x00ff00);
+	tp_cursor_warp(server->cursor, NULL, 12, 16);
+	tp_pointer_refocus_now(server);
+	tp_native_pointer_button(server, 20, BTN_LEFT, true);
+	tp_native_pointer_button(server, 21, BTN_LEFT, false);
+	assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+	CHECK(method.pointer_focus == surface && text.entered == window.surface && !text.leaves);
+
+	zwp_text_input_v3_set_cursor_rectangle(ti, 1250, 700, 2, 4);
+	zwp_text_input_v3_commit(ti);
+	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+	CHECK(rect.x == 0 && rect.y == -4);
+	const char *output_name = server->selmon->output->name;
+	assert(tp_monitor_set_mode(server, output_name, 1240, 690, 0, NULL, 0));
+	for (unsigned i = 0; i < 10 && rect.x == 0; i++)
+		assert(client_roundtrip(&method, server));
+	CHECK(rect.x == 26 && rect.y == 26);
+	assert(tp_monitor_set_mode(server, output_name, 1280, 720, 0, NULL, 0));
+	zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
+	zwp_text_input_v3_commit(ti);
+	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+
+	struct test_im_grab_state keys = {0};
+	struct zwp_input_method_keyboard_grab_v2 *grab = zwp_input_method_v2_grab_keyboard(im);
+	zwp_input_method_keyboard_grab_v2_add_listener(grab, &im_grab_listener, &keys);
+	assert(client_roundtrip(&method, server));
+	CHECK(keys.keymap && keys.repeat && keys.modifiers);
+	const char bind[] = "tp.bind('F9', function() end)";
+	assert(tp_lua_exec_string(server->lua, bind, sizeof(bind) - 1, "native-ime-test",
+		100000, 100, &server->settings, &server->settings, NULL, 0));
+	send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 30);
+	send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 31);
+	assert(client_roundtrip(&method, server));
+	CHECK(!keys.key_events);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 32);
+	assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+	CHECK(keys.key_events == 1 && keys.last_key == KEY_A && !editor.key_events);
+
+	struct test_client *lockers[] = {&public, NULL};
+	struct test_client native_locker = {0};
+	native_connect(&native_locker, server, TP_WIRE_ROLE_LOCKER, false);
+	lockers[1] = &native_locker;
+	for (size_t i = 0; i < sizeof(lockers) / sizeof(lockers[0]); i++) {
+		struct test_client *locker = lockers[i];
+		struct test_lock_state locked = {0};
+		struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker->lock_mgr);
+		ext_session_lock_v1_add_listener(lock, &lock_listener, &locked);
+		struct wl_surface *cover = wl_compositor_create_surface(locker->compositor);
+		struct ext_session_lock_surface_v1 *role =
+			ext_session_lock_v1_get_lock_surface(lock, cover, locker->output);
+		struct test_lock_surf_state state = {.client = locker, .surface = cover};
+		ext_session_lock_surface_v1_add_listener(role, &native_lock_listener, &state);
+		for (unsigned j = 0; j < 200 && (!locked.locked || !state.configured); j++) {
+			assert(client_roundtrip(locker, server));
+			usleep(1000);
+		}
+		assert(locked.locked && state.configured);
+		for (unsigned j = 0; j < 10 && locker->keyboard_focus != cover; j++)
+			assert(client_roundtrip(locker, server));
+		assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+		CHECK(!input.active && !text.entered);
+		unsigned ime_keys = keys.key_events;
+		if (!i) {
+			CHECK(ime_keys == 2 && keys.last_key == KEY_A);
+			send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 40);
+		}
+		send_key(keyboard, KEY_B, WL_KEYBOARD_KEY_STATE_PRESSED, 41);
+		send_key(keyboard, KEY_B, WL_KEYBOARD_KEY_STATE_RELEASED, 42);
+		assert(client_roundtrip(locker, server) && client_roundtrip(&method, server));
+		CHECK(locker->keyboard_focus == cover && locker->key_events == 2);
+		CHECK(keys.key_events == ime_keys);
+		ext_session_lock_surface_v1_destroy(role);
+		wl_surface_destroy(cover);
+		ext_session_lock_v1_unlock_and_destroy(lock);
+		assert(client_roundtrip(locker, server));
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.entered == window.surface && !server->locked);
+		zwp_text_input_v3_enable(ti);
+		zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
+		zwp_text_input_v3_commit(ti);
+		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+		CHECK(input.active);
+	}
+
+	zwp_input_popup_surface_v2_destroy(popup);
+	assert(client_roundtrip(&method, server));
+	CHECK(native_capture_pixel(server, &public, 12, 16) == 0xff0000);
+
+	struct test_window public_window;
+	configure_window(&public, &public_window, "Public keyboard handoff");
+	public_window.buffer = native_pixels(&public, 320, 240, 1280,
+		WL_SHM_FORMAT_XRGB8888, 0xff0000ff, NULL);
+	for (unsigned i = 0; i < 20 && !public_window.configured; i++)
+		assert(client_roundtrip(&public, server));
+	assert(public_window.configured && client_roundtrip(&public, server));
+
+	unsigned ime_keys = keys.key_events;
+	send_key(keyboard, KEY_SLASH, WL_KEYBOARD_KEY_STATE_PRESSED, 50);
+	assert(client_roundtrip(&method, server));
+	CHECK(keys.key_events == ime_keys + 1 && keys.last_key == KEY_SLASH);
+	assert(tp_cursor_warp(server->cursor, &pointer->base, 200, 200));
+	CHECK(!tp_native_pointer_button(server, 51, BTN_LEFT, true));
+	assert(client_roundtrip(&public, server) && client_roundtrip(&method, server));
+	CHECK(public.keyboard_focus == public_window.surface && !public.slash_on_enter);
+	CHECK(keys.key_events == ime_keys + 2 && !input.active);
+	unsigned public_keys = public.key_events;
+	send_key(keyboard, KEY_SLASH, WL_KEYBOARD_KEY_STATE_RELEASED, 52);
+	assert(client_roundtrip(&public, server));
+	CHECK(public.key_events == public_keys);
+	send_key(keyboard, KEY_C, WL_KEYBOARD_KEY_STATE_PRESSED, 53);
+	send_key(keyboard, KEY_C, WL_KEYBOARD_KEY_STATE_RELEASED, 54);
+	assert(client_roundtrip(&public, server) && client_roundtrip(&method, server));
+	CHECK(public.key_events == public_keys + 2 && keys.key_events == ime_keys + 2);
+
+	xdg_toplevel_destroy(public_window.toplevel);
+	xdg_surface_destroy(public_window.xdg_surface);
+	wl_surface_destroy(public_window.surface);
+	wl_buffer_destroy(public_window.buffer);
+	zwp_input_method_keyboard_grab_v2_release(grab);
+	wl_surface_destroy(surface);
+	wl_buffer_destroy(candidate);
+	zwp_input_method_v2_destroy(im);
+	zwp_text_input_v3_destroy(ti);
+	xdg_toplevel_destroy(window.toplevel);
+	xdg_surface_destroy(window.xdg_surface);
+	wl_surface_destroy(window.surface);
+	wl_buffer_destroy(window.buffer);
+	native_disconnect(&native_locker);
+	native_disconnect(&editor);
+	native_disconnect(&method);
+	native_disconnect(&public);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_ime");
+}
+
 static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
 	struct wlr_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
@@ -5901,6 +6118,8 @@ int main(int argc, char **argv) {
 		return test_native_output_control(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-capture") == 0)
 		return test_native_capture(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-ime") == 0)
+		return test_native_ime(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

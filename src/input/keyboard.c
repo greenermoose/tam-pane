@@ -630,7 +630,8 @@ static void keyboard_enter(struct tp_server *s, struct wlr_surface *surface,
 	uint32_t keys[WLR_KEYBOARD_KEYS_CAP];
 	size_t n = 0;
 	for (size_t i = 0; i < kb->num_keycodes; i++) {
-		if (!tp_keyboard_key_consumed(s, kb->keycodes[i]))
+		if (!tp_keyboard_key_consumed(s, kb->keycodes[i]) &&
+			!tp_native_ime_owns_key(s, kb->keycodes[i]))
 			keys[n++] = kb->keycodes[i];
 	}
 	struct wlr_keyboard_modifiers mods = sanitized_mods(s, kb);

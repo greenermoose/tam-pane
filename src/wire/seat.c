@@ -57,6 +57,7 @@ struct tp_wire_seat {
 	uint32_t keymap_size, modifiers[4];
 	int32_t repeat_rate, repeat_delay;
 	uint64_t keys[(KEY_CNT + 63) / 64];
+	bool ime_routing_disabled;
 	uint64_t ime_keys[(KEY_CNT + 63) / 64], ime_swallowed[(KEY_CNT + 63) / 64];
 };
 
@@ -184,7 +185,7 @@ static void send_modifiers(struct tp_wire_seat *s,
 
 static bool ime_grab_active(const struct tp_wire_seat *s) {
 	const struct tp_wire_ime *ime = s->display->ime;
-	return ime && ime->grab_client && !ime->grab_client->dead &&
+	return !s->ime_routing_disabled && ime && ime->grab_client && !ime->grab_client->dead &&
 		!ime->grab_client->fatal && (s->capabilities & TP_WIRE_KEYBOARD) &&
 		!tp_wire_session_locked(s->display);
 }
@@ -240,6 +241,24 @@ void tp_wire_seat_ime_changed(struct tp_wire_display *d, bool sync_modifiers) {
 		for (; res; res = res->next)
 			send_modifiers(s, res, serial);
 	}
+}
+
+void tp_wire_seat_set_ime_routing(struct tp_wire_seat *s, bool enabled) {
+	if (s->ime_routing_disabled != enabled)
+		return;
+	s->ime_routing_disabled = !enabled;
+	if (enabled)
+		tp_wire_ime_sync_grab(s->display);
+	else
+		tp_wire_seat_ime_changed(s->display, false);
+}
+
+bool tp_wire_seat_ime_owns_key(const struct tp_wire_seat *s, uint32_t evdev) {
+	if (evdev >= KEY_CNT)
+		return false;
+	size_t index = evdev / 64;
+	uint64_t bit = UINT64_C(1) << (evdev % 64);
+	return ((s->ime_keys[index] | s->ime_swallowed[index]) & bit) != 0;
 }
 
 static size_t held_keys(const struct tp_wire_seat *s, uint32_t keys[KEY_CNT]) {

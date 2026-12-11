@@ -200,10 +200,22 @@ for paint-cursor and cursor modes. Session lock stops waiting sessions
 through the existing wire lock path. The public socket still uses the
 wlroots capture managers until the display switch.
 
+## Native text input and input methods
+
+The private display enables the native text-input and input-method
+managers. The seat supplies the focused surface's logical origin and the
+bounds of the enabled output with the largest visible overlap. Candidate
+popups share the scene's overlay layer and receive pointer input while
+the editor retains keyboard focus. Scene and output changes refresh
+placement.
+
+The private IME grab routes keys only while the private seat owns
+unlocked keyboard focus. Handoff and lock suspend the grab and retire
+its held keys. Public keyboard enters and releases exclude those keys.
+
 ## Remaining integration
 
-Native text input follows in 0.8.22. The
-[roadmap](../ROADMAP.md#native-compositor-cutover) places the public
+The [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
 against 0.8.13.

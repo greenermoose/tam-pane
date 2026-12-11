@@ -268,8 +268,9 @@ input or wire modules:
   workspace protocols connect to compositor state (`0.8.19`, in Develop).
   Native output management, power, and gamma connect to backend state
   (`0.8.20`, in Develop). Native output and window capture connect to the
-  renderer on the private connection (`0.8.21`, in Develop), ahead of
-  text input (`0.8.22`).
+  renderer on the private connection (`0.8.21`, in Develop). Native text
+  input, candidate popups, and keyboard grabs connect on that same
+  connection (`0.8.22`, in Develop).
   Switch the public socket in `0.8.23` and remove the remaining adapters
   in `0.8.24`. Both milestones gate on headless parity with `0.8.13`.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the

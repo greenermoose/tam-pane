@@ -800,6 +800,7 @@ test-input: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-desktop
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-output-control
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-capture
+	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-ime
 	@sh tests/run-input-headless.sh build/tests/test_input_headless
 	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector

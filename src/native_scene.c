@@ -24,6 +24,7 @@
 #include "tam-pane/tp_output.h"
 #include "tam-pane/wire/data.h"
 #include "tam-pane/wire/desktop.h"
+#include "tam-pane/wire/ime.h"
 #include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/output_control.h"
@@ -75,9 +76,9 @@ struct tp_native_scene {
 	struct wl_list outputs, surfaces;
 	struct native_output *placement;
 	struct tp_wire_seat *seat;
-	struct tp_wire_surface *keyboard, *pointer, *lock_keyboard;
+	struct tp_wire_surface *keyboard, *pointer, *lock_keyboard, *ime_focus;
 	struct tp_wire_surface *cursor_surface, *drag_icon;
-	struct tp_scene_node *drag_overlay;
+	struct tp_scene_node *drag_overlay, *ime_overlay;
 	int32_t drag_x, drag_y;
 	bool dragging, drag_buttons;
 	struct tp_wire_window *grab;
@@ -366,6 +367,8 @@ static void surface_destroyed(struct tp_wire_surface *surface, void *data) {
 		scene->lock_keyboard = NULL;
 	if (scene->keyboard == surface)
 		scene->keyboard = NULL;
+	if (scene->ime_focus == surface)
+		scene->ime_focus = NULL;
 	if (scene->pointer == surface)
 		scene->pointer = NULL;
 	wl_list_remove(&tree->link);
@@ -497,6 +500,17 @@ static void place_role(struct tp_native_scene *scene, struct tp_wire_surface *su
 	}
 	tp_scene_node_set_enabled(tree->outer, visible);
 	schedule_sync(scene);
+}
+
+static void ime_popup_changed(struct tp_wire_surface *surface,
+	const struct tp_wire_shell_box *box, void *data) {
+	struct tp_native_scene *scene = data;
+	if (!box) {
+		detach(surface, scene);
+		return;
+	}
+	if (!scene->finishing)
+		place_role(scene, surface, scene->ime_overlay, box->x, box->y, 0, 0, true);
 }
 
 static void position_drag_icon(struct tp_native_scene *scene) {
@@ -1224,6 +1238,39 @@ static struct tp_wire_surface *lock_keyboard(struct tp_native_scene *scene) {
 	return NULL;
 }
 
+static void update_ime_geometry(struct tp_native_scene *scene,
+	struct tp_wire_surface *target) {
+	struct surface_tree *tree = tp_wire_surface_data(target);
+	struct tp_rect visible = {0};
+	int x, y;
+	if (!tree || !surface_visible(target, &visible.x, &visible.y) ||
+		!tp_scene_node_coords(tree->content, &x, &y)) {
+		tp_wire_ime_geometry(target, 0, 0, NULL);
+		return;
+	}
+	tp_scene_node_wh(tree->buffer, &visible.w, &visible.h);
+	struct native_output *entry, *best = NULL;
+	int64_t best_area = 0;
+	wl_list_for_each(entry, &scene->outputs, link) {
+		struct tp_rect area = entry->monitor->area, hit;
+		if (!entry->monitor->output->enabled ||
+			!tp_rect_intersection(&hit, &visible, &area))
+			continue;
+		int64_t overlap = (int64_t)hit.w * hit.h;
+		if (overlap > best_area) {
+			best = entry;
+			best_area = overlap;
+		}
+	}
+	if (!best) {
+		tp_wire_ime_geometry(target, x, y, NULL);
+		return;
+	}
+	struct tp_rect area = best->monitor->area;
+	tp_wire_ime_geometry(target, x, y,
+		&(struct tp_wire_shell_box){area.x, area.y, area.w, area.h});
+}
+
 static void keyboard_focus(struct tp_native_scene *scene) {
 	struct tp_wire_surface *target = scene->grab ? tp_wire_window_surface(scene->grab) :
 		scene->keyboard;
@@ -1242,7 +1289,16 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		tp_text_input_set_focus(s, NULL);
 	}
+	bool route_ime = scene->owns_keyboard && !s->locked;
+	if (!route_ime)
+		tp_wire_seat_set_ime_routing(scene->seat, false);
 	tp_wire_seat_keyboard_focus(scene->seat, scene->owns_keyboard ? target : NULL);
+	if (route_ime)
+		tp_wire_seat_set_ime_routing(scene->seat, true);
+	struct tp_wire_surface *ime_focus = route_ime ? target : NULL;
+	if (ime_focus && ime_focus != scene->ime_focus)
+		update_ime_geometry(scene, ime_focus);
+	scene->ime_focus = ime_focus;
 	if (had_focus && !scene->owns_keyboard && !s->locked && !s->stopping)
 		tp_focus_refresh(s);
 	publish_desktop_windows(scene);
@@ -1332,6 +1388,15 @@ bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	return true;
 }
 
+static bool hits_ime_popup(struct tp_native_scene *scene, struct surface_tree *tree) {
+	for (struct tp_scene_node *node = tree ? tree->outer : NULL;
+		node; node = tp_scene_node_parent(node)) {
+		if (node == scene->ime_overlay)
+			return true;
+	}
+	return false;
+}
+
 bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t button, bool pressed) {
 	struct tp_native_scene *scene = s->native_scene;
 	if (!scene || scene->finishing || button >= KEY_CNT)
@@ -1350,7 +1415,8 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 	if (!dragging && pressed && !s->locked) {
 		struct surface_tree *tree = native ? tp_wire_surface_data(scene->pointer) : NULL;
 		struct tp_wire_surface *requested = tree ? tree->keyboard_owner : NULL;
-		if (!native || tp_wire_layer_keyboard_focus(scene->display, requested))
+		if (!native || (!hits_ime_popup(scene, tree) &&
+			tp_wire_layer_keyboard_focus(scene->display, requested)))
 			scene->keyboard = requested;
 		keyboard_focus(scene);
 	}
@@ -1433,14 +1499,21 @@ void tp_native_keymap(struct tp_server *s) {
 		tam_log_error("native seat: cannot update keymap");
 }
 
+bool tp_native_ime_owns_key(const struct tp_server *s, uint32_t key) {
+	return s->native_scene && s->native_scene->seat &&
+		tp_wire_seat_ime_owns_key(s->native_scene->seat, key);
+}
+
 bool tp_native_key(struct tp_server *s, uint32_t time, uint32_t key, bool pressed) {
 	struct tp_native_scene *scene = s->native_scene;
 	if (!scene)
 		return false;
 	keyboard_focus(scene);
+	bool ime_owned = tp_wire_seat_ime_owns_key(scene->seat, key);
 	if (!s->locked || s->native_lock || !pressed)
 		tp_wire_seat_key(scene->seat, time, key, pressed);
-	return scene->owns_keyboard;
+	return scene->owns_keyboard || ime_owned ||
+		tp_wire_seat_ime_owns_key(scene->seat, key);
 }
 
 bool tp_native_modifiers(struct tp_server *s, const struct wlr_keyboard_modifiers *mods) {
@@ -1597,6 +1670,8 @@ static void sync_scene(void *data) {
 	wl_list_for_each(tree, &scene->surfaces, link)
 		sync_membership(scene, tree);
 	keyboard_focus(scene);
+	if (scene->ime_focus)
+		update_ime_geometry(scene, scene->ime_focus);
 	if (scene->pointer || !scene->server->seat->pointer_state.focused_surface)
 		tp_pointer_refocus_now(scene->server);
 	else
@@ -1637,6 +1712,16 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 		return;
 	scene->finishing = true;
 	tam_loop_defer_cancel(server->event_loop, sync_scene, scene);
+	/* A physical release can arrive after the private display is gone. */
+	if (scene->seat && server->kb_group) {
+		struct wlr_keyboard *kb = &server->kb_group->keyboard;
+		for (size_t i = 0; i < kb->num_keycodes; i++) {
+			uint32_t key = kb->keycodes[i];
+			if (tp_wire_seat_ime_owns_key(scene->seat, key))
+				server->kb_consumed_keys[key / 64] |= UINT64_C(1) << (key % 64);
+		}
+		tp_wire_seat_set_ime_routing(scene->seat, false);
+	}
 	server->native_scene = NULL;
 	struct native_output *output;
 	wl_list_for_each(output, &scene->outputs, link)
@@ -1654,6 +1739,7 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 	}
 	for (int i = 0; i < TP_LAYER_COUNT; i++)
 		tp_scene_node_destroy(scene->layers[i]);
+	tp_scene_node_destroy(scene->ime_overlay);
 	tp_scene_node_destroy(scene->drag_overlay);
 	tp_scene_node_destroy(scene->parking);
 	free(scene->formats);
@@ -1702,7 +1788,8 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 		goto fail_scene;
 	tp_scene_node_set_enabled(scene->parking, false);
 	scene->drag_overlay = tp_scene_tree_anchor(server, TP_LAYER_OVERLAY, TP_SCENE_ANCHOR_AFTER);
-	if (!scene->drag_overlay)
+	scene->ime_overlay = tp_scene_tree_anchor(server, TP_LAYER_OVERLAY, TP_SCENE_ANCHOR_AFTER);
+	if (!scene->drag_overlay || !scene->ime_overlay)
 		goto fail_scene;
 	tp_scene_node_set_input_enabled(scene->drag_overlay, false);
 	scene->display = tp_wire_display_create(server->event_loop);
@@ -1738,7 +1825,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	scene->seat = tp_wire_seat_enable(scene->display, &(struct tp_wire_seat_options){
 		.name = "seat0", .cursor = update_cursor, .data = scene,
 	});
-	if (!scene->seat || !tp_wire_seat_keymap(scene->seat, &server->tam_keymap,
+	if (!scene->seat)
+		goto fail_scene;
+	tp_wire_seat_set_ime_routing(scene->seat, false);
+	if (!tp_wire_seat_keymap(scene->seat, &server->tam_keymap,
 			server->settings.repeat_rate, server->settings.repeat_delay) ||
 		!tp_wire_data_enable(scene->display, &(struct tp_wire_data_options){
 			.allow_drag = allow_drag, .icon = drag_icon_changed,
@@ -1752,6 +1842,9 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 		!tp_wire_capture_enable(scene->display, &(struct tp_wire_capture_options){
 			.data = scene, .device = scene->device, .formats = scene->formats,
 			.format_count = scene->format_count, .request = capture_request,
+		}) ||
+		!tp_wire_ime_enable(scene->display, &(struct tp_wire_ime_options){
+			.popup = ime_popup_changed, .data = scene,
 		}) || !sync_outputs(scene))
 		goto fail_scene;
 	scene->placement = find_output(scene, monitor);

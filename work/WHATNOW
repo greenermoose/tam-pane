@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W154 (0.8.21 Develop)
+Updated: 2026-12-11, with W155 (0.8.22 Develop)
 
 
 STATE
+
+  0.8.22 in Develop (W155) connects native text input, input methods,
+  candidate popups, and keyboard grabs on the private display. Both
+  lock paths isolate the private IME. See arch/native-cutover.md.
 
   0.8.21 in Develop (W154) connects native output and window capture to
   the renderer on the private display (SHM and DMA-BUF). See
@@ -49,7 +53,7 @@ STATE
 
   0.8.12 in Develop (W140) adds native text input, input methods,
   popup placement, and keyboard grabs. See arch/wire-ime.md.
-  Compositor integration is planned for 0.8.22.
+  Compositor integration landed in 0.8.22.
 
   0.8.11 in Develop (W139) adds native SHM and DMA-BUF output and window
   capture. See arch/wire-capture.md and perf/PR12-wire-capture.md. The
@@ -869,8 +873,8 @@ STATE
 
 NEXT
 
-  1. In 0.8.22, connect native text input and input methods, including
-     popups and keyboard grabs.
+  1. In 0.8.23, switch WAYLAND_DISPLAY to the native server after the
+     headless parity checks against 0.8.13. See ROADMAP.md.
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

@@ -35,6 +35,7 @@ bool tp_native_has_keyboard_focus(const struct tp_server *);
 bool tp_native_has_client_cursor(struct tp_server *);
 void tp_native_input_caps(struct tp_server *, uint32_t);
 void tp_native_keymap(struct tp_server *);
+bool tp_native_ime_owns_key(const struct tp_server *, uint32_t key);
 bool tp_native_key(struct tp_server *, uint32_t time, uint32_t key, bool pressed);
 bool tp_native_modifiers(struct tp_server *, const struct wlr_keyboard_modifiers *);
 bool tp_native_drag_active(const struct tp_server *);

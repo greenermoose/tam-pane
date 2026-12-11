@@ -1,0 +1,32 @@
+W155 0.8.22 DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: this commit
+Continues: W154
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.22"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Connected native text input and input methods on the private display.
+  - Candidate popups follow editor geometry and accept pointer input
+    while the editor keeps keyboard focus.
+  - Native grabs suspend for public focus and both session lock paths.
+    Held grab keys stay out of public keyboard enter and release events.
+  - The native IME fixture passed all 29 checks. make test and
+    make check-protocols passed.
+
+FAILED
+
+  - Early fixture runs needed explicit editor focus, a wait for
+    deferred scene updates, and a public key count baseline.
+
+HANDOFF
+
+  - 0.8.23 switches the public display after headless parity checks.
+    The hardware trial remains scheduled for 0.8.25.

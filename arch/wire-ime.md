@@ -5,7 +5,8 @@ libtam-wire display. Both managers advertise interface version 1, the
 version used by the current session. The checked-in XML defines the
 protocol. wlroots at `42c5c04d` provided a reference for focus and
 activation events, popup roles, keyboard grabs, and inert resources.
-The live session switches to these handlers in 0.8.14.
+The compositor connects these handlers on its private display in
+0.8.22. The roadmap schedules the public display switch for 0.8.23.
 
 ## Focus and edits
 
@@ -48,7 +49,9 @@ key press belongs to the ordinary keyboard path or to the active grab.
 Grabbed keys stay out of ordinary keyboard enter arrays and activation
 serials. Releases for a retired grab are swallowed. The host handles
 compositor shortcuts and chooses which physical input to send to the
-seat before this routing.
+seat before this routing. During the parallel-display stage, the host
+suspends native grab routing while the public seat has keyboard focus or
+the session is locked.
 
 The host enables the module with `tp_wire_ime_enable` and supplies the
 focused surface origin and current output bounds through
