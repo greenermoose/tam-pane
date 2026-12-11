@@ -237,6 +237,7 @@ static void test_shm_and_extensions(void) {
 	wl_surface_damage_buffer(surface, 1, 0, 2, 3);
 	struct wl_region *region = wl_compositor_create_region(f.compositor);
 	wl_region_add(region, 0, 0, 4, 4);
+	wl_region_subtract(region, 1, 1, 1, 1);
 	wl_surface_set_input_region(surface, region);
 	wl_region_subtract(region, 0, 0, 4, 4);
 	wl_region_destroy(region);
@@ -250,8 +251,9 @@ static void test_shm_and_extensions(void) {
 	assert(f.committed == 1 && !released && !frame);
 	const struct tp_wire_surface_state *state = tp_wire_surface_current(f.surfaces[0]);
 	assert(state->width == 10 && state->height == 12 && state->has_source);
-	assert(pixman_region32_contains_point((pixman_region32_t *)state->input, 2, 2, NULL));
-	assert(pixman_region32_contains_point((pixman_region32_t *)state->buffer_damage, 2, 1, NULL));
+	assert(tp_region_contains_point(state->input, 2, 2));
+	assert(!tp_region_contains_point(state->input, 1, 1));
+	assert(tp_region_contains_point(state->buffer_damage, 2, 1));
 	struct tp_wire_buffer *retained = tp_wire_buffer_lock(state->buffer);
 	assert(tp_wire_buffer_read_shm(retained, inspect_pixels, NULL));
 	tp_wire_surface_preferred(f.surfaces[0], 1, 0, 150);

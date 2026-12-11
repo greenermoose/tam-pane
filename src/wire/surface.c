@@ -43,10 +43,10 @@ struct tp_wire_surface *tp_wire_surface_get(struct tp_wire_client *client,
 }
 
 static void update_init(struct tp_wire_update *u) {
-	pixman_region32_init(&u->damage);
-	pixman_region32_init(&u->buffer_damage);
-	pixman_region32_init(&u->input);
-	pixman_region32_init(&u->opaque);
+	tp_region_init(&u->damage);
+	tp_region_init(&u->buffer_damage);
+	tp_region_init(&u->input);
+	tp_region_init(&u->opaque);
 	u->state.scale = 1;
 }
 
@@ -62,10 +62,10 @@ static void update_finish(struct tp_wire_update *u, bool pending) {
 		else
 			tp_wire_buffer_unlock(u->state.buffer);
 	}
-	pixman_region32_fini(&u->damage);
-	pixman_region32_fini(&u->buffer_damage);
-	pixman_region32_fini(&u->input);
-	pixman_region32_fini(&u->opaque);
+	tp_region_fini(&u->damage);
+	tp_region_fini(&u->buffer_damage);
+	tp_region_fini(&u->input);
+	tp_region_fini(&u->opaque);
 	tp_wire_frames_finish(&u->frames, false, 0);
 	tp_wire_presentation_finish(u->feedback, NULL, NULL);
 	if (u->claim)
@@ -78,12 +78,6 @@ static void update_finish(struct tp_wire_update *u, bool pending) {
 		role_unref(d->role);
 		free(d);
 	}
-}
-
-static void region_move(pixman_region32_t *dest, pixman_region32_t *src) {
-	pixman_region32_fini(dest);
-	*dest = *src;
-	pixman_region32_init(src);
 }
 
 static void frames_append(struct tp_wire_callback **dest,
@@ -171,27 +165,27 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 		u->dirty &= ~TP_ATTACH;
 	}
 	if (u->dirty & TP_INPUT) {
-		region_move(&current->input, &u->input);
+		tp_region_move(&current->input, &u->input);
 		current->input_set = u->input_set;
 	}
 	if (u->dirty & TP_OPAQUE)
-		region_move(&current->opaque, &u->opaque);
+		tp_region_move(&current->opaque, &u->opaque);
 	if (s->notify_pending) {
-		if ((pixman_region32_not_empty(&u->damage) &&
-			 !pixman_region32_union(&current->damage, &current->damage, &u->damage)) ||
-			(pixman_region32_not_empty(&u->buffer_damage) &&
-			 !pixman_region32_union(&current->buffer_damage,
+		if ((tp_region_not_empty(&u->damage) &&
+			 !tp_region_union(&current->damage, &current->damage, &u->damage)) ||
+			(tp_region_not_empty(&u->buffer_damage) &&
+			 !tp_region_union(&current->buffer_damage,
 									&current->buffer_damage, &u->buffer_damage)))
 			tp_wire_nomem(s->client);
 	} else {
-		region_move(&current->damage, &u->damage);
-		region_move(&current->buffer_damage, &u->buffer_damage);
+		tp_region_move(&current->damage, &u->damage);
+		tp_region_move(&current->buffer_damage, &u->buffer_damage);
 	}
 	current->state.damage = &current->damage;
 	current->state.buffer_damage = &current->buffer_damage;
 	current->state.opaque = &current->opaque;
 	if (s->role_kind == TP_SURFACE_CURSOR || s->role_kind == TP_SURFACE_DRAG_ICON) {
-		pixman_region32_clear(&current->input);
+		tp_region_clear(&current->input);
 		current->input_set = true;
 	}
 	current->state.input = current->input_set ? &current->input : NULL;
@@ -351,20 +345,18 @@ static void commit(struct tp_wire_surface *s) {
 	pending->state.dx = pending->state.dy = 0;
 }
 
-static bool add_rect(pixman_region32_t *region, const union tam_wire_arg *a,
+static bool add_rect(struct tp_region *region, const union tam_wire_arg *a,
 					 bool subtract) {
 	int32_t x = a[0].i, y = a[1].i;
-	int64_t x2 = (int64_t)x + a[2].i, y2 = (int64_t)y + a[3].i;
 	if (a[2].i <= 0 || a[3].i <= 0)
 		return true;
-	uint32_t width = x2 > INT32_MAX ? (uint32_t)((int64_t)INT32_MAX - x) : (uint32_t)a[2].i;
-	uint32_t height = y2 > INT32_MAX ? (uint32_t)((int64_t)INT32_MAX - y) : (uint32_t)a[3].i;
+	uint32_t width = (uint32_t)a[2].i, height = (uint32_t)a[3].i;
 	if (!subtract)
-		return pixman_region32_union_rect(region, region, x, y, width, height);
-	pixman_region32_t rect;
-	pixman_region32_init_rect(&rect, x, y, width, height);
-	bool ok = pixman_region32_subtract(region, region, &rect);
-	pixman_region32_fini(&rect);
+		return tp_region_union_rect(region, region, x, y, width, height);
+	struct tp_region rect;
+	tp_region_init_rect(&rect, x, y, width, height);
+	bool ok = tp_region_subtract(region, region, &rect);
+	tp_region_fini(&rect);
 	return ok;
 }
 
@@ -377,7 +369,7 @@ static void region_request(struct tp_wire_client *client, struct tam_wire_closur
 }
 
 static void region_destroy(void *data) {
-	pixman_region32_fini(data);
+	tp_region_fini(data);
 	free(data);
 }
 
@@ -530,13 +522,13 @@ static void surface_request(struct tp_wire_client *client,
 	}
 	case 4: /* opaque */
 	case 5: { /* input */
-		pixman_region32_t *region = tp_wire_resource_data(client, a[0].o, &region_handlers);
-		pixman_region32_t *dest = r->opcode == 4 ? &u->opaque : &u->input;
+		struct tp_region *region = tp_wire_resource_data(client, a[0].o, &region_handlers);
+		struct tp_region *dest = r->opcode == 4 ? &u->opaque : &u->input;
 		if (region) {
-			if (!pixman_region32_copy(dest, region))
+			if (!tp_region_copy(dest, region))
 				tp_wire_nomem(client);
 		} else
-			pixman_region32_clear(dest);
+			tp_region_clear(dest);
 		u->dirty |= r->opcode == 4 ? TP_OPAQUE : TP_INPUT;
 		if (r->opcode == 5)
 			u->input_set = region != NULL;
@@ -572,12 +564,12 @@ static void compositor_request(struct tp_wire_client *client,
 							   struct tam_wire_closure *r, void *data) {
 	uint32_t id = r->args[0].n;
 	if (r->opcode == 1) {
-		pixman_region32_t *region = malloc(sizeof(*region));
+		struct tp_region *region = malloc(sizeof(*region));
 		if (!region) {
 			tp_wire_nomem(client);
 			return;
 		}
-		pixman_region32_init(region);
+		tp_region_init(region);
 		if (!tp_wire_bind_child(client, id, &region_handlers, region))
 			region_destroy(region);
 		return;

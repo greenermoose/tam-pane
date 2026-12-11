@@ -5,8 +5,8 @@ libtam-wire. The host enables the protocol group before accepting clients.
 It supplies surface lifecycle callbacks and receives a committed view with
 geometry, buffer, input and opaque regions, and damage in both Wayland
 coordinate spaces. The compositor cutover will connect this view to the
-existing scene and renderer in 0.8.14. Pixman provides region algebra until
-0.8.13.
+existing scene and renderer in 0.8.14. [Native regions](region.md) have
+provided the algebra since 0.8.13.
 
 ## Commit ownership
 

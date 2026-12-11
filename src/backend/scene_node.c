@@ -4,7 +4,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include <math.h>
-#include <pixman.h>
+#include "region_wlr.h"
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -989,8 +989,8 @@ static bool point_accepts_surface(struct wlr_surface *surface, double sx,
 	double sy) {
 	if (!surface)
 		return true;
-	return pixman_region32_contains_point(&surface->input_region, (int)sx,
-		(int)sy, NULL);
+	return tp_wlr_region_point(&surface->input_region, (int)sx,
+		(int)sy);
 }
 
 static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
@@ -1208,19 +1208,19 @@ static void damage_surface_region(struct tp_scene_node *node,
 	struct wlr_surface *surface) {
 	if (!damager || !chain_enabled(node))
 		return;
-	pixman_region32_t damage;
-	pixman_region32_init(&damage);
-	wlr_surface_get_effective_damage(surface, &damage);
+	struct tp_region damage = {0};
+	if (!tp_wlr_region_surface_damage(&damage, surface))
+		tp_region_init_rect(&damage, 0, 0, surface->current.width, surface->current.height);
 	int ox = 0, oy = 0;
 	layout_origin(node, &ox, &oy);
 	ox += node->x;
 	oy += node->y;
-	int n = 0;
-	const pixman_box32_t *r = pixman_region32_rectangles(&damage, &n);
-	for (int i = 0; i < n; i++)
+	size_t n;
+	const struct tp_box32 *r = tp_region_rectangles(&damage, &n);
+	for (size_t i = 0; i < n; i++)
 		damager(node->server, ox + r[i].x1, oy + r[i].y1, r[i].x2 - r[i].x1,
 			r[i].y2 - r[i].y1);
-	pixman_region32_fini(&damage);
+	tp_region_fini(&damage);
 }
 
 static bool surface_bind_update(struct tp_surface_bind *bind,

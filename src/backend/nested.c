@@ -9,7 +9,7 @@
 
 #include <drm_fourcc.h>
 #include <limits.h>
-#include <pixman.h>
+#include "region_wlr.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -366,13 +366,11 @@ static void damage_surface(struct tp_nested_backend *backend,
 			INT32_MAX, INT32_MAX);
 		return;
 	}
-	int rects_len = 0;
-	const pixman_box32_t *rects = pixman_region32_rectangles(damage,
-		&rects_len);
-	for (int i = 0; i < rects_len; i++) {
-		const pixman_box32_t *r = &rects[i];
-		surface_damage_buffer(backend, surface_id, r->x1, r->y1,
-			r->x2 - r->x1, r->y2 - r->y1);
+	struct tp_wlr_region_view view = tp_wlr_region_view(damage);
+	for (size_t i = 0; i < view.count; i++) {
+		struct tp_box32 r = tp_wlr_region_box(view, i);
+		surface_damage_buffer(backend, surface_id, r.x1, r.y1,
+			r.x2 - r.x1, r.y2 - r.y1);
 	}
 }
 

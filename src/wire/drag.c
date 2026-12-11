@@ -211,7 +211,7 @@ bool tp_wire_drag_start(struct tp_wire_data_device *dev, struct tp_wire_data_sou
 		d->icon = icon;
 		d->icon_x = d->icon_y = 0;
 		icon->role_kind = TP_SURFACE_DRAG_ICON;
-		pixman_region32_clear(&icon->current.input);
+		tp_region_clear(&icon->current.input);
 		icon->current.input_set = true;
 		icon->current.state.input = &icon->current.input;
 		icon_changed(d);

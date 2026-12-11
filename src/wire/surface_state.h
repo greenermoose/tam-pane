@@ -14,7 +14,7 @@ struct tp_wire_callback {
 struct tp_wire_update {
 	struct tp_wire_update *next;
 	struct tp_wire_surface_state state;
-	pixman_region32_t damage, buffer_damage, input, opaque;
+	struct tp_region damage, buffer_damage, input, opaque;
 	struct tp_wire_callback *frames;
 	struct tp_wire_presentation *feedback;
 	struct tp_wire_dependency *children;

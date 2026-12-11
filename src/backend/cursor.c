@@ -5,7 +5,9 @@
  * visibility are tracked per output; move/image changes damage the old
  * and new boxes through the output damage signal, and the scene paint
  * path blits the cursor topmost via tp_cursor_add_to_render_pass. */
+#include "tam-pane/renderer.h"
 #include "tam-pane/cursor.h"
+#include "region_wlr.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -138,17 +140,16 @@ static void prod_texture_destroy(void *ctx, struct wlr_texture *texture) {
 static bool prod_add_texture_to_pass(void *ctx,
 	struct wlr_render_pass *pass, struct wlr_output *output,
 	struct wlr_texture *texture, const struct tp_rect *dst_box,
-	const pixman_region32_t *clip) {
+	const struct tp_region *clip) {
 	(void)ctx;
 	if (!pass || !output || !texture || !dst_box)
 		return false;
-	wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+	tp_egl_add_texture(pass, &(struct wlr_render_texture_options){
 		.texture = texture,
 		.dst_box = {.x = dst_box->x, .y = dst_box->y,
 			.width = dst_box->w, .height = dst_box->h},
-		.clip = clip,
 		.transform = output->transform,
-	});
+	}, clip);
 	return true;
 }
 
@@ -157,15 +158,11 @@ static bool prod_damage_output(void *ctx, struct wlr_output *output,
 	(void)ctx;
 	if (!output || !box || box->w <= 0 || box->h <= 0)
 		return false;
-	pixman_region32_t damage;
-	pixman_region32_init_rect(&damage, box->x, box->y,
+	struct tp_region damage;
+	tp_region_init_rect(&damage, box->x, box->y,
 		(unsigned)box->w, (unsigned)box->h);
-	struct wlr_output_event_damage ev = {
-		.output = output,
-		.damage = &damage,
-	};
-	wl_signal_emit_mutable(&output->events.damage, &ev);
-	pixman_region32_fini(&damage);
+	tp_wlr_region_emit_damage(output, &damage);
+	tp_region_fini(&damage);
 	return true;
 }
 
@@ -1011,7 +1008,7 @@ bool tp_cursor_needs_software(struct tp_cursor *cur, struct wlr_output *output) 
 
 bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	struct wlr_render_pass *pass, struct wlr_output *output,
-	const pixman_region32_t *clip) {
+	const struct tp_region *clip) {
 	if (!cur || !cur->state || !pass || !output)
 		return false;
 	struct tp_cursor_state *st = cur->state;
@@ -1042,13 +1039,22 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	enum wl_output_transform inv =
 		tp_transform_invert(output->transform);
 	tp_rect_transform(&box, &box, inv, tw, th);
-	pixman_region32_t cursor_damage;
-	pixman_region32_init_rect(&cursor_damage, box.x, box.y,
+	struct tp_region cursor_damage;
+	tp_region_init_rect(&cursor_damage, box.x, box.y,
 		(unsigned)box.w, (unsigned)box.h);
-	if (clip)
-		pixman_region32_intersect(&cursor_damage, &cursor_damage, clip);
-	if (pixman_region32_empty(&cursor_damage)) {
-		pixman_region32_fini(&cursor_damage);
+	/* The EGL draw intersects the borrowed clip with the cursor box.
+	 * Keep the clipped region for callers using the injected ops seam. */
+	const struct tp_region *draw_clip = &cursor_damage;
+	if (clip && st->ops == &tp_cursor_prod_ops) {
+		if (tp_region_contains_rectangle(clip, tp_region_extents(&cursor_damage)) == TP_REGION_OUT)
+			return false;
+		draw_clip = clip;
+	} else if (clip && !tp_region_intersect(&cursor_damage, &cursor_damage, clip)) {
+		tp_region_fini(&cursor_damage);
+		return false;
+	}
+	if (tp_region_empty(&cursor_damage)) {
+		tp_region_fini(&cursor_damage);
 		return false;
 	}
 	bool ok;
@@ -1059,19 +1065,18 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 			tp_transform_invert(st->surface->current.transform);
 		enum wl_output_transform tr =
 			tp_transform_compose(surf_tr, output->transform);
-		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+		tp_egl_add_texture(pass, &(struct wlr_render_texture_options){
 			.texture = o->texture,
 			.src_box = src_box,
 			.dst_box = {.x = box.x, .y = box.y,
 				.width = box.w, .height = box.h},
-			.clip = &cursor_damage,
 			.transform = tr,
-		});
+		}, draw_clip);
 		ok = true;
 	} else {
 		ok = st->ops->add_texture_to_pass(st->ops_ctx, pass, output,
-			o->texture, &box, &cursor_damage);
+			o->texture, &box, draw_clip);
 	}
-	pixman_region32_fini(&cursor_damage);
+	tp_region_fini(&cursor_damage);
 	return ok;
 }

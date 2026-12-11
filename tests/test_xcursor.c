@@ -658,7 +658,7 @@ static void test_texture_destroy(void *ctx, struct wlr_texture *texture) {
 
 static bool test_add_texture(void *ctx, struct wlr_render_pass *pass,
 	struct wlr_output *output, struct wlr_texture *texture,
-	const struct tp_rect *dst_box, const pixman_region32_t *clip) {
+	const struct tp_rect *dst_box, const struct tp_region *clip) {
 	(void)ctx;
 	(void)pass;
 	(void)output;

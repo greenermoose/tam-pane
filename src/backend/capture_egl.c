@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "tam-pane/renderer.h"
 #include "egl_internal.h"
 #include "tam-pane/wire/capture_egl.h"
 #include <drm_fourcc.h>
@@ -80,16 +81,16 @@ static bool copy_dmabuf(void *data, const struct tp_wire_dmabuf *dst,
 		wlr_buffer_drop(&out.base);
 		return false;
 	}
-	pixman_region32_t clip;
-	pixman_region32_init_rect(&clip, damage->x, damage->y, damage->width, damage->height);
-	wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+	struct tp_region clip;
+	tp_region_init_rect(&clip, damage->x, damage->y, damage->width, damage->height);
+	tp_egl_add_texture(pass, &(struct wlr_render_texture_options){
 		.texture = tex, .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
 		.filter_mode = WLR_SCALE_FILTER_NEAREST,
 		.src_box = {source->x, source->y, source->width, source->height},
-		.dst_box = {0, 0, dst->width, dst->height}, .clip = &clip,
-	});
+		.dst_box = {0, 0, dst->width, dst->height},
+	}, &clip);
 	bool ok = tp_egl_capture_submit(pass, fence_fd);
-	pixman_region32_fini(&clip);
+	tp_region_fini(&clip);
 	wlr_buffer_drop(&out.base);
 	return ok;
 }

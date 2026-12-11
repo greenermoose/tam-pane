@@ -75,4 +75,16 @@ bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
  * drm_fd may be -1, selecting a surfaceless display for tests. */
 struct wlr_renderer *tp_egl_renderer_create(int drm_fd);
 
+struct tp_region;
+struct wlr_render_pass;
+struct wlr_render_rect_options;
+struct wlr_render_texture_options;
+
+/* Native clips for the compositor's own EGL passes. The wlroots option
+ * fields supply the draw parameters. Their ABI clip field is unused here. */
+void tp_egl_add_rect(struct wlr_render_pass *pass,
+	const struct wlr_render_rect_options *options, const struct tp_region *clip);
+void tp_egl_add_texture(struct wlr_render_pass *pass,
+	const struct wlr_render_texture_options *options, const struct tp_region *clip);
+
 #endif

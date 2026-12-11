@@ -198,6 +198,12 @@ tam_loop, and a lazy libc worker for gamma file reads. Interop tests
 still use libwayland-client and the benchmark links wlroots as its
 reference server. See [wire-output-control.md](wire-output-control.md).
 
+## Native regions (0.8.13)
+
+Pixman remains a direct dependency for transitional wlroots surface,
+output and render ABI use. Native wire interop tests link without it.
+See [region.md](region.md).
+
 ## Native text input and input methods (0.8.12)
 
 The private display uses the existing libtam-wire and libtam-keymap

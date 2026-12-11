@@ -77,9 +77,8 @@ record and gates. Tests: `tests/test_tp_backend.c` (71 checks).
   `tp_monitor_set_mode` and the monitor-rule path in `src/monitor.c`.
 - **Left for 0.8.x.** `struct wlr_output` remains the protocol object
   (`wl_output` global, damage and state machine) until the 0.8.4
-  cutover, and damage stays `pixman_region32_t` inside
-  `wlr_output_state` until `tp_region` in 0.8.13. A native
-  `tp_output_state` now would duplicate both migrations.
+  cutover. Since 0.8.13, [native damage regions](region.md) cross a
+  compatibility adapter into `wlr_output_state` for commits.
 
 ## Buffer view (`include/tam-pane/buffer.h`)
 

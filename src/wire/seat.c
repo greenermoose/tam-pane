@@ -701,7 +701,7 @@ static void pointer_request(struct tp_wire_client *c, struct tam_wire_closure *r
 	}
 	if (surface) {
 		surface->role_kind = TP_SURFACE_CURSOR;
-		pixman_region32_clear(&surface->current.input);
+		tp_region_clear(&surface->current.input);
 		surface->current.input_set = true;
 		surface->current.state.input = &surface->current.input;
 		if (surface == s->keyboard_focus)

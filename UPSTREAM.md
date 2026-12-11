@@ -381,3 +381,11 @@ The wlroots checkout at `42c5c04d`, especially
 a reference for resource lifetimes, popup roles, serials, and keyboard
 grab initialization. The native relay uses tam-pane seat and surface
 state. See [arch/wire-ime.md](arch/wire-ime.md).
+
+## Native region algebra (0.8.13)
+
+Consulted wlroots at `42c5c04d` for surface region snapshots,
+damage-ring behavior, output-state ownership and renderer clipping.
+See [arch/region.md](arch/region.md) for the reference files and the
+native implementation design. The comparison measures the same
+Pixman procedures used by the reference.

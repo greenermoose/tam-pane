@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* P6 0.7.44: sole scene present with gamma, freeze snapshots, and transforms. */
+#include "tam-pane/renderer.h"
 #include "tam-pane/cursor.h"
 #include "tam-pane/scene.h"
+#include "region_wlr.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -32,7 +34,7 @@ struct tp_scene_entry {
  * heap allocation). */
 struct tp_scene_paint_item {
 	struct tp_rect dst;
-	pixman_region32_t clip;
+	struct tp_region clip;
 	bool visible;
 	bool blend_none;
 	bool is_single_pixel;
@@ -115,16 +117,15 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 	struct tp_rect out_bounds = {
 		.x = 0, .y = 0, .w = output->width, .h = output->height
 	};
-	int nrects = 0;
-	pixman_box32_t *rects =
-		pixman_region32_rectangles((pixman_region32_t *)ev->damage, &nrects);
+	struct tp_wlr_region_view view = tp_wlr_region_view(ev->damage);
 	bool any = false;
-	for (int i = 0; i < nrects; i++) {
+	for (size_t i = 0; i < view.count; i++) {
+		struct tp_box32 rect = tp_wlr_region_box(view, i);
 		struct tp_rect box = {
-			.x = rects[i].x1,
-			.y = rects[i].y1,
-			.w = rects[i].x2 - rects[i].x1,
-			.h = rects[i].y2 - rects[i].y1,
+			.x = rect.x1,
+			.y = rect.y1,
+			.w = rect.x2 - rect.x1,
+			.h = rect.y2 - rect.y1,
 		};
 		tp_rect_transform(&box, &box, inv, width, height);
 		if (!tp_rect_intersection(&box, &box, &out_bounds))
@@ -293,24 +294,23 @@ static bool single_pixel_color(struct wlr_buffer *buffer, float alpha,
  * remaining, and report whether it completely covers clip. */
 static bool surface_opaque_cull(struct wlr_surface *surf,
 	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
-	const pixman_region32_t *clip, pixman_region32_t *remaining) {
-	if (!surf || !pixman_region32_not_empty(&surf->opaque_region))
+	const struct tp_region *clip, struct tp_region *remaining) {
+	if (!surf || !tp_wlr_region_view(&surf->opaque_region).count)
 		return false;
 	/* Only subtract surface-local opaque rects when scale is integral or
 	 * exact: fractional scale rounds outward for damage, so shrink inward
 	 * by 1px to never over-cull at fractional seams. */
 	bool frac = floorf(ctx->scale) != ctx->scale;
-	pixman_region32_t opq;
-	pixman_region32_init(&opq);
-	int nrects = 0;
-	const pixman_box32_t *rects =
-		pixman_region32_rectangles(&surf->opaque_region, &nrects);
-	for (int i = 0; i < nrects; i++) {
+	struct tp_region opq;
+	tp_region_init(&opq);
+	struct tp_wlr_region_view view = tp_wlr_region_view(&surf->opaque_region);
+	for (size_t i = 0; i < view.count; i++) {
+		struct tp_box32 rect = tp_wlr_region_box(view, i);
 		struct tp_rect b = {
-			.x = e->lx + rects[i].x1,
-			.y = e->ly + rects[i].y1,
-			.w = rects[i].x2 - rects[i].x1,
-			.h = rects[i].y2 - rects[i].y1,
+			.x = e->lx + rect.x1,
+			.y = e->ly + rect.y1,
+			.w = rect.x2 - rect.x1,
+			.h = rect.y2 - rect.y1,
 		};
 		if (b.w <= 0 || b.h <= 0)
 			continue;
@@ -322,20 +322,21 @@ static bool surface_opaque_cull(struct wlr_surface *surf,
 			b.w -= 2;
 			b.h -= 2;
 		}
-		if (b.w > 0 && b.h > 0)
-			pixman_region32_union_rect(&opq, &opq, b.x, b.y,
-				(unsigned)b.w, (unsigned)b.h);
+		if (b.w > 0 && b.h > 0 &&
+				!tp_region_union_rect(&opq, &opq, b.x, b.y, b.w, b.h)) {
+			tp_region_fini(&opq);
+			return false;
+		}
 	}
 	bool covers_clip = false;
-	if (pixman_region32_not_empty(&opq)) {
-		pixman_region32_subtract(remaining, remaining, &opq);
-		pixman_region32_t diff;
-		pixman_region32_init(&diff);
-		pixman_region32_subtract(&diff, (pixman_region32_t *)clip, &opq);
-		covers_clip = !pixman_region32_not_empty(&diff);
-		pixman_region32_fini(&diff);
+	if (tp_region_not_empty(&opq)) {
+		tp_region_subtract(remaining, remaining, &opq);
+		struct tp_region diff;
+		tp_region_init(&diff);
+		covers_clip = tp_region_subtract(&diff, clip, &opq) && tp_region_empty(&diff);
+		tp_region_fini(&diff);
 	}
-	pixman_region32_fini(&opq);
+	tp_region_fini(&opq);
 	return covers_clip;
 }
 
@@ -343,116 +344,114 @@ static bool surface_opaque_cull(struct wlr_surface *surf,
  * (0.7.58): computes visibility directly against buffer_damage so occluded
  * wallpaper/windows and the background clear are skipped completely, and
  * opaque draws run with WLR_RENDER_BLEND_MODE_NONE (no framebuffer readback). */
-static void paint_entries_culled(struct tp_scene_output_state *st,
+static bool paint_entries_culled(struct tp_scene_output_state *st,
 	struct wlr_render_pass *pass, struct wlr_renderer *renderer,
 	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
-	const pixman_region32_t *buffer_damage, int buf_w, int buf_h,
+	const struct tp_region *buffer_damage, int buf_w, int buf_h,
 	bool track_own_damage) {
-	pixman_region32_t remaining;
-	pixman_region32_init(&remaining);
-	pixman_region32_copy(&remaining, (pixman_region32_t *)buffer_damage);
+	struct tp_region remaining;
+	tp_region_init(&remaining);
+	if (!tp_region_copy(&remaining, buffer_damage))
+		return false;
 
 	size_t n = st->entry_len;
 	size_t first_touched = n;
-	bool use_cull = n > 0 && ensure_paint_items(st, n);
+	if (n && !ensure_paint_items(st, n))
+		goto fail;
 
-	if (use_cull) {
-		for (size_t rev = n; rev > 0; rev--) {
-			if (!pixman_region32_not_empty(&remaining))
-				break;
-			size_t i = rev - 1;
-			first_touched = i;
-			struct tp_scene_entry *e = &st->entries[i];
-			struct tp_scene_paint_item *it = &st->items[i];
-			it->visible = false;
-			it->blend_none = false;
-			it->is_single_pixel = false;
-			pixman_region32_init(&it->clip);
+	for (size_t rev = n; rev > 0; rev--) {
+		if (!tp_region_not_empty(&remaining))
+			break;
+		size_t i = rev - 1;
+		first_touched = i;
+		struct tp_scene_entry *e = &st->entries[i];
+		struct tp_scene_paint_item *it = &st->items[i];
+		it->visible = false;
+		it->blend_none = false;
+		it->is_single_pixel = false;
+		tp_region_init(&it->clip);
 
-			int w = 0, h = 0;
-			tp_scene_node_wh(e->tp, &w, &h);
-			if (w <= 0 || h <= 0)
-				continue;
-			it->dst = (struct tp_rect){
-				.x = e->lx, .y = e->ly, .w = w, .h = h,
-			};
-			tp_scene_layout_to_buffer_box(&it->dst, ctx->so_x, ctx->so_y,
-				ctx->scale, ctx->transform, ctx->trans_width, ctx->trans_height);
-			if (it->dst.w <= 0 || it->dst.h <= 0)
-				continue;
+		int w = 0, h = 0;
+		tp_scene_node_wh(e->tp, &w, &h);
+		if (w <= 0 || h <= 0)
+			continue;
+		it->dst = (struct tp_rect){
+			.x = e->lx, .y = e->ly, .w = w, .h = h,
+		};
+		tp_scene_layout_to_buffer_box(&it->dst, ctx->so_x, ctx->so_y,
+			ctx->scale, ctx->transform, ctx->trans_width, ctx->trans_height);
+		if (it->dst.w <= 0 || it->dst.h <= 0)
+			continue;
 
-			pixman_region32_union_rect(&it->clip, &it->clip,
-				it->dst.x, it->dst.y, (unsigned)it->dst.w, (unsigned)it->dst.h);
-			pixman_region32_intersect(&it->clip, &it->clip, &remaining);
-			if (!pixman_region32_not_empty(&it->clip))
-				continue;
+		tp_region_union_rect(&it->clip, &it->clip,
+			it->dst.x, it->dst.y, (unsigned)it->dst.w, (unsigned)it->dst.h);
+		if (!tp_region_intersect(&it->clip, &it->clip, &remaining))
+			goto fail;
+		if (!tp_region_not_empty(&it->clip))
+			continue;
 
-			it->visible = true;
-			if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
-				float color[4];
-				tp_scene_rect_color(e->tp, color);
-				if (color[3] >= 1.0f) {
-					it->blend_none = true;
-					pixman_region32_t box_reg;
-					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
-						(unsigned)it->dst.w, (unsigned)it->dst.h);
-					pixman_region32_subtract(&remaining, &remaining, &box_reg);
-					pixman_region32_fini(&box_reg);
-				}
-				continue;
+		it->visible = true;
+		if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
+			float color[4];
+			tp_scene_rect_color(e->tp, color);
+			if (color[3] >= 1.0f) {
+				it->blend_none = true;
+				struct tp_region box_reg;
+				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
+					(unsigned)it->dst.w, (unsigned)it->dst.h);
+				tp_region_subtract(&remaining, &remaining, &box_reg);
+				tp_region_fini(&box_reg);
 			}
+			continue;
+		}
 
-			struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
-			struct wlr_surface *surf = tp_scene_node_surface(e->tp);
-			float alpha = tp_scene_node_opacity(e->tp);
-			if (single_pixel_color(buffer, alpha, it->sp_color)) {
-				it->is_single_pixel = true;
-				if (it->sp_color[3] >= 1.0f) {
-					it->blend_none = true;
-					pixman_region32_t box_reg;
-					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
-						(unsigned)it->dst.w, (unsigned)it->dst.h);
-					pixman_region32_subtract(&remaining, &remaining, &box_reg);
-					pixman_region32_fini(&box_reg);
-				}
-				continue;
+		struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
+		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+		float alpha = tp_scene_node_opacity(e->tp);
+		if (single_pixel_color(buffer, alpha, it->sp_color)) {
+			it->is_single_pixel = true;
+			if (it->sp_color[3] >= 1.0f) {
+				it->blend_none = true;
+				struct tp_region box_reg;
+				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
+					(unsigned)it->dst.w, (unsigned)it->dst.h);
+				tp_region_subtract(&remaining, &remaining, &box_reg);
+				tp_region_fini(&box_reg);
 			}
+			continue;
+		}
 
-			if (alpha >= 1.0f && buffer) {
-				if (wlr_buffer_is_opaque(buffer)) {
-					it->blend_none = true;
-					pixman_region32_t box_reg;
-					pixman_region32_init_rect(&box_reg, it->dst.x, it->dst.y,
-						(unsigned)it->dst.w, (unsigned)it->dst.h);
-					pixman_region32_subtract(&remaining, &remaining, &box_reg);
-					pixman_region32_fini(&box_reg);
-				} else if (surf) {
-					it->blend_none = surface_opaque_cull(surf, e, ctx,
-						&it->clip, &remaining);
-				}
+		if (alpha >= 1.0f && buffer) {
+			if (wlr_buffer_is_opaque(buffer)) {
+				it->blend_none = true;
+				struct tp_region box_reg;
+				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
+					(unsigned)it->dst.w, (unsigned)it->dst.h);
+				tp_region_subtract(&remaining, &remaining, &box_reg);
+				tp_region_fini(&box_reg);
+			} else if (surf) {
+				it->blend_none = surface_opaque_cull(surf, e, ctx,
+					&it->clip, &remaining);
 			}
 		}
 	}
 
 	/* Clear black background ONLY for uncovered damage. */
-	if (pixman_region32_not_empty(&remaining)) {
-		wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+	if (tp_region_not_empty(&remaining)) {
+		tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
 			.box = {.width = buf_w, .height = buf_h},
 			.color = {.r = 0, .g = 0, .b = 0, .a = 1},
-			.clip = &remaining,
 			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
-		});
+		}, &remaining);
 	}
-	pixman_region32_fini(&remaining);
+	tp_region_fini(&remaining);
 
-	if (!use_cull)
-		return;
 
 	/* Paint surviving entries bottom-to-top. */
 	for (size_t i = first_touched; i < n; i++) {
 		struct tp_scene_paint_item *it = &st->items[i];
 		if (!it->visible) {
-			pixman_region32_fini(&it->clip);
+			tp_region_fini(&it->clip);
 			continue;
 		}
 		struct tp_scene_entry *e = &st->entries[i];
@@ -461,7 +460,7 @@ static void paint_entries_culled(struct tp_scene_output_state *st,
 		if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
 			float color[4];
 			tp_scene_rect_color(e->tp, color);
-			wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+			tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
 				.box = {.x = it->dst.x, .y = it->dst.y,
 					.width = it->dst.w, .height = it->dst.h},
 				.color = {
@@ -470,16 +469,15 @@ static void paint_entries_culled(struct tp_scene_output_state *st,
 					.b = color[2],
 					.a = color[3],
 				},
-				.clip = &it->clip,
 				.blend_mode = blend,
-			});
-			pixman_region32_fini(&it->clip);
+			}, &it->clip);
+			tp_region_fini(&it->clip);
 			continue;
 		}
 		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
 		if (it->is_single_pixel) {
 			if (it->sp_color[3] > 0.0f) {
-				wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
+				tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
 					.box = {.x = it->dst.x, .y = it->dst.y,
 						.width = it->dst.w, .height = it->dst.h},
 					.color = {
@@ -488,13 +486,12 @@ static void paint_entries_culled(struct tp_scene_output_state *st,
 						.b = it->sp_color[2],
 						.a = it->sp_color[3],
 					},
-					.clip = &it->clip,
 					.blend_mode = blend,
-				});
+				}, &it->clip);
 			}
 			if (surf)
 				wlr_presentation_surface_textured_on_output(surf, output);
-			pixman_region32_fini(&it->clip);
+			tp_region_fini(&it->clip);
 			continue;
 		}
 		struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
@@ -511,7 +508,7 @@ static void paint_entries_culled(struct tp_scene_output_state *st,
 		if (!tex) {
 			if (track_own_damage)
 				tp_damage_ring_add_box(&st->damage, &it->dst);
-			pixman_region32_fini(&it->clip);
+			tp_region_fini(&it->clip);
 			continue;
 		}
 		float alpha = tp_scene_node_opacity(e->tp);
@@ -520,21 +517,27 @@ static void paint_entries_culled(struct tp_scene_output_state *st,
 		transform = tp_transform_compose(transform, ctx->transform);
 		struct tp_frect src_box;
 		tp_scene_buffer_source_box(e->tp, &src_box);
-		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+		tp_egl_add_texture(pass, &(struct wlr_render_texture_options){
 			.texture = tex,
 			.src_box = {.x = src_box.x, .y = src_box.y,
 				.width = src_box.w, .height = src_box.h},
 			.dst_box = {.x = it->dst.x, .y = it->dst.y,
 				.width = it->dst.w, .height = it->dst.h},
 			.alpha = alpha < 1.0f ? &alpha : NULL,
-			.clip = &it->clip,
 			.transform = transform,
 			.blend_mode = blend,
-		});
+		}, &it->clip);
 		if (surf)
 			wlr_presentation_surface_textured_on_output(surf, output);
-		pixman_region32_fini(&it->clip);
+		tp_region_fini(&it->clip);
 	}
+	return true;
+
+fail:
+	tp_region_fini(&remaining);
+	for (size_t i = first_touched; i < n; i++)
+		tp_region_fini(&st->items[i].clip);
+	return false;
 }
 
 static void fill_paint_ctx(struct tp_scene_paint_ctx *ctx,
@@ -552,7 +555,7 @@ static void fill_paint_ctx(struct tp_scene_paint_ctx *ctx,
  * Snapshot path passes false and paints the whole buffer. */
 static bool paint_to_buffer(struct tp_monitor *m,
 	struct tp_scene_output_state *st, struct wlr_buffer *buf,
-	bool rotate_damage, bool software_cursors, pixman_region32_t *out_damage) {
+	bool rotate_damage, bool software_cursors, struct tp_region *out_damage) {
 	struct wlr_output *output = m->output;
 	struct tp_scene_paint_ctx ctx;
 	fill_paint_ctx(&ctx, m, buf->width, buf->height);
@@ -581,16 +584,14 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		tp_scene_surface_outputs_end(output);
 	}
 
-	pixman_region32_t buffer_damage;
-	pixman_region32_init(&buffer_damage);
+	struct tp_region buffer_damage;
+	tp_region_init(&buffer_damage);
 	if (rotate_damage) {
 		tp_damage_ring_set_size(&st->damage, buf->width, buf->height);
 		tp_damage_ring_rotate(&st->damage, buf, &buffer_damage);
-		pixman_region32_intersect_rect(&buffer_damage, &buffer_damage, 0, 0,
-			(unsigned)buf->width, (unsigned)buf->height);
 	} else {
 		/* Freeze snapshot: whole buffer, do not advance on-screen rings. */
-		pixman_region32_union_rect(&buffer_damage, &buffer_damage, 0, 0,
+		tp_region_union_rect(&buffer_damage, &buffer_damage, 0, 0,
 			(unsigned)buf->width, (unsigned)buf->height);
 	}
 
@@ -601,28 +602,31 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		log_commit_step_fail("begin buffer pass", output);
 		if (rotate_damage)
 			tp_damage_ring_add_whole(&st->damage);
-		pixman_region32_fini(&buffer_damage);
+		tp_region_fini(&buffer_damage);
 		return false;
 	}
 
-	paint_entries_culled(st, pass, m->server->renderer, output, &ctx,
+	bool painted = paint_entries_culled(st, pass, m->server->renderer, output, &ctx,
 		&buffer_damage, buf->width, buf->height, rotate_damage);
-	if (software_cursors && m->server && m->server->cursor)
+	if (painted && software_cursors && m->server && m->server->cursor)
 		tp_cursor_add_to_render_pass(m->server->cursor, pass, output,
 			&buffer_damage);
 
 	bool submitted = wlr_render_pass_submit(pass);
-	if (!submitted) {
-		log_commit_step_fail("pass submit", output);
-		if (rotate_damage)
+	if (!submitted || !painted) {
+		log_commit_step_fail(painted ? "pass submit" : "prepare paint clips", output);
+		if (rotate_damage) {
 			tp_damage_ring_add_whole(&st->damage);
-		pixman_region32_fini(&buffer_damage);
+			if (!painted)
+				wlr_output_schedule_frame(output);
+		}
+		tp_region_fini(&buffer_damage);
 		return false;
 	}
 
 	if (out_damage)
-		pixman_region32_copy(out_damage, &buffer_damage);
-	pixman_region32_fini(&buffer_damage);
+		tp_region_move(out_damage, &buffer_damage);
+	tp_region_fini(&buffer_damage);
 	return true;
 }
 
@@ -711,12 +715,12 @@ static bool try_direct_scanout(struct tp_monitor *m,
 
 	struct wlr_surface *surf = tp_scene_node_surface(top->tp);
 	bool opaque = wlr_buffer_is_opaque(buffer);
-	if (!opaque && surf && pixman_region32_not_empty(&surf->opaque_region)) {
-		pixman_region32_t rem;
-		pixman_region32_init_rect(&rem, 0, 0, (unsigned)output->width,
+	if (!opaque && surf && tp_wlr_region_view(&surf->opaque_region).count) {
+		struct tp_region rem;
+		tp_region_init_rect(&rem, 0, 0, (unsigned)output->width,
 			(unsigned)output->height);
 		opaque = surface_opaque_cull(surf, top, &ctx, &rem, &rem);
-		pixman_region32_fini(&rem);
+		tp_region_fini(&rem);
 	}
 	if (!opaque)
 		return false;
@@ -762,7 +766,7 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 		!client_gamma && m->gamma_serial != s->gamma_serial;
 
 	if (!applying_gamma && !output->needs_frame &&
-		!pixman_region32_not_empty(&st->damage.current))
+		!tp_region_not_empty(&st->damage.current))
 		return true;
 
 	struct wlr_output_state state;
@@ -785,25 +789,25 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 		return false;
 	}
 
-	pixman_region32_t buffer_damage;
-	pixman_region32_init(&buffer_damage);
+	struct tp_region buffer_damage;
+	tp_region_init(&buffer_damage);
 	if (!paint_to_buffer(m, st, buf, true, true, &buffer_damage)) {
 		wlr_buffer_unlock(buf);
 		wlr_output_state_finish(&state);
-		pixman_region32_fini(&buffer_damage);
+		tp_region_fini(&buffer_damage);
 		return false;
 	}
 
 	wlr_output_state_set_buffer(&state, buf);
-	if (pixman_region32_not_empty(&buffer_damage))
-		wlr_output_state_set_damage(&state, &buffer_damage);
+	if (tp_region_not_empty(&buffer_damage))
+		tp_wlr_region_set_damage(&state, &buffer_damage);
 	bool ok = tp_gamma_commit_output(s, m, &state);
 	if (!ok) {
 		log_commit_step_fail("commit output state", output);
 		tp_damage_ring_add_whole(&st->damage);
 	}
 
-	pixman_region32_fini(&buffer_damage);
+	tp_region_fini(&buffer_damage);
 	wlr_buffer_unlock(buf);
 	wlr_output_state_finish(&state);
 	return ok;

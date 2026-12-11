@@ -2,7 +2,7 @@
 #ifndef TAM_PANE_SCENE_H
 #define TAM_PANE_SCENE_H
 
-#include <pixman.h>
+#include "tam-pane/region.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -26,13 +26,13 @@ struct wlr_buffer;
  * at a reused address never inherits stale age damage (B27). */
 struct tp_damage_slot {
 	struct wlr_buffer *buffer;
-	pixman_region32_t damage;
+	struct tp_region damage;
 	struct wl_listener buffer_destroy;
 	bool used;
 };
 
 struct tp_damage_ring {
-	pixman_region32_t current;
+	struct tp_region current;
 	int width, height;
 	struct tp_damage_slot slots[TP_DAMAGE_RING_SLOTS];
 };
@@ -42,13 +42,13 @@ void tp_damage_ring_finish(struct tp_damage_ring *ring);
 void tp_damage_ring_set_size(struct tp_damage_ring *ring, int width,
 	int height);
 void tp_damage_ring_add(struct tp_damage_ring *ring,
-	const pixman_region32_t *damage);
+	const struct tp_region *damage);
 void tp_damage_ring_add_box(struct tp_damage_ring *ring,
 	const struct tp_rect *box);
 void tp_damage_ring_add_whole(struct tp_damage_ring *ring);
 /* Union current with the slot for buffer into *damage, then rotate. */
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
-	struct wlr_buffer *buffer, pixman_region32_t *damage);
+	struct wlr_buffer *buffer, struct tp_region *damage);
 
 enum tp_scene_node_kind {
 	TP_SCENE_NODE_RECT = 1,

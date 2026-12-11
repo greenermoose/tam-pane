@@ -23,7 +23,7 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <math.h>
-#include <pixman.h>
+#include "backend/region_wlr.h"
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -544,9 +544,8 @@ static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 	struct wlr_surface *surf = tp_scene_node_surface(leaf);
 	if (!surf)
 		return true;
-	pixman_box32_t box = {0, 0, dw, dh};
-	return pixman_region32_contains_rectangle(&surf->opaque_region, &box) !=
-		PIXMAN_REGION_IN;
+	struct tp_box32 box = {0, 0, dw, dh};
+	return !tp_wlr_region_covers(&surf->opaque_region, box);
 }
 
 static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
@@ -1445,27 +1444,25 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	int32_t pad_px =
 		(int32_t)ceilf((float)tp_visuals_effect_pad(&s->settings) * scale);
 
-	pixman_region32_t buffer_damage;
-	pixman_region32_t output_damage;
-	pixman_region32_init(&buffer_damage);
-	pixman_region32_init(&output_damage);
+	struct tp_region buffer_damage;
+	struct tp_region output_damage;
+	tp_region_init(&buffer_damage);
+	tp_region_init(&output_damage);
 
 	struct tp_rect render_damage = fb_bounds;
 	bool need_draw = true;
 
 	{
 		tp_damage_ring_set_size(ring, buf->width, buf->height);
-		pixman_region32_copy(&output_damage, &ring->current);
-		pixman_region32_intersect_rect(&output_damage, &output_damage, 0, 0,
-									   buf->width, buf->height);
+		if (!tp_region_intersect_rect(&output_damage, &ring->current, 0, 0,
+				buf->width, buf->height))
+			tp_region_reset(&output_damage, &(struct tp_box32){0, 0, buf->width, buf->height});
 		tp_damage_ring_rotate(ring, buf, &buffer_damage);
-		pixman_region32_intersect_rect(&buffer_damage, &buffer_damage, 0, 0,
-									   buf->width, buf->height);
-		if (!pixman_region32_not_empty(&buffer_damage)) {
+		if (!tp_region_not_empty(&buffer_damage)) {
 			need_draw = false;
 			render_damage = (struct tp_rect){0, 0, 0, 0};
 		} else {
-			pixman_box32_t *ext = pixman_region32_extents(&buffer_damage);
+			const struct tp_box32 *ext = tp_region_extents(&buffer_damage);
 			struct tp_rect raw = {
 				.x = ext->x1,
 				.y = ext->y1,
@@ -1476,14 +1473,14 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			if (render_damage.w <= 0 || render_damage.h <= 0)
 				need_draw = false;
 		}
-		if (pixman_region32_not_empty(&output_damage) && pad_px > 0) {
-			pixman_box32_t *oext = pixman_region32_extents(&output_damage);
+		if (tp_region_not_empty(&output_damage) && pad_px > 0) {
+			const struct tp_box32 *oext = tp_region_extents(&output_damage);
 			struct tp_rect oexp = tp_visuals_damage_expand(
 				(struct tp_rect){oext->x1, oext->y1, oext->x2 - oext->x1,
 								 oext->y2 - oext->y1},
 				pad_px, fb_bounds);
-			pixman_region32_reset(&output_damage,
-								  &(pixman_box32_t){oexp.x, oexp.y,
+			tp_region_reset(&output_damage,
+								  &(struct tp_box32){oexp.x, oexp.y,
 													oexp.x + oexp.w,
 													oexp.y + oexp.h});
 		}
@@ -1493,8 +1490,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		struct tp_egl_saved saved;
 		if (!tp_visuals_egl_enter(s, &saved)) {
 			tp_damage_ring_add_whole(ring);
-			pixman_region32_fini(&buffer_damage);
-			pixman_region32_fini(&output_damage);
+			tp_region_fini(&buffer_damage);
+			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
 			return false;
@@ -1503,8 +1500,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		if (!tp_visuals_ensure_gl_ready(s, v)) {
 			tp_visuals_egl_leave(s, &saved);
 			tp_damage_ring_add_whole(ring);
-			pixman_region32_fini(&buffer_damage);
-			pixman_region32_fini(&output_damage);
+			tp_region_fini(&buffer_damage);
+			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
 			return false;
@@ -1517,8 +1514,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		if (!fbo) {
 			tp_visuals_egl_leave(s, &saved);
 			tp_damage_ring_add_whole(ring);
-			pixman_region32_fini(&buffer_damage);
-			pixman_region32_fini(&output_damage);
+			tp_region_fini(&buffer_damage);
+			tp_region_fini(&output_damage);
 			wlr_buffer_unlock(buf);
 			wlr_output_state_finish(&state);
 			return false;
@@ -1563,7 +1560,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	/* Draw software cursors (if any) on top using wlroots' buffer pass. */
-	if (pixman_region32_not_empty(&buffer_damage) && s->cursor) {
+	if (tp_region_not_empty(&buffer_damage) && s->cursor) {
 		struct wlr_buffer_pass_options pass_opts = {0};
 		struct wlr_render_pass *pass =
 			wlr_renderer_begin_buffer_pass(s->renderer, buf, &pass_opts);
@@ -1576,14 +1573,14 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	wlr_output_state_set_buffer(&state, buf);
-	if (pixman_region32_not_empty(&output_damage))
-		wlr_output_state_set_damage(&state, &output_damage);
+	if (tp_region_not_empty(&output_damage))
+		tp_wlr_region_set_damage(&state, &output_damage);
 	bool ok = tp_gamma_commit_output(s, m, &state);
 	if (!ok)
 		tp_damage_ring_add_whole(ring);
 
-	pixman_region32_fini(&buffer_damage);
-	pixman_region32_fini(&output_damage);
+	tp_region_fini(&buffer_damage);
+	tp_region_fini(&output_damage);
 	wlr_buffer_unlock(buf);
 	wlr_output_state_finish(&state);
 

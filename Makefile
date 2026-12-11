@@ -81,7 +81,7 @@ LUA_SRCS = third_party/lua/lapi.c third_party/lua/lauxlib.c \
 LUA_OBJS = $(patsubst third_party/lua/%.c,build/lua/%.o,$(LUA_SRCS))
 
 # Pure logic: no wlroots, so the unit tests build without it.
-CORE_SRCS = src/tags.c src/gamma_math.c src/visuals_math.c src/color_transform.c \
+CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/color_transform.c \
 	src/layout/dwindle.c src/layout/master.c \
 	src/layout/scroller.c src/layout/monocle.c src/layout/layout.c
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
@@ -100,7 +100,7 @@ WM_SRCS = src/main.c src/server.c src/security.c src/security_policy.c src/event
 	src/backend/egl_pass.c src/backend/egl_format.c src/backend/capture_egl.c \
 	src/backend/cursor.c src/backend/output_layout.c src/backend/swapchain.c \
 	src/backend/shm_allocator.c \
-	src/backend/scene.c src/backend/scene_damage.c \
+	src/backend/scene.c src/backend/region_wlr.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
@@ -133,7 +133,7 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/ime.o build/wire/ime_popup.o build/wire/text-input-unstable-v3.o build/wire/input-method-unstable-v2.o \
 	build/wire/capture.o build/wire/wlr-screencopy-unstable-v1.o \
 	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
-TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
+TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
@@ -234,6 +234,8 @@ $(LUA_OBJS): build/lua/%.o: third_party/lua/%.c
 
 $(PROTO_OBJS): %.o: %.c | $(PROTO_HEADERS)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
+
+build/main.o build/ipc.o build/lua.o: VERSION
 
 $(WM_OBJS): build/%.o: src/%.c | $(PROTO_HEADERS)
 	@mkdir -p $(@D)
@@ -539,12 +541,12 @@ build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
 build/tests/test_egl_renderer: tests/test_egl_renderer.c \
 	build/backend/gles2_renderer.o build/backend/egl_platform.o \
 	build/backend/egl_renderer.o build/backend/egl_texture.o \
-	build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o $(LIBTAM)
+	build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o build/backend/region_wlr.o build/region.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/gles2_renderer.o build/backend/egl_platform.o \
 		build/backend/egl_renderer.o build/backend/egl_texture.o \
-		build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o \
+		build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o build/backend/region_wlr.o build/region.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_swapchain: tests/test_swapchain.c \
@@ -560,25 +562,25 @@ build/tests/test_egl_format: tests/test_egl_format.c \
 		build/backend/egl_format.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_xcursor: tests/test_xcursor.c \
-	build/backend/xcursor.o build/backend/cursor.o \
+	build/backend/xcursor.o build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o \
 	build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/xcursor.o build/backend/cursor.o \
+		build/backend/xcursor.o build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o \
 		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_cursor: tests/test_cursor.c \
-	build/backend/cursor.o build/backend/output_layout.o $(LIBTAM)
+	build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/cursor.o build/backend/output_layout.o \
+		build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o build/backend/output_layout.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_damage: tests/test_scene_damage.c \
-	build/backend/scene_damage.o $(LIBTAM)
+	build/backend/scene_damage.o build/region.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_damage.o $(LIBTAM) $(PKG_LIBS) -lm
+		build/backend/scene_damage.o build/region.o $(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_list: tests/test_scene_list.c \
 	build/backend/scene_list.o $(LIBTAM)
@@ -594,17 +596,17 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_node: tests/test_scene_node.c \
-	build/backend/scene_node.o build/backend/output_layout.o $(LIBTAM)
+	build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o build/backend/output_layout.o \
+		build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_scene_surface: tests/test_scene_surface.c \
-	build/backend/scene_node.o build/backend/output_layout.o $(LIBTAM)
+	build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o $(LIBTAM)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_node.o build/backend/output_layout.o \
+		build/backend/scene_node.o build/backend/region_wlr.o build/region.o build/backend/output_layout.o \
 		$(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
@@ -630,12 +632,12 @@ build/tests/test_tp_backend: tests/test_tp_backend.c \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_nested_backend: tests/test_nested_backend.c \
-	build/backend/nested.o build/backend/nested_wire.o \
+	build/backend/nested.o build/backend/region_wlr.o build/region.o build/backend/nested_wire.o \
 	build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 	$(LIBTAM) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/nested.o build/backend/nested_wire.o \
+		build/backend/nested.o build/backend/region_wlr.o build/region.o build/backend/nested_wire.o \
 		build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 		$(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm -pthread
 
@@ -715,6 +717,10 @@ test-unit: check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
 test-retirement: build/tam-pane build/tam-pane-output
+	@if nm -u $(filter-out build/backend/region_wlr.o,$(WM_OBJS)) $(CORE_OBJS) $(WIRE_SERVER_OBJS) | \
+		grep -Eq ' U pixman_region32_'; then \
+		echo "region algebra must use tp_region outside the wlroots adapter"; exit 1; \
+	fi
 	@if readelf -d build/tam-pane-output | grep -q "libwayland-client"; then \
 		echo "ERROR: tam-pane-output still links libwayland-client"; exit 1; \
 	fi
@@ -889,23 +895,24 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 	install uninstall clean FORCE
 
 # Native Wayland server interop uses a real libwayland client and no
-# libwayland-server or wlroots symbols.
+# libwayland-server, wlroots, or Pixman symbols.
+WIRE_NATIVE_OBJS = $(WIRE_SERVER_OBJS) build/region.o
 build/wire/ime.o build/wire/ime_popup.o build/wire/capture.o build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
+build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_NATIVE_OBJS) \
 	build/security_policy.o build/protocols/security-context-v1-client-protocol.h \
 	build/wire/ref/security-context-v1.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) \
 		$(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -o $@ $< \
-		$(WIRE_SERVER_OBJS) build/security_policy.o build/wire/ref/security-context-v1.o \
-		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+		$(WIRE_NATIVE_OBJS) build/security_policy.o build/wire/ref/security-context-v1.o \
+		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
 test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture build/tests/test_wire_ime
-	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
+	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon|pixman)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
 	./build/tests/test_wire_server
@@ -943,12 +950,12 @@ WIRE_SEAT_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_SEAT_PROTO
 $(WIRE_SURFACE_REFS) $(WIRE_SEAT_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-WIRE_SURFACE_LINK = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
-WIRE_SURFACE_DEPS = $(WIRE_SERVER_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
+WIRE_SURFACE_LINK = $(WIRE_NATIVE_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
+WIRE_SURFACE_DEPS = $(WIRE_NATIVE_OBJS) build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
 
 build/tests/test_wire_surface: tests/test_wire_surface.c $(WIRE_SURFACE_DEPS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SURFACE_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SURFACE_REFS) $(WIRE_SURFACE_LINK)
 
 
 .PHONY: bench-wire-surface
@@ -961,7 +968,7 @@ build/tests/bench_wire_surface: tests/bench_wire_surface.c $(WIRE_SURFACE_DEPS)
 
 build/tests/test_wire_seat: tests/test_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SEAT_HEADERS) $(WIRE_SEAT_REFS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SEAT_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SEAT_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-seat
 bench-wire-seat: build/tests/bench_wire_seat
@@ -980,7 +987,7 @@ $(WIRE_SHELL_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 
 build/tests/test_wire_shell: tests/test_wire_shell.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-shell
 bench-wire-shell: build/tests/bench_wire_shell
@@ -1000,7 +1007,7 @@ $(WIRE_LAYER_REF): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 
 build/tests/test_wire_layer: tests/test_wire_layer.c $(WIRE_LAYER_CLIENT) $(WIRE_LAYER_HEADER) $(WIRE_LAYER_REF) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LAYER_REF) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LAYER_REF) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-layer
 bench-wire-layer: build/tests/bench_wire_layer
@@ -1019,7 +1026,7 @@ $(WIRE_DATA_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 
 build/tests/test_wire_data: tests/test_wire_data.c tests/wire_seat_client.h $(WIRE_DATA_HEADERS) $(WIRE_DATA_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DATA_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DATA_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-data
 bench-wire-data: build/tests/bench_wire_data
@@ -1038,7 +1045,7 @@ $(WIRE_DESKTOP_REFS): build/wire/client/%.o: build/wire/client/%.c build/.saniti
 
 build/tests/test_wire_desktop: tests/test_wire_desktop.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-desktop
 bench-wire-desktop: build/tests/bench_wire_desktop
@@ -1057,7 +1064,7 @@ $(WIRE_LOCK_IDLE_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sani
 
 build/tests/test_wire_lock_idle: tests/test_wire_lock_idle.c tests/wire_seat_client.h $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-lock-idle
 bench-wire-lock-idle: build/tests/bench_wire_lock_idle
@@ -1095,13 +1102,13 @@ $(WIRE_CAPTURE_REFS): build/wire/client/%.o: build/wire/client/%.c build/.saniti
 
 build/tests/test_wire_capture: tests/test_wire_capture.c build/wire/client/ext-foreign-toplevel-list-v1.o build/wire/client/ext-foreign-toplevel-list-v1-client-protocol.h build/wire/client/xdg-shell.o build/wire/client/xdg-shell-client-protocol.h $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< build/wire/client/ext-foreign-toplevel-list-v1.o build/wire/client/xdg-shell.o $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< build/wire/client/ext-foreign-toplevel-list-v1.o build/wire/client/xdg-shell.o $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-capture
 bench-wire-capture: build/tests/bench_wire_capture
 	./build/tests/bench_wire_capture $(CAPTURE_DRM)
 
-CAPTURE_EGL_OBJS = build/backend/capture_egl.o build/backend/egl_platform.o \
+CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
 	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
 	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
 	build/backend/shm_allocator.o
@@ -1114,9 +1121,9 @@ build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_captu
 test-capture-egl: build/tests/test_capture_egl
 	./build/tests/test_capture_egl
 
-build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) $(LIBTAM)
+build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) build/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) build/region.o $(LIBTAM) $(PKG_LIBS) -lm
 
 WIRE_IME_PROTOCOLS = input-method-unstable-v2 text-input-unstable-v3 security-context-v1
 WIRE_IME_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_IME_PROTOCOLS)))
@@ -1127,7 +1134,7 @@ $(WIRE_IME_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
 
 build/tests/test_wire_ime: tests/test_wire_ime.c tests/wire_seat_client.h $(WIRE_IME_HEADERS) $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
 
 .PHONY: bench-wire-ime
 bench-wire-ime: build/tests/bench_wire_ime
@@ -1136,3 +1143,16 @@ bench-wire-ime: build/tests/bench_wire_ime
 build/tests/bench_wire_ime: tests/bench_wire_ime.c tests/test_wire_ime.c tests/wire_seat_client.h $(WIRE_IME_HEADERS) $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server -lxkbcommon
+
+build/tests/test_region: tests/test_region.c build/region.o
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -o $@ $< build/region.o $(PIXMAN_LIBS) \
+		-Wl,--wrap=realloc -Wl,--wrap=malloc
+
+.PHONY: bench-region
+bench-region: build/tests/bench_region
+	./build/tests/bench_region
+
+build/tests/bench_region: tests/bench_region.c build/region.o
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -o $@ $< build/region.o $(PIXMAN_LIBS)

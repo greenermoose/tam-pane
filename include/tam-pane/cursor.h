@@ -2,7 +2,7 @@
 #ifndef TAM_PANE_CURSOR_H
 #define TAM_PANE_CURSOR_H
 
-#include <pixman.h>
+#include "tam-pane/region.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server-core.h>
@@ -61,7 +61,7 @@ struct tp_cursor_ops {
 	bool (*add_texture_to_pass)(void *ctx,
 		struct wlr_render_pass *pass, struct wlr_output *output,
 		struct wlr_texture *texture, const struct tp_rect *dst_box,
-		const pixman_region32_t *clip);
+		const struct tp_region *clip);
 	/* Damage one cursor box (scaled space) on output. */
 	bool (*damage_output)(void *ctx, struct wlr_output *output,
 		const struct tp_rect *box);
@@ -108,7 +108,7 @@ void tp_cursor_send_frame_done(struct tp_cursor *cur, struct wlr_output *output,
  * the frame damage as clip (buffer space); returns true if painted. */
 bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 	struct wlr_render_pass *pass, struct wlr_output *output,
-	const pixman_region32_t *clip);
+	const struct tp_region *clip);
 
 /* Damaged buffer-space cursor box for output (move/image/show/hide),
  * for tests and the caller. The cursor damages the output's damage

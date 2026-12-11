@@ -227,7 +227,7 @@ static void test_focus(void) {
 	assert(f.cursor.kind == TP_WIRE_CURSOR_SURFACE && f.cursor.surface == f.surface[2]);
 	assert(f.cursor.hotspot_x == 7 && f.cursor.hotspot_y == 3);
 	assert(tp_wire_surface_current(f.surface[2])->input &&
-		!pixman_region32_not_empty((pixman_region32_t *)tp_wire_surface_current(f.surface[2])->input));
+		!tp_region_not_empty(tp_wire_surface_current(f.surface[2])->input));
 	wl_surface_destroy(image);
 	sync_client(&f, &a);
 	assert(f.cursor.kind == TP_WIRE_CURSOR_DEFAULT);

@@ -94,7 +94,7 @@ static void fake_texture_destroy(void *ctx, struct wlr_texture *texture) {
 
 static bool fake_add_texture(void *ctx, struct wlr_render_pass *pass,
 	struct wlr_output *output, struct wlr_texture *texture,
-	const struct tp_rect *dst_box, const pixman_region32_t *clip) {
+	const struct tp_rect *dst_box, const struct tp_region *clip) {
 	struct fake *f = ctx;
 	(void)pass;
 	(void)output;
@@ -314,13 +314,13 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 
 	/* Paint query: output scale 1.25, cursor at (16, 27) logical ->
 	 * scaled (20, 33) minus hotspot (13, 15) = box (7, 18), 30x30. */
-	pixman_region32_t clip;
-	pixman_region32_init_rect(&clip, 0, 0, 2400, 1350);
+	struct tp_region clip;
+	tp_region_init_rect(&clip, 0, 0, 2400, 1350);
 	CHECK(tp_cursor_add_to_render_pass(cur, (void *)0x1, &out, &clip));
 	CHECK(f.add_texture_calls == 1);
 	CHECK(f.last_dst_box.x == 7 && f.last_dst_box.y == 18);
 	CHECK(f.last_dst_box.w == 30 && f.last_dst_box.h == 30);
-	pixman_region32_fini(&clip);
+	tp_region_fini(&clip);
 
 	/* Replacing the image destroys the old texture and damages old+new. */
 	struct wlr_buffer *buf2 = make_dummy_buf(24, 24);

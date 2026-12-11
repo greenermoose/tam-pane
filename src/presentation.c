@@ -5,7 +5,7 @@
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include <math.h>
-#include <pixman.h>
+#include "backend/region_wlr.h"
 #include <stdlib.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -77,8 +77,8 @@ static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
 	struct wlr_surface *surf = tp_scene_node_surface(node);
 	if (!surf)
 		return true;
-	return pixman_region32_contains_point(&surf->input_region, (int)*x,
-		(int)*y, NULL);
+	return tp_wlr_region_point(&surf->input_region, (int)*x,
+		(int)*y);
 }
 
 static struct scene_copy *ensure_tp_copy(struct presentation *p,

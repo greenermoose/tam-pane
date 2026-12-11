@@ -8,7 +8,8 @@
  */
 #include "egl_internal.h"
 
-#include <pixman.h>
+#include "region_wlr.h"
+#include "tam-pane/renderer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -174,12 +175,19 @@ static void bind_texture_cached(struct tp_egl_render_pass *pass,
 }
 
 static void render_clipped(struct tp_egl_render_pass *pass,
-		const struct wlr_box *box, const pixman_region32_t *clip,
-		GLint attrib) {
-	if (box->width <= 0 || box->height <= 0)
+		const struct wlr_box *box, struct tp_render_clip clip, GLint attrib) {
+	if (box->width <= 0 || box->height <= 0 || (clip.enabled && !clip.count))
 		return;
+	struct tp_region draw;
+	tp_region_init_rect(&draw, box->x, box->y, box->width, box->height);
+	if (tp_region_empty(&draw))
+		return;
+	struct tp_box32 bounds = *tp_region_extents(&draw);
+	struct tp_box32 first = clip.enabled ? tp_render_clip_box(clip, 0) : bounds;
 	struct tp_egl_renderer *renderer = pass->buffer->renderer;
-	if (!clip && renderer->unit_quad_vbo != 0) {
+	if ((!clip.enabled || (clip.count == 1 && first.x1 <= bounds.x1 &&
+			first.y1 <= bounds.y1 && first.x2 >= bounds.x2 && first.y2 >= bounds.y2)) &&
+			renderer->unit_quad_vbo) {
 		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
 		glEnableVertexAttribArray((GLuint)attrib);
 		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, NULL);
@@ -188,65 +196,30 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 		glBindBuffer(GL_ARRAY_BUFFER, 0);
 		return;
 	}
-	pixman_region32_t region;
-	pixman_region32_init_rect(&region, box->x, box->y, box->width,
-		box->height);
-	if (clip) {
-		pixman_region32_intersect(&region, &region, clip);
-	}
-	int rects_len = 0;
-	const pixman_box32_t *rects = pixman_region32_rectangles(&region,
-		&rects_len);
-	if (rects_len == 0) {
-		pixman_region32_fini(&region);
-		return;
-	}
-	if (rects_len == 1 && renderer->unit_quad_vbo != 0 &&
-			rects[0].x1 == box->x && rects[0].y1 == box->y &&
-			rects[0].x2 == box->x + box->width &&
-			rects[0].y2 == box->y + box->height) {
-		pixman_region32_fini(&region);
-		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
-		glEnableVertexAttribArray((GLuint)attrib);
-		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, NULL);
-		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-		glDisableVertexAttribArray((GLuint)attrib);
-		glBindBuffer(GL_ARRAY_BUFFER, 0);
-		return;
-	}
+
 	float inv_w = 1.0f / (float)box->width;
 	float inv_h = 1.0f / (float)box->height;
 	glEnableVertexAttribArray((GLuint)attrib);
-	for (int i = 0; i < rects_len;) {
-		int remaining = rects_len - i;
-		int batch = remaining < TP_MAX_QUADS ? remaining : TP_MAX_QUADS;
-		int batch_end = batch + i;
-		size_t vert_index = 0;
-		for (; i < batch_end; i++) {
-			const pixman_box32_t *rect = &rects[i];
-			float x1 = (float)(rect->x1 - box->x) * inv_w;
-			float y1 = (float)(rect->y1 - box->y) * inv_h;
-			float x2 = (float)(rect->x2 - box->x) * inv_w;
-			float y2 = (float)(rect->y2 - box->y) * inv_h;
-			pass->verts[vert_index++] = x1;
-			pass->verts[vert_index++] = y1;
-			pass->verts[vert_index++] = x2;
-			pass->verts[vert_index++] = y1;
-			pass->verts[vert_index++] = x1;
-			pass->verts[vert_index++] = y2;
-			pass->verts[vert_index++] = x2;
-			pass->verts[vert_index++] = y1;
-			pass->verts[vert_index++] = x2;
-			pass->verts[vert_index++] = y2;
-			pass->verts[vert_index++] = x1;
-			pass->verts[vert_index++] = y2;
+	size_t count = clip.enabled ? clip.count : 1;
+	size_t used = 0;
+	for (size_t i = 0; i < count; i++) {
+		struct tp_box32 rect = clip.enabled ? tp_render_clip_box(clip, i) : bounds;
+		if (tp_clip_box(&rect, bounds)) {
+			float x1 = (float)(rect.x1 - box->x) * inv_w;
+			float y1 = (float)(rect.y1 - box->y) * inv_h;
+			float x2 = (float)(rect.x2 - box->x) * inv_w;
+			float y2 = (float)(rect.y2 - box->y) * inv_h;
+			const float verts[] = {x1, y1, x2, y1, x1, y2, x2, y1, x2, y2, x1, y2};
+			memcpy(pass->verts + used * 12, verts, sizeof(verts));
+			used++;
 		}
-		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0,
-			pass->verts);
-		glDrawArrays(GL_TRIANGLES, 0, batch * 6);
+		if (used && (used == TP_MAX_QUADS || i + 1 == count)) {
+			glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, pass->verts);
+			glDrawArrays(GL_TRIANGLES, 0, (GLsizei)(used * 6));
+			used = 0;
+		}
 	}
 	glDisableVertexAttribArray((GLuint)attrib);
-	pixman_region32_fini(&region);
 }
 
 static const struct wlr_render_pass_impl tp_pass_impl;
@@ -258,8 +231,8 @@ static struct tp_egl_render_pass *get_pass(struct wlr_render_pass *wlr_pass) {
 	return wl_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
 }
 
-static void pass_add_texture(struct wlr_render_pass *wlr_pass,
-		const struct wlr_render_texture_options *options) {
+static void add_texture(struct wlr_render_pass *wlr_pass,
+		const struct wlr_render_texture_options *options, struct tp_render_clip clip) {
 	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
 	if (!pass || !options->texture) {
 		return;
@@ -319,11 +292,11 @@ static void pass_add_texture(struct wlr_render_pass *wlr_pass,
 	glUniform1f(shader->alpha, alpha);
 	set_proj_matrix(shader->proj, pass->projection, &dst_box);
 	set_tex_matrix(shader->tex_proj, options->transform, &src_fbox);
-	render_clipped(pass, &dst_box, options->clip, shader->pos_attrib);
+	render_clipped(pass, &dst_box, clip, shader->pos_attrib);
 }
 
-static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
-		const struct wlr_render_rect_options *options) {
+static void add_rect(struct wlr_render_pass *wlr_pass,
+		const struct wlr_render_rect_options *options, struct tp_render_clip clip) {
 	struct tp_egl_render_pass *pass = get_pass(wlr_pass);
 	if (!pass) {
 		return;
@@ -335,7 +308,7 @@ static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
 	enum wlr_render_blend_mode blend_mode = color->a == 1.0f ?
 		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode;
 	struct wlr_buffer *wlr_buffer = pass->buffer->buffer;
-	if (blend_mode == WLR_RENDER_BLEND_MODE_NONE && !options->clip &&
+	if (blend_mode == WLR_RENDER_BLEND_MODE_NONE && !clip.enabled &&
 			box.x == 0 && box.y == 0 &&
 			box.width == wlr_buffer->width &&
 			box.height == wlr_buffer->height) {
@@ -348,8 +321,28 @@ static void pass_add_rect_options(struct wlr_render_pass *wlr_pass,
 	set_proj_matrix(renderer->shaders.quad.proj, pass->projection, &box);
 	glUniform4f(renderer->shaders.quad.color, color->r, color->g,
 		color->b, color->a);
-	render_clipped(pass, &box, options->clip,
+	render_clipped(pass, &box, clip,
 		renderer->shaders.quad.pos_attrib);
+}
+
+static void pass_add_texture(struct wlr_render_pass *pass,
+	const struct wlr_render_texture_options *options) {
+	add_texture(pass, options, tp_render_clip_wlr(options->clip));
+}
+
+static void pass_add_rect_options(struct wlr_render_pass *pass,
+	const struct wlr_render_rect_options *options) {
+	add_rect(pass, options, tp_render_clip_wlr(options->clip));
+}
+
+void tp_egl_add_texture(struct wlr_render_pass *pass,
+	const struct wlr_render_texture_options *options, const struct tp_region *clip) {
+	add_texture(pass, options, tp_render_clip_native(clip));
+}
+
+void tp_egl_add_rect(struct wlr_render_pass *pass,
+	const struct wlr_render_rect_options *options, const struct tp_region *clip) {
+	add_rect(pass, options, tp_render_clip_native(clip));
 }
 
 bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {

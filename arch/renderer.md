@@ -102,8 +102,8 @@ nested output buffers when the allocator falls back to SHM —
 render into a cached GL texture/FBO and are read back into the
 buffer on pass submit. That is the whole "software SHM renderer"
 need for 0.7.51: no CPU rasterizer, because the GLES2 renderer
-already covers SHM sources by upload. Pixman clip regions are
-accepted as-is until `tp_region` arrives in 0.8.13.
+already covers SHM sources by upload. Since 0.8.13, internal draws use [native clips](region.md). The EGL
+pass also accepts borrowed Pixman clips through its wlroots callback ABI.
 
 The pass draws immediately in add-texture/add-rect (wlroots does
 the same while it holds the context current) instead of

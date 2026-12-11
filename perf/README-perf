@@ -71,3 +71,4 @@ IN THIS REPOSITORY
     PR11-wire-output-control.md       0.8.10 output snapshot publication
     PR12-wire-capture.md              0.8.11 SHM and DMA-BUF capture
     PR13-wire-ime.md                 0.8.12 composition and grabbed keys
+    PR14-region.md                   0.8.13 region algebra versus Pixman

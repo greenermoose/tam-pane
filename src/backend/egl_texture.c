@@ -7,6 +7,7 @@
  * destroying a texture object per frame. See arch/renderer.md.
  */
 #include "egl_internal.h"
+#include "region_wlr.h"
 
 #include "tam-pane/buffer.h"
 
@@ -101,7 +102,7 @@ static void texture_handle_destroy(struct wlr_texture *wlr_texture) {
  * texture. damage NULL means the whole texture. Caller holds no GL
  * current requirement; we make current and restore. */
 static bool upload_damage(struct tp_egl_texture *texture,
-		struct wlr_buffer *buffer, const pixman_region32_t *damage) {
+		struct wlr_buffer *buffer, struct tp_render_clip damage) {
 	if (texture->drm_format == DRM_FORMAT_INVALID) {
 		return false;
 	}
@@ -125,27 +126,22 @@ static bool upload_damage(struct tp_egl_texture *texture,
 			stride / (size_t)fmt->bpp <= (size_t)INT32_MAX) {
 		struct tp_saved_ctx prev;
 		if (tp_egl_make_current(texture->renderer->egl, &prev)) {
-			pixman_region32_t clipped;
-			pixman_region32_init_rect(&clipped, 0, 0,
-				(int)texture->wlr_texture.width,
-				(int)texture->wlr_texture.height);
-			if (damage) {
-				pixman_region32_intersect(&clipped, &clipped, damage);
-			}
+			struct tp_box32 bounds = {0, 0, buffer->width, buffer->height};
 			glGetError();
 			glBindTexture(GL_TEXTURE_2D, texture->tex);
 			glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 			glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT,
 				(GLint)(stride / (size_t)fmt->bpp));
-			int rects_len = 0;
-			const pixman_box32_t *rects =
-				pixman_region32_rectangles(&clipped, &rects_len);
-			for (int i = 0; i < rects_len; i++) {
-				glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, rects[i].x1);
-				glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, rects[i].y1);
-				glTexSubImage2D(GL_TEXTURE_2D, 0, rects[i].x1,
-					rects[i].y1, rects[i].x2 - rects[i].x1,
-					rects[i].y2 - rects[i].y1, fmt->gl_format,
+			size_t count = damage.enabled ? damage.count : 1;
+			for (size_t i = 0; i < count; i++) {
+				struct tp_box32 rect = damage.enabled ? tp_render_clip_box(damage, i) : bounds;
+				if (!tp_clip_box(&rect, bounds))
+					continue;
+				glPixelStorei(GL_UNPACK_SKIP_PIXELS_EXT, rect.x1);
+				glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, rect.y1);
+				glTexSubImage2D(GL_TEXTURE_2D, 0, rect.x1,
+					rect.y1, rect.x2 - rect.x1,
+					rect.y2 - rect.y1, fmt->gl_format,
 					fmt->gl_type, data);
 			}
 			glPixelStorei(GL_UNPACK_ROW_LENGTH_EXT, 0);
@@ -153,7 +149,6 @@ static bool upload_damage(struct tp_egl_texture *texture,
 			glPixelStorei(GL_UNPACK_SKIP_ROWS_EXT, 0);
 			glBindTexture(GL_TEXTURE_2D, 0);
 			ok = glGetError() == GL_NO_ERROR;
-			pixman_region32_fini(&clipped);
 			tp_egl_restore_context(&prev);
 		}
 	}
@@ -167,7 +162,7 @@ static bool texture_update_from_buffer(struct wlr_texture *wlr_texture,
 	if (!texture) {
 		return false;
 	}
-	return upload_damage(texture, buffer, damage);
+	return upload_damage(texture, buffer, tp_render_clip_wlr(damage));
 }
 
 static bool texture_bind_fbo(struct tp_egl_texture *texture) {
@@ -454,7 +449,7 @@ static struct wlr_texture *texture_from_data_cached(
 	texture->refcount++;
 	/* Refresh contents: hits re-upload so a reused buffer never
 	 * paints stale pixels. */
-	if (!upload_damage(texture, buffer->buffer, NULL)) {
+	if (!upload_damage(texture, buffer->buffer, (struct tp_render_clip){0})) {
 		texture->refcount--;
 		return NULL;
 	}

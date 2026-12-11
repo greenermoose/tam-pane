@@ -253,8 +253,9 @@ input or wire modules:
   add native text input and input method (`0.8.12`, done in Develop;
   see [arch/wire-ime.md](../arch/wire-ime.md)). The native server drops
   legacy `wl_drm` and defers `wp_linux_drm_syncobj_manager_v1` until a
-  client requires explicit sync. Next, replace `pixman_region32_*`
-  with `tp_region` (`0.8.13`), cut over the compositor core and delete all
+  client requires explicit sync. Native region algebra (`0.8.13`, done in Develop) now serves the wire
+  server, scene damage, occlusion and EGL clips. See
+  [arch/region.md](../arch/region.md). Next, cut over the compositor core and delete all
   `wlr_*` shims and the `xkbcommon` bridge (`0.8.14`), complete `bosgame`
   hardware acceptance (`0.8.15`), and unlink `libwlroots-0.20`,
   `libwayland-server`, `libxkbcommon`, `libpixman-1`, and `wayland-scanner`

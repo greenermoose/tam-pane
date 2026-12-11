@@ -1,0 +1,33 @@
+W141 NATIVE REGION ALGEBRA
+
+Date: 2026-12-11
+AI harness: Codex 0.177.0
+AI model: gpt-6.2-sol
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Do 0.8.13 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots."
+  Fred: "Implement the plan."
+
+DONE
+
+  - Native region algebra serves surface state, damage, and clips.
+    The remaining Pixman calls sit at the wlroots ABI boundary.
+  - Full regressions, protocol parity, and region tests under ASan
+    and UBSan with leak detection passed.
+  - Single-box union and two-box subtraction beat the Pixman reference.
+    Fragmented intersection was slower. See perf/PR14-region.md.
+
+FAILED
+
+  - The separate EGL capture test requires a DRM render node and
+    returned its skip status in this environment.
+
+HANDOFF
+
+  - 0.8.14 connects the native display to the live scene and removes
+    the wlroots ABI adapters. See arch/region.md.

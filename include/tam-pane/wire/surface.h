@@ -3,7 +3,7 @@
 #define TP_WIRE_SURFACE_H
 
 #include "tam-pane/wire/server.h"
-#include <pixman.h>
+#include "tam-pane/region.h"
 #include <sys/types.h>
 #include <time.h>
 
@@ -35,7 +35,7 @@ struct tp_wire_surface_state {
 	/* Crop in transformed and scaled buffer coordinates. */
 	bool has_source;
 	double source[4];
-	const pixman_region32_t *damage, *buffer_damage, *input, *opaque;
+	const struct tp_region *damage, *buffer_damage, *input, *opaque;
 	/* A NULL input region means the full surface. */
 };
 
