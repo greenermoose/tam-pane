@@ -81,6 +81,7 @@ struct tp_nested_output {
 	uint32_t xdg_surface_id;
 	uint32_t xdg_toplevel_id;
 	uint32_t frame_callback_id;
+	const struct tp_region *frame_damage;
 	uint32_t cursor_surface_id;
 	uint32_t viewport_id;
 	uint32_t fscale_id;

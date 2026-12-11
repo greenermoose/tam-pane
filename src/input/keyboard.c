@@ -20,7 +20,6 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_seat.h>
-#include <xkbcommon/xkbcommon.h>
 
 static struct wlr_keyboard_modifiers
 sanitized_mods(struct tp_server *s, struct wlr_keyboard *wlr) {
@@ -50,13 +49,23 @@ static const char *primary_keyboard_name(const struct tp_server *s) {
 	return "seat0";
 }
 
+static uint32_t keyboard_mods(struct tp_server *s, struct wlr_keyboard *wlr) {
+	return tp_wlr_mods_to_tp(s->native_public ?
+		tam_keymap_state_effective_mods(&s->tam_kb_state) :
+		wlr_keyboard_get_modifiers(wlr));
+}
+
 static void on_modifiers(struct wl_listener *l, void *data) {
 	(void)data;
 	struct tp_server *s = wl_container_of(l, s, kb_group_modifiers);
 	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
-							  wlr->modifiers.depressed, wlr->modifiers.latched,
-							  wlr->modifiers.locked, wlr->modifiers.group);
+	struct tam_keymap_state *state = &s->tam_kb_state;
+	if (!s->native_public || state->depressed != wlr->modifiers.depressed ||
+		state->latched != wlr->modifiers.latched ||
+		state->locked != wlr->modifiers.locked || state->group != wlr->modifiers.group)
+		tam_keymap_state_set_mask(state, &s->tam_keymap,
+			wlr->modifiers.depressed, wlr->modifiers.latched,
+			wlr->modifiers.locked, wlr->modifiers.group);
 	/* Key events already report activity. Modifier state can also be
 	 * updated by a keymap reload or a device change. */
 	if (wlr->modifiers.group != s->kb_last_layout_group) {
@@ -92,6 +101,11 @@ static void sync_caps_leds(struct tp_server *s) {
 	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
 	uint32_t leds = tp_chord_is_caps_lock(&s->chord) ? WLR_LED_CAPS_LOCK : 0;
 	uint32_t cur = 0;
+	if (s->native_public) {
+		cur = s->tam_kb_state.leds;
+		if (s->chord.enabled && s->chord.chord_sym == XKB_KEY_Caps_Lock)
+			cur &= ~(uint32_t)WLR_LED_CAPS_LOCK;
+	}
 	if (wlr->modifiers.locked & WLR_MODIFIER_MOD2)
 		cur |= WLR_LED_NUM_LOCK;
 	wlr_keyboard_led_update(wlr, cur | leds);
@@ -197,7 +211,7 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 	if (s->locked)
 		return false; /* gate emergency quit while session is locked */
 
-	uint32_t mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+	uint32_t mods = keyboard_mods(s, wlr);
 	if (mods != (TP_MOD_CTRL | TP_MOD_ALT | TP_MOD_SHIFT))
 		return false;
 	const xkb_keysym_t *syms = NULL;
@@ -214,7 +228,7 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 
 static size_t find_binding(struct tp_server *s, struct wlr_keyboard *wlr,
 						   uint32_t keycode, bool released) {
-	uint32_t mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+	uint32_t mods = keyboard_mods(s, wlr);
 	if (!mods && !tp_lua_has_unmodified_bindings(s->lua))
 		return SIZE_MAX;
 	uint32_t xkb_code = keycode + 8;
@@ -237,10 +251,8 @@ void tp_keyboard_cancel_pending_releases(struct tp_server *s) {
 	memset(s->kb_release_bindings, 0, sizeof(s->kb_release_bindings));
 }
 
-static void on_key(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, kb_group_key);
-	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	struct wlr_keyboard_key_event *ev = data;
+static void route_key(struct tp_server *s, struct wlr_keyboard *wlr,
+		struct wlr_keyboard_key_event *ev) {
 	tp_idle_notify_activity(s);
 	uint32_t word = ev->keycode / 64;
 	uint64_t mask = UINT64_C(1) << (ev->keycode % 64);
@@ -278,7 +290,7 @@ static void on_key(struct wl_listener *l, void *data) {
 		xkb_keysym_t sym = (raw_sym != XKB_KEY_NoSymbol)
 							   ? tam_keysym_to_lower(raw_sym)
 							   : XKB_KEY_NoSymbol;
-		uint32_t phys_mods = tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(wlr));
+		uint32_t phys_mods = keyboard_mods(s, wlr);
 		struct tp_chord_result cr = tp_chord_on_key(
 			&s->chord, s->lua, raw_sym, sym, ev->keycode, pressed, phys_mods);
 
@@ -358,6 +370,51 @@ static void on_key(struct wl_listener *l, void *data) {
 								 ev->state);
 }
 
+/* Keep the native seat's masks and LEDs in sync with the host key state.
+ * The wlroots keyboard carries device events until its ABI is retired. */
+static void publish_native_state(struct tp_server *s) {
+	struct tam_keymap_state *state = &s->tam_kb_state;
+	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
+	wlr_keyboard_notify_modifiers(wlr, state->depressed, state->latched,
+		state->locked, state->group);
+	sync_caps_leds(s);
+}
+
+static void on_key(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, kb_group_key);
+	struct wlr_keyboard_key_event *ev = data;
+	bool pressed = ev->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+	const uint64_t *down = s->tam_kb_state.down;
+	/* wlroots emits releases without update_state while removing a keyboard.
+	 * Nested keys also omit update_state, but their modifiers come from the
+	 * parent and these keys are absent from the local pressed bitmap. */
+	bool local_release = s->native_public && !pressed && !ev->update_state &&
+		ev->keycode / 64 < sizeof(s->tam_kb_state.down) / sizeof(*down) &&
+		(down[ev->keycode / 64] & (UINT64_C(1) << (ev->keycode % 64)));
+	if (local_release && ev->keycode < KEY_CNT)
+		s->kb_release_bindings[ev->keycode] = 0;
+	route_key(s, &s->kb_group->keyboard, ev);
+	if (s->native_public && (ev->update_state || local_release) &&
+		tam_keymap_state_key(&s->tam_kb_state, &s->tam_keymap, ev->keycode, pressed))
+		publish_native_state(s);
+}
+
+static void on_group_leave(struct wl_listener *l, void *data) {
+	struct tp_server *s = wl_container_of(l, s, kb_group_leave);
+	const struct wl_array *keys = data;
+	uint32_t *key;
+	wl_array_for_each(key, keys) {
+		if (*key < KEY_CNT)
+			s->kb_release_bindings[*key] = 0;
+		if (tp_keyboard_key_consumed(s, *key))
+			s->kb_consumed_keys[*key / 64] &= ~(UINT64_C(1) << (*key % 64));
+		else
+			tp_native_key(s, (uint32_t)tam_monotonic_ms(), *key, false);
+		tam_keymap_state_key(&s->tam_kb_state, &s->tam_keymap, *key, false);
+	}
+	publish_native_state(s);
+}
+
 static void keyboard_free(struct tp_keyboard *k) {
 	if (k->grouped && k->server->kb_group && k->wlr)
 		wlr_keyboard_group_remove_keyboard(k->server->kb_group, k->wlr);
@@ -378,7 +435,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 		tp_input_update_caps(s);
 }
 
-static struct xkb_keymap *compile_keymap(struct tp_server *s) {
+static bool compile_keymap(struct tp_server *s) {
 	const struct tp_settings *st = &s->settings;
 	struct tam_keymap_spec spec = {
 		.layouts = st->kb_layout[0] ? st->kb_layout : "us",
@@ -391,38 +448,9 @@ static struct xkb_keymap *compile_keymap(struct tp_server *s) {
 					 err.message[0] ? err.message : "invalid spec");
 		struct tam_keymap_spec def = {.layouts = "us"};
 		if (tam_keymap_compile(&s->tam_keymap, &def, &err) != TAM_KEYMAP_OK)
-			return NULL;
+			return false;
 	}
-	size_t need = 0;
-	if (tam_keymap_to_xkb_v1(&s->tam_keymap, NULL, 0, &need, &err) !=
-		TAM_KEYMAP_OK) {
-		tam_log_error("tam-keymap: XKB_V1 size failed: %s", err.message);
-		return NULL;
-	}
-	char *xkb_text = malloc(need + 1u);
-	if (!xkb_text)
-		return NULL;
-	if (tam_keymap_to_xkb_v1(&s->tam_keymap, xkb_text, need + 1u, NULL, &err) !=
-		TAM_KEYMAP_OK) {
-		tam_log_error("tam-keymap: XKB_V1 serialize failed: %s", err.message);
-		free(xkb_text);
-		return NULL;
-	}
-	/* Thin wlr_keyboard ABI bridge (retired when wlr_keyboard exits in 0.8.x):
-	 * no runtime /usr/share/X11/xkb rule parsing (xkb_keymap_new_from_names
-	 * retired in 0.6.5). */
-	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	if (!ctx) {
-		free(xkb_text);
-		return NULL;
-	}
-	struct xkb_keymap *keymap = xkb_keymap_new_from_string(
-		ctx, xkb_text, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	free(xkb_text);
-	xkb_context_unref(ctx);
-	if (!keymap)
-		tam_log_error("tam-keymap: xkb_keymap_new_from_string rejected XKB_V1");
-	return keymap;
+	return true;
 }
 
 bool tp_keyboards_init(struct tp_server *s) {
@@ -445,15 +473,10 @@ bool tp_keyboards_init(struct tp_server *s) {
 		return false;
 	}
 	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	struct xkb_keymap *keymap = compile_keymap(s);
-	if (!keymap) {
-		tam_log_error("keyboard group: cannot compile a keymap");
-		wlr_keyboard_group_destroy(s->kb_group);
-		s->kb_group = NULL;
+	if (!compile_keymap(s))
 		return false;
-	}
-	wlr_keyboard_set_keymap(wlr, keymap);
-	xkb_keymap_unref(keymap);
+	if (s->fixture_apply_keymap && !s->fixture_apply_keymap(s))
+		return false;
 	wlr_keyboard_set_repeat_info(wlr, s->settings.repeat_rate,
 								 s->settings.repeat_delay);
 	if (s->settings.numlock_by_default) {
@@ -468,6 +491,10 @@ bool tp_keyboards_init(struct tp_server *s) {
 	wl_signal_add(&wlr->events.modifiers, &s->kb_group_modifiers);
 	s->kb_group_key.notify = on_key;
 	wl_signal_add(&wlr->events.key, &s->kb_group_key);
+	if (s->native_public) {
+		s->kb_group_leave.notify = on_group_leave;
+		wl_signal_add(&s->kb_group->events.leave, &s->kb_group_leave);
+	}
 	return true;
 }
 
@@ -502,9 +529,15 @@ void tp_keyboard_add(struct tp_server *s, struct wlr_input_device *dev) {
 
 	wlr_seat_set_keyboard(s->seat, group_kb);
 	wl_list_insert(&s->keyboards, &k->link);
+	if (s->native_public)
+		sync_caps_leds(s);
 }
 
 void tp_keyboards_finish(struct tp_server *s) {
+	if (s->kb_group_leave.notify) {
+		wl_list_remove(&s->kb_group_leave.link);
+		s->kb_group_leave.notify = NULL;
+	}
 	struct tp_keyboard *k, *tmp;
 	wl_list_for_each_safe(k, tmp, &s->keyboards, link) keyboard_free(k);
 	if (s->kb_group_modifiers.notify) {
@@ -522,11 +555,11 @@ void tp_keyboards_finish(struct tp_server *s) {
 }
 
 void tp_keyboards_apply_settings(struct tp_server *s) {
-	struct xkb_keymap *keymap = compile_keymap(s);
+	bool compiled = compile_keymap(s);
+	if (compiled && s->fixture_apply_keymap)
+		compiled = s->fixture_apply_keymap(s);
 	if (s->kb_group) {
 		struct wlr_keyboard *group_kb = &s->kb_group->keyboard;
-		if (keymap)
-			wlr_keyboard_set_keymap(group_kb, keymap);
 		wlr_keyboard_set_repeat_info(group_kb, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
 		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
@@ -537,15 +570,13 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 	}
 	struct tp_keyboard *k;
 	wl_list_for_each(k, &s->keyboards, link) {
-		if (keymap)
-			wlr_keyboard_set_keymap(k->wlr, keymap);
 		wlr_keyboard_set_repeat_info(k->wlr, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
 	}
-	if (keymap) {
-		xkb_keymap_unref(keymap);
+	if (compiled && s->native_public && s->kb_group)
+		publish_native_state(s);
+	if (compiled)
 		tp_native_keymap(s);
-	}
 }
 
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {

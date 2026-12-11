@@ -73,7 +73,9 @@ struct tp_cursor_ops {
  * On success, *out_use_tam is set true when the pointer is non-NULL. */
 bool tp_cursor_env_valid(bool *out_use_tam);
 
-struct tp_cursor *tp_cursor_create(void);
+/* Output-local transformed pixel damage from the software cursor. */
+typedef void (*tp_cursor_damage_fn)(struct wlr_output *, const struct tp_rect *);
+struct tp_cursor *tp_cursor_create(tp_cursor_damage_fn damage);
 struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 	void *ops_ctx);
 void tp_cursor_destroy(struct tp_cursor *cur);

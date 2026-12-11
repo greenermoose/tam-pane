@@ -32,6 +32,7 @@
 #include <tam.h>
 #include <time.h>
 #include <wlr/backend.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 
@@ -110,6 +111,27 @@ static void on_frame(struct wl_listener *l, void *data) {
 	if (took >= TP_SLOW_FRAME_MS)
 		tam_log_warn("output %s: frame took %.0f ms to draw and commit",
 					 monitor_name(m), took);
+}
+
+static void schedule_frame_idle(void *data) {
+	struct tp_monitor *m = data;
+	if (!m->server->stopping && !m->output->frame_pending)
+		wlr_output_send_frame(m->output);
+}
+
+void tp_monitor_schedule_frame(struct tp_monitor *m) {
+	if (!m || !m->output || m->server->stopping)
+		return;
+	struct wlr_output *output = m->output;
+	if (!m->server->native_public) {
+		wlr_output_schedule_frame(output);
+		return;
+	}
+	/* A pending backend frame will satisfy this request. Otherwise
+	 * coalesce requests in the compositor's deferred queue. */
+	output->needs_frame = true;
+	if (!output->frame_pending && output->enabled)
+		tam_loop_defer(m->server->event_loop, schedule_frame_idle, m);
 }
 
 /* A committed frame that takes long to reach the screen holds back every
@@ -414,6 +436,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	tp_session_lock_monitor_destroy(s, m);
 
 	finish_nested_scale(m);
+	tam_loop_defer_cancel(s->event_loop, schedule_frame_idle, m);
 	wl_list_remove(&m->frame.link);
 	wl_list_remove(&m->request_state.link);
 	wl_list_remove(&m->commit.link);
@@ -612,6 +635,7 @@ static void on_new_output(void *data, struct wlr_output *output) {
 				 m->area.w, m->area.h, m->area.x, m->area.y, output->scale);
 	tp_events_emit_monitor(s, TP_EVENT_MONITOR_ADD, output->name, m->area,
 						   output->scale);
+	tp_monitor_schedule_frame(m);
 	/* A new output can raise the maximum scale the cursor is sized for. */
 	tp_pointer_refresh_cursor(s);
 }

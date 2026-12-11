@@ -115,6 +115,7 @@ struct tp_server {
 	struct wl_event_loop *loop; /* temporary wlroots display/backend loop */
 	struct tam_loop *event_loop;
 	int legacy_dispatch_error;
+	bool legacy_loop_watched;
 	struct tp_native_scene *native_scene;
 	/* Native backend registry (P6 0.7.56): fixed array, no multi-backend. */
 	struct tp_backend_registry backends;
@@ -230,10 +231,12 @@ struct tp_server {
 
 	struct wlr_seat *seat;
 	struct wlr_keyboard_group *kb_group;
+	bool (*fixture_apply_keymap)(struct tp_server *);
 	struct tam_keymap tam_keymap;
 	struct tam_keymap_state tam_kb_state;
 	struct wl_listener kb_group_key;
 	struct wl_listener kb_group_modifiers;
+	struct wl_listener kb_group_leave;
 	/* Linux KEY_MAX fits in twelve 64-bit words. */
 	uint64_t kb_consumed_keys[(KEY_CNT + 63) / 64];
 	/* Lua binding index plus one, or zero when no release is pending. */
@@ -283,7 +286,7 @@ bool tp_server_init(struct tp_server *s);
 
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
-bool tp_server_start_legacy_fixture(struct tp_server *s);
+bool tp_server_init_legacy_fixture(struct tp_server *s);
 
 /* After starting a single-output headless server. Consumes fd on failure too. */
 bool tp_server_adopt_native_scene(struct tp_server *s, int fd);

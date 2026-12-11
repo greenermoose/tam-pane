@@ -276,7 +276,7 @@ struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
 		return NULL;
 	if (node->cached_tex && node->cached_tex_renderer == renderer) {
 		if (!node->cached_tex_dirty ||
-			tp_wlr_texture_upload(node->cached_tex, node->buffer)) {
+			tp_egl_texture_upload(node->cached_tex, node->buffer, NULL)) {
 			node->cached_tex_dirty = false;
 			return node->cached_tex;
 		}

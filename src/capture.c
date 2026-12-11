@@ -194,7 +194,7 @@ bool tp_capture_freeze(struct tp_server *s) {
 	s->frozen = true;
 	wl_list_for_each(m, &s->monitors, link) {
 		if (m->output && m->output->enabled)
-			wlr_output_schedule_frame(m->output);
+			tp_monitor_schedule_frame(m);
 	}
 	return true;
 }
@@ -212,7 +212,7 @@ void tp_capture_unfreeze(struct tp_server *s) {
 		struct tp_monitor *m;
 		wl_list_for_each(m, &s->monitors, link) {
 			if (m->output && m->output->enabled)
-				wlr_output_schedule_frame(m->output);
+				tp_monitor_schedule_frame(m);
 		}
 	}
 }

@@ -8,6 +8,7 @@
 #include "tam-pane/backend.h"
 #include "tam-pane/color_transform.h"
 #include "tam-pane/gamma.h"
+#include "tam-pane/nested.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/server.h"
@@ -149,7 +150,7 @@ void tp_gamma_clear_native_client(struct tp_monitor *m) {
 }
 
 bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
-	struct wlr_output_state *state) {
+	struct wlr_output_state *state, const struct tp_region *damage) {
 	if (!s || !m || !m->output || !state)
 		return false;
 	struct wlr_output *output = m->output;
@@ -172,10 +173,10 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 		gamma_tr = tp_gamma_transform_for_output(s, output);
 		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
 	}
-	bool ok = wlr_output_commit_state(output, state);
+	bool ok = tp_output_commit_with_damage(output, state, damage);
 	if (!ok && applying_gamma) {
 		tp_backend_clear_pending_gamma(output);
-		ok = wlr_output_commit_state(output, state);
+		ok = tp_output_commit_with_damage(output, state, damage);
 		if (!s->gamma_fallback_warned) {
 			tam_log_warn("gamma: output %s rejected color transform; "
 				"committed without night-light LUT",

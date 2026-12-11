@@ -278,7 +278,7 @@ int main(void) {
 	wl_signal_add(&m->output->events.commit, &cap.commit);
 
 	/* 1. Default settings: plain scene path, zero visual frames. */
-	wlr_output_schedule_frame(m->output);
+	tp_monitor_schedule_frame(m);
 	pump(&s, NULL, 10);
 	struct tp_visuals_stats st;
 	tp_visuals_get_stats(&s, &st);

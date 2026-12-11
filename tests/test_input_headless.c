@@ -45,6 +45,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
@@ -6140,6 +6141,18 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	wl_registry_add_listener(client.registry, &native_registry_listener, &client);
 	assert(client_roundtrip(&client, server));
 	CHECK(client.compositor && client.wm_base && client.shm);
+	CHECK(!server->legacy_loop_watched && !server->compositor && !server->xdg_shell);
+	CHECK(!keyboard->keymap);
+	struct wlr_keyboard second_keyboard;
+	wlr_keyboard_init(&second_keyboard, &keyboard_impl, "second native keyboard");
+	tp_keyboard_add(server, &second_keyboard.base);
+	send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 1);
+	send_key(&second_keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 1);
+	CHECK(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT);
+	send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_RELEASED, 2);
+	CHECK(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT);
+	wlr_keyboard_finish(&second_keyboard);
+	CHECK(!(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT));
 	CHECK(!client.lock_mgr && !client.screencopy_mgr);
 	char locker_result[PATH_MAX], capture_result[PATH_MAX];
 	snprintf(locker_result, sizeof(locker_result), "%s/locker-result", getenv("XDG_RUNTIME_DIR"));
@@ -6228,6 +6241,50 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	CHECK_DONE("test_native_public");
 }
 
+static struct xkb_keymap *compile_fixture_keymap(struct tp_server *s) {
+	struct tam_keymap_error err;
+	size_t need = 0;
+	if (tam_keymap_to_xkb_v1(&s->tam_keymap, NULL, 0, &need, &err) !=
+		TAM_KEYMAP_OK) {
+		tam_log_error("tam-keymap: XKB_V1 size failed: %s", err.message);
+		return NULL;
+	}
+	char *xkb_text = malloc(need + 1u);
+	if (!xkb_text)
+		return NULL;
+	if (tam_keymap_to_xkb_v1(&s->tam_keymap, xkb_text, need + 1u, NULL, &err) !=
+		TAM_KEYMAP_OK) {
+		tam_log_error("tam-keymap: XKB_V1 serialize failed: %s", err.message);
+		free(xkb_text);
+		return NULL;
+	}
+	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	if (!ctx) {
+		free(xkb_text);
+		return NULL;
+	}
+	struct xkb_keymap *keymap = xkb_keymap_new_from_string(
+		ctx, xkb_text, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	free(xkb_text);
+	xkb_context_unref(ctx);
+	if (!keymap)
+		tam_log_error("tam-keymap: xkb_keymap_new_from_string rejected XKB_V1");
+	return keymap;
+}
+
+static bool apply_fixture_keymap(struct tp_server *s) {
+	struct xkb_keymap *keymap = compile_fixture_keymap(s);
+	if (!keymap)
+		return false;
+	if (s->kb_group)
+		wlr_keyboard_set_keymap(&s->kb_group->keyboard, keymap);
+	struct tp_keyboard *keyboard;
+	wl_list_for_each(keyboard, &s->keyboards, link)
+		wlr_keyboard_set_keymap(keyboard->wlr, keymap);
+	xkb_keymap_unref(keymap);
+	return true;
+}
+
 int main(int argc, char **argv) {
 	if (argc == 4 && !strcmp(argv[1], "--probe-wayland-peer"))
 		return probe_launched_wayland_peer(argv[2], argv[3]);
@@ -6237,8 +6294,10 @@ int main(int argc, char **argv) {
 	struct test_client client = { .shm_fd = -1 };
 	tp_settings_defaults(&server.settings);
 	bool native_public = argc == 2 && !strcmp(argv[1], "--native-public");
-	if (!tp_server_init(&server) ||
-		!(native_public ? tp_server_start(&server) : tp_server_start_legacy_fixture(&server))) {
+	if (!native_public)
+		server.fixture_apply_keymap = apply_fixture_keymap;
+	if (!(native_public ? tp_server_init(&server) : tp_server_init_legacy_fixture(&server)) ||
+		!tp_server_start(&server)) {
 		fprintf(stderr, "headless input: compositor setup failed\n");
 		tp_server_finish(&server);
 		return 1;

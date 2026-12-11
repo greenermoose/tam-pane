@@ -69,7 +69,7 @@ static void schedule_monitor_anim_frame(struct tp_monitor *m) {
 	if (ring)
 		tp_damage_ring_add_whole(ring);
 	if (m->output && m->output->enabled)
-		wlr_output_schedule_frame(m->output);
+		tp_monitor_schedule_frame(m);
 }
 
 static struct tp_client_anim *find_client_anim(struct tp_visuals *v,

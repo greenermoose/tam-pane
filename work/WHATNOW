@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W156 (0.8.23 Develop)
+Updated: 2026-12-11, with W157 (adapter retirement in Develop)
 
 
 STATE
+
+  0.8.24 in progress (W157): production pumps only the native loop
+  and leaves legacy protocol managers to fixtures. Native scheduling,
+  damage, and keyboard-state changes are in place. The compositor
+  still links the legacy output, render, input, and protocol adapters.
+  Develop checks and headless parity pass (PR19).
 
   0.8.23 in Develop (W156): the public socket uses the native server.
   Native windows take part in layout, tags, focus, and IPC. The locker
@@ -878,9 +884,10 @@ STATE
 
 NEXT
 
-  1. In 0.8.24, remove the legacy event-loop watch and remaining protocol
-     and ABI adapters, then repeat headless parity against 0.8.13.
-     See ROADMAP.md.
+  1. Finish 0.8.24 by replacing the remaining wlroots backend, output,
+     render, buffer, and input ABIs. Move the remaining legacy integration
+     tests to the native path and remove the fixture from production
+     objects. Rerun the symbol and presentation gates. See ROADMAP.md.
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

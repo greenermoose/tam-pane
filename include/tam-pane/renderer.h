@@ -76,6 +76,8 @@ bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
 struct wlr_renderer *tp_egl_renderer_create(int drm_fd);
 
 struct tp_region;
+bool tp_egl_texture_upload(struct wlr_texture *texture, struct wlr_buffer *buffer,
+	const struct tp_region *damage);
 struct wlr_render_pass;
 struct wlr_render_rect_options;
 struct wlr_render_texture_options;

@@ -52,8 +52,10 @@ struct tp_output_layout *tp_output_layout_create(struct wl_display *display) {
 	wl_signal_init(&layout->events.change);
 	wl_signal_init(&layout->events.destroy);
 
-	layout->display_destroy.notify = tp_layout_handle_display_destroy;
-	wl_display_add_destroy_listener(display, &layout->display_destroy);
+	if (display) {
+		layout->display_destroy.notify = tp_layout_handle_display_destroy;
+		wl_display_add_destroy_listener(display, &layout->display_destroy);
+	}
 	return layout;
 }
 
@@ -73,7 +75,8 @@ void tp_output_layout_destroy(struct tp_output_layout *layout) {
 	struct tp_output_layout_output *pub, *tmp;
 	wl_list_for_each_safe(pub, tmp, &layout->outputs, link)
 		layout_entry_destroy(entry_from_pub(pub));
-	wl_list_remove(&layout->display_destroy.link);
+	if (layout->display)
+		wl_list_remove(&layout->display_destroy.link);
 	free(layout);
 }
 
@@ -124,6 +127,8 @@ static void layout_reconfigure(struct tp_output_layout *layout) {
 
 static void layout_update_global(struct tp_output_layout *layout,
 		struct wlr_output *output) {
+	if (!layout->display)
+		return;
 	/* No current mode: keep the output hidden from clients. */
 	if (output->width > 0 && output->height > 0)
 		wlr_output_create_global(output, layout->display);

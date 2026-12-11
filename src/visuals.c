@@ -1601,9 +1601,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	}
 
 	wlr_output_state_set_buffer(&state, buf);
-	if (tp_region_not_empty(&output_damage))
-		tp_wlr_region_set_damage(&state, &output_damage);
-	bool ok = tp_gamma_commit_output(s, m, &state);
+	bool ok = tp_gamma_commit_output(s, m, &state, &output_damage);
 	if (!ok) {
 		tp_native_frame_failed(m);
 		tp_damage_ring_add_whole(ring);
@@ -1617,7 +1615,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	if (ok) {
 		v->frames_visual++;
 		if (anim_on_m && tp_visuals_anim_prune_monitor(s, v, m, now_ms))
-			wlr_output_schedule_frame(m->output);
+			tp_monitor_schedule_frame(m);
 	}
 	return ok;
 }

@@ -273,7 +273,10 @@ input or wire modules:
   connection (`0.8.22`, in Develop).
   The public socket uses the native server and managed windows in `0.8.23`
   (in Develop). [Headless presentation passes against 0.8.13](../perf/PR18-milestone-0.8.23.md).
-  Remove the remaining adapters in `0.8.24` and repeat the comparison.
+  In `0.8.24`, production has stopped dispatching the legacy loop and
+  uses native keyboard state and frame damage. Finish replacing the
+  wlroots ABIs and moving integration tests before closing the milestone.
+  Repeat the headless comparison on the completed build.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the
   retired dependencies and close P6 in `0.8.26`.
 

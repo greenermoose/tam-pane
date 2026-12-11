@@ -4,8 +4,7 @@
 
 The native display owns the public listener on all backends. The selected
 socket name is exported through `WAYLAND_DISPLAY` before autostart and
-used to derive the IPC path. The wlroots event loop remains attached for
-adapter work and test fixtures. The native listener can start with no
+used to derive the IPC path. The native listener can start with no
 output and publishes one when the backend supplies it.
 
 Native XDG toplevels use the same managed client, rules, focus stack, tag
@@ -34,12 +33,11 @@ The compositor drives one outer `tam_loop`. IPC sockets, shutdown signals,
 idle power policy, layout, shared window presentation, Lua hook delivery,
 reload, and renderer recovery register there. KMS and libinput readiness,
 logind, nested display traffic, hotplug, headless frame timing, and
-deferred presentation also run on that loop. The live protocol server
-and wlroots output scheduling still use the legacy Wayland loop. Its
-aggregate fd feeds the fd phase of `tam_loop`, before compositor jobs.
-A surface commit can therefore queue layout and send the resulting
-configure in the same turn. The outer loop drains legacy idle work before sleeping and flushes
-client replies after dispatch.
+deferred presentation also run on that loop. Output damage coalesces a
+deferred frame request unless the backend already has one pending. The
+production compositor dispatches only `tam_loop`. The legacy integration
+fixture still watches and drains its Wayland loop to serve test clients.
+Backend output objects still carry the legacy event loop for their ABI.
 
 Backends keep their descriptors and unwatch them before close. The
 compositor keeps the loop alive through backend and logind teardown.
@@ -240,6 +238,17 @@ placement.
 The private IME grab routes keys only while the private seat owns
 unlocked keyboard focus. Handoff and lock suspend the grab and retire
 its held keys. Public keyboard enters and releases exclude those keys.
+
+## Adapter retirement in Develop
+
+Production uses native keymap state for physical keys and the parent seat's
+modifier updates for nested input. The legacy input fixture compiles its
+own XKB keymap. The native seat continues to send `XKB_V1` to clients.
+
+The scene sends native regions for nested output damage and cached EGL
+texture refresh. Software cursor damage goes directly to the scene as
+an output-local box. Pixman still serves legacy surfaces and renderer
+callbacks where those objects cross the wlroots ABI.
 
 ## Remaining integration
 

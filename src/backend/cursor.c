@@ -74,6 +74,7 @@ struct tp_cursor_state {
 	struct tp_cursor *cursor;
 	const struct tp_cursor_ops *ops;
 	void *ops_ctx;
+	tp_cursor_damage_fn damage;
 	struct tp_output_layout *layout;
 	struct wl_listener layout_add;
 	struct wl_listener layout_change;
@@ -156,27 +157,6 @@ static bool prod_add_texture_to_pass(void *ctx,
 	return true;
 }
 
-static bool prod_damage_output(void *ctx, struct wlr_output *output,
-	const struct tp_rect *box) {
-	(void)ctx;
-	if (!output || !box || box->w <= 0 || box->h <= 0)
-		return false;
-	struct tp_region damage;
-	tp_region_init_rect(&damage, box->x, box->y,
-		(unsigned)box->w, (unsigned)box->h);
-	tp_wlr_region_emit_damage(output, &damage);
-	tp_region_fini(&damage);
-	return true;
-}
-
-static bool prod_schedule_output_frame(void *ctx, struct wlr_output *output) {
-	(void)ctx;
-	if (!output)
-		return false;
-	wlr_output_schedule_frame(output);
-	return true;
-}
-
 static const struct tp_cursor_ops tp_cursor_prod_ops = {
 	.layout_closest_point = prod_layout_closest_point,
 	.layout_contains_point = prod_layout_contains_point,
@@ -185,8 +165,6 @@ static const struct tp_cursor_ops tp_cursor_prod_ops = {
 	.texture_from_buffer = prod_texture_from_buffer,
 	.texture_destroy = prod_texture_destroy,
 	.add_texture_to_pass = prod_add_texture_to_pass,
-	.damage_output = prod_damage_output,
-	.schedule_output_frame = prod_schedule_output_frame,
 };
 
 bool tp_cursor_env_valid(bool *out_use_tam) {
@@ -296,8 +274,12 @@ static void damage_whole(struct tp_cursor_state *st,
 	output_box_of(o, &box);
 	if (box.w <= 0 || box.h <= 0)
 		return;
-	st->ops->damage_output(st->ops_ctx, o->output, &box);
-	st->ops->schedule_output_frame(st->ops_ctx, o->output);
+	if (st->damage) {
+		st->damage(o->output, &box);
+	} else if (st->ops->damage_output) {
+		st->ops->damage_output(st->ops_ctx, o->output, &box);
+		st->ops->schedule_output_frame(st->ops_ctx, o->output);
+	}
 }
 
 /* Release the cached texture. A texture from a previous renderer
@@ -701,14 +683,14 @@ struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 	void *ops_ctx) {
 	if (!tp_cursor_env_valid(NULL))
 		return NULL;
-	if (!ops)
-		ops = &tp_cursor_prod_ops;
-	if (!ops->layout_closest_point || !ops->layout_contains_point ||
+	if (ops && (!ops->layout_closest_point || !ops->layout_contains_point ||
 		!ops->layout_output_coords || !ops->layout_get_box ||
 		!ops->texture_from_buffer || !ops->texture_destroy ||
 		!ops->add_texture_to_pass || !ops->damage_output ||
-		!ops->schedule_output_frame)
+		!ops->schedule_output_frame))
 		return NULL;
+	if (!ops)
+		ops = &tp_cursor_prod_ops;
 
 	struct tp_cursor *cur = calloc(1, sizeof(*cur));
 	if (!cur)
@@ -728,8 +710,11 @@ struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,
 	return cur;
 }
 
-struct tp_cursor *tp_cursor_create(void) {
-	return tp_cursor_create_with_ops(NULL, NULL);
+struct tp_cursor *tp_cursor_create(tp_cursor_damage_fn damage) {
+	struct tp_cursor *cursor = tp_cursor_create_with_ops(NULL, NULL);
+	if (cursor)
+		cursor->state->damage = damage;
+	return cursor;
 }
 
 void tp_cursor_destroy(struct tp_cursor *cur) {

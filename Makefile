@@ -605,7 +605,12 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 		build/backend/scene_env.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
-SCENE_NODE_OBJS = build/backend/scene_node.o build/backend/region_wlr.o \
+CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
+	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
+	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
+	build/backend/shm_allocator.o
+
+SCENE_NODE_OBJS = build/backend/scene_node.o $(CAPTURE_EGL_OBJS) \
 	build/backend/output_layout.o build/region.o $(WIRE_SERVER_OBJS) \
 	build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
 SCENE_NODE_LIBS = $(PKG_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
@@ -640,12 +645,12 @@ build/tests/test_tp_backend: tests/test_tp_backend.c \
 		$(LIBTAM) $(PKG_LIBS) -lm
 
 build/tests/test_nested_backend: tests/test_nested_backend.c \
-	build/backend/nested.o build/backend/region_wlr.o build/region.o build/backend/nested_wire.o \
+	build/backend/nested.o build/region.o build/backend/nested_wire.o \
 	build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 	$(LIBTAM) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/nested.o build/backend/region_wlr.o build/region.o build/backend/nested_wire.o \
+		build/backend/nested.o build/region.o build/backend/nested_wire.o \
 		build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
 		$(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm -pthread
 
@@ -739,8 +744,8 @@ test-retirement: build/tam-pane build/tam-pane-output
 	@if nm -u build/tam-pane | grep -Eq ' wlr_libinput_'; then \
 		echo "ERROR: build/tam-pane still references wlr_libinput_* symbols"; exit 1; \
 	fi
-	@if nm -u build/tam-pane | grep -Eq ' xkb_keysym_| xkb_state_| xkb_keymap_new_from_names'; then \
-		echo "ERROR: build/tam-pane still references retired xkb_* symbols"; exit 1; \
+	@if nm -u build/tam-pane | grep -Eq ' xkb_'; then \
+		echo "ERROR: build/tam-pane still references xkb_* symbols"; exit 1; \
 	fi
 	@if nm -u build/tam-pane | grep ' wlr_session_' | grep -qv ' wlr_session_lock_'; then \
 		echo "ERROR: build/tam-pane still references retired wlr_session_* symbols"; exit 1; \
@@ -1125,17 +1130,11 @@ build/tests/test_wire_capture: tests/test_wire_capture.c build/wire/client/ext-f
 bench-wire-capture: build/tests/bench_wire_capture
 	./build/tests/bench_wire_capture $(CAPTURE_DRM)
 
-CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
-	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
-	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
-	build/backend/shm_allocator.o
-
 build/tests/test_wire_scene: tests/test_wire_scene.c $(SCENE_NODE_OBJS) \
-	$(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(CAPTURE_EGL_OBJS)
+	$(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< \
-		$(WIRE_SURFACE_REFS) $(filter-out build/backend/region_wlr.o,$(CAPTURE_EGL_OBJS)) \
-		$(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+		$(WIRE_SURFACE_REFS) $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
 build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS)
 	@mkdir -p $(@D)

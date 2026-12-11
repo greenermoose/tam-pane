@@ -9,7 +9,7 @@
 
 #include <drm_fourcc.h>
 #include <limits.h>
-#include "region_wlr.h"
+#include "tam-pane/region.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,8 +33,7 @@ static const uint32_t TP_NESTED_SUPPORTED_STATE =
 	WLR_OUTPUT_STATE_BACKEND_OPTIONAL |
 	WLR_OUTPUT_STATE_BUFFER |
 	WLR_OUTPUT_STATE_ENABLED |
-	WLR_OUTPUT_STATE_MODE |
-	WLR_OUTPUT_STATE_DAMAGE;
+	WLR_OUTPUT_STATE_MODE;
 
 static size_t tp_nested_last_output_num;
 
@@ -358,15 +357,16 @@ static void surface_damage_buffer(struct tp_nested_backend *backend,
 }
 
 static void damage_surface(struct tp_nested_backend *backend,
-	uint32_t surface_id, const pixman_region32_t *damage) {
-	if (!damage) {
+	uint32_t surface_id, const struct tp_region *damage) {
+	if (!damage || tp_region_empty(damage)) {
 		surface_damage_buffer(backend, surface_id, 0, 0,
 			INT32_MAX, INT32_MAX);
 		return;
 	}
-	struct tp_wlr_region_view view = tp_wlr_region_view(damage);
-	for (size_t i = 0; i < view.count; i++) {
-		struct tp_box32 r = tp_wlr_region_box(view, i);
+	size_t count;
+	const struct tp_box32 *boxes = tp_region_rectangles(damage, &count);
+	for (size_t i = 0; i < count; i++) {
+		struct tp_box32 r = boxes[i];
 		surface_damage_buffer(backend, surface_id, r.x1, r.y1,
 			r.x2 - r.x1, r.y2 - r.y1);
 	}
@@ -441,6 +441,18 @@ static bool output_test(struct wlr_output *wlr_output,
 	return true;
 }
 
+bool tp_output_commit_with_damage(struct wlr_output *output,
+		const struct wlr_output_state *state, const struct tp_region *damage) {
+	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
+	if (!nested)
+		return wlr_output_commit_state(output, state);
+	const struct tp_region *prev = nested->frame_damage;
+	nested->frame_damage = damage;
+	bool ok = wlr_output_commit_state(output, state);
+	nested->frame_damage = prev;
+	return ok;
+}
+
 static bool output_commit(struct wlr_output *wlr_output,
 	const struct wlr_output_state *state) {
 	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
@@ -485,12 +497,9 @@ static bool output_commit(struct wlr_output *wlr_output,
 			tp_nested_get_or_create_buffer(backend, state->buffer);
 		if (!buffer)
 			return false;
-		const pixman_region32_t *damage = NULL;
-		if (state->committed & WLR_OUTPUT_STATE_DAMAGE)
-			damage = &state->damage;
 		surface_attach(backend, output->surface_id,
 			buffer->wl_buffer_id);
-		damage_surface(backend, output->surface_id, damage);
+		damage_surface(backend, output->surface_id, output->frame_damage);
 	}
 
 	if (pending_enabled) {

@@ -1,0 +1,36 @@
+W157 0.8.24 ADAPTER RETIREMENT IN DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: this commit
+Continues: W156
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.24"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Production dispatches the native event loop. The legacy protocol
+    setup and event watch are selected only by the integration fixture.
+  - Frame requests use tam_loop. Nested buffer damage, cursor damage,
+    and cached SHM texture refresh use native regions or boxes.
+  - Physical input uses libtam-keymap for the native seat. The legacy
+    fixture compiles its own keymap and the compositor imports no xkb
+    symbols. Public-socket coverage verifies shared Shift and unplug.
+  - make test, check-protocols, check-output-client, and test-capture-egl
+    passed. Both presentation comparisons passed against 0.8.13.
+    See perf/PR19-native-frame-dispatch.md.
+
+FAILED
+
+  - The first unplug check left Shift held. wlroots flags teardown
+    releases as having no state update. Clear those local keys without
+    interpreting parent-supplied nested key events as physical input.
+
+HANDOFF
+
+  - Replace the remaining backend, output, render, buffer and input ABIs
+    and migrate the legacy fixture tests before advancing VERSION.

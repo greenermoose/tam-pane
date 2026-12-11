@@ -72,6 +72,7 @@ struct tp_parked_monitor {
 
 void tp_monitors_init(struct tp_server *s);
 void tp_monitors_finish(struct tp_server *s);
+void tp_monitor_schedule_frame(struct tp_monitor *monitor);
 
 /* The monitor under a layout point, or NULL. */
 struct tp_monitor *tp_monitor_at(struct tp_server *s, double x, double y);

@@ -203,7 +203,7 @@ static void test_tam_move_without_layout(void) {
 
 static void test_bogus_env_rejected(void) {
 	setenv("TAM_PANE_CURSOR", "nope", 1);
-	CHECK(tp_cursor_create() == NULL);
+	CHECK(tp_cursor_create(NULL) == NULL);
 	CHECK(tp_cursor_create_with_ops(&fake_ops, NULL) == NULL);
 	unsetenv("TAM_PANE_CURSOR");
 }
@@ -219,16 +219,16 @@ static void test_null_ops_rejected(void) {
 static void test_wlr_retired(void) {
 	/* Default (unset) is tam. TAM_PANE_CURSOR=wlr and WLR are rejected. */
 	unsetenv("TAM_PANE_CURSOR");
-	struct tp_cursor *cur = tp_cursor_create();
+	struct tp_cursor *cur = tp_cursor_create(NULL);
 	CHECK(cur != NULL);
 	tp_cursor_destroy(cur);
 
 	setenv("TAM_PANE_CURSOR", "wlr", 1);
-	CHECK(tp_cursor_create() == NULL);
+	CHECK(tp_cursor_create(NULL) == NULL);
 	CHECK(tp_cursor_create_with_ops(&fake_ops, NULL) == NULL);
 
 	setenv("TAM_PANE_CURSOR", "WLR", 1);
-	CHECK(tp_cursor_create() == NULL);
+	CHECK(tp_cursor_create(NULL) == NULL);
 	unsetenv("TAM_PANE_CURSOR");
 }
 

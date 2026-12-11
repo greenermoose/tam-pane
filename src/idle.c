@@ -81,7 +81,7 @@ static void arm_timer(struct tp_server *s, int *id, uint64_t delay_ms,
 }
 
 static void arm_idle_timers(struct tp_server *s) {
-	if (!s->idle_notifier || !s->idle_inhibit_mgr || s->stopping)
+	if (s->stopping)
 		return;
 	bool can_idle = seat_active(s) && !s->idle_inhibited;
 	arm_timer(s, &s->idle_blank_timer,
@@ -177,14 +177,14 @@ void tp_idle_reconfigure(struct tp_server *s) {
 }
 
 void tp_idle_lock_changed(struct tp_server *s) {
-	if (s->idle_notifier && !s->stopping)
+	if (!s->stopping)
 		arm_timer(s, &s->idle_blank_timer,
 			!s->locked && seat_active(s) && !s->idle_inhibited &&
 			!s->idle_blanked ? (uint64_t)s->settings.idle_blank_after * 1000 : 0, blank_outputs);
 }
 
 void tp_idle_update_inhibit(struct tp_server *s) {
-	if (!s || !s->idle_notifier || !s->idle_inhibit_mgr)
+	if (!s || !s->idle_inhibitors.next)
 		return;
 	bool inhibited = false;
 	struct tp_idle_inhibitor *item;
@@ -196,7 +196,8 @@ void tp_idle_update_inhibit(struct tp_server *s) {
 	}
 	tp_native_idle_external(s, inhibited);
 	inhibited = inhibited || s->native_idle_inhibited;
-	wlr_idle_notifier_v1_set_inhibited(s->idle_notifier, inhibited);
+	if (s->idle_notifier)
+		wlr_idle_notifier_v1_set_inhibited(s->idle_notifier, inhibited);
 	if (s->idle_inhibited != inhibited) {
 		s->idle_inhibited = inhibited;
 		arm_idle_timers(s);
@@ -229,6 +230,12 @@ static void on_new_inhibitor(struct wl_listener *l, void *data) {
 
 bool tp_idle_init(struct tp_server *s) {
 	wl_list_init(&s->idle_inhibitors);
+	if (s->session) {
+		s->idle_session_active.notify = on_session_active;
+		wl_signal_add(&s->session->events.active, &s->idle_session_active);
+	}
+	if (s->native_public)
+		return true;
 	s->idle_notifier = wlr_idle_notifier_v1_create(s->display);
 	if (!s->idle_notifier) {
 		tam_log_error("cannot create ext_idle_notifier_v1");
@@ -238,10 +245,6 @@ bool tp_idle_init(struct tp_server *s) {
 	if (!s->idle_inhibit_mgr) {
 		tam_log_error("cannot create zwp_idle_inhibit_manager_v1");
 		return false;
-	}
-	if (s->session) {
-		s->idle_session_active.notify = on_session_active;
-		wl_signal_add(&s->session->events.active, &s->idle_session_active);
 	}
 	s->new_idle_inhibitor.notify = on_new_inhibitor;
 	wl_signal_add(&s->idle_inhibit_mgr->events.new_inhibitor,
@@ -273,10 +276,11 @@ void tp_idle_finish(struct tp_server *s) {
 }
 
 void tp_idle_notify_activity(struct tp_server *s) {
-	if (!s || !s->idle_notifier || !s->seat)
+	if (!s || s->stopping)
 		return;
 	tp_native_idle_activity(s);
-	wlr_idle_notifier_v1_notify_activity(s->idle_notifier, s->seat);
+	if (s->idle_notifier && s->seat)
+		wlr_idle_notifier_v1_notify_activity(s->idle_notifier, s->seat);
 	/* Retain failed wake requests on their monitors until a commit succeeds. */
 	if (s->idle_blanked || s->idle_wake_pending)
 		end_blank(s);

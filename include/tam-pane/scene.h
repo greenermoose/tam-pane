@@ -133,6 +133,7 @@ void tp_scene_output_abandon(struct tp_monitor *m);
 /* Damage the whole output and schedule a frame. */
 void tp_scene_damage_output(struct tp_monitor *m);
 /* Layout-space damage for compositor-owned nodes. */
+void tp_scene_damage_cursor_box(struct wlr_output *, const struct tp_rect *);
 void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 	int w, int h);
 

@@ -41,6 +41,7 @@ struct tp_output_layout_output {
 	} events;
 };
 
+/* Without a legacy display, the caller owns the layout lifetime. */
 struct tp_output_layout *tp_output_layout_create(struct wl_display *display);
 void tp_output_layout_destroy(struct tp_output_layout *layout);
 

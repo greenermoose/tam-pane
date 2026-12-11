@@ -11,6 +11,7 @@
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/presentation.h"
@@ -601,8 +602,9 @@ static void on_button(struct wl_listener *l, void *data) {
 		}
 
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
-		uint32_t tp_mods =
-			kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+		uint32_t tp_mods = s->native_public ?
+			tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state)) :
+			(kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0);
 		if (tp_mods == 0 && ev->button == BTN_LEFT && !c &&
 			!wlr_seat_pointer_has_grab(s->seat) &&
 			s->seat->pointer_state.button_count == 0)
@@ -643,8 +645,9 @@ static void on_axis(struct wl_listener *l, void *data) {
 	if (!s->locked && ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
 		ev->delta != 0.0) {
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
-		uint32_t tp_mods =
-			kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+		uint32_t tp_mods = s->native_public ?
+			tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state)) :
+			(kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0);
 		if (tp_mods != 0) {
 			uint32_t btn =
 				ev->delta < 0.0 ? TP_MOUSE_WHEEL_UP : TP_MOUSE_WHEEL_DOWN;
@@ -710,7 +713,7 @@ bool tp_pointer_init(struct tp_server *s) {
 		return false;
 	if (!tp_cursor_env_valid(NULL))
 		return false;
-	s->cursor = tp_cursor_create();
+	s->cursor = tp_cursor_create(tp_scene_damage_cursor_box);
 	if (!s->cursor) {
 		tam_log_error("cannot create the cursor");
 		return false;
@@ -720,14 +723,16 @@ bool tp_pointer_init(struct tp_server *s) {
 	(void)set_cursor_named(s, "default");
 	tp_cursor_attach_output_layout(s->cursor, s->output_layout);
 
-	s->cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(s->display, 1);
-	if (!s->cursor_shape_mgr) {
-		tam_log_error("cannot create wp_cursor_shape_manager_v1");
-		return false;
+	if (!s->native_public) {
+		s->cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(s->display, 1);
+		if (!s->cursor_shape_mgr) {
+			tam_log_error("cannot create wp_cursor_shape_manager_v1");
+			return false;
+		}
+		s->request_cursor_shape.notify = on_request_cursor_shape;
+		wl_signal_add(&s->cursor_shape_mgr->events.request_set_shape,
+					  &s->request_cursor_shape);
 	}
-	s->request_cursor_shape.notify = on_request_cursor_shape;
-	wl_signal_add(&s->cursor_shape_mgr->events.request_set_shape,
-				  &s->request_cursor_shape);
 
 	s->cursor_motion.notify = on_motion;
 	wl_signal_add(&s->cursor->events.motion, &s->cursor_motion);

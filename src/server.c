@@ -371,7 +371,54 @@ static bool create_backend(struct tp_server *s) {
 	return true;
 }
 
-bool tp_server_init(struct tp_server *s) {
+/* Production still needs a display for the wlroots output ABI. Only
+ * the integration fixture installs the legacy protocol implementations. */
+static bool init_fixture_protocols(struct tp_server *s) {
+	wlr_renderer_init_wl_display(s->renderer, s->display);
+	s->compositor = wlr_compositor_create(s->display, 6, s->renderer);
+	if (s->compositor)
+		tp_presentations_init(s);
+	if (!s->compositor) {
+		tam_log_error("cannot create compositor global");
+		return false;
+	}
+	wlr_subcompositor_create(s->display);
+	wlr_data_device_manager_create(s->display);
+	s->primary_selection_mgr =
+		wlr_primary_selection_v1_device_manager_create(s->display);
+	s->data_control_mgr = wlr_data_control_manager_v1_create(s->display);
+	s->ext_data_control_mgr =
+		wlr_ext_data_control_manager_v1_create(s->display, 1);
+	wlr_viewporter_create(s->display);
+	wlr_fractional_scale_manager_v1_create(s->display, 1);
+	/* The scene sends the feedback. GTK 4 needs it: without it, GTK times
+	 * frames from the output's refresh, and divides by zero on a nested
+	 * output, whose refresh is 0 (B6). */
+	wlr_presentation_create(s->display, primary_backend(s), 2);
+
+	s->xdg_shell = wlr_xdg_shell_create(s->display, 6);
+	s->layer_shell = wlr_layer_shell_v1_create(s->display, 4);
+	if (!s->xdg_shell || !s->layer_shell) {
+		tam_log_error("cannot create xdg-shell or layer-shell");
+		return false;
+	}
+	if (!tp_security_init(s) || !tp_foreign_toplevel_init(s) ||
+		!tp_workspace_init(s) || !tp_session_lock_init(s) ||
+		!tp_output_power_init(s) || !tp_capture_init(s) ||
+		!tp_output_mgmt_init(s) || !tp_xdg_activation_init(s) ||
+		!tp_decoration_init(s))
+		return false;
+
+	tp_layers_init(s);
+	tp_clients_init(s);
+	return true;
+}
+
+static bool server_init(struct tp_server *s, bool legacy_fixture) {
+	s->native_public = !legacy_fixture;
+	wl_list_init(&s->capture_clients);
+	wl_list_init(&s->lock_surfaces);
+	wl_list_init(&s->shortcut_inhibitors);
 	tp_backend_registry_init(&s->backends);
 	wl_list_init(&s->monitors);
 	wl_list_init(&s->parked_monitors);
@@ -413,11 +460,17 @@ bool tp_server_init(struct tp_server *s) {
 	}
 	s->loop = wl_display_get_event_loop(s->display);
 	s->event_loop = tam_loop_new();
-	if (!s->event_loop ||
-		tam_loop_watch(s->event_loop, wl_event_loop_get_fd(s->loop),
-					   TAM_FD_READ, legacy_loop_ready, s) < 0) {
+	if (!s->event_loop) {
 		tam_log_error("cannot initialize the compositor event loop: %s", strerror(errno));
 		return false;
+	}
+	if (legacy_fixture) {
+		if (tam_loop_watch(s->event_loop, wl_event_loop_get_fd(s->loop),
+				TAM_FD_READ, legacy_loop_ready, s) < 0) {
+			tam_log_error("cannot watch the fixture event loop: %s", strerror(errno));
+			return false;
+		}
+		s->legacy_loop_watched = true;
 	}
 
 	if (!create_backend(s)) {
@@ -433,33 +486,11 @@ bool tp_server_init(struct tp_server *s) {
 	}
 	s->renderer_lost.notify = on_renderer_lost;
 	wl_signal_add(&s->renderer->events.lost, &s->renderer_lost);
-	wlr_renderer_init_wl_display(s->renderer, s->display);
 	s->allocator = tp_allocator_create(primary_backend(s), s->renderer);
 	if (!s->allocator) {
 		tam_log_error("cannot create an allocator");
 		return false;
 	}
-
-	s->compositor = wlr_compositor_create(s->display, 6, s->renderer);
-	if (s->compositor)
-		tp_presentations_init(s);
-	if (!s->compositor) {
-		tam_log_error("cannot create compositor global");
-		return false;
-	}
-	wlr_subcompositor_create(s->display);
-	wlr_data_device_manager_create(s->display);
-	s->primary_selection_mgr =
-		wlr_primary_selection_v1_device_manager_create(s->display);
-	s->data_control_mgr = wlr_data_control_manager_v1_create(s->display);
-	s->ext_data_control_mgr =
-		wlr_ext_data_control_manager_v1_create(s->display, 1);
-	wlr_viewporter_create(s->display);
-	wlr_fractional_scale_manager_v1_create(s->display, 1);
-	/* The scene sends the feedback. GTK 4 needs it: without it, GTK times
-	 * frames from the output's refresh, and divides by zero on a nested
-	 * output, whose refresh is 0 (B6). */
-	wlr_presentation_create(s->display, primary_backend(s), 2);
 
 	if (!tp_scene_env_valid(NULL))
 		return false;
@@ -468,41 +499,36 @@ bool tp_server_init(struct tp_server *s) {
 	tp_scene_node_set_damager(tp_scene_damage_layout_box);
 	tam_log_info("scene: tam (render list)");
 	tam_log_info("nodes: tam (freeze, lock, chrome, live clients)");
-	s->output_layout = tp_output_layout_create(s->display);
+	s->output_layout = tp_output_layout_create(legacy_fixture ? s->display : NULL);
 	if (!s->output_layout) {
 		tam_log_error("cannot create output layout");
 		return false;
 	}
-	s->xdg_shell = wlr_xdg_shell_create(s->display, 6);
-	s->layer_shell = wlr_layer_shell_v1_create(s->display, 4);
-	if (!s->xdg_shell || !s->layer_shell) {
-		tam_log_error("cannot create xdg-shell or layer-shell");
+	if ((legacy_fixture && !init_fixture_protocols(s)) || !tp_idle_init(s))
 		return false;
-	}
-	if (!tp_security_init(s) || !tp_foreign_toplevel_init(s) ||
-		!tp_workspace_init(s) || !tp_session_lock_init(s) ||
-		!tp_idle_init(s) || !tp_output_power_init(s) || !tp_capture_init(s) ||
-		!tp_output_mgmt_init(s) || !tp_xdg_activation_init(s) ||
-		!tp_decoration_init(s))
-		return false;
-
 	tp_monitors_init(s);
-	tp_layers_init(s);
-	tp_clients_init(s);
-	if (!tp_input_init(s) || !tp_shortcuts_inhibit_init(s) ||
-		!tp_pointer_init(s) || !tp_text_input_init(s) ||
+	if (!tp_input_init(s) || !tp_pointer_init(s) ||
+		(legacy_fixture && (!tp_shortcuts_inhibit_init(s) || !tp_text_input_init(s))) ||
 		!tp_chord_overlay_init(s))
 		return false;
 	return true;
 }
 
-static bool server_start(struct tp_server *s, bool native) {
+bool tp_server_init(struct tp_server *s) {
+	return server_init(s, false);
+}
+
+bool tp_server_init_legacy_fixture(struct tp_server *s) {
+	return server_init(s, true);
+}
+
+bool tp_server_start(struct tp_server *s) {
 	if (!tp_backend_registry_start(&s->backends)) {
 		tam_log_error("cannot start the backend");
 		return false;
 	}
-	s->native_public = native;
-	s->socket = native ? tp_server_listen_native(s) : wl_display_add_socket_auto(s->display);
+	s->socket = s->native_public ?
+		tp_server_listen_native(s) : wl_display_add_socket_auto(s->display);
 	if (!s->socket) {
 		tam_log_error("cannot open a Wayland socket");
 		return false;
@@ -519,20 +545,11 @@ static bool server_start(struct tp_server *s, bool native) {
 	return true;
 }
 
-bool tp_server_start(struct tp_server *s) {
-	return server_start(s, true);
-}
-
-bool tp_server_start_legacy_fixture(struct tp_server *s) {
-	return server_start(s, false);
-}
-
-/* Drain work queued before blocking, including wlroots frame idles
- * scheduled while starting the backends. The remaining legacy sources
- * share one readiness watch until the native display and backends take over. */
 int tp_server_dispatch(struct tp_server *s, int timeout_ms) {
-	wl_event_loop_dispatch_idle(s->loop);
-	wl_display_flush_clients(s->display);
+	if (s->legacy_loop_watched) {
+		wl_event_loop_dispatch_idle(s->loop);
+		wl_display_flush_clients(s->display);
+	}
 	if (s->quit_requested)
 		return 0;
 	s->legacy_dispatch_error = 0;
@@ -542,14 +559,15 @@ int tp_server_dispatch(struct tp_server *s, int timeout_ms) {
 		errno = s->legacy_dispatch_error;
 		return -1;
 	}
-	if (!s->quit_requested)
+	if (s->legacy_loop_watched && !s->quit_requested)
 		wl_event_loop_dispatch_idle(s->loop);
 	uint64_t now = tam_loop_now_ms(NULL);
 	uint64_t dispatched = tam_loop_now_ms(s->event_loop);
 	if (now >= dispatched && now - dispatched >= 250)
 		tam_log_warn("main loop: one pass took %llu ms",
 					 (unsigned long long)(now - dispatched));
-	wl_display_flush_clients(s->display);
+	if (s->legacy_loop_watched)
+		wl_display_flush_clients(s->display);
 	return 0;
 }
 
@@ -720,7 +738,10 @@ void tp_server_finish(struct tp_server *s) {
 
 	/* Globals (shell, seat, layout, compositor) go with the display; the
 	 * allocator and renderer outlive everything that used them. */
-	tam_loop_unwatch(s->event_loop, wl_event_loop_get_fd(s->loop));
+	if (s->legacy_loop_watched)
+		tam_loop_unwatch(s->event_loop, wl_event_loop_get_fd(s->loop));
+	if (s->native_public)
+		tp_output_layout_destroy(s->output_layout);
 	wl_display_destroy(s->display);
 	s->display = NULL;
 	s->loop = NULL;

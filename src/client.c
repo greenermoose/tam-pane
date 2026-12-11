@@ -627,7 +627,7 @@ void tp_client_native_commit(struct tp_client *c) {
 	if (tp_client_visible(c) && tp_client_scene_is_enabled(c) && !c->content_shown)
 		tp_client_set_scene_enabled(c, true);
 	if (client_content_pending(c) && c->mon && c->mon->output)
-		wlr_output_schedule_frame(c->mon->output);
+		tp_monitor_schedule_frame(c->mon);
 }
 
 static void on_commit(struct wl_listener *l, void *data) {
@@ -662,7 +662,7 @@ static void on_commit(struct wl_listener *l, void *data) {
 	struct wlr_surface *surf = c->toplevel->base->surface;
 	if (client_content_pending(c) && c->mon && c->mon->output && surf &&
 		!wl_list_empty(&surf->current.frame_callback_list))
-		wlr_output_schedule_frame(c->mon->output);
+		tp_monitor_schedule_frame(c->mon);
 }
 
 static void on_map(struct wl_listener *l, void *data) {

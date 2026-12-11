@@ -35,6 +35,13 @@ bool tp_output_is_nested(const struct wlr_output *output);
 bool tp_input_device_is_tam_nested(const struct wlr_input_device *device);
 bool tp_input_device_is_nested(const struct wlr_input_device *device);
 
+struct tp_region;
+
+/* Synchronous output commit with optional buffer-space damage for nested
+ * outputs. The region is borrowed only while committing. */
+bool tp_output_commit_with_damage(struct wlr_output *output,
+	const struct wlr_output_state *state, const struct tp_region *damage);
+
 /* Host fractional scale for a tam nested output (0 when the parent
  * advertises none or the output is not nested). */
 float tp_nested_output_host_scale(struct wlr_output *output);

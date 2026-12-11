@@ -103,39 +103,38 @@ static void free_output_state(struct tp_scene_output_state *st) {
 	free(st);
 }
 
+static bool damage_transformed_box(struct tp_scene_output_state *st,
+		struct tp_rect box) {
+	struct wlr_output *output = st->monitor->output;
+	int width, height;
+	tp_transformed_size(output->width, output->height,
+		output->transform, &width, &height);
+	tp_rect_transform(&box, &box, tp_transform_invert(output->transform),
+		width, height);
+	struct tp_rect bounds = {.w = output->width, .h = output->height};
+	if (!tp_rect_intersection(&box, &box, &bounds))
+		return false;
+	tp_damage_ring_add_box(&st->damage, &box);
+	return true;
+}
+
 static void on_output_damage(struct wl_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
 		wl_container_of(listener, st, damage_listener);
-	struct wlr_output *output = st->monitor ? st->monitor->output : NULL;
-	struct wlr_output_event_damage *ev = data;
-	if (!output || !ev || !ev->damage)
+	const struct wlr_output_event_damage *ev = data;
+	if (!ev || !ev->damage)
 		return;
-	int width = 0, height = 0;
-	tp_transformed_size(output->width, output->height,
-			output->transform, &width, &height);
-	enum wl_output_transform inv =
-		tp_transform_invert(output->transform);
-	struct tp_rect out_bounds = {
-		.x = 0, .y = 0, .w = output->width, .h = output->height
-	};
 	struct tp_wlr_region_view view = tp_wlr_region_view(ev->damage);
-	bool any = false;
+	bool damaged = false;
 	for (size_t i = 0; i < view.count; i++) {
 		struct tp_box32 rect = tp_wlr_region_box(view, i);
-		struct tp_rect box = {
-			.x = rect.x1,
-			.y = rect.y1,
-			.w = rect.x2 - rect.x1,
-			.h = rect.y2 - rect.y1,
-		};
-		tp_rect_transform(&box, &box, inv, width, height);
-		if (!tp_rect_intersection(&box, &box, &out_bounds))
-			continue;
-		tp_damage_ring_add_box(&st->damage, &box);
-		any = true;
+		damaged |= damage_transformed_box(st, (struct tp_rect){
+			.x = rect.x1, .y = rect.y1,
+			.w = rect.x2 - rect.x1, .h = rect.y2 - rect.y1,
+		});
 	}
-	if (any)
-		wlr_output_schedule_frame(output);
+	if (damaged)
+		tp_monitor_schedule_frame(st->monitor);
 }
 
 static void on_output_needs_frame(struct wl_listener *listener, void *data) {
@@ -143,7 +142,7 @@ static void on_output_needs_frame(struct wl_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
 		wl_container_of(listener, st, needs_frame);
 	if (st->monitor && st->monitor->output)
-		wlr_output_schedule_frame(st->monitor->output);
+		tp_monitor_schedule_frame(st->monitor);
 }
 
 static void on_output_commit(struct wl_listener *listener, void *data) {
@@ -166,6 +165,15 @@ static void on_output_destroy(struct wl_listener *listener, void *data) {
 	free_output_state(st);
 }
 
+static struct tp_scene_output_state *find_output_state(struct tp_monitor *monitor) {
+	struct tp_scene_output_state *st;
+	wl_list_for_each(st, &scene_states, link) {
+		if (st->monitor == monitor)
+			return st;
+	}
+	return NULL;
+}
+
 static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	if (!monitor || !monitor->output)
 		return NULL;
@@ -173,11 +181,9 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 		wl_list_init(&scene_states);
 		states_inited = true;
 	}
-	struct tp_scene_output_state *st;
-	wl_list_for_each(st, &scene_states, link) {
-		if (st->monitor == monitor)
-			return st;
-	}
+	struct tp_scene_output_state *st = find_output_state(monitor);
+	if (st)
+		return st;
 	/* After abandon + layout_remove, node destroy damage must not reattach a
 	 * destroy listener onto the dying output (B12 / wlr_output_finish). */
 	if (monitor->server && monitor->server->output_layout &&
@@ -624,7 +630,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 		if (rotate_damage) {
 			tp_damage_ring_add_whole(&st->damage);
 			if (!painted)
-				wlr_output_schedule_frame(output);
+				tp_monitor_schedule_frame(m);
 		}
 		tp_region_fini(&buffer_damage);
 		return false;
@@ -746,7 +752,7 @@ static bool try_direct_scanout(struct tp_monitor *m,
 
 	tp_native_frame_begin(m);
 	tp_native_frame_sample(m, tp_scene_node_wire_surface(top->tp), true);
-	if (!tp_gamma_commit_output(s, m, state)) {
+	if (!tp_gamma_commit_output(s, m, state, NULL)) {
 		tp_native_frame_failed(m);
 		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
 		state->buffer = NULL;
@@ -810,9 +816,7 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	}
 
 	wlr_output_state_set_buffer(&state, buf);
-	if (tp_region_not_empty(&buffer_damage))
-		tp_wlr_region_set_damage(&state, &buffer_damage);
-	bool ok = tp_gamma_commit_output(s, m, &state);
+	bool ok = tp_gamma_commit_output(s, m, &state, &buffer_damage);
 	if (!ok) {
 		tp_native_frame_failed(m);
 		log_commit_step_fail("commit output state", output);
@@ -939,6 +943,15 @@ struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
 	return buf;
 }
 
+void tp_scene_damage_cursor_box(struct wlr_output *output, const struct tp_rect *box) {
+	struct tp_monitor *m = output->data;
+	if (!m)
+		return;
+	struct tp_scene_output_state *st = find_output_state(m);
+	if (st && damage_transformed_box(st, *box))
+		tp_monitor_schedule_frame(m);
+}
+
 void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 	int w, int h) {
 	if (!server || w <= 0 || h <= 0)
@@ -973,7 +986,7 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 		struct tp_scene_output_state *st = state_for(m);
 		if (st)
 			tp_damage_ring_add_box(&st->damage, &box);
-		wlr_output_schedule_frame(m->output);
+		tp_monitor_schedule_frame(m);
 	}
 }
 
@@ -1009,5 +1022,5 @@ void tp_scene_damage_output(struct tp_monitor *m) {
 	struct tp_damage_ring *ring = tp_scene_output_damage_ring(m);
 	if (ring)
 		tp_damage_ring_add_whole(ring);
-	wlr_output_schedule_frame(m->output);
+	tp_monitor_schedule_frame(m);
 }

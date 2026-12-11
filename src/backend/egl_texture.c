@@ -156,6 +156,12 @@ static bool upload_damage(struct tp_egl_texture *texture,
 	return ok;
 }
 
+bool tp_egl_texture_upload(struct wlr_texture *wlr_texture,
+		struct wlr_buffer *buffer, const struct tp_region *damage) {
+	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
+	return texture && upload_damage(texture, buffer, tp_render_clip_native(damage));
+}
+
 static bool texture_update_from_buffer(struct wlr_texture *wlr_texture,
 		struct wlr_buffer *buffer, const pixman_region32_t *damage) {
 	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
