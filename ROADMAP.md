@@ -210,7 +210,9 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 #### Native compositor cutover
 
 Earlier design notes use `0.8.14` for the whole cutover. The table below
-gives the current schedule.
+gives the current schedule. Fred deferred his hardware trial to
+`0.8.25` so the cutover can advance through Develop as each milestone
+passes its automated checks.
 
 Keep the existing public socket through `0.8.22` and verify the native
 integrations on a private connection. At `0.8.23` and `0.8.24`, compare
@@ -221,7 +223,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | Version | Milestone | Status |
 | --- | --- | --- |
 | **0.8.14** | Move compositor and backend dispatch to `tam_loop`. Apply native SHM and DMA-BUF attachments to scene leaves, with buffer lifetime and EGL readback coverage. [Design](arch/native-cutover.md). | Done (2026-12-11) [Fred’s acceptance](work/W147-0.8.14-acceptance) |
-| **0.8.15** | Connect native XDG windows, layer surfaces, and popups to the scene. Apply subsurface transactions in stacking order and verify map, unmap, and teardown. [Design](arch/native-cutover.md#native-role-placement). | Develop, awaiting Fred’s trial |
+| **0.8.15** | Connect native XDG windows, layer surfaces, and popups to the scene. Apply subsurface transactions in stacking order and verify map, unmap, and teardown. [Design](arch/native-cutover.md#native-role-placement). | Done in Develop (2026-12-11), automated checks passed |
 | **0.8.16** | Connect native outputs and seat to the compositor. Verify output membership, preferred scale, keyboard and pointer focus, cursor updates, and keymap delivery. | Planned |
 | **0.8.17** | Route completed backend frames to native presentation feedback and session-lock tokens. Connect idle notification, idle inhibition, and shortcut inhibition. | Planned |
 | **0.8.18** | Connect native clipboard, primary selection, data control, and drag-and-drop to the live seat. | Planned |
@@ -237,5 +239,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 ## How a milestone is done
 
 A milestone is done when its acceptance checks in the phase plan pass and
-Fred has tried the build. When a milestone lands, bump `VERSION`, update
-the phase plan's status, and update this roadmap in the same change.
+Fred has tried the build. For `0.8.15` through `0.8.24`, record Develop
+completion after the automated checks pass. Fred will trial the integrated
+build at `0.8.25`. When a milestone lands, bump `VERSION` and update its
+status in the phase plan and this roadmap in the same change.

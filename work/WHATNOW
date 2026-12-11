@@ -858,7 +858,8 @@ NEXT
 
 WAITING FOR FRED
 
-  - Trial and acceptance of 0.8.15.
+  - Fred will trial the integrated cutover at 0.8.25. Develop milestones
+    through 0.8.24 advance after their automated checks pass.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

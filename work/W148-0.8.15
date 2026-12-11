@@ -3,7 +3,7 @@ W148 0.8.15 DEVELOP
 Date: 2026-12-11
 AI harness: Codex 0.177.1
 AI model: gpt-6.2-sol
-Commits: This commit.
+Commits: 2d85190, this commit.
 Continues: W147
 
 GUIDANCE
@@ -12,6 +12,9 @@ GUIDANCE
   Fred: "Use a private connection in the real headless compositor
     (Recommended). This exercises the actual render path."
   Fred: "Implement the plan."
+  Fred: "Our goal is to get Tamlinux off of wlroots as quickly as
+    possible without introducing bugs. I will defer trial of tam-pane
+    until 0.8.25. Make a note of that."
 
 DONE
 
@@ -30,5 +33,6 @@ FAILED
 
 HANDOFF
 
-  - 0.8.15 in Develop awaits Fred's trial.
+  - Fred will trial 0.8.25. Develop milestones through 0.8.24 keep
+    their automated checks.
   - 0.8.16 connects live output membership and seat routing.

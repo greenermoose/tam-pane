@@ -278,7 +278,9 @@ and terminal primitives first.
   remove all `wlr_<subsys>_*` undefined symbols (`nm -u build/tam-pane`)
   and runtime paths; milestones that sever a top-level shared library
   shrink `readelf -d build/tam-pane`. Every slice passes the automated
-  suites and a working day on hardware without regressions.
+  suites. Fred deferred the hardware trial for `0.8.15`–`0.8.24` to
+  `0.8.25` on 2026-12-11. The integrated build gets the full working day
+  on hardware at `0.8.25` before P6 closes in `0.8.26`.
 - At `0.8.x` the `readelf -d build/tam-pane` `NEEDED` list is `libc`,
   `libm`, Mesa's `libEGL`, `libGLESv2`, and `libgbm`, and `libinput`.
 
