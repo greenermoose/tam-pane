@@ -4431,6 +4431,24 @@ static void native_registry(void *data, struct wl_registry *registry,
 		client->has_screencopy = true;
 		client->screencopy_mgr = wl_registry_bind(registry, name,
 			&zwlr_screencopy_manager_v1_interface, 3);
+	} else if (!strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name)) {
+		client->has_wlr_foreign_toplevel = true;
+		client->wlr_ft_mgr = wl_registry_bind(registry, name,
+			&zwlr_foreign_toplevel_manager_v1_interface, version < 3 ? version : 3);
+		zwlr_foreign_toplevel_manager_v1_add_listener(
+			client->wlr_ft_mgr, &ft_wlr_mgr_listener, client);
+	} else if (!strcmp(interface, ext_foreign_toplevel_list_v1_interface.name)) {
+		client->has_ext_foreign_toplevel = true;
+		client->ext_ft_list = wl_registry_bind(registry, name,
+			&ext_foreign_toplevel_list_v1_interface, 1);
+		ext_foreign_toplevel_list_v1_add_listener(
+			client->ext_ft_list, &ft_ext_list_listener, client);
+	} else if (!strcmp(interface, ext_workspace_manager_v1_interface.name)) {
+		client->has_ext_workspace = true;
+		client->ws_mgr = wl_registry_bind(registry, name,
+			&ext_workspace_manager_v1_interface, 1);
+		ext_workspace_manager_v1_add_listener(
+			client->ws_mgr, &ws_mgr_listener, client);
 	}
 }
 
@@ -4452,6 +4470,8 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->shortcuts_inhibit_mgr,
 		(struct wl_proxy *)client->data_device_mgr, (struct wl_proxy *)client->primary_selection_mgr,
 		(struct wl_proxy *)client->wlr_data_control_mgr, (struct wl_proxy *)client->ext_data_control_mgr,
+		(struct wl_proxy *)client->wlr_ft_mgr, (struct wl_proxy *)client->ext_ft_list,
+		(struct wl_proxy *)client->ws_mgr,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
@@ -5189,6 +5209,105 @@ static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
 	CHECK_DONE("test_native_data");
 }
 
+static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client app = {0}, bar = {0};
+	struct tp_monitor *primary = server->selmon;
+	native_connect(&app, server, 0, false);
+	native_connect(&bar, server, 0, false);
+	CHECK(bar.has_wlr_foreign_toplevel && bar.has_ext_foreign_toplevel &&
+		bar.has_ext_workspace);
+	assert(bar.wlr_ft_mgr && bar.ext_ft_list && bar.ws_mgr && bar.seat && bar.output);
+	assert(client_roundtrip(&bar, server));
+	CHECK(bar.ws_group_count >= 1);
+	CHECK(bar.ws_count == TP_TAG_COUNT);
+	char id1[96], id2[96];
+	snprintf(id1, sizeof(id1), "%s:1", primary->output->name);
+	snprintf(id2, sizeof(id2), "%s:2", primary->output->name);
+	struct test_ws_item *ws1 = NULL, *ws2 = NULL;
+	for (size_t i = 0; i < bar.ws_count; i++) {
+		if (!strcmp(bar.ws_items[i].id, id1))
+			ws1 = &bar.ws_items[i];
+		else if (!strcmp(bar.ws_items[i].id, id2))
+			ws2 = &bar.ws_items[i];
+	}
+	assert(ws1 && ws2);
+	CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
+	CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+
+	app.buffer = native_pixels(&app, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
+	struct test_window window;
+	configure_window_app(&app, &window, "dock-app", "Dock Window");
+	window.buffer = app.buffer;
+	for (unsigned i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&app, server));
+	assert(window.configured);
+	assert(client_roundtrip(&app, server) && client_roundtrip(&bar, server));
+	CHECK(bar.ft_wlr_count == 1 && bar.ft_ext_count == 1);
+	CHECK(!strcmp(bar.ft_wlr[0].title, "Dock Window"));
+	CHECK(!strcmp(bar.ft_wlr[0].app_id, "dock-app"));
+	CHECK(!strcmp(bar.ft_ext[0].title, "Dock Window"));
+	CHECK(!strcmp(bar.ft_ext[0].app_id, "dock-app"));
+	CHECK(bar.ft_wlr[0].output_entered);
+
+	zwlr_foreign_toplevel_handle_v1_activate(bar.ft_wlr[0].handle, bar.seat);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
+		client_roundtrip(&bar, server));
+	CHECK(bar.ft_wlr[0].activated);
+	CHECK(app.keyboard_focus == window.surface);
+
+	zwlr_foreign_toplevel_handle_v1_set_fullscreen(bar.ft_wlr[0].handle, bar.output);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
+		client_roundtrip(&bar, server));
+	CHECK(bar.ft_wlr[0].fullscreen);
+
+	zwlr_foreign_toplevel_handle_v1_unset_fullscreen(bar.ft_wlr[0].handle);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
+		client_roundtrip(&bar, server));
+	CHECK(!bar.ft_wlr[0].fullscreen);
+
+	ext_workspace_handle_v1_deactivate(ws1->handle);
+	ext_workspace_handle_v1_activate(ws2->handle);
+	ext_workspace_manager_v1_commit(bar.ws_mgr);
+	assert(client_roundtrip(&bar, server));
+	CHECK(tp_desktop_selection(primary) == tp_tag_mask(2));
+	CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
+	CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+
+	ext_workspace_handle_v1_deactivate(ws2->handle);
+	ext_workspace_handle_v1_activate(ws1->handle);
+	ext_workspace_manager_v1_commit(bar.ws_mgr);
+	assert(client_roundtrip(&bar, server));
+	CHECK(tp_desktop_selection(primary) == tp_tag_mask(1));
+
+	tp_session_lock_set_native(server, true);
+	assert(client_roundtrip(&bar, server));
+	zwlr_foreign_toplevel_handle_v1_close(bar.ft_wlr[0].handle);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
+	CHECK(!window.closed && !bar.ft_wlr[0].closed);
+	tp_session_lock_set_native(server, false);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
+
+	zwlr_foreign_toplevel_handle_v1_close(bar.ft_wlr[0].handle);
+	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
+	CHECK(window.closed);
+	xdg_toplevel_destroy(window.toplevel);
+	xdg_surface_destroy(window.xdg_surface);
+	wl_surface_destroy(window.surface);
+	assert(client_roundtrip(&app, server) && client_roundtrip(&bar, server));
+	CHECK(bar.ft_wlr[0].closed);
+	CHECK(bar.ft_ext[0].closed);
+
+	(void)pointer;
+	wl_buffer_destroy(app.buffer);
+	native_disconnect(&app);
+	native_disconnect(&bar);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_desktop");
+}
+
 static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
 	struct wlr_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
@@ -5457,6 +5576,8 @@ int main(int argc, char **argv) {
 		return test_native_lock_idle(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-data") == 0)
 		return test_native_data(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-desktop") == 0)
+		return test_native_desktop(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

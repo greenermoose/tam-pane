@@ -29,6 +29,7 @@ struct wlr_keyboard_modifiers;
 
 void tp_native_outputs_changed(struct tp_server *);
 void tp_native_output_removed(struct tp_monitor *);
+void tp_native_tags_changed(struct tp_server *);
 void tp_native_lock_changed(struct tp_server *);
 bool tp_native_has_keyboard_focus(const struct tp_server *);
 bool tp_native_has_client_cursor(struct tp_server *);

@@ -11,12 +11,15 @@
 #include "tam-pane/output_layout.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
+#include "tam-pane/tags.h"
 #include "tam-pane/text_input.h"
 #include "tam-pane/wire/data.h"
+#include "tam-pane/wire/desktop.h"
 #include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
+#include "tam-pane/workspace.h"
 #include <limits.h>
 #include <linux/input-event-codes.h>
 #include <math.h>
@@ -68,12 +71,21 @@ struct surface_tree {
 	struct wl_list link;
 	struct tp_wire_surface *surface;
 	struct tp_wire_surface *keyboard_owner;
+	struct tp_wire_window *window;
 	struct tp_scene_node *outer, *content, *buffer;
+	bool fullscreen;
 };
+
+/* XDG_TOPLEVEL_STATE_FULLSCREEN bit in the wire configure states field. */
+enum { NATIVE_FULLSCREEN = 1u << 2 };
 
 static void schedule_sync(struct tp_native_scene *);
 static void keyboard_focus(struct tp_native_scene *);
 static void lock_surface_changed(struct tp_wire_output *, struct tp_wire_surface *, void *);
+static void publish_tags(struct tp_native_scene *);
+static void publish_desktop_windows(struct tp_native_scene *);
+static struct native_output *find_wire_output(struct tp_native_scene *,
+	struct tp_wire_output *);
 
 static struct native_output *find_output(struct tp_native_scene *scene,
 	const struct tp_monitor *monitor) {
@@ -82,6 +94,110 @@ static struct native_output *find_output(struct tp_native_scene *scene,
 		if (output->monitor == monitor)
 			return output;
 	return NULL;
+}
+
+static struct native_output *find_wire_output(struct tp_native_scene *scene,
+	struct tp_wire_output *wire) {
+	struct native_output *output;
+	if (!wire)
+		return NULL;
+	wl_list_for_each(output, &scene->outputs, link)
+		if (output->wire == wire)
+			return output;
+	return NULL;
+}
+
+static void publish_tags(struct tp_native_scene *scene) {
+	struct native_output *entry;
+	wl_list_for_each(entry, &scene->outputs, link)
+		tp_wire_desktop_tags(entry->wire,
+			tp_desktop_selection(entry->monitor) & TP_TAG_ALL);
+}
+
+static bool window_activated(struct tp_native_scene *scene,
+	struct surface_tree *tree) {
+	return scene->keyboard && tree &&
+		(scene->keyboard == tree->surface || scene->keyboard == tree->keyboard_owner);
+}
+
+static void publish_window(struct tp_native_scene *scene, struct tp_wire_window *window) {
+	struct tp_wire_surface *surface = tp_wire_window_surface(window);
+	struct surface_tree *tree = surface ? tp_wire_surface_data(surface) : NULL;
+	const struct tp_wire_window_state *state = tp_wire_window_current(window);
+	if (!tree || !state || state->role != TP_WIRE_TOPLEVEL || !state->mapped)
+		return;
+	struct native_output *output = scene->placement;
+	tp_wire_desktop_window_state(window, output ? output->wire : NULL,
+		window_activated(scene, tree), tree->fullscreen);
+}
+
+static void publish_desktop_windows(struct tp_native_scene *scene) {
+	struct surface_tree *tree;
+	wl_list_for_each(tree, &scene->surfaces, link)
+		if (tree->window)
+			publish_window(scene, tree->window);
+}
+
+static void desktop_window_request(struct tp_wire_window *window,
+	enum tp_wire_desktop_action action, struct tp_wire_output *output,
+	bool enabled, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	if (scene->finishing || s->locked || s->stopping)
+		return;
+	struct tp_wire_surface *surface = tp_wire_window_surface(window);
+	struct surface_tree *tree = surface ? tp_wire_surface_data(surface) : NULL;
+	switch (action) {
+	case TP_WIRE_DESKTOP_ACTIVATE:
+		if (!surface)
+			return;
+		scene->keyboard = surface;
+		keyboard_focus(scene);
+		publish_desktop_windows(scene);
+		schedule_sync(scene);
+		break;
+	case TP_WIRE_DESKTOP_FULLSCREEN: {
+		struct native_output *out = output ? find_wire_output(scene, output) :
+			scene->placement;
+		if (tree)
+			tree->fullscreen = enabled;
+		tp_wire_window_configure(window, &(struct tp_wire_toplevel_configure){
+			.width = enabled && out ? out->usable.width : 0,
+			.height = enabled && out ? out->usable.height : 0,
+			.bounds_width = out ? out->usable.width : 0,
+			.bounds_height = out ? out->usable.height : 0,
+			.states = enabled ? NATIVE_FULLSCREEN : 0,
+			.floating = !enabled,
+		});
+		tp_wire_desktop_window_state(window, out ? out->wire : NULL,
+			window_activated(scene, tree), enabled);
+		schedule_sync(scene);
+		break;
+	}
+	case TP_WIRE_DESKTOP_CLOSE:
+		tp_wire_window_close(window);
+		break;
+	}
+}
+
+static void desktop_workspace_commit(const struct tp_wire_workspace_request *requests,
+	size_t n, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	if (scene->finishing || s->locked || s->stopping)
+		return;
+	for (size_t i = 0; i < n; i++) {
+		struct native_output *out = find_wire_output(scene, requests[i].output);
+		if (!out || !requests[i].tag)
+			continue;
+		if (!requests[i].activate) {
+			tp_tags_t cur = tp_desktop_selection(out->monitor);
+			if ((cur & tp_tag_mask(requests[i].tag)) == 0)
+				continue;
+		}
+		tp_desktop_tag(out->monitor, requests[i].tag, !requests[i].activate);
+	}
+	publish_tags(scene);
 }
 
 static void preferred(struct tp_wire_surface *surface, float scale, uint32_t transform) {
@@ -437,11 +553,16 @@ static void window_changed(struct tp_wire_window *window, void *data) {
 		return;
 	if (state->role == TP_WIRE_TOPLEVEL) {
 		struct surface_tree *tree = surface_tree(scene, surface);
-		if (tree)
+		if (tree) {
 			tree->keyboard_owner = surface;
+			tree->window = window;
+			/* Host-owned fullscreen follows desktop requests. Applied xdg
+			 * state can lag a configure, so do not revive it from here. */
+		}
 		place_role(scene, surface, scene->layers[TP_LAYER_TILE],
 			0, 0, state->geometry.x, state->geometry.y,
 			state->mapped);
+		publish_window(scene, window);
 		return;
 	}
 	struct tp_wire_surface *parent_surface = state->parent ?
@@ -450,8 +571,10 @@ static void window_changed(struct tp_wire_window *window, void *data) {
 	struct surface_tree *parent = parent_surface ?
 		tp_wire_surface_data(parent_surface) : NULL;
 	struct surface_tree *tree = surface_tree(scene, surface);
-	if (tree)
+	if (tree) {
 		tree->keyboard_owner = parent ? parent->keyboard_owner : NULL;
+		tree->window = window;
+	}
 	place_role(scene, surface, parent ? parent->outer : scene->parking,
 		state->popup.x, state->popup.y, state->geometry.x, state->geometry.y,
 		state->mapped && parent);
@@ -462,8 +585,11 @@ static void window_destroyed(struct tp_wire_window *window, void *data) {
 	if (surface) {
 		detach(surface, data);
 		struct surface_tree *tree = tp_wire_surface_data(surface);
-		if (tree)
+		if (tree) {
+			tree->window = NULL;
+			tree->fullscreen = false;
 			update_buffer(tree, surface);
+		}
 	}
 }
 
@@ -582,6 +708,8 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 		const struct tp_wire_shell_box *box = &scene->placement->usable;
 		tp_scene_node_set_position(root, box->x, box->y, NULL, NULL);
 	}
+	if (ok)
+		publish_tags(scene);
 	return ok;
 }
 
@@ -656,6 +784,7 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 	tp_wire_seat_keyboard_focus(scene->seat, scene->owns_keyboard ? target : NULL);
 	if (had_focus && !scene->owns_keyboard && !s->locked && !s->stopping)
 		tp_focus_refresh(s);
+	publish_desktop_windows(scene);
 }
 
 static void layer_focus_changed(void *data) {
@@ -898,15 +1027,6 @@ void tp_native_cursor_frame(struct tp_monitor *monitor, uint32_t time) {
 		tp_wire_surface_frame_done(scene->cursor_surface, time);
 }
 
-static struct native_output *find_wire_output(struct tp_native_scene *scene,
-	struct tp_wire_output *wire) {
-	struct native_output *output;
-	wl_list_for_each(output, &scene->outputs, link)
-		if (output->wire == wire)
-			return output;
-	return NULL;
-}
-
 static bool lock_allowed(void *data) {
 	struct tp_native_scene *scene = data;
 	struct tp_server *s = scene->server;
@@ -1044,6 +1164,11 @@ void tp_native_output_removed(struct tp_monitor *monitor) {
 		remove_output(scene, entry);
 }
 
+void tp_native_tags_changed(struct tp_server *server) {
+	if (server->native_scene)
+		publish_tags(server->native_scene);
+}
+
 void tp_server_finish_native_scene(struct tp_server *server) {
 	struct tp_native_scene *scene = server->native_scene;
 	if (!scene)
@@ -1127,6 +1252,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 		!tp_wire_layer_enable(scene->display, &(struct tp_wire_layer_options){
 			.created = layer_created, .changed = layer_changed, .destroyed = layer_destroyed,
 			.usable = layer_usable, .focus_changed = layer_focus_changed, .data = scene,
+		}) ||
+		!tp_wire_desktop_enable(scene->display, &(struct tp_wire_desktop_options){
+			.window_request = desktop_window_request,
+			.workspace_commit = desktop_workspace_commit, .data = scene,
 		}))
 		goto fail_scene;
 	scene->seat = tp_wire_seat_enable(scene->display, &(struct tp_wire_seat_options){

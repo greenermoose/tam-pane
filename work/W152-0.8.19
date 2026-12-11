@@ -1,0 +1,33 @@
+W152 0.8.19 DEVELOP
+
+Date: 2026-12-11
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: this commit
+Continues: W151
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.19"
+  Fred: plan approved via "Implement the plan as specified"
+
+DONE
+
+  - Enabled native foreign-toplevel and ext-workspace on the private
+    display. Tag masks track live desktop selection; window state tracks
+    native focus, fullscreen, and placement output.
+  - Dock actions activate, fullscreen, close, and commit workspace tags
+    through the same desktop policy as the public socket. Lock suppresses
+    those controls.
+  - --native-desktop fixture: 23 checks for list announcements, activate,
+    fullscreen, workspace commits, lock-gated close, and unmap close.
+  - make test and make check-protocols passed.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - 0.8.20 connects native output management, power, and gamma.
+    Fred's integrated hardware trial is 0.8.25.

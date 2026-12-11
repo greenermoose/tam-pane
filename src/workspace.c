@@ -5,6 +5,7 @@
 #include "tam-pane/input.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
@@ -428,4 +429,5 @@ void tp_workspace_sync_monitor(struct tp_monitor *m) {
 		bool active = (cur & tp_tag_mask(i + 1)) != 0;
 		wlr_ext_workspace_handle_v1_set_active(ws, active);
 	}
+	tp_native_tags_changed(m->server);
 }

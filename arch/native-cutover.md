@@ -162,9 +162,20 @@ tracks the pointer plus its committed logical offset. Session lock and source
 loss cancel an unfinished drag. A native drag blocks a competing public-seat
 drag and focus-follows-mouse while it is active.
 
+## Native desktop shell
+
+The private display enables the existing foreign-toplevel and ext-workspace
+stack after the shell. Mapped native toplevels announce on both list
+protocols. The host publishes activation, fullscreen, and output membership
+from compositor focus and desktop requests, and publishes each output's tag
+mask from the live desktop selection. Activate, fullscreen, and close from a
+bar client drive native keyboard focus, configure, and close. Workspace
+commits toggle tags through the same desktop policy as the public socket.
+Session lock suppresses those controls.
+
 ## Remaining integration
 
-Native foreign-toplevel and workspace integration follow in 0.8.19. The
+Native output management, power, and gamma follow in 0.8.20. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
