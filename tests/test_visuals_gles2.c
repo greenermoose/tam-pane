@@ -377,9 +377,9 @@ int main(void) {
 	/* Live buffers carry viewport source_box (wlroots surface_reconfigure). */
 	{
 		bool saw_src = false;
-		size_t ni = tp_scene_surface_interior_count(c->tp_content);
+		size_t ni = c->wire_buffer ? 1 : tp_scene_surface_interior_count(c->tp_content);
 		for (size_t i = 0; i < ni; i++) {
-			struct tp_scene_node *leaf =
+			struct tp_scene_node *leaf = c->wire_buffer ? c->wire_buffer :
 				tp_scene_surface_interior_at(c->tp_content, i);
 			if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 				continue;

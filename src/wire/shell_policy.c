@@ -146,6 +146,7 @@ static void toplevel_request(struct tp_wire_client *c, struct tam_wire_closure *
 	case 11:
 	case 12:
 		request.action = TP_WIRE_WINDOW_FULLSCREEN;
+		w->state.requested_fullscreen = r->opcode == 11;
 		request.enabled = r->opcode == 11;
 		if (request.enabled && a[0].o)
 			request.output = tp_wire_output_from_resource(c, a[0].o);

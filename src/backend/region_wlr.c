@@ -2,6 +2,8 @@
 #include "region_wlr.h"
 #include <limits.h>
 #include <stdlib.h>
+#include <wlr/render/wlr_texture.h>
+#include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
 
@@ -88,6 +90,14 @@ bool tp_wlr_region_surface_damage(struct tp_region *dst, struct wlr_surface *sur
 	pixman_region32_init(&damage);
 	wlr_surface_get_effective_damage(surface, &damage);
 	bool ok = tp_wlr_region_import(dst, &damage);
+	pixman_region32_fini(&damage);
+	return ok;
+}
+
+bool tp_wlr_texture_upload(struct wlr_texture *texture, struct wlr_buffer *buffer) {
+	pixman_region32_t damage;
+	pixman_region32_init_rect(&damage, 0, 0, buffer->width, buffer->height);
+	bool ok = wlr_texture_update_from_buffer(texture, buffer, &damage);
 	pixman_region32_fini(&damage);
 	return ok;
 }

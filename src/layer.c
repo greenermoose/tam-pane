@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "tam-pane/native_scene.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/client.h"
@@ -322,6 +323,12 @@ void tp_layers_arrange(struct tp_monitor *m) {
 	};
 	struct tp_server *s = m->server;
 	struct tp_rect full = {m->area.x, m->area.y, m->area.w, m->area.h};
+	if (s->native_public) {
+		m->usable = m->disabled ? (struct tp_rect){0} : full;
+		if (!m->disabled)
+			tp_native_layer_usable(m, &m->usable);
+		return;
+	}
 	struct tp_rect usable = full;
 
 	/* B30: a disabled monitor has no area. Hide its layer surfaces

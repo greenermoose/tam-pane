@@ -8,6 +8,7 @@
 #include "tam-pane/renderer.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/visuals_math.h"
 #include "visuals_internal.h"
@@ -505,7 +506,8 @@ void tp_visuals_notify_client_close(struct tp_server *s, struct tp_client *c) {
 		return;
 
 	struct wlr_surface *surf = tp_client_surface(c);
-	struct wlr_texture *tex = surf ? wlr_surface_get_texture(surf) : NULL;
+	struct wlr_texture *tex = surf ? wlr_surface_get_texture(surf) :
+		c->wire_buffer ? tp_scene_node_cached_texture(c->wire_buffer, s->renderer) : NULL;
 	if (!tex || !tp_texture_is_gl2(tex))
 		return;
 

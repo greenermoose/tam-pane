@@ -108,6 +108,16 @@ int main(int argc, char **argv) {
 	struct wl_surface *animated = window.surface;
 	struct wl_subsurface *child = NULL;
 	struct wl_buffer *background = NULL;
+	/* Finish the initial map and size negotiation before timing frames. */
+	struct wl_buffer *initial = shell_buffer(&bench.client);
+	xdg_surface_ack_configure(window.xdg, window.serial);
+	window.serial = 0;
+	wl_surface_attach(window.surface, initial, 0, 0);
+	wl_surface_damage(window.surface, 0, 0, 32, 32);
+	wl_surface_commit(window.surface);
+	assert(wl_display_roundtrip(display) >= 0);
+	assert(wl_display_roundtrip(display) >= 0);
+
 	if (!strcmp(argv[1], "subsurface")) {
 		animated = wl_compositor_create_surface(bench.client.peer.compositor);
 		child = wl_subcompositor_get_subsurface(bench.subcompositor,

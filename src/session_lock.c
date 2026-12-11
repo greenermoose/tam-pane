@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/session_lock.h"
 #include "tam-pane/native_scene.h"
+#include "tam-pane/wire/server.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
 #include "tam-pane/focus.h"
@@ -373,6 +374,21 @@ bool tp_session_lock_launch_argv(struct tp_server *s, const char *const argv[]) 
 	int sv[2] = {-1, -1};
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0) {
 		tam_log_error("session-lock: socketpair failed: %s", strerror(errno));
+		return false;
+	}
+	if (s->native_public) {
+		if (tp_native_locker_running(s)) {
+			close(sv[0]);
+			close(sv[1]);
+			return false;
+		}
+		if (!tp_server_adopt_native_peer(s, sv[0], TP_WIRE_ROLE_LOCKER)) {
+			close(sv[1]);
+			return false;
+		}
+		if (tp_spawn_with_fd_argv(argv, sv[1]))
+			return true;
+		tp_native_drop_locker(s);
 		return false;
 	}
 	struct wl_client *cl = wl_client_create(s->display, sv[0]);

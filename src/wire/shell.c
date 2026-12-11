@@ -171,6 +171,8 @@ static void dispatch_configures(void *data) {
 				tp_wire_event(c, w->decoration_id, 0, &mode, 1);
 				w->decoration_sent = true;
 			}
+			next.width = w->desired.width;
+			next.height = w->desired.height;
 			w->sent = w->desired;
 			w->sent.states = next.states;
 			w->sent_mode = next.decoration;
@@ -187,6 +189,8 @@ static void dispatch_configures(void *data) {
 		}
 		union tam_wire_arg serial = {.u = next.serial};
 		if (tp_wire_event(c, w->id, 0, &serial, 1)) {
+			if (toplevel && s->options.configured)
+				s->options.configured(w, next.serial, s->options.data);
 			w->configures[(w->head + w->count++) % w->capacity] = next;
 			w->configured = true;
 			w->force = false;
@@ -229,6 +233,13 @@ void tp_wire_window_close(struct tp_wire_window *w) {
 		tp_wire_event(w->base->client, w->role_id, 1, NULL, 0);
 }
 
+int tp_wire_window_pid(const struct tp_wire_window *w) {
+	pid_t pid = 0;
+	if (w)
+		tam_wire_peer_cred(tam_wire_fd(w->base->client->wire), &pid, NULL, NULL);
+	return pid;
+}
+
 bool tp_wire_window_ping(struct tp_wire_window *w) {
 	if (!w->role_id || w->base->ping)
 		return false;
@@ -247,6 +258,8 @@ static void reset_window(struct tp_wire_window *w) {
 	w->head = w->count = 0;
 	w->state.serial = w->state.states = w->state.decoration = 0;
 	w->state.mapped = false;
+	w->state.configured_width = w->state.configured_height = 0;
+	w->state.requested_fullscreen = false;
 	if (w->surface)
 		tp_wire_seat_shell_unmap(w->surface);
 	w->geometry_dirty = w->has_geometry = false;
@@ -470,6 +483,8 @@ void tp_wire_shell_committed(struct tp_wire_surface *s) {
 	struct tp_wire_shell_box old_popup = w->state.popup;
 	if (w->ack_pending) {
 		w->state.serial = w->ack.serial;
+		w->state.configured_width = w->ack.width;
+		w->state.configured_height = w->ack.height;
 		w->state.states = w->ack.states;
 		w->state.popup = w->ack.popup;
 		if (w->decoration_id && w->ack.decoration_id == w->decoration_epoch)

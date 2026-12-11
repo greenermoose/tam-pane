@@ -140,6 +140,7 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
 /* Apply a native surface to a buffer node on the display thread. The host
  * owns placement and ordering and must clear the node on surface destruction.
  * One primary node consumes SHM for each surface. Copies use its scene buffer. */
+void tp_scene_buffer_set_wire_peer(struct tp_scene_node *, struct tp_wire_surface *);
 bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 	struct tp_wire_surface *surface);
 /* Crop the buffer when painting. width/height <= 0 clears the crop. */

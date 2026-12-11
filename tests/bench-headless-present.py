@@ -27,14 +27,15 @@ def run(compositor, client):
                                       stderr=subprocess.STDOUT)
             try:
                 for _ in range(200):
-                    if (runtime / "wayland-0").is_socket():
+                    sockets = [path for path in runtime.glob("wayland-*") if path.is_socket()]
+                    if len(sockets) == 1 and (runtime / "tam-pane" / f"{sockets[0].name}.sock").is_socket():
                         break
                     if server.poll() is not None:
                         raise RuntimeError("compositor exited before listening")
                     time.sleep(0.05)
                 else:
                     raise RuntimeError("compositor did not open its socket")
-                env["WAYLAND_DISPLAY"] = "wayland-0"
+                env["WAYLAND_DISPLAY"] = sockets[0].name
                 print(f"{compositor}", flush=True)
                 for workload in ("shm", "subsurface"):
                     start = cpu_ms(server.pid)

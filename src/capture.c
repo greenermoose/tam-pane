@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
+#include "tam-pane/native_scene.h"
+#include "tam-pane/wire/server.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
@@ -56,6 +58,13 @@ void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
 	int sv[2] = {-1, -1};
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0) {
 		tam_log_error("capture: socketpair failed: %s", strerror(errno));
+		return;
+	}
+	if (s->native_public) {
+		if (tp_server_adopt_native_peer(s, sv[0], TP_WIRE_ROLE_CAPTURE))
+			tp_spawn_with_fd_argv(argv, sv[1]);
+		else
+			close(sv[1]);
 		return;
 	}
 	struct wl_client *cl = wl_client_create(s->display, sv[0]);

@@ -26,6 +26,7 @@ struct tp_wire_positioner {
 };
 
 struct tp_wire_configure {
+	int32_t width, height;
 	struct tp_wire_shell_box popup;
 	uint32_t serial, states, decoration, decoration_id;
 };

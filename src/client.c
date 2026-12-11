@@ -14,6 +14,8 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/visuals.h"
+#include "tam-pane/wire/shell.h"
+#include "tam-pane/wire/surface.h"
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
@@ -112,7 +114,32 @@ static int32_t client_border_width(const struct tp_client *c);
 /* Journal-visible first-show order. Grep: show: */
 static unsigned int show_seq;
 
+struct tp_wire_surface *tp_client_wire_surface(const struct tp_client *c) {
+	return c && c->wire_window ? tp_wire_window_surface(c->wire_window) : NULL;
+}
+
+static void configure_native(struct tp_client *c) {
+	struct tp_monitor *m = c->mon;
+	tp_wire_window_configure(c->wire_window, &(struct tp_wire_toplevel_configure){
+		.width = c->content_geom.w > 0 ? c->content_geom.w : 0,
+		.height = c->content_geom.h > 0 ? c->content_geom.h : 0,
+		.bounds_width = m && m->usable.w > 0 ? m->usable.w : 0,
+		.bounds_height = m && m->usable.h > 0 ? m->usable.h : 0,
+		.states = (c->wire_active ? 1u << 4 : 0) | (c->fullscreen ? 1u << 2 : 0),
+		.floating = c->floating,
+	});
+}
+
 static void client_surface_size(const struct tp_client *c, int *w, int *h) {
+	struct tp_wire_surface *wire = tp_client_wire_surface(c);
+	if (wire) {
+		const struct tp_wire_surface_state *state = tp_wire_surface_current(wire);
+		if (w)
+			*w = state->width;
+		if (h)
+			*h = state->height;
+		return;
+	}
 	struct wlr_surface *surf = tp_client_surface(c);
 	if (w)
 		*w = surf ? surf->current.width : 0;
@@ -182,6 +209,9 @@ static bool client_content_ready(const struct tp_client *c) {
 		return true;
 	if (c->await_configure)
 		return false;
+	struct tp_wire_surface *wire = tp_client_wire_surface(c);
+	if (wire)
+		return tp_wire_surface_current(wire)->buffer != NULL;
 	surf = tp_client_surface(c);
 	return surf && surf->buffer;
 }
@@ -191,7 +221,7 @@ static bool client_content_ready(const struct tp_client *c) {
  * Chromium and Electron wait for one before drawing the acked size: without
  * this they never ack and only the empty fill ever shows. */
 static bool client_content_pending(const struct tp_client *c) {
-	return c && c->mapped && c->toplevel && !c->content_shown &&
+	return c && c->mapped && !c->content_shown &&
 		   tp_client_scene_is_enabled(c);
 }
 
@@ -210,7 +240,11 @@ void tp_client_frame_done_pending(struct tp_monitor *m,
 	wl_list_for_each(c, &m->server->clients, link) {
 		if (c->mon != m || !client_content_pending(c))
 			continue;
-		wlr_xdg_surface_for_each_surface(c->toplevel->base,
+		if (c->wire_window)
+			tp_wire_surface_frame_done(tp_client_wire_surface(c),
+				(uint32_t)(when->tv_sec * 1000ull + when->tv_nsec / 1000000));
+		else if (c->toplevel)
+			wlr_xdg_surface_for_each_surface(c->toplevel->base,
 			send_frame_done_iter, (void *)when);
 	}
 }
@@ -549,6 +583,7 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	tp_presentations_client_finish(c);
 	tp_client_set_scene_enabled(c, false);
 	c->fullscreen = false;
+	c->wire_active = false;
 	c->pinned = false;
 	c->scratchpad = false;
 	c->scratchpad_visible = false;
@@ -577,6 +612,22 @@ void tp_client_apply_unmap(struct tp_client *c) {
 		if (!s->focused_client)
 			tp_events_emit_window(s, TP_EVENT_WINDOW_FOCUS, NULL, false);
 	}
+}
+
+void tp_client_native_configured(struct tp_client *c, uint32_t serial) {
+	if (c && c->mapped && !c->content_shown && c->await_configure == UINT32_MAX)
+		c->await_configure = serial;
+}
+
+void tp_client_native_commit(struct tp_client *c) {
+	const struct tp_wire_window_state *state = tp_wire_window_current(c->wire_window);
+	if (c->await_configure && c->await_configure != UINT32_MAX &&
+		(int32_t)(state->serial - c->await_configure) >= 0)
+		c->await_configure = 0;
+	if (tp_client_visible(c) && tp_client_scene_is_enabled(c) && !c->content_shown)
+		tp_client_set_scene_enabled(c, true);
+	if (client_content_pending(c) && c->mon && c->mon->output)
+		wlr_output_schedule_frame(c->mon->output);
 }
 
 static void on_commit(struct wl_listener *l, void *data) {
@@ -687,15 +738,16 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 		TP_SCENE_ANCHOR_AFTER);
 	if (!c->tp_tree)
 		return false;
-	c->tp_content = tp_scene_surface_create(c->tp_tree);
+	c->tp_content = c->wire_window ? tp_scene_tree_create(c->tp_tree) :
+		tp_scene_surface_create(c->tp_tree);
 	c->tp_popups = tp_scene_tree_create(c->tp_tree);
 	if (!c->tp_content || !c->tp_popups) {
 		tp_client_destroy_scene(c);
 		return false;
 	}
-	bool ok = surface
+	bool ok = c->wire_window || (surface
 		? tp_scene_surface_bind(c->tp_content, surface)
-		: tp_scene_surface_bind_xdg(c->tp_content, c->toplevel->base);
+		: tp_scene_surface_bind_xdg(c->tp_content, c->toplevel->base));
 	if (!ok) {
 		tp_client_destroy_scene(c);
 		return false;
@@ -715,6 +767,29 @@ void tp_client_destroy_scene(struct tp_client *c) {
 	c->tp_tree = c->tp_content = c->tp_popups = c->tp_fill = NULL;
 	for (size_t i = 0; i < 4; i++)
 		c->tp_border[i] = NULL;
+}
+
+struct tp_client *tp_client_create_native(struct tp_server *s, struct tp_wire_window *window) {
+	struct tp_client *c = calloc(1, sizeof(*c));
+	if (!c)
+		return NULL;
+	c->id = ++s->next_client_id;
+	c->server = s;
+	c->wire_window = window;
+	wl_list_init(&c->link);
+	wl_list_init(&c->flink);
+	if (tp_client_create_scene(c, NULL))
+		return c;
+	free(c);
+	return NULL;
+}
+
+void tp_client_destroy_native(struct tp_client *c) {
+	if (c->mapped)
+		tp_client_apply_unmap(c);
+	tp_client_clear_home(c);
+	tp_client_destroy_scene(c);
+	free(c);
 }
 
 static void on_new_toplevel(struct wl_listener *l, void *data) {
@@ -782,16 +857,22 @@ struct wlr_surface *tp_client_surface(const struct tp_client *c) {
 }
 
 const char *tp_client_app_id(const struct tp_client *c) {
+	if (c && c->wire_window)
+		return tp_wire_window_current(c->wire_window)->app_id;
 	return (c && c->toplevel) ? c->toplevel->app_id : NULL;
 }
 
 const char *tp_client_title(const struct tp_client *c) {
+	if (c && c->wire_window)
+		return tp_wire_window_current(c->wire_window)->title;
 	return (c && c->toplevel) ? c->toplevel->title : NULL;
 }
 
 int tp_client_pid(const struct tp_client *c) {
 	if (!c)
 		return 0;
+	if (c->wire_window)
+		return tp_wire_window_pid(c->wire_window);
 	struct wlr_surface *surf = tp_client_surface(c);
 	if (!surf || !surf->resource)
 		return 0;
@@ -845,6 +926,10 @@ void tp_client_set_activated(struct tp_client *c, bool activated) {
 	if (!c)
 		return;
 	update_border(c, activated);
+	if (c->wire_window && c->wire_active != activated) {
+		c->wire_active = activated;
+		configure_native(c);
+	}
 	if (c->toplevel)
 		wlr_xdg_toplevel_set_activated(c->toplevel, activated);
 }
@@ -900,7 +985,13 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 	}
 	if (c->mapped && tp_client_visible(c))
 		tp_visuals_notify_client_move(c->server, c, old_geom, box);
-	if (resized && c->toplevel) {
+	if (c->wire_window) {
+		const struct tp_wire_window_state *state = tp_wire_window_current(c->wire_window);
+		if (!c->content_shown && resized &&
+			(state->configured_width != content.w || state->configured_height != content.h))
+			c->await_configure = UINT32_MAX;
+		configure_native(c);
+	} else if (resized && c->toplevel) {
 		/* Each size request costs the client a configure and a redraw, so
 		 * send one only when the size really changes. On first show, hide
 		 * until ack so the pre-tile buffer is not painted in the corner;
@@ -929,7 +1020,9 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 void tp_client_close(struct tp_client *c) {
 	if (!c)
 		return;
-	if (c->toplevel)
+	if (c->wire_window)
+		tp_wire_window_close(c->wire_window);
+	else if (c->toplevel)
 		wlr_xdg_toplevel_send_close(c->toplevel);
 }
 

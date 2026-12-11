@@ -10,9 +10,11 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/renderer.h"
 #include "tam-pane/visuals.h"
+#include "tam-pane/wire/surface.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/gamma.h"
 #include <wlr/render/color.h>
+#include <wlr/types/wlr_buffer.h>
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -542,9 +544,15 @@ static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 		return false;
 	if (tp_scene_node_opacity(leaf) < 0.999f)
 		return true;
+	if (tp_scene_node_buffer(leaf) && wlr_buffer_is_opaque(tp_scene_node_buffer(leaf)))
+		return false;
 	struct wlr_surface *surf = tp_scene_node_surface(leaf);
-	if (!surf)
-		return true;
+	if (!surf) {
+		struct tp_wire_surface *wire = tp_scene_node_wire_surface(leaf);
+		const struct tp_wire_surface_state *state = wire ? tp_wire_surface_current(wire) : NULL;
+		struct tp_box32 bounds = {0, 0, dw, dh};
+		return !state || !state->opaque || tp_region_contains_rectangle(state->opaque, &bounds) != TP_REGION_IN;
+	}
 	struct tp_box32 box = {0, 0, dw, dh};
 	return !tp_wlr_region_covers(&surf->opaque_region, box);
 }
@@ -552,6 +560,17 @@ static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
 	if (!surface || !tp_scene_node_enabled(surface))
 		return false;
+	if (tp_scene_node_kind(surface) == TP_SNODE_TREE) {
+		for (size_t i = 0; i < tp_scene_node_child_count(surface); i++)
+			if (tp_surface_has_transparent_buffer(tp_scene_node_child_at(surface, i)))
+				return true;
+		return false;
+	}
+	if (tp_scene_node_kind(surface) == TP_SNODE_BUFFER) {
+		int w = 0, h = 0;
+		tp_scene_node_wh(surface, &w, &h);
+		return tp_scene_node_buffer(surface) && tp_buffer_is_transparent(surface, w, h);
+	}
 	size_t n = tp_scene_surface_interior_count(surface);
 	for (size_t i = 0; i < n; i++) {
 		struct tp_scene_node *leaf = tp_scene_surface_interior_at(surface, i);

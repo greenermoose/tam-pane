@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* P6 0.7.44 scene nodes. List order matches wlroots: append is top. */
 #include "tam-pane/scene_node.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include "tam-pane/wire/surface.h"
@@ -51,6 +52,7 @@ struct tp_scene_node {
 	struct wlr_buffer *buffer;
 	bool buffer_locked;
 	struct wlr_texture *cached_tex;
+	bool cached_tex_dirty;
 	struct wlr_renderer *cached_tex_renderer;
 	struct wlr_surface *surface;
 	struct tp_wire_surface *wire_surface;
@@ -242,14 +244,14 @@ static void drop_cached_texture(struct tp_scene_node *node) {
 	if (!node->server || node->server->renderer == node->cached_tex_renderer)
 		wlr_texture_destroy(node->cached_tex);
 	node->cached_tex = NULL;
+	node->cached_tex_dirty = false;
 	node->cached_tex_renderer = NULL;
 }
 
-static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
+static void swap_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
 	/* Lock before unlock: the same buffer may be set again. */
 	if (buffer)
 		wlr_buffer_lock(buffer);
-	drop_cached_texture(node);
 	if (node->buffer_locked && node->buffer)
 		wlr_buffer_unlock(node->buffer);
 	node->buffer = buffer;
@@ -263,17 +265,29 @@ static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
 	}
 }
 
+static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
+	drop_cached_texture(node);
+	swap_buffer(node, buffer);
+}
+
 struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
 	struct wlr_renderer *renderer) {
 	if (!node || node->kind != TP_SNODE_BUFFER || !node->buffer || !renderer)
 		return NULL;
-	if (node->cached_tex && node->cached_tex_renderer == renderer)
-		return node->cached_tex;
+	if (node->cached_tex && node->cached_tex_renderer == renderer) {
+		if (!node->cached_tex_dirty ||
+			tp_wlr_texture_upload(node->cached_tex, node->buffer)) {
+			node->cached_tex_dirty = false;
+			return node->cached_tex;
+		}
+		drop_cached_texture(node);
+	}
 	if (node->cached_tex) {
 		/* Previous renderer was replaced on GPU reset; drop without destroy. */
 		node->cached_tex = NULL;
 		node->cached_tex_renderer = NULL;
 	}
+	node->cached_tex_dirty = false;
 	node->cached_tex = wlr_texture_from_buffer(renderer, node->buffer);
 	node->cached_tex_renderer = node->cached_tex ? renderer : NULL;
 	return node->cached_tex;
@@ -873,6 +887,11 @@ static struct wlr_buffer *wire_scene_attach(struct tp_wire_surface *surface,
 	return &upload.buffer->base;
 }
 
+void tp_scene_buffer_set_wire_peer(struct tp_scene_node *node, struct tp_wire_surface *surface) {
+	if (node && node->kind == TP_SNODE_BUFFER)
+		node->wire_surface = surface;
+}
+
 bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 	struct tp_wire_surface *surface) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
@@ -908,13 +927,23 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 		tp_frect_transform(&source, &crop, tp_transform_invert(transform),
 			width, height);
 	}
+	bool buffer_dirty = state && state->buffer_damage && tp_region_not_empty(state->buffer_damage);
+	bool identity = has_buffer && !state->has_source && state->scale == 1 &&
+		transform == WL_OUTPUT_TRANSFORM_NORMAL && state->width == buffer->width &&
+		state->height == buffer->height;
 	bool full_damage = node->wire_surface != surface || !state ||
 		(node->buffer != NULL) != has_buffer || node->dst_w != state->width ||
 		node->dst_h != state->height || node->transform != transform ||
 		memcmp(&node->src_box, &source, sizeof(source)) != 0 ||
-		(state->buffer_damage && tp_region_not_empty(state->buffer_damage));
-	if (new_buffer || !has_buffer)
+		(buffer_dirty && !identity);
+	if (new_buffer && node->cached_tex && node->buffer &&
+		!tp_wire_buffer_dmabuf(state->buffer) &&
+		node->buffer->width == new_buffer->width && node->buffer->height == new_buffer->height) {
+		swap_buffer(node, new_buffer);
+		node->cached_tex_dirty = true;
+	} else if (new_buffer || !has_buffer) {
 		own_buffer(node, new_buffer);
+	}
 	if (new_buffer)
 		wlr_buffer_drop(new_buffer);
 	node->surface = NULL;
@@ -931,20 +960,26 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 			damage_box(node, &old);
 		if (has)
 			damage_box(node, &now);
-	} else if (has && state->damage && tp_region_not_empty(state->damage)) {
-		size_t count;
-		const struct tp_box32 *rects = tp_region_rectangles(state->damage, &count);
-		for (size_t i = 0; i < count; i++) {
-			const struct tp_box32 *r = &rects[i];
-			int x1 = r->x1 < 0 ? 0 : r->x1;
-			int y1 = r->y1 < 0 ? 0 : r->y1;
-			int x2 = r->x2 > now.w ? now.w : r->x2;
-			int y2 = r->y2 > now.h ? now.h : r->y2;
-			if (x1 < x2 && y1 < y2) {
-				struct tp_scene_box box = {
-					now.x + x1, now.y + y1, x2 - x1, y2 - y1, true,
-				};
-				damage_box(node, &box);
+	} else if (has) {
+		const struct tp_region *regions[] = {state->damage,
+			identity ? state->buffer_damage : NULL};
+		for (size_t pass = 0; pass < sizeof(regions) / sizeof(regions[0]); pass++) {
+			if (!regions[pass])
+				continue;
+			size_t count;
+			const struct tp_box32 *rects = tp_region_rectangles(regions[pass], &count);
+			for (size_t i = 0; i < count; i++) {
+				const struct tp_box32 *r = &rects[i];
+				int x1 = r->x1 < 0 ? 0 : r->x1;
+				int y1 = r->y1 < 0 ? 0 : r->y1;
+				int x2 = r->x2 > now.w ? now.w : r->x2;
+				int y2 = r->y2 > now.h ? now.h : r->y2;
+				if (x1 < x2 && y1 < y2) {
+					struct tp_scene_box box = {
+						now.x + x1, now.y + y1, x2 - x1, y2 - y1, true,
+					};
+					damage_box(node, &box);
+				}
 			}
 		}
 	}

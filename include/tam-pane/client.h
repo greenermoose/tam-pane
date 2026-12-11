@@ -21,6 +21,7 @@ struct tp_scene_node;
 struct wlr_surface;
 struct wlr_xdg_surface;
 struct wlr_xdg_toplevel;
+struct tp_wire_window;
 
 struct tp_client {
 	struct wl_list link;  /* tp_server.clients */
@@ -34,6 +35,9 @@ struct tp_client {
 	 * origin; valid while home_output is set. */
 	struct tp_rect home_float_geom;
 	struct wlr_xdg_toplevel *toplevel;
+	struct tp_wire_window *wire_window;
+	struct tp_scene_node *wire_buffer;
+	bool wire_active;
 	struct tp_scene_node *tp_tree;
 	struct tp_scene_node *tp_content;
 	/* Parent of first-level xdg popups, kept at the content origin (the
@@ -80,6 +84,12 @@ const char *tp_client_app_id(const struct tp_client *c);
 const char *tp_client_title(const struct tp_client *c);
 int tp_client_pid(const struct tp_client *c);
 void tp_client_set_activated(struct tp_client *c, bool activated);
+
+struct tp_client *tp_client_create_native(struct tp_server *, struct tp_wire_window *);
+void tp_client_destroy_native(struct tp_client *);
+void tp_client_native_commit(struct tp_client *);
+void tp_client_native_configured(struct tp_client *, uint32_t serial);
+struct tp_wire_surface *tp_client_wire_surface(const struct tp_client *);
 
 /* Shared map/unmap pipelines called by xdg lifecycle handlers. */
 void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,

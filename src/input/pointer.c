@@ -574,7 +574,7 @@ static void on_button(struct wl_listener *l, void *data) {
 		return;
 	}
 
-	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED &&
+	if (!s->native_public && ev->state == WL_POINTER_BUTTON_STATE_PRESSED &&
 		tp_native_pointer_motion(s, ev->time_msec)) {
 		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		struct tp_action action = {0};
@@ -582,7 +582,7 @@ static void on_button(struct wl_listener *l, void *data) {
 		if (mods && tp_bindings_handle_mouse(s, mods, ev->button, &action))
 			return;
 	}
-	if (tp_native_pointer_button(s, ev->time_msec, ev->button,
+	if (!s->native_public && tp_native_pointer_button(s, ev->time_msec, ev->button,
 			ev->state == WL_POINTER_BUTTON_STATE_PRESSED))
 		return;
 
@@ -629,6 +629,9 @@ static void on_button(struct wl_listener *l, void *data) {
 			}
 		}
 	}
+	if (s->native_public && tp_native_pointer_button(s, ev->time_msec, ev->button,
+			ev->state == WL_POINTER_BUTTON_STATE_PRESSED))
+		return;
 	wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 								   ev->state);
 }

@@ -231,6 +231,21 @@ bool tp_wire_display_adopt(struct tp_wire_display *display, int fd,
 	return client_adopt(display, fd, roles, NULL);
 }
 
+bool tp_wire_display_has_locker(const struct tp_wire_display *display) {
+	for (const struct tp_wire_client *peer = display->clients; peer; peer = peer->next)
+		if (peer->roles & TP_WIRE_ROLE_LOCKER)
+			return true;
+	return false;
+}
+
+void tp_wire_display_drop_locker(struct tp_wire_display *display) {
+	for (struct tp_wire_client *peer = display->clients; peer; peer = peer->next)
+		if (peer->roles & TP_WIRE_ROLE_LOCKER) {
+			client_destroy(peer);
+			return;
+		}
+}
+
 void tp_wire_accept(int fd, unsigned events, void *data) {
 	struct tp_wire_listener *listener = data;
 	if (events & TAM_FD_ERROR) {

@@ -21,6 +21,7 @@
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/shortcuts_inhibit.h"
 #include "tam-pane/text_input.h"
@@ -495,14 +496,15 @@ bool tp_server_init(struct tp_server *s) {
 	return true;
 }
 
-bool tp_server_start(struct tp_server *s) {
-	s->socket = wl_display_add_socket_auto(s->display);
-	if (!s->socket) {
-		tam_log_error("cannot open a Wayland socket");
-		return false;
-	}
+static bool server_start(struct tp_server *s, bool native) {
 	if (!tp_backend_registry_start(&s->backends)) {
 		tam_log_error("cannot start the backend");
+		return false;
+	}
+	s->native_public = native;
+	s->socket = native ? tp_server_listen_native(s) : wl_display_add_socket_auto(s->display);
+	if (!s->socket) {
+		tam_log_error("cannot open a Wayland socket");
 		return false;
 	}
 	setenv("WAYLAND_DISPLAY", s->socket, 1);
@@ -515,6 +517,14 @@ bool tp_server_start(struct tp_server *s) {
 	 * reach this compositor. Reloads replace hooks but never re-send it. */
 	tp_events_emit(s, &(struct tp_event){.kind = TP_EVENT_STARTUP});
 	return true;
+}
+
+bool tp_server_start(struct tp_server *s) {
+	return server_start(s, true);
+}
+
+bool tp_server_start_legacy_fixture(struct tp_server *s) {
+	return server_start(s, false);
 }
 
 /* Drain work queued before blocking, including wlroots frame idles

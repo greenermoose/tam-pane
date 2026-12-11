@@ -271,8 +271,9 @@ input or wire modules:
   renderer on the private connection (`0.8.21`, in Develop). Native text
   input, candidate popups, and keyboard grabs connect on that same
   connection (`0.8.22`, in Develop).
-  Switch the public socket in `0.8.23` and remove the remaining adapters
-  in `0.8.24`. Both milestones gate on headless parity with `0.8.13`.
+  The public socket uses the native server and managed windows in `0.8.23`
+  (in Develop). [Headless presentation passes against 0.8.13](../perf/PR18-milestone-0.8.23.md).
+  Remove the remaining adapters in `0.8.24` and repeat the comparison.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the
   retired dependencies and close P6 in `0.8.26`.
 

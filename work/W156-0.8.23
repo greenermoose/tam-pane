@@ -1,0 +1,37 @@
+W156 0.8.23 DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1
+AI model: gpt-6.2-sol
+Commits: this commit
+Continues: W155
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.23"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Made native Wayland the public display after integrating native
+    windows with the compositor's layout, tag, focus and IPC state.
+  - Moved locker and capture grants to the native listener's display.
+  - Kept native presentation copies and per-output layer reservations
+    tied to the managed windows and monitor state.
+  - make test, make check-protocols, and make check-output-client pass.
+  - Both SHM presentation workloads pass against 0.8.13. See
+    perf/PR18-milestone-0.8.23.md for both runs of each build.
+
+FAILED
+
+  - The first native comparison exceeded the CPU budget. Retaining the
+    texture across SHM updates brought CPU back within the budget.
+  - The new texture refresh initially passed no damage region to the
+    wlroots adapter. The corrected upload and GPU-reset checks pass.
+  - The first two-output check found that usable geometry needed to be
+    applied before scheduling layout. The regression check now passes.
+
+HANDOFF
+
+  - Remove the legacy event-loop watch and adapters in 0.8.24.
+  - The integrated hardware trial stays scheduled for 0.8.25.

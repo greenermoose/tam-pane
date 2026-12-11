@@ -820,7 +820,7 @@ void tp_wire_surface_set_data(struct tp_wire_surface *s, void *data) {
 }
 
 void *tp_wire_surface_data(const struct tp_wire_surface *s) {
-	return s->host_data;
+	return s ? s->host_data : NULL;
 }
 
 struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *s) {

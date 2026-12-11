@@ -24,9 +24,10 @@ struct tp_wire_window_state {
 	struct tp_wire_layer *layer_parent;
 	struct tp_wire_shell_box geometry, popup;
 	const char *title, *app_id;
+	int32_t configured_width, configured_height;
 	int32_t min_width, min_height, max_width, max_height;
 	uint32_t serial, states, decoration;
-	bool mapped;
+	bool mapped, requested_fullscreen;
 };
 
 struct tp_wire_toplevel_configure {
@@ -52,6 +53,7 @@ struct tp_wire_window_request {
 struct tp_wire_shell_options {
 	void *data;
 	void (*initial)(struct tp_wire_window *, void *);
+	void (*configured)(struct tp_wire_window *, uint32_t serial, void *);
 	void (*changed)(struct tp_wire_window *, void *);
 	void (*destroyed)(struct tp_wire_window *, void *);
 	void (*request)(struct tp_wire_window *, const struct tp_wire_window_request *, void *);
@@ -68,6 +70,7 @@ const struct tp_wire_window_state *tp_wire_window_current(const struct tp_wire_w
 struct tp_wire_surface *tp_wire_window_surface(const struct tp_wire_window *);
 bool tp_wire_window_configure(struct tp_wire_window *, const struct tp_wire_toplevel_configure *);
 void tp_wire_window_close(struct tp_wire_window *);
+int tp_wire_window_pid(const struct tp_wire_window *);
 bool tp_wire_window_ping(struct tp_wire_window *);
 /* Bounds are relative to the parent's window geometry. NULL clears them. */
 void tp_wire_popup_bounds(struct tp_wire_window *, const struct tp_wire_shell_box *);

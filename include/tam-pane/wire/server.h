@@ -35,6 +35,9 @@ const char *tp_wire_display_listen(struct tp_wire_display *display,
 bool tp_wire_display_adopt(struct tp_wire_display *display, int fd,
 						  unsigned roles);
 
+bool tp_wire_display_has_locker(const struct tp_wire_display *);
+void tp_wire_display_drop_locker(struct tp_wire_display *);
+
 const struct tp_wire_security_context *
 tp_wire_client_security_context(const struct tp_wire_client *client);
 

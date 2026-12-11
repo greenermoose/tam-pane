@@ -1,5 +1,33 @@
 # Native compositor cutover
 
+## Public display in 0.8.23
+
+The native display owns the public listener on all backends. The selected
+socket name is exported through `WAYLAND_DISPLAY` before autostart and
+used to derive the IPC path. The wlroots event loop remains attached for
+adapter work and test fixtures. The native listener can start with no
+output and publishes one when the backend supplies it.
+
+Native XDG toplevels use the same managed client, rules, focus stack, tag
+visibility, and layout pipeline as the wlroots fixtures. The managed window
+hosts the native content and popup trees. Size changes defer first content
+until the client commits an acknowledgement. Secondary output copies retain
+native surface identity for input, output membership, and presentation.
+Layer reservations update each monitor's usable area before its next
+layout pass. The private fixture integrations below describe how the
+protocols were wired before the public transition.
+
+Locker and capture launches adopt their socketpair on the native display.
+The locker grant is reserved at launch and expires with that connection.
+Ordinary and security-context listeners grant neither role. Registry
+advertisement and binding use the same credential and role checks.
+
+The scene keeps compositor-owned SHM snapshots after release. For a
+same-sized replacement, it refreshes the cached texture with the new
+snapshot and recreates the texture if the upload cannot reuse it.
+Untransformed, unscaled SHM buffer damage stays clipped to the damaged
+rectangles.
+
 ## Event dispatch
 
 The compositor drives one outer `tam_loop`. IPC sockets, shutdown signals,
@@ -215,7 +243,7 @@ its held keys. Public keyboard enters and releases exclude those keys.
 
 ## Remaining integration
 
-The [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
-display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
+The [roadmap](../ROADMAP.md#native-compositor-cutover) schedules adapter
+removal for 0.8.24. Both 0.8.23 and 0.8.24 run
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
 against 0.8.13.

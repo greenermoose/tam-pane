@@ -8,12 +8,19 @@
 
 struct tp_server;
 struct tp_monitor;
+struct tp_client;
 struct tp_wire_scroll;
 struct tp_wire_surface;
 struct wlr_output_event_commit;
 struct wlr_output_event_present;
 
+const char *tp_server_listen_native(struct tp_server *);
+void tp_native_focus_client(struct tp_server *, struct tp_client *);
+struct tp_rect;
+bool tp_native_layer_usable(const struct tp_monitor *, struct tp_rect *);
 bool tp_server_adopt_native_peer(struct tp_server *, int fd, unsigned roles);
+bool tp_native_locker_running(const struct tp_server *);
+void tp_native_drop_locker(struct tp_server *);
 bool tp_native_lock_has_owner(const struct tp_server *);
 size_t tp_native_lock_surface_count(const struct tp_server *);
 void tp_native_idle_activity(struct tp_server *);

@@ -273,6 +273,7 @@ struct tp_server {
 	bool quit_requested; /* set by tp_server_quit */
 	bool stopping; /* set while tearing down: no more layout or focus */
 	const char *socket;
+	bool native_public;
 	struct tp_ipc_server *ipc;
 };
 
@@ -282,6 +283,7 @@ bool tp_server_init(struct tp_server *s);
 
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
+bool tp_server_start_legacy_fixture(struct tp_server *s);
 
 /* After starting a single-output headless server. Consumes fd on failure too. */
 bool tp_server_adopt_native_scene(struct tp_server *s, int fd);

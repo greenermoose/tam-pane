@@ -6,6 +6,8 @@
 #include <pixman.h>
 
 struct wlr_surface;
+struct wlr_texture;
+struct wlr_buffer;
 struct wlr_output;
 struct wlr_output_state;
 
@@ -25,6 +27,7 @@ bool tp_wlr_region_covers(const pixman_region32_t *src, struct tp_box32 box);
 void tp_wlr_region_set_damage(struct wlr_output_state *state, const struct tp_region *damage);
 void tp_wlr_region_emit_damage(struct wlr_output *output, const struct tp_region *damage);
 
+bool tp_wlr_texture_upload(struct wlr_texture *, struct wlr_buffer *);
 bool tp_wlr_region_surface_damage(struct tp_region *dst, struct wlr_surface *surface);
 
 /* Render callbacks can read either a native or a borrowed ABI clip.

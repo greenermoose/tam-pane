@@ -1520,20 +1520,26 @@ static const struct zwlr_layer_surface_v1_listener layer_listener = {
 	.closed = layer_closed,
 };
 
-static void create_layer(struct test_client *client, struct test_layer *l,
-		uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
+static void create_layer_on(struct test_client *client, struct test_layer *l,
+		struct wl_output *output, uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
 		int32_t excl, uint32_t kb) {
 	memset(l, 0, sizeof(*l));
 	l->client = client;
 	l->surface = wl_compositor_create_surface(client->compositor);
 	l->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-		client->layer_shell, l->surface, NULL, layer, "test-panel");
+		client->layer_shell, l->surface, output, layer, "test-panel");
 	zwlr_layer_surface_v1_add_listener(l->layer_surface, &layer_listener, l);
 	zwlr_layer_surface_v1_set_anchor(l->layer_surface, anchor);
 	zwlr_layer_surface_v1_set_size(l->layer_surface, w, h);
 	zwlr_layer_surface_v1_set_exclusive_zone(l->layer_surface, excl);
 	zwlr_layer_surface_v1_set_keyboard_interactivity(l->layer_surface, kb);
 	wl_surface_commit(l->surface);
+}
+
+static void create_layer(struct test_client *client, struct test_layer *l,
+		uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
+		int32_t excl, uint32_t kb) {
+	create_layer_on(client, l, NULL, layer, anchor, w, h, excl, kb);
 }
 
 static void destroy_layer(struct test_layer *l) {
@@ -1988,7 +1994,7 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 	char parent[PATH_MAX], child[PATH_MAX], nested_runtime[PATH_MAX];
 	snprintf(parent, sizeof(parent), "%s/%s", runtime, host->socket);
 	snprintf(nested_runtime, sizeof(nested_runtime), "%s/nested", runtime);
-	snprintf(child, sizeof(child), "%s/nested/wayland-0", runtime);
+	snprintf(child, sizeof(child), "%s/nested/wayland-1", runtime);
 	if (mkdir(nested_runtime, 0700) != 0 ||
 			!tp_monitor_set_scale(host, NULL, scale))
 		goto fail;
@@ -6092,13 +6098,147 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	CHECK_DONE("test_native_scene");
 }
 
+static int probe_launched_wayland_peer(const char *role, const char *result) {
+	struct test_client peer = {0};
+	peer.display = wl_display_connect(NULL);
+	if (!peer.display)
+		return 1;
+	peer.registry = wl_display_get_registry(peer.display);
+	wl_registry_add_listener(peer.registry, &native_registry_listener, &peer);
+	bool locker = !strcmp(role, "locker");
+	bool ok = wl_display_roundtrip(peer.display) >= 0 &&
+		!!peer.lock_mgr == locker && !!peer.screencopy_mgr == !locker;
+	native_disconnect(&peer);
+	FILE *file = fopen(result, "w");
+	if (!file)
+		return 1;
+	fputs(ok ? "pass\n" : "fail\n", file);
+	return fclose(file) != 0 || !ok;
+}
+
+static bool wait_for_launch_probe(struct tp_server *server, const char *path) {
+	for (int i = 0; i < 400; i++) {
+		tp_server_dispatch(server, 5);
+		FILE *file = fopen(path, "r");
+		if (!file)
+			continue;
+		char result[16];
+		bool read = fgets(result, sizeof(result), file) != NULL;
+		fclose(file);
+		if (read)
+			return !strcmp(result, "pass\n");
+	}
+	return false;
+}
+
+static int test_native_public(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client client = {.shm_fd = -1};
+	client.display = wl_display_connect(NULL);
+	assert(client.display);
+	client.registry = wl_display_get_registry(client.display);
+	wl_registry_add_listener(client.registry, &native_registry_listener, &client);
+	assert(client_roundtrip(&client, server));
+	CHECK(client.compositor && client.wm_base && client.shm);
+	CHECK(!client.lock_mgr && !client.screencopy_mgr);
+	char locker_result[PATH_MAX], capture_result[PATH_MAX];
+	snprintf(locker_result, sizeof(locker_result), "%s/locker-result", getenv("XDG_RUNTIME_DIR"));
+	snprintf(capture_result, sizeof(capture_result), "%s/capture-result", getenv("XDG_RUNTIME_DIR"));
+	const char *locker[] = {"/proc/self/exe", "--probe-wayland-peer", "locker", locker_result, NULL};
+	const char *capture[] = {"/proc/self/exe", "--probe-wayland-peer", "capture", capture_result, NULL};
+	CHECK(tp_session_lock_launch_argv(server, locker));
+	CHECK(!tp_session_lock_launch_argv(server, locker));
+	tp_capture_launch_argv(server, capture);
+	CHECK(wait_for_launch_probe(server, locker_result));
+	CHECK(wait_for_launch_probe(server, capture_result));
+	for (int i = 0; i < 8; i++)
+		tp_server_dispatch(server, 0);
+	CHECK(!tp_native_locker_running(server));
+
+	struct test_window first, second;
+	configure_window_app(&client, &first, "native.first", "Native first");
+	configure_window_app(&client, &second, "native.second", "Native second");
+	first.buffer = create_sized_buffer(&client, 96, 72);
+	second.buffer = create_sized_buffer(&client, 96, 72);
+	for (int i = 0; i < 12; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(wl_list_length(&server->clients) == 2);
+	struct tp_client *a = NULL, *b = NULL, *c;
+	wl_list_for_each(c, &server->clients, link) {
+		if (!strcmp(tp_client_app_id(c), "native.first"))
+			a = c;
+		if (!strcmp(tp_client_app_id(c), "native.second"))
+			b = c;
+	}
+	assert(a && b && a->mon && b->mon);
+	CHECK(a->id != b->id && tp_client_by_id(server, a->id) == a);
+	struct tp_rect overlap;
+	CHECK(!tp_rect_intersection(&overlap, &a->geom, &b->geom));
+	tp_focus(server, a);
+	CHECK(tp_focused(server) == a);
+	char response[4096];
+	CHECK(ipc_test_exchange(&client, server, getenv("TAM_PANE_SOCKET"),
+		"windows\n", response, sizeof(response)));
+	CHECK(strstr(response, "native.first") && strstr(response, "native.second"));
+	tp_client_set_tags(a, tp_tag_mask(2));
+	assert(client_roundtrip(&client, server));
+	CHECK(!tp_client_scene_is_enabled(a) && tp_client_scene_is_enabled(b));
+	uint64_t id = a->id;
+	wl_surface_attach(first.surface, NULL, 0, 0);
+	wl_surface_commit(first.surface);
+	assert(client_roundtrip(&client, server));
+	CHECK(!tp_client_by_id(server, id));
+	first.configured = false;
+	xdg_toplevel_set_app_id(first.toplevel, "native.first");
+	wl_surface_commit(first.surface);
+	for (int i = 0; i < 6; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(tp_client_by_id(server, id) == a);
+
+	struct tp_monitor *primary = b->mon;
+	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
+	struct tp_monitor *secondary = extra ? extra->data : NULL;
+	assert(secondary);
+	server->selmon = primary;
+	CHECK(create_shm_buffer(&client) == 0);
+	struct test_layer panel;
+	create_layer_on(&client, &panel, client.outputs[0], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
+		ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT, 0, 30, 30,
+		ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(primary->usable.y == primary->area.y + 30);
+	CHECK(secondary->usable.y == secondary->area.y);
+	destroy_layer(&panel);
+	assert(client_roundtrip(&client, server));
+	assert(client_roundtrip(&client, server));
+	CHECK(primary->usable.y == primary->area.y);
+	wl_buffer_destroy(client.buffer);
+	munmap(client.shm_data, 16);
+	close(client.shm_fd);
+
+	native_disconnect(&client);
+	for (int i = 0; i < 8; i++)
+		tp_server_dispatch(server, 0);
+	CHECK(wl_list_empty(&server->clients));
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_public");
+}
+
 int main(int argc, char **argv) {
+	if (argc == 4 && !strcmp(argv[1], "--probe-wayland-peer"))
+		return probe_launched_wayland_peer(argv[2], argv[3]);
 	struct tp_server server = {0};
 	struct wlr_keyboard keyboard;
 	struct wlr_pointer pointer;
 	struct test_client client = { .shm_fd = -1 };
 	tp_settings_defaults(&server.settings);
-	if (!tp_server_init(&server) || !tp_server_start(&server)) {
+	bool native_public = argc == 2 && !strcmp(argv[1], "--native-public");
+	if (!tp_server_init(&server) ||
+		!(native_public ? tp_server_start(&server) : tp_server_start_legacy_fixture(&server))) {
 		fprintf(stderr, "headless input: compositor setup failed\n");
 		tp_server_finish(&server);
 		return 1;
@@ -6108,6 +6248,8 @@ int main(int argc, char **argv) {
 	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
+	if (native_public)
+		return test_native_public(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-lock-idle") == 0)
 		return test_native_lock_idle(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-data") == 0)

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/presentation.h"
+#include "tam-pane/wire/surface.h"
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -76,8 +77,11 @@ static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
 	*x = copy->input_x + *x * copy->input_w / dw;
 	*y = copy->input_y + *y * copy->input_h / dh;
 	struct wlr_surface *surf = tp_scene_node_surface(node);
-	if (!surf)
-		return true;
+	if (!surf) {
+		struct tp_wire_surface *wire = tp_scene_node_wire_surface(node);
+		const struct tp_region *input = wire ? tp_wire_surface_current(wire)->input : NULL;
+		return !input || tp_region_contains_point(input, (int32_t)*x, (int32_t)*y);
+	}
 	return tp_wlr_region_point(&surf->input_region, (int)*x,
 		(int)*y);
 }
@@ -219,6 +223,7 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	src.h *= fraction.h;
 	tp_scene_buffer_set_buffer(copy->tp_node, buf);
 	tp_scene_buffer_set_surface(copy->tp_node, tp_scene_node_surface(node));
+	tp_scene_buffer_set_wire_peer(copy->tp_node, tp_scene_node_wire_surface(node));
 	tp_scene_buffer_set_source_box(copy->tp_node, &src);
 	tp_scene_buffer_set_dest_size(copy->tp_node, visible.w, visible.h);
 	tp_scene_buffer_set_transform(copy->tp_node, transform);
@@ -325,6 +330,25 @@ struct tp_rect tp_presentation_geometry(const struct tp_client *c,
 		return c->geom;
 	struct presentation *p = find(c, m);
 	return p ? p->box : (struct tp_rect){0};
+}
+
+bool tp_presentation_copy_bounds(const struct tp_client *c, const struct tp_monitor *m,
+	const struct tp_scene_node *source, struct tp_rect *bounds) {
+	const struct presentation *p = find(c, m);
+	if (!p)
+		return false;
+	struct scene_copy *copy;
+	wl_list_for_each(copy, &p->copies, link) {
+		if (copy->tp_source != source)
+			continue;
+		int x, y, w, h;
+		if (!tp_scene_node_coords(copy->tp_node, &x, &y))
+			return false;
+		tp_scene_node_wh(copy->tp_node, &w, &h);
+		*bounds = (struct tp_rect){x, y, w, h};
+		return true;
+	}
+	return false;
 }
 
 struct tp_rect tp_presentation_float_box(const struct tp_client *c,

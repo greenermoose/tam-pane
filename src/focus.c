@@ -7,6 +7,7 @@
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
@@ -101,6 +102,7 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 	}
 	s->focused_layer = NULL;
 	s->focused_client = c;
+	tp_native_focus_client(s, c);
 
 	if (!c) {
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
