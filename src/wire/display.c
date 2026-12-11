@@ -4,6 +4,7 @@
 #include "layer_internal.h"
 #include "desktop_internal.h"
 #include "data_internal.h"
+#include "output_control_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -314,8 +315,11 @@ void tp_wire_display_destroy(struct tp_wire_display *display) {
 	}
 	if (display->lock_idle)
 		display->lock_idle->stopping = true;
+	if (display->output_control)
+		display->output_control->stopping = true;
 	while (display->clients)
 		client_destroy(display->clients);
+	tp_wire_output_control_finish(display);
 	tp_wire_lock_idle_finish(display);
 	if (display->desktop) {
 		tp_wire_workspace_finish(display);

@@ -189,3 +189,11 @@ The 0.8.5 native window shell adds no runtime dependency. It uses the
 checked-in wire tables and the existing libtam-wire and tam_loop.
 The interop test uses libwayland-client. Only the comparative shell
 benchmark links wlroots and libwayland-server for its reference run.
+
+## Output control client (0.8.10)
+
+`tam-pane-output` links libtam-wire statically and has no dependency on
+libwayland-client. The native output-control server uses libtam-wire,
+tam_loop, and a lazy libc worker for gamma file reads. Interop tests
+still use libwayland-client and the benchmark links wlroots as its
+reference server. See [wire-output-control.md](wire-output-control.md).

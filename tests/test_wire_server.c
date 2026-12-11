@@ -5,6 +5,7 @@
 #include "tam-pane/wire/data.h"
 #include "tam-pane/wire/desktop.h"
 #include "tam-pane/wire/lock_idle.h"
+#include "tam-pane/wire/output_control.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/wire/seat.h"
 #include "security-context-v1-client-protocol.h"
@@ -103,7 +104,7 @@ static struct wl_display *adopt(unsigned roles) {
 struct globals {
 	uint32_t fixes, fixes_version, security, locker, capture, compositor, unknown;
 	uint32_t last_removed, data, primary, wlr_control, ext_control;
-	unsigned added, removed, desktop, idle_privileged, idle_public;
+	unsigned added, removed, desktop, idle_privileged, idle_public, output_control;
 };
 
 static void on_global(void *data, struct wl_registry *registry, uint32_t name,
@@ -137,6 +138,10 @@ static void on_global(void *data, struct wl_registry *registry, uint32_t name,
 		globals->idle_privileged++;
 	else if (!strcmp(iface, "zwp_idle_inhibit_manager_v1"))
 		globals->idle_public++;
+	else if (!strcmp(iface, "zwlr_output_manager_v1") ||
+		!strcmp(iface, "zwlr_output_power_manager_v1") ||
+		!strcmp(iface, "zwlr_gamma_control_manager_v1"))
+		globals->output_control++;
 	else if (!strcmp(iface, unknown_iface.name))
 		globals->unknown = name;
 }
@@ -390,7 +395,7 @@ static void test_security(const char *socket_name) {
 	CHECK(!direct.locker && !direct.capture);
 	CHECK(direct.idle_public == 1 && direct.idle_privileged == 2);
 	CHECK(direct.data && direct.primary && direct.wlr_control && direct.ext_control);
-	CHECK(direct.desktop == 3);
+	CHECK(direct.desktop == 3 && direct.output_control == 3);
 	struct wp_security_context_manager_v1 *manager = bind_manager(registry, &direct);
 	int listener = sandbox_listener();
 	int lifetime[2];
@@ -424,7 +429,7 @@ static void test_security(const char *socket_name) {
 	CHECK(!restricted.unknown);
 	CHECK(restricted.data == direct.data && restricted.primary == direct.primary);
 	CHECK(!restricted.wlr_control && !restricted.ext_control);
-	CHECK(!restricted.desktop);
+	CHECK(!restricted.desktop && !restricted.output_control);
 	struct wl_compositor *compositor =
 		wl_registry_bind(registry, compositor_name, &wl_compositor_interface, 1);
 	REQUIRE(compositor);
@@ -543,6 +548,7 @@ int main(void) {
 	REQUIRE(tp_wire_shell_enable(server, NULL));
 	REQUIRE(tp_wire_desktop_enable(server, NULL));
 	REQUIRE(tp_wire_lock_idle_enable(server, NULL));
+	REQUIRE(tp_wire_output_control_init(server, &(struct tp_wire_output_control_options){0}));
 	struct wl_display *locker_peer = adopt(TP_WIRE_ROLE_LOCKER);
 	struct globals locker_globals = {0};
 	struct wl_registry *locker_registry = watch_registry(locker_peer, &locker_globals);

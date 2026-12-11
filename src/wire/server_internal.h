@@ -60,6 +60,7 @@ struct tp_wire_client {
 struct tp_wire_display {
 	struct tp_wire_surface_server *surface_server;
 	struct tp_wire_output *outputs;
+	struct tp_wire_output_control *output_control;
 	struct tp_wire_seat *seat;
 	struct tp_wire_data *data_device;
 	struct tp_wire_shell *shell;

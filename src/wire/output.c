@@ -2,6 +2,7 @@
 #include "lock_idle_internal.h"
 #include "layer_internal.h"
 #include "desktop_internal.h"
+#include "output_control_internal.h"
 #include <tam_wire_protocol.h>
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/xdg-output-unstable-v1.h"
@@ -32,6 +33,7 @@ struct tp_wire_output {
 	struct tp_wire_output_state state;
 	struct output_binding *bindings, *xdg;
 	struct tp_wire_membership *members;
+	struct tp_wire_control_head *control_head;
 	uint64_t lock_token;
 	bool lock_presented;
 };
@@ -382,6 +384,7 @@ static void membership_drop(struct tp_wire_membership *m, bool leave) {
 void tp_wire_output_remove(struct tp_wire_output *o) {
 	if (!o || !o->prev)
 		return;
+	tp_wire_output_control_remove(o);
 	tp_wire_lock_output_gone(o);
 	tp_wire_layer_output_removed(o);
 	if (o->display->desktop) {
@@ -473,4 +476,13 @@ bool tp_wire_outputs_for_client(struct tp_wire_output *o, struct tp_wire_client 
 		}
 	}
 	return found;
+}
+
+struct tp_wire_control_head *tp_wire_output_control_head(struct tp_wire_output *o) {
+	return o && o->prev ? o->control_head : NULL;
+}
+
+void tp_wire_output_control_set_head(struct tp_wire_output *o,
+	struct tp_wire_control_head *head) {
+	o->control_head = head;
 }

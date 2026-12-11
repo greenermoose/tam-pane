@@ -362,3 +362,14 @@ wlroots at `42c5c04d` provided the reference in
 `types/wlr_keyboard_shortcuts_inhibit_v1.c`. The native implementation
 uses tam-pane resource ownership, a presentation barrier, one display
 timer, and surface-local shortcut lookup. See [the design](arch/wire-lock-idle.md).
+
+### Native output control (0.8.10)
+
+- **Reference:** wlroots checkout `42c5c04d`,
+  `types/wlr_output_management_v1.c`,
+  `types/wlr_output_power_management_v1.c`, and
+  `types/wlr_gamma_control_v1.c`.
+- **Used:** Cross-checked output snapshots and serials, protocol version
+  gates, file layout, and control lifetimes against the pinned XML.
+  The native implementations and client use libtam-wire. See
+  [arch/wire-output-control.md](arch/wire-output-control.md).

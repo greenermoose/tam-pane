@@ -7,9 +7,8 @@ Decision (2026-12-09, P6 0.7.55): the nested test backend is a
 wire protocol, and presents each `wlr_output` as an SHM-only
 xdg-toplevel window. `libwayland-client.so.0` is unlinked from
 `build/tam-pane` (`readelf -d` and client-symbol gates in
-`make test-retirement`). The separate `tam-pane-output` binary
-still uses libwayland-client; it is a client tool, not the
-compositor, and ports when its protocol does (0.8.10).
+`make test-retirement`). The separate `tam-pane-output` binary also uses libtam-wire since
+0.8.10. See [native output control](wire-output-control.md).
 
 This replaces the 0.7.29 libwayland-client implementation, whose
 shapes came from wlroots `backend/wayland/` (read at 0.21.0-dev

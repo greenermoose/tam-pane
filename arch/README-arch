@@ -49,6 +49,7 @@ IN THIS REPOSITORY
   wire-data-device.md   native clipboard, selection and drag (0.8.7)
   wire-desktop-shell.md native window lists, controls and workspaces (0.8.8)
   wire-lock-idle.md     native session lock, idle and shortcuts (0.8.9)
+  wire-output-control.md native output management, power, gamma (0.8.10)
   nested.md              nested backend on libtam-wire (0.7.55)
   backend.md             native tp_backend registry, tp_output/tp_buffer
                          views, tp_input_device kinds (0.7.56)

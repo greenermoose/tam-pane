@@ -116,7 +116,7 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
 	build/wire/dmabuf.o build/wire/linux-dmabuf-v1.o build/wire/presentation-time.o \
-	build/wire/output.o build/wire/seat.o build/wire/xdg-output-unstable-v1.o \
+	build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/xdg-output-unstable-v1.o \
 	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o \
 	build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o \
 	build/wire/layer.o build/wire/wlr-layer-shell-unstable-v1.o \
@@ -127,7 +127,9 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/ext-foreign-toplevel-list-v1.o build/wire/wlr-foreign-toplevel-management-unstable-v1.o \
 	build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o \
 	build/wire/ext-session-lock-v1.o build/wire/ext-idle-notify-v1.o \
-	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o
+	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o \
+	build/wire/wlr-output-management-unstable-v1.o build/wire/wlr-output-power-management-unstable-v1.o \
+	build/wire/wlr-gamma-control-unstable-v1.o
 TESTS = build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
 	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
@@ -211,8 +213,8 @@ CLIENT_PROTO_SRCS = \
 
 all: build/tam-pane build/tam-pane-output
 
-build/tam-pane-output: src/tam-pane-output.c build/protocols/wlr-output-management-unstable-v1-client-protocol.h build/protocols/wlr-output-management-unstable-v1-protocol.c
-	$(CC) $(CFLAGS) -Ibuild/protocols $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -o $@ src/tam-pane-output.c build/protocols/wlr-output-management-unstable-v1-protocol.c $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE) -lm
 
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
@@ -709,7 +711,10 @@ test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
 test-unit: check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
-test-retirement: build/tam-pane
+test-retirement: build/tam-pane build/tam-pane-output
+	@if readelf -d build/tam-pane-output | grep -q "libwayland-client"; then \
+		echo "ERROR: tam-pane-output still links libwayland-client"; exit 1; \
+	fi
 	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \
 		echo "ERROR: build/tam-pane exports dynamic lua_* symbols"; exit 1; \
 	fi
@@ -882,7 +887,7 @@ check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server or wlroots symbols.
-build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
+build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PIXMAN_CFLAGS) -c -o $@ $<
 
@@ -896,7 +901,7 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_SERVER_OBJS) \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(PIXMAN_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 .PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle
+test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -907,6 +912,7 @@ test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface bui
 	./build/tests/test_wire_data
 	./build/tests/test_wire_desktop
 	./build/tests/test_wire_lock_idle
+	./build/tests/test_wire_output_control
 
 -include $(shell find build -name '*.d' 2>/dev/null)
 
@@ -1055,3 +1061,22 @@ bench-wire-lock-idle: build/tests/bench_wire_lock_idle
 build/tests/bench_wire_lock_idle: tests/bench_wire_lock_idle.c tests/test_wire_lock_idle.c tests/wire_seat_client.h $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+
+WIRE_OUTPUT_PROTOCOLS = wlr-output-management-unstable-v1 wlr-output-power-management-unstable-v1 wlr-gamma-control-unstable-v1
+WIRE_OUTPUT_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_OUTPUT_PROTOCOLS)))
+WIRE_OUTPUT_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_OUTPUT_PROTOCOLS)))
+
+$(WIRE_OUTPUT_REFS): build/wire/client/%.o: build/wire/client/%.c build/.sanitize
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+build/tests/test_wire_output_control: tests/test_wire_output_control.c $(WIRE_OUTPUT_HEADERS) $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_DEPS) | build/tam-pane-output
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_LINK)
+
+.PHONY: bench-wire-output-control
+bench-wire-output-control: build/tests/bench_wire_output_control
+	./build/tests/bench_wire_output_control
+
+build/tests/bench_wire_output_control: tests/bench_wire_output_control.c tests/test_wire_output_control.c $(WIRE_OUTPUT_HEADERS) $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_DEPS)
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server

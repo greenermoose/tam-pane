@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-10, with W137 (0.8.9 native lock and idle)
+Updated: 2026-12-10, with W138 (0.8.10 native output control)
 
 
 STATE
+
+  0.8.10 on dev (W138) adds native management, power, and gamma control
+  and ports tam-pane-output to libtam-wire. Full regression and focused
+  ASan/UBSan checks passed. See arch/wire-output-control.md and
+  perf/PR11-wire-output-control.md. Live integration follows in 0.8.14.
 
   0.8.9 on dev (W137) adds native lock, idle, and shortcut inhibition.
   See arch/wire-lock-idle.md and perf/PR10-wire-lock-idle.md.
@@ -814,8 +819,8 @@ STATE
 
 NEXT
 
-  1. Phase P6 0.8.10: port output management, output power, and gamma
-     control to the private native display.
+  1. Phase P6 0.8.11: port screen capture and image-source protocols
+     to the private native display.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

@@ -1,0 +1,35 @@
+W138 NATIVE OUTPUT CONTROL
+
+Date: 2026-12-10
+AI harness: codex 0.177.0
+AI model: gpt-6.2-sol
+Transcript: Retained privately by the author.
+Commits: This commit.
+
+GUIDANCE
+
+  Fred: "Do 0.8.10 of tam-pane. Consult [redacted: local path] as a
+  reference. Ensure code correctness. Document your design decisions in
+  arch/. The goal is to do Wayland compositing faster and better with
+  our own code than wlroots"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Implemented native output management, power, and gamma on libtam-wire
+    and ported tam-pane-output. See arch/wire-output-control.md.
+  - Protocol parity, native interop, the headless output-client check,
+    make test, and focused ASan/UBSan passed. The client links only libc
+    and libm.
+  - The position-update benchmark reduced publication CPU by 43–46%
+    at eight listeners. No-change loop passes remained slower than
+    wlroots. See perf/PR11-wire-output-control.md for the full results.
+
+FAILED
+
+  - An initial sandboxed socket-pair check could not adopt its server
+    endpoint. The same check passed outside the sandbox.
+
+HANDOFF
+
+  - P6 0.8.11 adds capture. The live server cutover follows in 0.8.14.

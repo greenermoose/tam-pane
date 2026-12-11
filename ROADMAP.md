@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.9`; output control protocols next) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.10`; capture protocols next) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -202,7 +202,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 | **0.8.7** | Clipboard & drag-and-drop protocols on `libtam-wire.a`: `wl_data_device_manager`, `zwp_primary_selection_device_manager_v1`, `zwlr_data_control_manager_v1`, `ext_data_control_manager_v1`. Decisions in [arch/wire-data-device.md](arch/wire-data-device.md). | Done on `dev` |
 | **0.8.8** | Desktop shell & bar protocols on `libtam-wire.a`: `zwlr_foreign_toplevel_manager_v1`, `ext_foreign_toplevel_list_v1`, `ext_workspace_manager_v1` (drives `tam-dock`). Decisions in [arch/wire-desktop-shell.md](arch/wire-desktop-shell.md). | Done on `dev` |
 | **0.8.9** | Lock, idle, and shortcut-inhibition protocols on `libtam-wire.a`: `ext_session_lock_manager_v1`, `ext_idle_notifier_v1`, `zwp_idle_inhibit_manager_v1`, `zwp_keyboard_shortcuts_inhibit_manager_v1` (drives `tam-hide`). Decisions in [arch/wire-lock-idle.md](arch/wire-lock-idle.md). | Done on `dev` |
-| **0.8.10** | Output management, power, and gamma protocols on `libtam-wire.a`: `zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1` | Planned |
+| **0.8.10** | Output management, power, and gamma protocols on `libtam-wire.a`: `zwlr_output_manager_v1`, `zwlr_output_power_manager_v1`, `zwlr_gamma_control_manager_v1`. Port `tam-pane-output` to libtam-wire. Decisions in [arch/wire-output-control.md](arch/wire-output-control.md). | Done on `dev` |
 | **0.8.11** | Screen capture protocols on `libtam-wire.a`: `zwlr_screencopy_manager_v1`, `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` (drives `tam-shot` & capture portal) | Planned |
 | **0.8.12** | Text-input and input-method protocols on `libtam-wire.a`: `zwp_text_input_manager_v3`, `zwp_input_method_manager_v2` (input popups + keyboard grab) | Planned |
 | **0.8.13** | Own region algebra (`src/region.c`, `tp_region`) replacing all 14 `pixman_region32_*` functions with ASan/UBSan unit tests | Planned |

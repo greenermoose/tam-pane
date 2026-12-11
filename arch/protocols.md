@@ -141,6 +141,13 @@ The private server handles session lock, idle notifier v2, idle inhibition,
 and keyboard shortcut inhibition. See [wire-lock-idle.md](wire-lock-idle.md)
 for the physical presentation contract and idle policy.
 
+## Native output control (0.8.10)
+
+The native server implements output management v4, output power v1,
+and gamma control v1. All three use the existing privileged global
+filter. See [wire-output-control.md](wire-output-control.md) for host
+transactions, output lifetimes, and the native client.
+
 ## Active globals
 
 | Interface | Class | Why it is here |
