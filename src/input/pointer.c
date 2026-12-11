@@ -263,7 +263,7 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 		update_grab(s);
 		return;
 	}
-	if (s->settings.focus_follows_mouse && !s->locked &&
+	if (s->settings.focus_follows_mouse && !s->locked && !tp_native_drag_active(s) &&
 		!wlr_seat_pointer_has_grab(s->seat) && s->seat->pointer_state.button_count == 0) {
 		struct tp_client *c = tp_client_at(s, s->cursor->x, s->cursor->y,
 										   NULL, NULL, NULL);
@@ -546,6 +546,12 @@ static void on_button(struct wl_listener *l, void *data) {
 		}
 		wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 									   ev->state);
+		return;
+	}
+
+	if (tp_native_drag_active(s)) {
+		tp_native_pointer_button(s, ev->time_msec, ev->button,
+			ev->state == WL_POINTER_BUTTON_STATE_PRESSED);
 		return;
 	}
 

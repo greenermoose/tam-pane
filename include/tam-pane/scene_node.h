@@ -110,6 +110,8 @@ void tp_scene_surface_set_geometry(struct tp_scene_node *surface, int geom_x,
 	int geom_y);
 
 void tp_scene_node_destroy(struct tp_scene_node *node);
+/* Exclude a node and its descendants from hit-testing only. */
+void tp_scene_node_set_input_enabled(struct tp_scene_node *node, bool enabled);
 void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled);
 void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
 	struct tp_scene_box *old_box, struct tp_scene_box *new_box);

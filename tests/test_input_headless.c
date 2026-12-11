@@ -4383,6 +4383,17 @@ static void native_registry(void *data, struct wl_registry *registry,
 	struct test_client *client = data;
 	if (!strcmp(interface, wl_shm_interface.name))
 		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+	else if (!strcmp(interface, wl_data_device_manager_interface.name))
+		client->data_device_mgr = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
+	else if (!strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name))
+		client->primary_selection_mgr = wl_registry_bind(registry, name,
+			&zwp_primary_selection_device_manager_v1_interface, 1);
+	else if (!strcmp(interface, zwlr_data_control_manager_v1_interface.name))
+		client->wlr_data_control_mgr = wl_registry_bind(registry, name,
+			&zwlr_data_control_manager_v1_interface, 2);
+	else if (!strcmp(interface, ext_data_control_manager_v1_interface.name))
+		client->ext_data_control_mgr = wl_registry_bind(registry, name,
+			&ext_data_control_manager_v1_interface, 1);
 	else if (!strcmp(interface, wp_presentation_interface.name))
 		client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, version);
 	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
@@ -4439,6 +4450,8 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->presentation, (struct wl_proxy *)client->lock_mgr,
 		(struct wl_proxy *)client->idle_notifier, (struct wl_proxy *)client->idle_inhibit_mgr,
 		(struct wl_proxy *)client->shortcuts_inhibit_mgr,
+		(struct wl_proxy *)client->data_device_mgr, (struct wl_proxy *)client->primary_selection_mgr,
+		(struct wl_proxy *)client->wlr_data_control_mgr, (struct wl_proxy *)client->ext_data_control_mgr,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
@@ -4869,6 +4882,313 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	CHECK_DONE("test_native_lock_idle");
 }
 
+struct native_data_client {
+	struct wl_data_offer *offers[16], *selection, *drag;
+	struct wl_surface *target;
+	unsigned count, enters, leaves, motions, drops, cancelled, finished;
+};
+
+static void native_data_mime(void *data, struct wl_data_offer *offer, const char *mime) {}
+static void native_data_action(void *data, struct wl_data_offer *offer, uint32_t action) {}
+static const struct wl_data_offer_listener native_data_offer_events = {
+	native_data_mime, native_data_action, native_data_action,
+};
+static void native_data_offer(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
+	struct native_data_client *client = data;
+	assert(client->count < sizeof(client->offers) / sizeof(client->offers[0]));
+	client->offers[client->count++] = offer;
+	wl_data_offer_add_listener(offer, &native_data_offer_events, NULL);
+}
+static void native_data_enter(void *data, struct wl_data_device *device, uint32_t serial,
+	struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *offer) {
+	struct native_data_client *client = data;
+	client->target = surface;
+	client->drag = offer;
+	client->enters++;
+	if (offer) {
+		wl_data_offer_accept(offer, serial, "text/plain");
+		wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
+			WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+	}
+}
+static void native_data_leave(void *data, struct wl_data_device *device) {
+	((struct native_data_client *)data)->leaves++;
+}
+static void native_data_motion(void *data, struct wl_data_device *device,
+	uint32_t time, wl_fixed_t x, wl_fixed_t y) {
+	((struct native_data_client *)data)->motions++;
+}
+static void native_data_drop(void *data, struct wl_data_device *device) {
+	((struct native_data_client *)data)->drops++;
+}
+static void native_data_selection(void *data, struct wl_data_device *device,
+	struct wl_data_offer *offer) {
+	((struct native_data_client *)data)->selection = offer;
+}
+static const struct wl_data_device_listener native_data_device_events = {
+	native_data_offer, native_data_enter, native_data_leave, native_data_motion,
+	native_data_drop, native_data_selection,
+};
+
+static void native_source_target(void *data, struct wl_data_source *source, const char *mime) {}
+static void native_source_send(void *data, struct wl_data_source *source,
+	const char *mime, int32_t fd) {
+	assert(!strcmp(mime, "text/plain") && write(fd, "clip-ok", 7) == 7);
+	close(fd);
+}
+static void native_source_cancel(void *data, struct wl_data_source *source) {
+	((struct native_data_client *)data)->cancelled++;
+}
+static void native_source_drop(void *data, struct wl_data_source *source) {}
+static void native_source_finish(void *data, struct wl_data_source *source) {
+	((struct native_data_client *)data)->finished++;
+}
+static void native_source_action(void *data, struct wl_data_source *source, uint32_t action) {}
+static const struct wl_data_source_listener native_data_source_events = {
+	native_source_target, native_source_send, native_source_cancel, native_source_drop,
+	native_source_finish, native_source_action,
+};
+
+static struct wl_data_source *native_source(struct test_client *client,
+	struct native_data_client *events, bool drag) {
+	struct wl_data_source *source = wl_data_device_manager_create_data_source(client->data_device_mgr);
+	wl_data_source_add_listener(source, &native_data_source_events, events);
+	wl_data_source_offer(source, "text/plain");
+	if (drag)
+		wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+	return source;
+}
+
+static void native_primary_mime(void *data,
+	struct zwp_primary_selection_offer_v1 *offer, const char *mime) {
+	assert(!strcmp(mime, "text/plain"));
+}
+static const struct zwp_primary_selection_offer_v1_listener native_primary_offer_events = {
+	.offer = native_primary_mime,
+};
+static void native_primary_offer(void *data, struct zwp_primary_selection_device_v1 *device,
+	struct zwp_primary_selection_offer_v1 *offer) {
+	zwp_primary_selection_offer_v1_add_listener(offer, &native_primary_offer_events, NULL);
+}
+static void native_primary_selection(void *data, struct zwp_primary_selection_device_v1 *device,
+	struct zwp_primary_selection_offer_v1 *offer) {
+	struct zwp_primary_selection_offer_v1 **previous = data;
+	if (*previous)
+		zwp_primary_selection_offer_v1_destroy(*previous);
+	*previous = offer;
+}
+static const struct zwp_primary_selection_device_v1_listener native_primary_events = {
+	.data_offer = native_primary_offer, .selection = native_primary_selection,
+};
+
+static void native_data_transfer(struct tp_server *server, struct test_client *source,
+	struct test_client *target, struct wl_data_offer *core,
+	struct ext_data_control_offer_v1 *control,
+	struct zwp_primary_selection_offer_v1 *primary) {
+	int fd[2];
+	assert(pipe2(fd, O_CLOEXEC | O_NONBLOCK) == 0);
+	if (core)
+		wl_data_offer_receive(core, "text/plain", fd[1]);
+	else if (control)
+		ext_data_control_offer_v1_receive(control, "text/plain", fd[1]);
+	else
+		zwp_primary_selection_offer_v1_receive(primary, "text/plain", fd[1]);
+	close(fd[1]);
+	assert(client_roundtrip(target, server));
+	assert(client_roundtrip(source, server));
+	char bytes[7];
+	CHECK(read(fd[0], bytes, sizeof(bytes)) == 7 && memcmp(bytes, "clip-ok", 7) == 0);
+	close(fd[0]);
+}
+
+static void native_data_move(struct tp_server *s, struct wlr_pointer *pointer,
+	int x, int y) {
+	assert(tp_cursor_warp(s->cursor, &pointer->base, x, y));
+	emit_motion(s, pointer, 0, 0, (uint32_t)tam_monotonic_ms());
+}
+
+static void native_data_button(struct tp_server *s, struct wlr_pointer *pointer, bool down) {
+	emit_button(s, pointer, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED :
+		WL_POINTER_BUTTON_STATE_RELEASED, (uint32_t)tam_monotonic_ms());
+}
+
+static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client a = {0}, b = {0}, public = {0};
+	struct native_data_client origin = {0}, target = {0};
+	native_connect(&a, s, 0, false);
+	native_connect(&b, s, 0, false);
+	native_connect(&public, s, 0, true);
+	assert(a.data_device_mgr && b.data_device_mgr && b.primary_selection_mgr &&
+		b.ext_data_control_mgr && a.wlr_data_control_mgr);
+
+	struct wl_data_device *source_device =
+		wl_data_device_manager_get_data_device(a.data_device_mgr, a.seat);
+	struct wl_data_device *target_device =
+		wl_data_device_manager_get_data_device(b.data_device_mgr, b.seat);
+	wl_data_device_add_listener(source_device, &native_data_device_events, &origin);
+	wl_data_device_add_listener(target_device, &native_data_device_events, &target);
+	struct ext_data_control_device_v1 *ext =
+		ext_data_control_manager_v1_get_data_device(b.ext_data_control_mgr, b.seat);
+	struct zwlr_data_control_device_v1 *wlr =
+		zwlr_data_control_manager_v1_get_data_device(a.wlr_data_control_mgr, a.seat);
+	struct test_ext_dc_state control = {0};
+	ext_data_control_device_v1_add_listener(ext, &ext_dc_dev_listener, &control);
+
+	struct zwp_primary_selection_device_v1 *primary_device =
+		zwp_primary_selection_device_manager_v1_get_device(b.primary_selection_mgr, b.seat);
+	struct zwp_primary_selection_offer_v1 *primary_offer = NULL;
+	zwp_primary_selection_device_v1_add_listener(primary_device, &native_primary_events, &primary_offer);
+
+	a.buffer = native_pixels(&a, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
+	b.buffer = native_pixels(&b, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xff0000ff, NULL);
+	public.buffer = native_pixels(&public, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffffff00, NULL);
+	enum { TOP = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, LEFT = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
+		RIGHT = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
+		ON_DEMAND = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND };
+	struct test_layer left, right, middle;
+	create_layer(&a, &left, ZWLR_LAYER_SHELL_V1_LAYER_TOP, TOP | LEFT, 64, 64, 0, ON_DEMAND);
+	create_layer(&b, &right, ZWLR_LAYER_SHELL_V1_LAYER_TOP, TOP | RIGHT, 64, 64, 0, ON_DEMAND);
+	create_layer(&public, &middle, ZWLR_LAYER_SHELL_V1_LAYER_TOP, TOP, 64, 64, 0, ON_DEMAND);
+	for (int i = 0; i < 3; i++) {
+		assert(client_roundtrip(&a, s) && client_roundtrip(&b, s) &&
+			client_roundtrip(&public, s));
+	}
+	assert(left.configured && right.configured && middle.configured);
+	struct tp_rect output = s->selmon->area;
+	int ax = output.x + 8, bx = output.x + output.w - 48;
+	int mx = output.x + output.w / 2, y = output.y + 8;
+
+	native_data_move(s, pointer, ax, y);
+	native_data_button(s, pointer, true);
+	assert(client_roundtrip(&a, s));
+	CHECK(a.keyboard_focus == left.surface && a.pointer_button_serial);
+	struct wl_data_source *clip = native_source(&a, &origin, false);
+	wl_data_device_set_selection(source_device, clip, a.pointer_button_serial + 512);
+	assert(client_roundtrip(&a, s));
+	CHECK(!origin.selection);
+	wl_data_device_set_selection(source_device, clip, a.pointer_button_serial);
+	assert(client_roundtrip(&a, s));
+	CHECK(origin.selection);
+	native_data_button(s, pointer, false);
+
+	struct zwlr_data_control_source_v1 *primary =
+		zwlr_data_control_manager_v1_create_data_source(a.wlr_data_control_mgr);
+	zwlr_data_control_source_v1_add_listener(primary, &wlr_dc_src_listener, NULL);
+	zwlr_data_control_source_v1_offer(primary, "text/plain");
+	zwlr_data_control_device_v1_set_primary_selection(wlr, primary);
+	assert(client_roundtrip(&a, s) && client_roundtrip(&b, s));
+	CHECK(control.sel_offer && control.prim_offer);
+	assert(control.prim_offer);
+	native_data_transfer(s, &a, &b, NULL, control.prim_offer, NULL);
+	CHECK(!primary_offer);
+
+	native_data_move(s, pointer, bx, y);
+	native_data_button(s, pointer, true);
+	native_data_button(s, pointer, false);
+	assert(client_roundtrip(&a, s) && client_roundtrip(&b, s));
+	CHECK(!a.keyboard_focus && target.selection && b.keyboard_focus == right.surface);
+	assert(target.selection);
+	native_data_transfer(s, &a, &b, target.selection, NULL, NULL);
+	assert(primary_offer);
+	native_data_transfer(s, &a, &b, NULL, NULL, primary_offer);
+	ext_data_control_device_v1_set_primary_selection(ext, NULL);
+	assert(client_roundtrip(&b, s));
+	CHECK(!control.prim_offer && !primary_offer);
+
+	native_data_move(s, pointer, ax, y);
+	native_data_button(s, pointer, true);
+	assert(client_roundtrip(&a, s));
+	struct wl_data_source *drag = native_source(&a, &origin, true);
+	struct wl_surface *icon = wl_compositor_create_surface(a.compositor);
+	struct wl_buffer *green = native_pixels(&a, 16, 16, 64, WL_SHM_FORMAT_XRGB8888,
+		0xff00ff00, NULL);
+	wl_data_device_start_drag(source_device, drag, left.surface, icon, a.pointer_button_serial);
+	wl_surface_offset(icon, 2, 0);
+	native_set_buffer(icon, green);
+	assert(client_roundtrip(&a, s));
+	CHECK(tp_native_drag_active(s) && origin.enters == 1);
+	CHECK(native_capture_pixel(s, &public, ax + 2, y) == 0x00ff00);
+	native_data_move(s, pointer, mx, y);
+	assert(client_roundtrip(&a, s) && client_roundtrip(&public, s));
+	CHECK(origin.leaves == 1 && !public.pointer_focus);
+	CHECK(native_capture_pixel(s, &public, mx + 2, y) == 0x00ff00);
+	native_data_move(s, pointer, bx, y);
+	native_data_move(s, pointer, bx + 1, y);
+	assert(client_roundtrip(&b, s) && client_roundtrip(&b, s));
+	CHECK(target.enters == 1 && target.target == right.surface && target.motions == 1);
+	CHECK(native_capture_pixel(s, &public, bx + 3, y) == 0x00ff00);
+	native_data_button(s, pointer, false);
+	assert(client_roundtrip(&b, s));
+	CHECK(!tp_native_drag_active(s) && target.drops == 1 && target.leaves == 1);
+	CHECK(b.pointer_focus == right.surface);
+	CHECK(native_capture_pixel(s, &public, bx + 3, y) == 0x0000ff);
+	assert(target.drag);
+	native_data_transfer(s, &a, &b, target.drag, NULL, NULL);
+	wl_data_offer_finish(target.drag);
+	assert(client_roundtrip(&b, s) && client_roundtrip(&a, s));
+	CHECK(origin.finished == 1);
+	wl_data_source_destroy(drag);
+
+	native_data_move(s, pointer, ax, y);
+	native_data_button(s, pointer, true);
+	assert(client_roundtrip(&a, s));
+	drag = native_source(&a, &origin, true);
+	wl_data_device_start_drag(source_device, drag, left.surface, icon, a.pointer_button_serial);
+	assert(client_roundtrip(&a, s));
+	CHECK(tp_native_drag_active(s));
+	tp_session_lock_set_native(s, true);
+	native_data_button(s, pointer, false);
+	assert(client_roundtrip(&a, s));
+	CHECK(!tp_native_drag_active(s) && origin.cancelled == 1);
+	CHECK(native_capture_pixel(s, &public, ax, y) == 0);
+	tp_session_lock_set_native(s, false);
+	wl_data_source_destroy(drag);
+
+	native_data_button(s, pointer, true);
+	assert(client_roundtrip(&a, s));
+	CHECK(a.keyboard_focus == left.surface);
+	drag = native_source(&a, &origin, true);
+	wl_data_device_start_drag(source_device, drag, left.surface, NULL, a.pointer_button_serial);
+	assert(client_roundtrip(&a, s));
+	CHECK(tp_native_drag_active(s));
+	wl_data_source_destroy(drag);
+	assert(client_roundtrip(&a, s));
+	CHECK(!tp_native_drag_active(s));
+	native_data_button(s, pointer, false);
+	assert(client_roundtrip(&a, s));
+	CHECK(a.pointer_focus == left.surface && target.drops == 1);
+
+	wl_surface_destroy(icon);
+	wl_buffer_destroy(green);
+	wl_data_source_destroy(clip);
+	zwlr_data_control_source_v1_destroy(primary);
+	zwlr_data_control_device_v1_destroy(wlr);
+	if (control.sel_offer)
+		ext_data_control_offer_v1_destroy(control.sel_offer);
+	ext_data_control_device_v1_destroy(ext);
+	zwp_primary_selection_device_v1_destroy(primary_device);
+	for (unsigned i = 0; i < origin.count; i++)
+		wl_data_offer_destroy(origin.offers[i]);
+	for (unsigned i = 0; i < target.count; i++)
+		wl_data_offer_destroy(target.offers[i]);
+	wl_data_device_release(source_device);
+	wl_data_device_release(target_device);
+	destroy_layer(&left);
+	destroy_layer(&right);
+	destroy_layer(&middle);
+	wl_buffer_destroy(a.buffer);
+	wl_buffer_destroy(b.buffer);
+	wl_buffer_destroy(public.buffer);
+	native_disconnect(&a);
+	native_disconnect(&b);
+	native_disconnect(&public);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(s);
+	CHECK_DONE("test_native_data");
+}
+
 static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
 	struct wlr_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
@@ -5135,6 +5455,8 @@ int main(int argc, char **argv) {
 	tp_input_update_caps(&server);
 	if (argc == 2 && strcmp(argv[1], "--native-lock-idle") == 0)
 		return test_native_lock_idle(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-data") == 0)
+		return test_native_data(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

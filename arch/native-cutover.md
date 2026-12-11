@@ -151,9 +151,20 @@ Physical input feeds both idle notifiers. Effective inhibition from either
 display applies to ordinary idle notices and compositor power timers.
 The active native keyboard focus shares the existing shortcut binding gate.
 
+## Native selection and drag-and-drop
+
+The private display enables the existing native data-device stack after the
+seat is ready. Clipboard and primary selection share the wire serial ring,
+focus offers, and same-UID data-control policy. A live drag hit-tests at the
+cursor, including over public surfaces, and feeds motion and buttons into the
+native seat. The optional icon sits on an overlay that never takes input and
+tracks the pointer plus its committed logical offset. Session lock and source
+loss cancel an unfinished drag. A native drag blocks a competing public-seat
+drag and focus-follows-mouse while it is active.
+
 ## Remaining integration
 
-Native selection and drag-and-drop follow in 0.8.18. The
+Native foreign-toplevel and workspace integration follow in 0.8.19. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)

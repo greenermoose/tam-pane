@@ -12,6 +12,7 @@
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/text_input.h"
+#include "tam-pane/wire/data.h"
 #include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/seat.h"
@@ -53,7 +54,10 @@ struct tp_native_scene {
 	struct native_output *placement;
 	struct tp_wire_seat *seat;
 	struct tp_wire_surface *keyboard, *pointer, *lock_keyboard;
-	struct tp_wire_surface *cursor_surface;
+	struct tp_wire_surface *cursor_surface, *drag_icon;
+	struct tp_scene_node *drag_overlay;
+	int32_t drag_x, drag_y;
+	bool dragging, drag_buttons;
 	struct tp_wire_window *grab;
 	uint64_t buttons[(KEY_CNT + 63) / 64];
 	unsigned button_count;
@@ -313,7 +317,7 @@ static void surface_committed(struct tp_wire_surface *surface, void *data) {
 		update_buffer(tree, surface);
 	sync_children(scene, surface, tree);
 	schedule_sync(scene);
-	if (tp_wire_surface_parent(surface))
+	if (surface == scene->drag_icon || tp_wire_surface_parent(surface))
 		tp_scene_node_set_enabled(tree->outer, tp_scene_node_buffer(tree->buffer) != NULL);
 }
 
@@ -338,6 +342,64 @@ static void place_role(struct tp_native_scene *scene, struct tp_wire_surface *su
 	}
 	tp_scene_node_set_enabled(tree->outer, visible);
 	schedule_sync(scene);
+}
+
+static void position_drag_icon(struct tp_native_scene *scene) {
+	if (!scene->drag_icon)
+		return;
+	struct surface_tree *tree = tp_wire_surface_data(scene->drag_icon);
+	if (!tree)
+		return;
+	struct tp_cursor *cursor = scene->server->cursor;
+	int x = coord((int64_t)floor(cursor->x) + scene->drag_x);
+	int y = coord((int64_t)floor(cursor->y) + scene->drag_y);
+	int old_x, old_y;
+	tp_scene_node_position(tree->outer, &old_x, &old_y);
+	if (x == old_x && y == old_y)
+		return;
+	tp_scene_node_set_position(tree->outer, x, y, NULL, NULL);
+	schedule_sync(scene);
+}
+
+static void drag_icon_changed(struct tp_wire_surface *surface,
+	int32_t x, int32_t y, void *data) {
+	struct tp_native_scene *scene = data;
+	if (scene->drag_icon != surface) {
+		if (scene->drag_icon)
+			detach(scene->drag_icon, scene);
+		if (surface) {
+			place_role(scene, surface, scene->drag_overlay, 0, 0, 0, 0,
+				tp_wire_surface_current(surface)->buffer != NULL);
+			tp_scene_node_raise_to_top(scene->drag_overlay);
+		}
+		scene->drag_icon = surface;
+	}
+	scene->drag_x = x;
+	scene->drag_y = y;
+	position_drag_icon(scene);
+}
+
+static bool allow_drag(struct tp_wire_surface *origin, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	return !scene->finishing && !s->locked && scene->pointer == origin &&
+		!scene->grab && !s->layer_popup && s->grab.mode == TP_GRAB_NONE &&
+		!s->seat->drag && !wlr_seat_pointer_has_grab(s->seat) &&
+		!s->seat->pointer_state.button_count;
+}
+
+static void drag_changed(bool active, void *data) {
+	struct tp_native_scene *scene = data;
+	scene->dragging = active;
+	if (active) {
+		scene->drag_buttons = true;
+		scene->pointer = NULL;
+	}
+	schedule_sync(scene);
+}
+
+bool tp_native_drag_active(const struct tp_server *s) {
+	return s->native_scene && s->native_scene->dragging;
 }
 
 static void window_initial(struct tp_wire_window *window, void *data) {
@@ -650,7 +712,7 @@ bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	double x = 0, y = 0;
 	int lx, ly;
 	struct tp_wire_surface *hit = NULL;
-	if (scene->button_count) {
+	if (scene->button_count && !scene->drag_buttons) {
 		if ((!s->locked || s->native_lock) && surface_visible(scene->pointer, &lx, &ly)) {
 			hit = scene->pointer;
 			x = s->cursor->x - lx;
@@ -659,9 +721,15 @@ bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	} else {
 		hit = pointer_hit(scene, &x, &y);
 	}
-	scene->pointer = hit;
+	scene->pointer = scene->dragging ? NULL : hit;
 	tp_wire_seat_pointer_focus(scene->seat, hit, fixed(x), fixed(y));
 	select_layer_output(scene);
+	if (scene->dragging) {
+		position_drag_icon(scene);
+		if (hit)
+			tp_wire_seat_motion(scene->seat, time, fixed(x), fixed(y));
+		return true;
+	}
 	if (!hit)
 		return false;
 	wlr_seat_pointer_clear_focus(s->seat);
@@ -679,7 +747,8 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 	if (!scene || scene->finishing || button >= KEY_CNT)
 		return false;
 	bool native = tp_native_pointer_motion(s, time);
-	if (pressed && !native && !s->locked && scene->grab) {
+	bool dragging = scene->dragging;
+	if (!dragging && pressed && !native && !s->locked && scene->grab) {
 		tp_wire_popup_dismiss(scene->grab);
 		return true;
 	}
@@ -688,7 +757,7 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 		scene->lock_keyboard = tree ? tree->keyboard_owner : NULL;
 		keyboard_focus(scene);
 	}
-	if (pressed && !s->locked) {
+	if (!dragging && pressed && !s->locked) {
 		struct surface_tree *tree = native ? tp_wire_surface_data(scene->pointer) : NULL;
 		struct tp_wire_surface *requested = tree ? tree->keyboard_owner : NULL;
 		if (!native || tp_wire_layer_keyboard_focus(scene->display, requested))
@@ -707,8 +776,12 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 			scene->button_count--;
 		tp_wire_seat_button(scene->seat, time, button, pressed);
 	}
-	if (!scene->button_count && !pressed)
+	if (!scene->button_count && !pressed) {
+		scene->drag_buttons = false;
 		tp_pointer_refocus(s, time);
+	} else if (dragging && !scene->dragging) {
+		tp_pointer_refocus(s, time);
+	}
 	return true;
 }
 
@@ -731,6 +804,7 @@ void tp_native_lock_changed(struct tp_server *s) {
 	tp_wire_shell_locked(scene->display, s->locked);
 	memset(scene->buttons, 0, sizeof(scene->buttons));
 	scene->button_count = 0;
+	scene->drag_buttons = false;
 	scene->lock_keyboard = NULL;
 	if (s->locked)
 		tp_wire_seat_lock_reset(scene->display);
@@ -751,6 +825,12 @@ bool tp_native_has_client_cursor(struct tp_server *s) {
 void tp_native_input_caps(struct tp_server *s, uint32_t caps) {
 	struct tp_native_scene *scene = s->native_scene;
 	if (scene && scene->seat) {
+		if (!(caps & TP_WIRE_POINTER)) {
+			memset(scene->buttons, 0, sizeof(scene->buttons));
+			scene->button_count = 0;
+			scene->drag_buttons = false;
+			scene->pointer = NULL;
+		}
 		tp_wire_seat_capabilities(scene->seat, caps);
 		schedule_sync(scene);
 	}
@@ -987,6 +1067,7 @@ void tp_server_finish_native_scene(struct tp_server *server) {
 	}
 	for (int i = 0; i < TP_LAYER_COUNT; i++)
 		tp_scene_node_destroy(scene->layers[i]);
+	tp_scene_node_destroy(scene->drag_overlay);
 	tp_scene_node_destroy(scene->parking);
 	free(scene);
 }
@@ -1029,6 +1110,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	if (!scene->parking)
 		goto fail_scene;
 	tp_scene_node_set_enabled(scene->parking, false);
+	scene->drag_overlay = tp_scene_tree_anchor(server, TP_LAYER_OVERLAY, TP_SCENE_ANCHOR_AFTER);
+	if (!scene->drag_overlay)
+		goto fail_scene;
+	tp_scene_node_set_input_enabled(scene->drag_overlay, false);
 	scene->display = tp_wire_display_create(server->event_loop);
 	if (!scene->display ||
 		!tp_wire_surface_enable(scene->display, &(struct tp_wire_surface_options){
@@ -1049,6 +1134,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	});
 	if (!scene->seat || !tp_wire_seat_keymap(scene->seat, &server->tam_keymap,
 			server->settings.repeat_rate, server->settings.repeat_delay) ||
+		!tp_wire_data_enable(scene->display, &(struct tp_wire_data_options){
+			.allow_drag = allow_drag, .icon = drag_icon_changed,
+			.drag_changed = drag_changed, .data = scene,
+		}) ||
 		!tp_wire_lock_idle_enable(scene->display, &(struct tp_wire_lock_idle_options){
 			.lock_allowed = lock_allowed, .lock_ready = lock_ready, .lock_changed = lock_changed,
 			.lock_frame_needed = lock_frame_needed, .lock_surface_changed = lock_surface_changed,
@@ -1058,6 +1147,7 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	scene->placement = find_output(scene, monitor);
 	if (!scene->placement || !sync_outputs(scene))
 		goto fail_scene;
+	tp_wire_shell_locked(scene->display, server->locked);
 	select_layer_output(scene);
 	tp_input_update_caps(server);
 	if (server->kb_group) {

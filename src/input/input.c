@@ -123,7 +123,8 @@ static void on_request_start_drag(struct wl_listener *l, void *data) {
 	struct wlr_seat_request_start_drag_event *ev = data;
 
 	/* The serial must belong to the pressed pointer grab on this origin. */
-	if (!s->locked && !s->seat->drag && s->grab.mode == TP_GRAB_NONE &&
+	if (!s->locked && !s->seat->drag && !tp_native_drag_active(s) &&
+		s->grab.mode == TP_GRAB_NONE &&
 		wlr_seat_validate_pointer_grab_serial(s->seat, ev->origin, ev->serial)) {
 		wlr_seat_start_pointer_drag(s->seat, ev->drag, ev->serial);
 	} else if (ev->drag->source) {

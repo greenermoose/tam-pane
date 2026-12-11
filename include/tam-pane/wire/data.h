@@ -12,6 +12,8 @@ struct tp_wire_data_options {
 	 * Callbacks run on the display thread and may inspect surface state.
 	 * Dispatch and lifecycle changes must wait until the callback returns. */
 	void (*icon)(struct tp_wire_surface *, int32_t x, int32_t y, void *);
+	/* Runs on the display thread, with the same restrictions as icon. */
+	void (*drag_changed)(bool active, void *);
 	void *data;
 };
 

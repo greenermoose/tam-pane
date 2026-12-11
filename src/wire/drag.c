@@ -185,6 +185,8 @@ static void end(struct tp_wire_data *d) {
 		icon_changed(d);
 	}
 	tp_wire_seat_drag_end(d->display);
+	if (d->options.drag_changed)
+		d->options.drag_changed(false, d->options.data);
 }
 
 bool tp_wire_drag_start(struct tp_wire_data_device *dev, struct tp_wire_data_source *s,
@@ -204,6 +206,8 @@ bool tp_wire_drag_start(struct tp_wire_data_device *dev, struct tp_wire_data_sou
 	d->origin = origin;
 	d->drag_source = s;
 	d->button = button;
+	if (d->options.drag_changed)
+		d->options.drag_changed(true, d->options.data);
 	if (s)
 		s->used = true;
 	if (icon) {

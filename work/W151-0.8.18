@@ -1,0 +1,44 @@
+W151 0.8.18 DEVELOP
+
+Date: 2026-12-11
+AI harness: Codex 0.177.1 (implementation); Cursor 3.33.23 (finish)
+AI model: gpt-6.2-sol; composer
+Commits: this commit
+Continues: W150
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.18"
+  Fred: "Plan approved. Proceed."
+  Fred: "codex ran out of tokens in the middle of working on
+  tam-pane 0.8.18. Examine its work session, figure out what it was
+  doing, then take over its work claims and finish."
+
+DONE
+
+  - Enabled native clipboard, primary selection, data control, and
+    drag-and-drop on the private seat after seat creation. Drag icons
+    use an input-disabled overlay; live hit-testing feeds the wire seat
+    across native and public surfaces.
+  - Public-seat drag starts and focus-follows-mouse yield while a native
+    drag is active. Lock and source loss cancel unfinished drags.
+  - --native-data fixture: 28 checks for serial gating, data-control and
+    primary transfers, icon motion, drop, lock cancel, and mid-drag
+    source destroy.
+  - make test and make check-protocols passed. Focused live and wire
+    data checks passed under ASan and UBSan.
+
+FAILED
+
+  - The first --native-data run expected the origin clipboard offer to
+    clear on keyboard leave. Core Wayland clients drop it without a null
+    selection event. The check now asserts focus transfer and still
+    transfers primary selection to the focused client.
+  - LeakSanitizer reported Mesa EGL allocations and 192 bytes inside
+    libwayland-client. The focused live rerun suppressed those libraries
+    and had no other sanitizer reports.
+
+HANDOFF
+
+  - 0.8.19 connects native foreign-toplevel and workspace state.
+    Fred's integrated hardware trial is 0.8.25.

@@ -36,6 +36,7 @@ void tp_native_input_caps(struct tp_server *, uint32_t);
 void tp_native_keymap(struct tp_server *);
 bool tp_native_key(struct tp_server *, uint32_t time, uint32_t key, bool pressed);
 bool tp_native_modifiers(struct tp_server *, const struct wlr_keyboard_modifiers *);
+bool tp_native_drag_active(const struct tp_server *);
 bool tp_native_pointer_motion(struct tp_server *, uint32_t time);
 bool tp_native_pointer_button(struct tp_server *, uint32_t time, uint32_t button, bool pressed);
 bool tp_native_pointer_scroll(struct tp_server *, const struct tp_wire_scroll *);

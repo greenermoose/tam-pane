@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W150 (0.8.17 Develop)
+Updated: 2026-12-11, with W151 (0.8.18 Develop)
 
 
 STATE
+
+  0.8.18 in Develop (W151) connects native clipboard, primary selection,
+  data control, and drag-and-drop to the live private seat. See
+  arch/native-cutover.md and arch/wire-data-device.md.
 
   0.8.17 in Develop (W150) connects native presentation, lock, idle,
   and shortcut inhibition on the running private headless display.
@@ -56,6 +60,7 @@ STATE
   0.8.7 on dev (W135): native clipboard, primary selection, data control,
   and pointer drag-and-drop. See arch/wire-data-device.md for the host
   contract and perf/PR08-wire-data.md for the wlroots comparison.
+  Compositor integration landed in 0.8.18.
 
   0.8.6 on dev (W134): native layer-shell v4 with per-output geometry,
   exclusive zones, keyboard focus, and layer-parented xdg popups.
@@ -851,8 +856,8 @@ STATE
 
 NEXT
 
-  1. In 0.8.18, connect native clipboard, primary selection, data control,
-     and drag-and-drop to the live seat.
+  1. In 0.8.19, connect native foreign-toplevel and workspace protocols
+     to compositor state and verify tam-dock updates and actions.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

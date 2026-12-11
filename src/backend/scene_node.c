@@ -47,6 +47,7 @@ struct tp_scene_node {
 	enum wl_output_transform transform;
 	struct tp_frect src_box;
 	tp_scene_point_accepts_fn point_accepts;
+	bool ignore_input;
 	struct wlr_buffer *buffer;
 	bool buffer_locked;
 	struct wlr_texture *cached_tex;
@@ -1180,9 +1181,14 @@ static bool point_accepts_surface(struct wlr_surface *surface, double sx,
 		(int)sy);
 }
 
+void tp_scene_node_set_input_enabled(struct tp_scene_node *node, bool enabled) {
+	if (node)
+		node->ignore_input = !enabled;
+}
+
 static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 	int ly, struct tp_scene_hit *hit) {
-	if (!node || !node->enabled)
+	if (!node || !node->enabled || node->ignore_input)
 		return false;
 	lx += node->x;
 	ly += node->y;
