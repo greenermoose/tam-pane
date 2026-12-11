@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/cursor.h"
+#include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/nested.h"
@@ -429,6 +430,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	displace_monitor_clients(s, m, heir, name, area, usable);
 	if (s->selmon == m)
 		s->selmon = heir;
+	tp_gamma_clear_native_client(m);
 	free(m);
 
 	if (s->stopping)

@@ -12,6 +12,7 @@
 
 struct tp_server;
 struct tp_client;
+struct tp_color_transform;
 struct tp_monitor_workspaces;
 struct wlr_output;
 
@@ -48,6 +49,9 @@ struct tp_monitor {
 	bool arrange_dirty;
 	uint64_t arrange_count;
 	uint64_t gamma_serial;
+	/* Private-display client gamma LUT (0.8.20). Prefers over public
+	 * wlr_gamma_control_v1 and night-light when set. */
+	struct tp_color_transform *native_client_gamma;
 };
 
 /* What a removed monitor was showing, kept by output name so the same

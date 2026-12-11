@@ -51,4 +51,10 @@ struct tp_color_transform *tp_gamma_transform_for_output(
 bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	struct wlr_output_state *state);
 
+/* Native wire gamma control (0.8.20). `table` is three contiguous ramps of
+ * `size` entries; NULL restores the host baseline. Damages the output. */
+bool tp_gamma_set_native_client(struct tp_monitor *m, const uint16_t *table,
+	uint32_t size);
+void tp_gamma_clear_native_client(struct tp_monitor *m);
+
 #endif

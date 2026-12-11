@@ -1,0 +1,32 @@
+W153 0.8.20 DEVELOP
+
+Date: 2026-12-11
+AI harness: Cursor 3.33.23
+AI model: composer
+Commits: this commit
+Continues: W152
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.20"
+  Fred: plan approved via "Implement the plan as specified"
+
+DONE
+
+  - Enabled native output management, power, and gamma on the private
+    display. Heads publish backend modes, layout enablement, and power;
+    configure test/apply drive the backend registry and layout policy.
+  - Power requests use tp_output_power_set. Gamma ramps store a per-monitor
+    native client transform preferred over public wlr gamma and night light.
+  - --native-output-control fixture: 18 checks for inventory, test/apply
+    scale, DPMS off/on, and gamma set/restore.
+  - make test and make check-protocols passed.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - 0.8.21 connects native output and window capture.
+    Fred's integrated hardware trial is 0.8.25.

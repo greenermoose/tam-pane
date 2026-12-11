@@ -2,9 +2,10 @@
 
 0.8.10 implements output management v4, output power v1, and gamma
 control v1 on libtam-wire. The host opts in on its private native
-display. The live compositor uses its existing server until the
-0.8.14 cutover. All three globals follow the existing same-UID policy
-for connections outside a Wayland security context.
+display. 0.8.20 connects those globals to live monitor, power, and
+gamma state on that private display; the public socket still uses
+wlroots through 0.8.22. All three globals follow the existing same-UID
+policy for connections outside a Wayland security context.
 
 The pinned protocol XML defines the wire behavior. wlroots at
 `42c5c04d` was the reference for serial validation, versioned events,

@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W152 (0.8.19 Develop)
+Updated: 2026-12-11, with W153 (0.8.20 Develop)
 
 
 STATE
+
+  0.8.20 in Develop (W153) connects native output management, power, and
+  gamma to backend and monitor state on the private display. See
+  arch/native-cutover.md and arch/wire-output-control.md.
 
   0.8.19 in Develop (W152) connects native foreign-toplevel and workspace
   protocols to compositor window and tag state on the private display.
@@ -51,7 +55,7 @@ STATE
   0.8.10 on dev (W138) adds native management, power, and gamma control
   and ports tam-pane-output to libtam-wire. Full regression and focused
   ASan/UBSan checks passed. See arch/wire-output-control.md and
-  perf/PR11-wire-output-control.md. Compositor integration is 0.8.20.
+  perf/PR11-wire-output-control.md. Compositor integration landed in 0.8.20.
 
   0.8.9 on dev (W137) adds native lock, idle, and shortcut inhibition.
   See arch/wire-lock-idle.md and perf/PR10-wire-lock-idle.md.
@@ -861,8 +865,8 @@ STATE
 
 NEXT
 
-  1. In 0.8.20, connect native output management, power, and gamma to
-     backend state and verify tam-pane-output, DPMS, and night light.
+  1. In 0.8.21, connect native output and window capture to the renderer
+     and verify SHM and DMA-BUF targets.
   1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

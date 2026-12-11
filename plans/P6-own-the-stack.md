@@ -265,8 +265,10 @@ input or wire modules:
   on the same private connection (0.8.17, in Develop). Native clipboard,
   primary selection, data control, and drag-and-drop connect on that
   private seat (`0.8.18`, in Develop). Native foreign-toplevel and
-  workspace protocols connect to compositor state (`0.8.19`, in Develop),
-  ahead of the remaining protocol integrations (`0.8.20`–`0.8.22`).
+  workspace protocols connect to compositor state (`0.8.19`, in Develop).
+  Native output management, power, and gamma connect to backend state
+  (`0.8.20`, in Develop), ahead of the remaining protocol integrations
+  (`0.8.21`–`0.8.22`).
   Switch the public socket in `0.8.23` and remove the remaining adapters
   in `0.8.24`. Both milestones gate on headless parity with `0.8.13`.
   Complete `bosgame` hardware acceptance in `0.8.25`, then unlink the

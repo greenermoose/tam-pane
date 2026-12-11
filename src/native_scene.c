@@ -1,22 +1,29 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/cursor.h"
 #include "tam-pane/focus.h"
+#include "tam-pane/gamma.h"
 #include "tam-pane/input.h"
 #include "tam-pane/idle.h"
+#include "tam-pane/layout/arrange.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/output_layout.h"
+#include "tam-pane/output_mgmt.h"
+#include "tam-pane/output_power.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/tags.h"
 #include "tam-pane/text_input.h"
+#include "tam-pane/tp_backend.h"
+#include "tam-pane/tp_output.h"
 #include "tam-pane/wire/data.h"
 #include "tam-pane/wire/desktop.h"
 #include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/output.h"
+#include "tam-pane/wire/output_control.h"
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/workspace.h"
@@ -27,6 +34,7 @@
 #include <string.h>
 #include <tam.h>
 #include <unistd.h>
+#include <wlr/backend.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
@@ -84,6 +92,7 @@ static void keyboard_focus(struct tp_native_scene *);
 static void lock_surface_changed(struct tp_wire_output *, struct tp_wire_surface *, void *);
 static void publish_tags(struct tp_native_scene *);
 static void publish_desktop_windows(struct tp_native_scene *);
+static bool publish_control(struct tp_native_scene *);
 static struct native_output *find_wire_output(struct tp_native_scene *,
 	struct tp_wire_output *);
 
@@ -310,6 +319,7 @@ void tp_native_output_committed(struct tp_monitor *m,
 			WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM))))
 		finish_frame(output, NULL);
 	if (changed & WLR_OUTPUT_STATE_ENABLED) {
+		tp_wire_output_power_changed(output->wire, m->output->enabled);
 		tp_native_outputs_changed(m->server);
 		tp_wire_lock_output_quiescent(output->wire, !m->output->enabled);
 	}
@@ -653,6 +663,177 @@ static void remove_output(struct tp_native_scene *scene, struct native_output *e
 	free(entry);
 }
 
+static bool fill_output_state(struct wlr_output *output,
+	const struct tp_wire_output_config *cfg, struct wlr_output_state *state) {
+	wlr_output_state_init(state);
+	wlr_output_state_set_enabled(state, cfg->enabled);
+	if (!cfg->enabled)
+		return true;
+	if (cfg->mode.key) {
+		struct tp_output snap;
+		tp_output_snapshot(output, &snap);
+		size_t idx = cfg->mode.key - 1;
+		if (idx >= snap.modes_len || !snap.modes[idx].wlr)
+			return false;
+		wlr_output_state_set_mode(state, snap.modes[idx].wlr);
+	} else {
+		wlr_output_state_set_custom_mode(state, cfg->mode.width, cfg->mode.height,
+			cfg->mode.refresh_mhz);
+	}
+	wlr_output_state_set_scale(state, (float)cfg->scale / 256.0f);
+	wlr_output_state_set_transform(state, (enum wl_output_transform)cfg->transform);
+	wlr_output_state_set_adaptive_sync_enabled(state, cfg->adaptive_sync);
+	return true;
+}
+
+static bool control_configure(const struct tp_wire_output_config *configs, size_t n,
+	bool test, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	if (scene->finishing || s->stopping || n > TP_BACKEND_STATES_MAX)
+		return false;
+	struct wlr_backend_output_state states[TP_BACKEND_STATES_MAX] = {0};
+	size_t states_len = 0;
+	for (size_t i = 0; i < n; i++) {
+		struct native_output *entry = find_wire_output(scene, configs[i].output);
+		if (!entry || !entry->monitor || !entry->monitor->output)
+			goto fail;
+		if (!fill_output_state(entry->monitor->output, &configs[i], &states[states_len].base))
+			goto fail;
+		states[states_len].output = entry->monitor->output;
+		states_len++;
+	}
+	bool ok = tp_backend_registry_test_or_commit(&s->backends, states, states_len, !test);
+	if (ok && !test) {
+		s->output_mgmt_applying = true;
+		for (int pass = 0; pass < 2; pass++) {
+			for (size_t i = 0; i < n; i++) {
+				if ((pass == 0) != configs[i].enabled)
+					continue;
+				struct native_output *entry = find_wire_output(scene, configs[i].output);
+				struct tp_monitor *m = entry->monitor;
+				struct wlr_output *out = m->output;
+				if (configs[i].enabled) {
+					tp_output_layout_add(s->output_layout, out, configs[i].x, configs[i].y);
+					tp_monitor_output_management_state(s, m, true);
+				} else {
+					tp_monitor_output_management_state(s, m, false);
+					tp_output_layout_remove(s->output_layout, out);
+				}
+			}
+		}
+		s->output_mgmt_applying = false;
+		tp_desktop_update(s);
+		tp_arrange_all(s);
+		tp_session_lock_arrange(s);
+		tp_focus_refresh(s);
+		tp_output_mgmt_update(s);
+		tp_native_outputs_changed(s);
+	}
+	for (size_t i = 0; i < states_len; i++)
+		wlr_output_state_finish(&states[i].base);
+	return ok;
+
+fail:
+	for (size_t i = 0; i < states_len; i++)
+		wlr_output_state_finish(&states[i].base);
+	return false;
+}
+
+static bool control_set_power(struct tp_wire_output *wire, bool enabled, void *data) {
+	struct tp_native_scene *scene = data;
+	struct native_output *entry = find_wire_output(scene, wire);
+	if (!entry || !entry->monitor || scene->finishing || scene->server->stopping)
+		return false;
+	return tp_output_power_set(scene->server, entry->monitor->output, enabled);
+}
+
+static bool control_set_gamma(struct tp_wire_output *wire, const uint16_t *table,
+	uint32_t size, void *data) {
+	struct tp_native_scene *scene = data;
+	struct native_output *entry = find_wire_output(scene, wire);
+	if (!entry || !entry->monitor || scene->finishing || scene->server->stopping)
+		return false;
+	return tp_gamma_set_native_client(entry->monitor, table, size);
+}
+
+static bool publish_control(struct tp_native_scene *scene) {
+	size_t n = 0;
+	struct native_output *entry;
+	wl_list_for_each(entry, &scene->outputs, link)
+		n++;
+	if (n == 0)
+		return true;
+	struct tp_wire_output_head *specs = calloc(n, sizeof(*specs));
+	struct tp_wire_output_mode (*modes)[TP_OUTPUT_MAX_MODES] =
+		calloc(n, sizeof(*modes));
+	if (!specs || !modes) {
+		free(specs);
+		free(modes);
+		return false;
+	}
+	size_t i = 0;
+	wl_list_for_each(entry, &scene->outputs, link) {
+		struct tp_monitor *m = entry->monitor;
+		struct wlr_output *o = m->output;
+		struct tp_rect area = m->area;
+		struct tp_output snap;
+		tp_output_snapshot(o, &snap);
+		uint32_t current_key = 0;
+		size_t mode_count = snap.modes_len;
+		if (mode_count > TP_OUTPUT_MAX_MODES)
+			mode_count = TP_OUTPUT_MAX_MODES;
+		for (size_t mi = 0; mi < mode_count; mi++) {
+			modes[i][mi] = (struct tp_wire_output_mode){
+				.key = (uint32_t)(mi + 1),
+				.width = snap.modes[mi].width,
+				.height = snap.modes[mi].height,
+				.refresh_mhz = snap.modes[mi].refresh,
+				.preferred = snap.modes[mi].preferred,
+			};
+			if (snap.modes[mi].wlr && snap.modes[mi].wlr == o->current_mode)
+				current_key = modes[i][mi].key;
+		}
+		struct tp_wire_output_mode current = {
+			.key = current_key,
+			.width = o->width,
+			.height = o->height,
+			.refresh_mhz = o->refresh,
+			.preferred = false,
+		};
+		if (current_key) {
+			size_t idx = current_key - 1;
+			current = modes[i][idx];
+		}
+		size_t gamma_size = wlr_output_get_gamma_size(o);
+		if (gamma_size < 2)
+			gamma_size = TP_GAMMA_LUT_SIZE;
+		specs[i] = (struct tp_wire_output_head){
+			.config = {
+				.output = entry->wire,
+				.mode = current,
+				.x = area.x,
+				.y = area.y,
+				.transform = o->transform,
+				.scale = (int32_t)lroundf(o->scale * 256.0f),
+				.enabled = true,
+				.adaptive_sync = o->adaptive_sync_status ==
+					WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED,
+			},
+			.modes = mode_count ? modes[i] : NULL,
+			.mode_count = mode_count,
+			.power_supported = true,
+			.powered = o->enabled,
+			.gamma_size = (uint32_t)gamma_size,
+		};
+		i++;
+	}
+	bool ok = tp_wire_output_control_publish(scene->display, specs, n);
+	free(specs);
+	free(modes);
+	return ok;
+}
+
 static bool sync_outputs(struct tp_native_scene *scene) {
 	struct tp_monitor *m;
 	bool ok = true;
@@ -708,6 +889,8 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 		const struct tp_wire_shell_box *box = &scene->placement->usable;
 		tp_scene_node_set_position(root, box->x, box->y, NULL, NULL);
 	}
+	if (ok)
+		ok = publish_control(scene);
 	if (ok)
 		publish_tags(scene);
 	return ok;
@@ -1256,6 +1439,10 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 		!tp_wire_desktop_enable(scene->display, &(struct tp_wire_desktop_options){
 			.window_request = desktop_window_request,
 			.workspace_commit = desktop_workspace_commit, .data = scene,
+		}) ||
+		!tp_wire_output_control_init(scene->display, &(struct tp_wire_output_control_options){
+			.configure = control_configure, .set_power = control_set_power,
+			.set_gamma = control_set_gamma, .data = scene,
 		}))
 		goto fail_scene;
 	scene->seat = tp_wire_seat_enable(scene->display, &(struct tp_wire_seat_options){

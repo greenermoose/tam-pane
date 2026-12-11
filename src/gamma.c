@@ -120,6 +120,34 @@ static struct tp_color_transform *transform_from_client(
 	return tp_color_transform_new(control->ramp_size, r, g, b);
 }
 
+bool tp_gamma_set_native_client(struct tp_monitor *m, const uint16_t *table,
+	uint32_t size) {
+	if (!m)
+		return false;
+	if (!table) {
+		tp_gamma_clear_native_client(m);
+		return true;
+	}
+	if (size < 2 || size > 65536)
+		return false;
+	struct tp_color_transform *tr = tp_color_transform_new(size, table,
+		table + size, table + 2 * size);
+	if (!tr)
+		return false;
+	tp_color_transform_unref(m->native_client_gamma);
+	m->native_client_gamma = tr;
+	tp_scene_damage_output(m);
+	return true;
+}
+
+void tp_gamma_clear_native_client(struct tp_monitor *m) {
+	if (!m || !m->native_client_gamma)
+		return;
+	tp_color_transform_unref(m->native_client_gamma);
+	m->native_client_gamma = NULL;
+	tp_scene_damage_output(m);
+}
+
 bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	struct wlr_output_state *state) {
 	if (!s || !m || !m->output || !state)
@@ -128,10 +156,15 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	struct wlr_gamma_control_v1 *client_gamma =
 		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
 			output) : NULL;
-	bool applying_gamma = !client_gamma && m->gamma_serial != s->gamma_serial;
+	bool native_client = m->native_client_gamma != NULL;
+	bool applying_gamma = !native_client && !client_gamma &&
+		m->gamma_serial != s->gamma_serial;
 	struct tp_color_transform *gamma_tr = NULL;
 	bool gamma_pushed = false;
-	if (client_gamma) {
+	if (native_client) {
+		gamma_tr = tp_color_transform_ref(m->native_client_gamma);
+		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
+	} else if (client_gamma) {
 		gamma_tr = transform_from_client(client_gamma);
 		/* NULL clears the LUT, as wlr_gamma_control_v1_apply did. */
 		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);

@@ -9,6 +9,7 @@
 #include "tam-pane/idle.h"
 #include "tam-pane/ipc.h"
 #include "tam-pane/focus.h"
+#include "tam-pane/gamma.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
@@ -4449,6 +4450,19 @@ static void native_registry(void *data, struct wl_registry *registry,
 			&ext_workspace_manager_v1_interface, 1);
 		ext_workspace_manager_v1_add_listener(
 			client->ws_mgr, &ws_mgr_listener, client);
+	} else if (!strcmp(interface, zwlr_output_manager_v1_interface.name)) {
+		client->has_output_mgmt = true;
+		client->output_mgr_name = name;
+		client->output_mgr = wl_registry_bind(registry, name,
+			&zwlr_output_manager_v1_interface, version < 4 ? version : 4);
+	} else if (!strcmp(interface, zwlr_output_power_manager_v1_interface.name)) {
+		client->has_output_power = true;
+		client->output_power_mgr = wl_registry_bind(registry, name,
+			&zwlr_output_power_manager_v1_interface, 1);
+	} else if (!strcmp(interface, zwlr_gamma_control_manager_v1_interface.name)) {
+		client->has_gamma_control = true;
+		client->gamma_mgr = wl_registry_bind(registry, name,
+			&zwlr_gamma_control_manager_v1_interface, 1);
 	}
 }
 
@@ -4471,7 +4485,8 @@ static void native_disconnect(struct test_client *client) {
 		(struct wl_proxy *)client->data_device_mgr, (struct wl_proxy *)client->primary_selection_mgr,
 		(struct wl_proxy *)client->wlr_data_control_mgr, (struct wl_proxy *)client->ext_data_control_mgr,
 		(struct wl_proxy *)client->wlr_ft_mgr, (struct wl_proxy *)client->ext_ft_list,
-		(struct wl_proxy *)client->ws_mgr,
+		(struct wl_proxy *)client->ws_mgr, (struct wl_proxy *)client->output_mgr,
+		(struct wl_proxy *)client->output_power_mgr, (struct wl_proxy *)client->gamma_mgr,
 	};
 	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
 		if (globals[i])
@@ -5308,6 +5323,142 @@ static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *ke
 	CHECK_DONE("test_native_desktop");
 }
 
+static int test_native_output_control(struct tp_server *server, struct wlr_keyboard *keyboard,
+	struct wlr_pointer *pointer) {
+	struct test_client client = {0};
+	struct tp_monitor *primary = server->selmon;
+	assert(primary && primary->output);
+	native_connect(&client, server, 0, false);
+	CHECK(client.has_output_mgmt && client.has_output_power && client.has_gamma_control);
+	assert(client.output_mgr && client.output_power_mgr && client.gamma_mgr && client.output);
+
+	struct test_om_state omst = {0};
+	zwlr_output_manager_v1_add_listener(client.output_mgr, &om_mgr_listener, &omst);
+	for (unsigned i = 0; i < 20 && !omst.got_done; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(omst.got_done && omst.head_count >= 1);
+	CHECK(!strcmp(omst.heads[0].name, primary->output->name));
+	CHECK(omst.heads[0].enabled);
+
+	struct zwlr_output_configuration_v1 *tcfg =
+		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
+	struct test_om_cfg_state tcst = {0};
+	zwlr_output_configuration_v1_add_listener(tcfg, &om_cfg_listener, &tcst);
+	for (size_t i = 0; i < omst.head_count; i++) {
+		if (omst.heads[i].finished)
+			continue;
+		struct zwlr_output_configuration_head_v1 *ch =
+			zwlr_output_configuration_v1_enable_head(tcfg, omst.heads[i].head);
+		if (i == 0)
+			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(2.0));
+	}
+	zwlr_output_configuration_v1_test(tcfg);
+	for (unsigned i = 0; i < 20 && !tcst.succeeded && !tcst.failed && !tcst.cancelled; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(tcst.succeeded && !tcst.failed && !tcst.cancelled);
+	zwlr_output_configuration_v1_destroy(tcfg);
+
+	struct zwlr_output_configuration_v1 *acfg =
+		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
+	struct test_om_cfg_state acst = {0};
+	zwlr_output_configuration_v1_add_listener(acfg, &om_cfg_listener, &acst);
+	for (size_t i = 0; i < omst.head_count; i++) {
+		if (omst.heads[i].finished)
+			continue;
+		struct zwlr_output_configuration_head_v1 *ch =
+			zwlr_output_configuration_v1_enable_head(acfg, omst.heads[i].head);
+		if (i == 0)
+			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(1.5));
+	}
+	omst.got_done = false;
+	zwlr_output_configuration_v1_apply(acfg);
+	for (unsigned i = 0; i < 25 && (!acst.succeeded || !omst.got_done); i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(acst.succeeded && !acst.failed && !acst.cancelled);
+	CHECK(primary->output->scale > 1.49f && primary->output->scale < 1.51f);
+	zwlr_output_configuration_v1_destroy(acfg);
+
+	struct zwlr_output_configuration_v1 *rcfg =
+		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
+	struct test_om_cfg_state rcst = {0};
+	zwlr_output_configuration_v1_add_listener(rcfg, &om_cfg_listener, &rcst);
+	for (size_t i = 0; i < omst.head_count; i++) {
+		if (omst.heads[i].finished)
+			continue;
+		struct zwlr_output_configuration_head_v1 *ch =
+			zwlr_output_configuration_v1_enable_head(rcfg, omst.heads[i].head);
+		if (i == 0)
+			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(1.0));
+	}
+	omst.got_done = false;
+	zwlr_output_configuration_v1_apply(rcfg);
+	for (unsigned i = 0; i < 25 && (!rcst.succeeded || !omst.got_done); i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(rcst.succeeded);
+	CHECK(primary->output->scale > 0.99f && primary->output->scale < 1.01f);
+	zwlr_output_configuration_v1_destroy(rcfg);
+
+	struct test_power_state pst = {0};
+	struct zwlr_output_power_v1 *power =
+		zwlr_output_power_manager_v1_get_output_power(client.output_power_mgr, client.output);
+	zwlr_output_power_v1_add_listener(power, &power_listener, &pst);
+	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(pst.got_mode && !pst.failed);
+	CHECK(pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	pst.got_mode = false;
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(pst.got_mode && pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	CHECK(!primary->output->enabled);
+	pst.got_mode = false;
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(pst.got_mode && pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	CHECK(primary->output->enabled);
+	zwlr_output_power_v1_destroy(power);
+
+	struct test_gamma_state gst = {0};
+	struct zwlr_gamma_control_v1 *gamma =
+		zwlr_gamma_control_manager_v1_get_gamma_control(client.gamma_mgr, client.output);
+	zwlr_gamma_control_v1_add_listener(gamma, &gamma_listener, &gst);
+	for (unsigned i = 0; i < 20 && !gst.got_size && !gst.failed; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(gst.got_size && !gst.failed && gst.size >= 2);
+	size_t bytes = (size_t)gst.size * 3 * sizeof(uint16_t);
+	uint16_t *table = calloc(gst.size * 3, sizeof(uint16_t));
+	assert(table);
+	for (uint32_t i = 0; i < gst.size; i++) {
+		uint16_t v = (uint16_t)((i * 65535u) / (gst.size - 1));
+		table[i] = v;
+		table[gst.size + i] = v;
+		table[2 * gst.size + i] = v / 2;
+	}
+	int fd = memfd_create("native-gamma", MFD_CLOEXEC);
+	assert(fd >= 0 && write(fd, table, bytes) == (ssize_t)bytes);
+	lseek(fd, 0, SEEK_SET);
+	zwlr_gamma_control_v1_set_gamma(gamma, fd);
+	close(fd);
+	for (unsigned i = 0; i < 20; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(primary->native_client_gamma != NULL);
+	/* Destroy restores the host baseline through set_gamma(NULL). */
+	zwlr_gamma_control_v1_destroy(gamma);
+	for (unsigned i = 0; i < 10; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(primary->native_client_gamma == NULL);
+	free(table);
+
+	(void)pointer;
+	native_disconnect(&client);
+	wlr_pointer_finish(pointer);
+	wlr_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_output_control");
+}
+
 static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
 	struct wlr_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
@@ -5578,6 +5729,8 @@ int main(int argc, char **argv) {
 		return test_native_data(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-desktop") == 0)
 		return test_native_desktop(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-output-control") == 0)
+		return test_native_output_control(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {

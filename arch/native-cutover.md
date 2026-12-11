@@ -173,9 +173,24 @@ bar client drive native keyboard focus, configure, and close. Workspace
 commits toggle tags through the same desktop policy as the public socket.
 Session lock suppresses those controls.
 
+## Native output control
+
+The private display enables the existing output-management, power, and
+gamma stack after the desktop shell. Each live wire output publishes a
+management head with backend modes (custom mode key zero when the
+backend has none), layout enablement, and physical power. Configuration
+test and apply drive `tp_backend_registry_test_or_commit` and the same
+layout membership policy as the public socket. Power requests call
+`tp_output_power_set`. Gamma ramps copy into a per-monitor native client
+transform that frame commits prefer over the public `wlr_gamma_control`
+table and night light; destroying the control restores the baseline.
+Headless advertises `TP_GAMMA_LUT_SIZE` when the backend reports no LUT
+so Develop can exercise the protocol. Temporary DPMS-off keeps the wire
+identity; management disable still removes the output from the layout.
+
 ## Remaining integration
 
-Native output management, power, and gamma follow in 0.8.20. The
+Native capture follows in 0.8.21 and text input in 0.8.22. The
 [roadmap](../ROADMAP.md#native-compositor-cutover) places the public
 display switch in 0.8.23 and adapter removal in 0.8.24. Both repeat
 the [headless presentation comparison](../perf/PR16-backend-dispatch.md)
