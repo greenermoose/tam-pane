@@ -71,3 +71,7 @@ IN THIS REPOSITORY
     R4-code-review-0.7.56.md  independent review against wlroots of P6
                               through 0.7.56 (a2dbe0a) for correctness
                               and 4 GB / 2008-2018 laptop performance
+    R5-compositor-ownership-0.8.29.md
+                              review against wlroots of the whole
+                              repository at 0.8.28 (2d8b9b6) before the
+                              0.8.29 unlink, with dispositions

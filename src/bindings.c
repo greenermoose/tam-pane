@@ -50,7 +50,7 @@ static void focus_app_by_name(struct tp_server *s, const char *name) {
 	struct tp_client *match = NULL;
 	struct tp_client *agent_match = NULL;
 	struct tp_client *c;
-	wl_list_for_each(c, &s->focus_stack, flink) {
+	tp_list_for_each(c, &s->focus_stack, flink) {
 		if (!c->mapped)
 			continue;
 		const char *app_id = tp_client_app_id(c);
@@ -333,14 +333,14 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 	}
 }
 
-bool tp_bindings_handle(struct tp_server *s, uint32_t mods, xkb_keysym_t sym) {
+bool tp_bindings_handle(struct tp_server *s, uint32_t mods, tp_keysym_t sym) {
 	if (!s || !s->lua)
 		return false;
 	return tp_lua_handle_key(s->lua, mods, sym, s->locked);
 }
 
 bool tp_bindings_handle_key(struct tp_server *s, uint32_t mods,
-							xkb_keysym_t sym, uint32_t keycode, bool released) {
+							tp_keysym_t sym, uint32_t keycode, bool released) {
 	if (!s || !s->lua)
 		return false;
 	return tp_lua_handle_key_ex(s->lua, mods, sym, keycode, released,

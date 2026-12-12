@@ -5,7 +5,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /*
  * Native output view (P6 0.7.56). tp_output_snapshot() walks the
@@ -27,11 +31,11 @@ struct tp_mode {
 	int32_t width, height;
 	int32_t refresh; /* mHz */
 	bool preferred;
-	struct wlr_output_mode *wlr;
+	struct tp_hw_output_mode *wlr;
 };
 
 struct tp_output {
-	struct wlr_output *wlr;
+	struct tp_hw_output *wlr;
 	char name[TP_OUTPUT_NAME_MAX];
 	struct tp_mode modes[TP_OUTPUT_MAX_MODES];
 	size_t modes_len;
@@ -42,7 +46,7 @@ struct tp_output {
 
 /* Snapshot modes and name from output. False when either is NULL, or
  * the output has no name yet (modes are still snapshotted). */
-bool tp_output_snapshot(struct wlr_output *output, struct tp_output *out);
+bool tp_output_snapshot(struct tp_hw_output *output, struct tp_output *out);
 
 /* Preferred mode with wlroots wlr_output_preferred_mode semantics:
  * the first flagged-preferred mode, else the first mode, else NULL. O(1). */

@@ -194,6 +194,8 @@ int main(void) {
 	wl_buffer_add_listener(shm, &buffer_listener, &f);
 	struct wl_buffer *smaller = wl_shm_pool_create_buffer(pool, 0, 2, 2, 24,
 		WL_SHM_FORMAT_XRGB8888);
+	struct wl_buffer *packed = wl_shm_pool_create_buffer(pool, 0, 4, 3, 16,
+		WL_SHM_FORMAT_XRGB8888);
 	wl_shm_pool_destroy(pool);
 	close(fd);
 
@@ -240,6 +242,18 @@ int main(void) {
 	check_texture(f.node, 0xff445566);
 	wlr_buffer_unlock(first);
 
+	/* No external lock remains. The new content replaces the owned
+	 * snapshot in place, including when input rows contain padding. */
+	struct wlr_buffer *previous = tp_scene_node_buffer(f.node);
+	pixels[0] = 0xff778899;
+	wl_surface_attach(surface, shm, 0, 0);
+	wl_surface_damage(surface, 0, 0, 7, 8);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	assert(f.released == 3 && tp_scene_node_buffer(f.node) == previous);
+	check_pixels(previous, 0xff778899);
+	check_texture(f.node, 0xff778899);
+
 	/* A fixed logical destination still needs repaint when the implicit
 	 * source changes size. Isolate it from any client damage request. */
 	wl_fixed_t unset = wl_fixed_from_int(-1);
@@ -266,6 +280,34 @@ int main(void) {
 
 	wp_viewport_destroy(viewport);
 	test_dmabuf(&f, surface);
+
+	/* Identity coordinates. Upload two changes before painting. */
+	wl_surface_set_buffer_transform(surface, WL_OUTPUT_TRANSFORM_NORMAL);
+	wl_surface_attach(surface, packed, 0, 0);
+	wl_surface_damage(surface, 0, 0, 4, 3);
+	wl_surface_commit(surface);
+	sync_client(&f);
+	struct wlr_renderer *renderer = tp_egl_renderer_create(-1);
+	assert(renderer && tp_scene_node_cached_texture(f.node, renderer));
+	for (int i = 0; i < 3; i++) {
+		pixels[i * 4 + 1] = 0xff123450u + i;
+		wl_surface_attach(surface, packed, 0, 0);
+		wl_surface_damage(surface, 1, i, 1, 1);
+		wl_surface_commit(surface);
+		sync_client(&f);
+		if (i == 1)
+			continue;
+		uint32_t rows[12] = {0};
+		struct wlr_texture *tex = tp_scene_node_cached_texture(f.node, renderer);
+		assert(tex && wlr_texture_read_pixels(tex, &(struct wlr_texture_read_pixels_options){
+			.data = rows, .format = DRM_FORMAT_XRGB8888, .stride = 16,
+		}));
+		for (int row = 0; row <= i; row++)
+			assert((rows[row * 4 + 1] & 0xffffff) == 0x123450u + row);
+	}
+	tp_scene_buffer_set_buffer(f.node, NULL);
+	wlr_renderer_destroy(renderer);
+	wl_buffer_destroy(packed);
 	wl_surface_destroy(surface);
 	wl_buffer_destroy(shm);
 	sync_client(&f);

@@ -4,7 +4,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /*
  * Native buffer view (P6 0.7.56). A tp_buffer is a stack value, never a
@@ -18,21 +22,21 @@
  * Decisions and the rejected typed-slot cache: arch/backend.md.
  */
 struct tp_buffer {
-	struct wlr_buffer *wlr;
+	struct tp_hw_buffer *wlr;
 	int width, height;
 	uint32_t caps; /* WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM */
 	bool has_dmabuf;
-	struct wlr_dmabuf_attributes dmabuf;
+	struct tp_hw_dmabuf_attributes dmabuf;
 	bool has_shm;
-	struct wlr_shm_attributes shm;
+	struct tp_hw_shm_attributes shm;
 };
 
 /* Fill *out from buf. False only when buf or out is NULL. Zero heap. */
-bool tp_buffer_resolve(struct wlr_buffer *buf, struct tp_buffer *out);
+bool tp_buffer_resolve(struct tp_hw_buffer *buf, struct tp_buffer *out);
 
 /* Lock/release-forwarding wrappers (NULL-safe no-ops). */
-struct wlr_buffer *tp_buffer_lock(struct wlr_buffer *buf);
-void tp_buffer_unlock(struct wlr_buffer *buf);
-void tp_buffer_drop(struct wlr_buffer *buf);
+struct tp_hw_buffer *tp_buffer_lock(struct tp_hw_buffer *buf);
+void tp_buffer_unlock(struct tp_hw_buffer *buf);
+void tp_buffer_drop(struct tp_hw_buffer *buf);
 
 #endif

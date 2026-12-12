@@ -3,6 +3,7 @@
 #include "tam-pane/security.h"
 #include "tam-pane/wire/wlr-layer-shell-unstable-v1.h"
 #include <limits.h>
+#include <tam.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -478,6 +479,9 @@ void tp_wire_layer_committed(struct tp_wire_surface *s) {
 				l->current.box.height != s->current.state.height));
 		l->pending.box = l->current.box;
 		l->pending.visible = l->current.visible;
+		if (mapped && !l->current.mapped)
+			tam_log_debug("layer surface mapped: %s (layer %u, excl %d, kb %u)",
+				l->pending.name, l->pending.layer, l->pending.zone, l->pending.keyboard);
 		l->pending.mapped = mapped;
 		l->pending.serial = l->ack ? l->ack : l->current.serial;
 		l->changed |= layout || focus || l->ack;

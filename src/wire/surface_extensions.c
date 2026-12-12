@@ -3,9 +3,6 @@
 #include <stdlib.h>
 #include <tam_wire_protocol.h>
 
-struct tp_wire_presentation {
-	struct tp_wire_callback *resources;
-};
 
 static void viewport_destroy(void *data) {
 	struct tp_wire_extension *viewport = data;

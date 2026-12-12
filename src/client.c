@@ -21,26 +21,31 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* ---- popups: menus and tooltips ride on their parent's scene tree ---- */
 
 struct tp_popup {
-	struct wlr_xdg_popup *popup;
+	struct tp_hw_xdg_popup *popup;
 	struct tp_scene_node *tp_tree;
-	struct wl_listener commit;
-	struct wl_listener reposition;
-	struct wl_listener destroy;
+	struct tp_listener commit;
+	struct tp_listener reposition;
+	struct tp_listener destroy;
 };
 
+#ifndef TP_NATIVE_PRODUCTION
 /* The window a popup belongs to: follow parent popups up to the root.
  * NULL when the root is not one of our toplevels (a layer surface). */
-static struct tp_client *popup_client(struct wlr_xdg_popup *popup) {
-	struct wlr_xdg_surface *xs = NULL;
+static struct tp_client *popup_client(struct tp_hw_xdg_popup *popup) {
+	struct tp_hw_xdg_surface *xs = NULL;
 	while (popup && popup->parent) {
 		xs = wlr_xdg_surface_try_from_wlr_surface(popup->parent);
 		if (!xs || xs->role != WLR_XDG_SURFACE_ROLE_POPUP)
@@ -51,6 +56,7 @@ static struct tp_client *popup_client(struct wlr_xdg_popup *popup) {
 		return NULL;
 	return tp_client_from_xdg_surface(xs);
 }
+#endif
 
 static enum tp_layer client_layer(const struct tp_client *c) {
 	if (c->fullscreen)
@@ -60,7 +66,8 @@ static enum tp_layer client_layer(const struct tp_client *c) {
 	return TP_LAYER_TILE;
 }
 
-struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs) {
+#ifndef TP_NATIVE_PRODUCTION
+struct tp_client *tp_client_from_xdg_surface(struct tp_hw_xdg_surface *xs) {
 	if (!xs || !xs->data)
 		return NULL;
 	for (struct tp_scene_node *n = xs->data; n;
@@ -71,6 +78,7 @@ struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs) {
 	}
 	return NULL;
 }
+#endif
 
 bool tp_client_has_scene(const struct tp_client *c) {
 	return c && c->tp_tree;
@@ -140,11 +148,16 @@ static void client_surface_size(const struct tp_client *c, int *w, int *h) {
 			*h = state->height;
 		return;
 	}
-	struct wlr_surface *surf = tp_client_surface(c);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_client_surface(c);
 	if (w)
 		*w = surf ? surf->current.width : 0;
 	if (h)
 		*h = surf ? surf->current.height : 0;
+#else
+	if (w) *w = 0;
+	if (h) *h = 0;
+#endif
 }
 
 static bool client_buffer_matches_place(const struct tp_client *c) {
@@ -202,7 +215,9 @@ static void update_fill(struct tp_client *c, bool show) {
  * acked. App content waits for that ack so we do not paint a pre-tile buffer
  * in the corner; after ack, a matching buffer is preferred. */
 static bool client_content_ready(const struct tp_client *c) {
-	struct wlr_surface *surf;
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf;
+#endif
 	if (!c)
 		return false;
 	if (c->content_shown)
@@ -212,8 +227,12 @@ static bool client_content_ready(const struct tp_client *c) {
 	struct tp_wire_surface *wire = tp_client_wire_surface(c);
 	if (wire)
 		return tp_wire_surface_current(wire)->buffer != NULL;
+#ifndef TP_NATIVE_PRODUCTION
 	surf = tp_client_surface(c);
 	return surf && surf->buffer;
+#else
+	return false;
+#endif
 }
 
 /* Chrome is up but the app surface is still off the scene. Neither scene
@@ -225,7 +244,8 @@ static bool client_content_pending(const struct tp_client *c) {
 		   tp_client_scene_is_enabled(c);
 }
 
-static void send_frame_done_iter(struct wlr_surface *surface, int sx, int sy,
+#ifndef TP_NATIVE_PRODUCTION
+static void send_frame_done_iter(struct tp_hw_surface *surface, int sx, int sy,
 	void *data) {
 	(void)sx;
 	(void)sy;
@@ -237,7 +257,7 @@ void tp_client_frame_done_pending(struct tp_monitor *m,
 	if (!m || !m->server || !when)
 		return;
 	struct tp_client *c;
-	wl_list_for_each(c, &m->server->clients, link) {
+	tp_list_for_each(c, &m->server->clients, link) {
 		if (c->mon != m || !client_content_pending(c))
 			continue;
 		if (c->wire_window)
@@ -249,6 +269,7 @@ void tp_client_frame_done_pending(struct tp_monitor *m,
 	}
 }
 
+#endif
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;
@@ -295,11 +316,12 @@ void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 
 /* Enter + preferred scale for the window's monitor even while the scene is
  * still hidden waiting for a configure ack. */
+#ifndef TP_NATIVE_PRODUCTION
 static void client_hint_output_scale(struct tp_client *c) {
-	struct wlr_surface *surf = tp_client_surface(c);
+	struct tp_hw_surface *surf = tp_client_surface(c);
 	if (!surf || !c->mon || !c->mon->output)
 		return;
-	struct wlr_output *out = c->mon->output;
+	struct tp_hw_output *out = c->mon->output;
 	wlr_surface_send_enter(surf, out);
 	double scale = out->scale > 0.0 ? out->scale : 1.0;
 	wlr_fractional_scale_v1_notify_scale(surf, scale);
@@ -309,6 +331,7 @@ static void client_hint_output_scale(struct tp_client *c) {
 			++show_seq, (unsigned long long)c->id,
 			out->name ? out->name : "-", scale);
 }
+#endif
 
 void tp_client_raise_scene(struct tp_client *c) {
 	if (!c)
@@ -328,7 +351,8 @@ static void client_reparent_layer(struct tp_client *c, enum tp_layer layer) {
  * geometry at c->geom, so its surface origin is c->geom minus the
  * geometry offset. A fullscreen window covers the bars, so it gets the
  * whole monitor. */
-static void popup_unconstrain(struct wlr_xdg_popup *popup) {
+#ifndef TP_NATIVE_PRODUCTION
+static void popup_unconstrain(struct tp_hw_xdg_popup *popup) {
 	struct tp_client *c = popup_client(popup);
 	if (!c || !c->mon)
 		return;
@@ -346,7 +370,7 @@ static void popup_unconstrain(struct wlr_xdg_popup *popup) {
 		.h = r.h,
 	};
 	wlr_xdg_popup_unconstrain_from_box(popup,
-		&(struct wlr_box){.x = box.x, .y = box.y,
+		&(struct tp_hw_box){.x = box.x, .y = box.y,
 			.width = box.w, .height = box.h});
 	struct tp_rect got = {.x = popup->scheduled.geometry.x,
 		.y = popup->scheduled.geometry.y,
@@ -357,8 +381,8 @@ static void popup_unconstrain(struct wlr_xdg_popup *popup) {
 				  got.x, got.y, got.w, got.h);
 }
 
-static void popup_commit(struct wl_listener *l, void *data) {
-	struct tp_popup *p = wl_container_of(l, p, commit);
+static void popup_commit(struct tp_listener *l, void *data) {
+	struct tp_popup *p = tp_container_of(l, p, commit);
 	if (p->popup->base->initial_commit) {
 		popup_unconstrain(p->popup);
 		wlr_xdg_surface_schedule_configure(p->popup->base);
@@ -368,16 +392,16 @@ static void popup_commit(struct wl_listener *l, void *data) {
 /* xdg_popup.reposition gives new rules; wlroots configures them on the
  * next idle, so unconstrain them first. GTK 4 repositions a popover once
  * it knows its size (B7). */
-static void popup_reposition(struct wl_listener *l, void *data) {
-	struct tp_popup *p = wl_container_of(l, p, reposition);
+static void popup_reposition(struct tp_listener *l, void *data) {
+	struct tp_popup *p = tp_container_of(l, p, reposition);
 	popup_unconstrain(p->popup);
 }
 
-static void popup_destroy(struct wl_listener *l, void *data) {
-	struct tp_popup *p = wl_container_of(l, p, destroy);
-	wl_list_remove(&p->commit.link);
-	wl_list_remove(&p->reposition.link);
-	wl_list_remove(&p->destroy.link);
+static void popup_destroy(struct tp_listener *l, void *data) {
+	struct tp_popup *p = tp_container_of(l, p, destroy);
+	tp_list_remove(&p->commit.link);
+	tp_list_remove(&p->reposition.link);
+	tp_list_remove(&p->destroy.link);
 	if (p->tp_tree) {
 		tp_scene_node_destroy(p->tp_tree);
 		p->tp_tree = NULL;
@@ -385,11 +409,11 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	free(p);
 }
 
-static void on_new_popup(struct wl_listener *l, void *data) {
-	struct wlr_xdg_popup *popup = data;
+static void on_new_popup(struct tp_listener *l, void *data) {
+	struct tp_hw_xdg_popup *popup = data;
 	if (!popup->parent)
 		return; /* layer-shell attaches its own popups in src/layer.c */
-	struct wlr_xdg_surface *parent =
+	struct tp_hw_xdg_surface *parent =
 		wlr_xdg_surface_try_from_wlr_surface(popup->parent);
 	if (!parent || !parent->data)
 		return;
@@ -422,17 +446,18 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	p->tp_tree = tree;
 	popup->base->data = surface;
 	p->commit.notify = popup_commit;
-	wl_signal_add(&popup->base->surface->events.commit, &p->commit);
+	tp_signal_add(&popup->base->surface->events.commit, &p->commit);
 	p->reposition.notify = popup_reposition;
-	wl_signal_add(&popup->events.reposition, &p->reposition);
+	tp_signal_add(&popup->events.reposition, &p->reposition);
 	p->destroy.notify = popup_destroy;
-	wl_signal_add(&popup->events.destroy, &p->destroy);
+	tp_signal_add(&popup->events.destroy, &p->destroy);
 }
 
 /* ---- toplevels ---- */
 
 /* Give a floating window with no usable size half its monitor, at least
  * the minimum. Returns whether it changed the size. */
+#endif
 static void half_monitor_size(struct tp_client *c) {
 	int32_t w = c->mon->usable.w / 2;
 	int32_t h = c->mon->usable.h / 2;
@@ -462,22 +487,28 @@ static void center_float(struct tp_client *c) {
 /* Put the window in its layer and tell it whether its edges are tiled, so
  * it draws square corners and no shadows when tiled. */
 static void apply_floating(struct tp_client *c) {
-	const uint32_t all = WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT |
-						 WLR_EDGE_RIGHT;
+#ifndef TP_NATIVE_PRODUCTION
+	const uint32_t all = TP_HW_EDGE_TOP | TP_HW_EDGE_BOTTOM | TP_HW_EDGE_LEFT |
+						 TP_HW_EDGE_RIGHT;
+#endif
 	client_reparent_layer(c, client_layer(c));
+#ifndef TP_NATIVE_PRODUCTION
 	if (c->toplevel) {
 		wlr_xdg_toplevel_set_tiled(c->toplevel, c->floating ? 0 : all);
 		tp_decoration_update(c);
 	}
+#endif
 }
 
 /* Set the fullscreen flag, tell the client, and move the window to the
  * matching layer. The caller arranges. */
 static void apply_fullscreen(struct tp_client *c, bool fullscreen) {
 	c->fullscreen = fullscreen;
+#ifndef TP_NATIVE_PRODUCTION
 	if (c->toplevel)
 		wlr_xdg_toplevel_set_fullscreen(c->toplevel, fullscreen);
 	tp_foreign_toplevel_set_fullscreen(c, fullscreen);
+#endif
 	client_reparent_layer(c, client_layer(c));
 }
 
@@ -553,14 +584,16 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 		apply_fullscreen(c, true);
 
 	bool focus_now = tp_client_visible(c) && c->mon == s->selmon;
-	wl_list_insert(&s->clients, &c->link);
+	tp_list_insert(&s->clients, &c->link);
 	if (focus_now)
-		wl_list_insert(&s->focus_stack, &c->flink);
+		tp_list_insert(&s->focus_stack, &c->flink);
 	else
-		wl_list_insert(s->focus_stack.prev, &c->flink);
+		tp_list_insert(s->focus_stack.prev, &c->flink);
 	tp_arrange_all(c->server);
 	tp_visuals_notify_client_open(s, c);
+#ifndef TP_NATIVE_PRODUCTION
 	tp_foreign_toplevel_map(c);
+#endif
 	tp_events_emit_window(s, TP_EVENT_WINDOW_OPEN, c, false);
 	if (focus_now)
 		tp_focus(s, c);
@@ -587,12 +620,14 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	c->pinned = false;
 	c->scratchpad = false;
 	c->scratchpad_visible = false;
+#ifndef TP_NATIVE_PRODUCTION
 	tp_foreign_toplevel_unmap(c);
+#endif
 	if (had_focus)
 		s->focused_client = NULL;
 	tp_pointer_cancel_grab(s, c);
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {
 			if (m->focus[i] == c)
 				m->focus[i] = NULL;
@@ -600,10 +635,10 @@ void tp_client_apply_unmap(struct tp_client *c) {
 		tp_monitor_forget(m, c);
 	}
 	tp_monitors_forget_parked(s, c);
-	wl_list_remove(&c->link);
-	wl_list_remove(&c->flink);
-	wl_list_init(&c->link);
-	wl_list_init(&c->flink);
+	tp_list_remove(&c->link);
+	tp_list_remove(&c->flink);
+	tp_list_init(&c->link);
+	tp_list_init(&c->flink);
 	tp_arrange_all(c->server);
 	tp_idle_update_inhibit(s);
 	tp_events_emit_window(s, TP_EVENT_WINDOW_CLOSE, c, false);
@@ -630,8 +665,9 @@ void tp_client_native_commit(struct tp_client *c) {
 		tp_monitor_schedule_frame(c->mon);
 }
 
-static void on_commit(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, commit);
+#ifndef TP_NATIVE_PRODUCTION
+static void on_commit(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, commit);
 	/* The first commit asks for a configure; 0x0 lets the client choose
 	 * until the layout places it. */
 	if (c->toplevel->base->initial_commit) {
@@ -659,14 +695,14 @@ static void on_commit(struct wl_listener *l, void *data) {
 		tp_client_set_scene_enabled(c, true);
 	/* Still deferred and asking for a frame: run one on its monitor so
 	 * tp_client_frame_done_pending answers it. Idle clients ask for none. */
-	struct wlr_surface *surf = c->toplevel->base->surface;
+	struct tp_hw_surface *surf = c->toplevel->base->surface;
 	if (client_content_pending(c) && c->mon && c->mon->output && surf &&
-		!wl_list_empty(&surf->current.frame_callback_list))
+		!tp_list_empty(&surf->current.frame_callback_list))
 		tp_monitor_schedule_frame(c->mon);
 }
 
-static void on_map(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, map);
+static void on_map(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, map);
 	struct tp_rect g = {.x = c->toplevel->base->geometry.x,
 		.y = c->toplevel->base->geometry.y,
 		.w = c->toplevel->base->geometry.width,
@@ -682,69 +718,75 @@ static void on_map(struct wl_listener *l, void *data) {
 						c->toplevel->requested.fullscreen);
 }
 
-static void on_unmap(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, unmap);
+static void on_unmap(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, unmap);
 	tp_client_apply_unmap(c);
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, destroy);
+static void on_destroy(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, destroy);
 	tp_client_destroy_scene(c);
 	tp_decoration_detach_client(c);
 	tp_foreign_toplevel_unmap(c);
 	if (c->server->focused_client == c)
 		c->server->focused_client = NULL;
-	wl_list_remove(&c->map.link);
-	wl_list_remove(&c->unmap.link);
-	wl_list_remove(&c->commit.link);
-	wl_list_remove(&c->destroy.link);
-	wl_list_remove(&c->request_fullscreen.link);
-	wl_list_remove(&c->request_maximize.link);
-	wl_list_remove(&c->set_title.link);
-	wl_list_remove(&c->set_app_id.link);
+	tp_list_remove(&c->map.link);
+	tp_list_remove(&c->unmap.link);
+	tp_list_remove(&c->commit.link);
+	tp_list_remove(&c->destroy.link);
+	tp_list_remove(&c->request_fullscreen.link);
+	tp_list_remove(&c->request_maximize.link);
+	tp_list_remove(&c->set_title.link);
+	tp_list_remove(&c->set_app_id.link);
 	free(c->home_output);
 	free(c);
 }
 
-static void on_set_title(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, set_title);
+static void on_set_title(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, set_title);
 	tp_foreign_toplevel_update_info(c);
 }
 
-static void on_set_app_id(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, set_app_id);
+static void on_set_app_id(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, set_app_id);
 	tp_foreign_toplevel_update_info(c);
 }
 
-static void on_request_fullscreen(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, request_fullscreen);
+static void on_request_fullscreen(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, request_fullscreen);
 	if (c->mapped)
 		tp_client_set_fullscreen(c, c->toplevel->requested.fullscreen);
 	else if (c->toplevel->base->initialized)
 		wlr_xdg_surface_schedule_configure(c->toplevel->base);
 }
 
-static void on_request_maximize(struct wl_listener *l, void *data) {
-	struct tp_client *c = wl_container_of(l, c, request_maximize);
+static void on_request_maximize(struct tp_listener *l, void *data) {
+	struct tp_client *c = tp_container_of(l, c, request_maximize);
 	/* Tiled windows have no maximized state; the protocol still wants an
 	 * answer. */
 	if (c->toplevel->base->initialized)
 		wlr_xdg_surface_schedule_configure(c->toplevel->base);
 }
 
-bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
-	wl_list_init(&c->presentations);
+#endif
+bool tp_client_create_scene(struct tp_client *c, struct tp_hw_surface *surface) {
+	tp_list_init(&c->presentations);
 	c->tp_tree = tp_scene_tree_anchor(c->server, TP_LAYER_TILE,
 		TP_SCENE_ANCHOR_AFTER);
 	if (!c->tp_tree)
 		return false;
+#ifndef TP_NATIVE_PRODUCTION
 	c->tp_content = c->wire_window ? tp_scene_tree_create(c->tp_tree) :
 		tp_scene_surface_create(c->tp_tree);
+#else
+	c->tp_content = tp_scene_tree_create(c->tp_tree);
+#endif
 	c->tp_popups = tp_scene_tree_create(c->tp_tree);
 	if (!c->tp_content || !c->tp_popups) {
 		tp_client_destroy_scene(c);
 		return false;
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	bool ok = c->wire_window || (surface
 		? tp_scene_surface_bind(c->tp_content, surface)
 		: tp_scene_surface_bind_xdg(c->tp_content, c->toplevel->base));
@@ -752,6 +794,7 @@ bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface) {
 		tp_client_destroy_scene(c);
 		return false;
 	}
+#endif
 	tp_scene_node_set_data(c->tp_tree, c);
 	tp_scene_node_set_data(c->tp_content, c);
 	tp_scene_node_set_data(c->tp_popups, c);
@@ -776,8 +819,8 @@ struct tp_client *tp_client_create_native(struct tp_server *s, struct tp_wire_wi
 	c->id = ++s->next_client_id;
 	c->server = s;
 	c->wire_window = window;
-	wl_list_init(&c->link);
-	wl_list_init(&c->flink);
+	tp_list_init(&c->link);
+	tp_list_init(&c->flink);
 	if (tp_client_create_scene(c, NULL))
 		return c;
 	free(c);
@@ -792,9 +835,10 @@ void tp_client_destroy_native(struct tp_client *c) {
 	free(c);
 }
 
-static void on_new_toplevel(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_toplevel);
-	struct wlr_xdg_toplevel *toplevel = data;
+#ifndef TP_NATIVE_PRODUCTION
+static void on_new_toplevel(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, new_toplevel);
+	struct tp_hw_xdg_toplevel *toplevel = data;
 
 	struct tp_client *c = calloc(1, sizeof(*c));
 	if (!c) {
@@ -810,62 +854,75 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 		return;
 	}
 	toplevel->base->data = c->tp_content;
-	wl_list_init(&c->link);
-	wl_list_init(&c->flink);
+	tp_list_init(&c->link);
+	tp_list_init(&c->flink);
 
-	struct wlr_surface *surface = toplevel->base->surface;
+	struct tp_hw_surface *surface = toplevel->base->surface;
 	c->map.notify = on_map;
-	wl_signal_add(&surface->events.map, &c->map);
+	tp_signal_add(&surface->events.map, &c->map);
 	c->unmap.notify = on_unmap;
-	wl_signal_add(&surface->events.unmap, &c->unmap);
+	tp_signal_add(&surface->events.unmap, &c->unmap);
 	c->commit.notify = on_commit;
-	wl_signal_add(&surface->events.commit, &c->commit);
+	tp_signal_add(&surface->events.commit, &c->commit);
 	c->destroy.notify = on_destroy;
-	wl_signal_add(&toplevel->events.destroy, &c->destroy);
+	tp_signal_add(&toplevel->events.destroy, &c->destroy);
 	c->request_fullscreen.notify = on_request_fullscreen;
-	wl_signal_add(&toplevel->events.request_fullscreen, &c->request_fullscreen);
+	tp_signal_add(&toplevel->events.request_fullscreen, &c->request_fullscreen);
 	c->request_maximize.notify = on_request_maximize;
-	wl_signal_add(&toplevel->events.request_maximize, &c->request_maximize);
+	tp_signal_add(&toplevel->events.request_maximize, &c->request_maximize);
 	c->set_title.notify = on_set_title;
-	wl_signal_add(&toplevel->events.set_title, &c->set_title);
+	tp_signal_add(&toplevel->events.set_title, &c->set_title);
 	c->set_app_id.notify = on_set_app_id;
-	wl_signal_add(&toplevel->events.set_app_id, &c->set_app_id);
+	tp_signal_add(&toplevel->events.set_app_id, &c->set_app_id);
 }
 
 void tp_clients_init(struct tp_server *s) {
 	s->new_toplevel.notify = on_new_toplevel;
-	wl_signal_add(&s->xdg_shell->events.new_toplevel, &s->new_toplevel);
+	tp_signal_add(&s->xdg_shell->events.new_toplevel, &s->new_toplevel);
 	s->new_popup.notify = on_new_popup;
-	wl_signal_add(&s->xdg_shell->events.new_popup, &s->new_popup);
+	tp_signal_add(&s->xdg_shell->events.new_popup, &s->new_popup);
 }
 
+#endif
 void tp_clients_finish(struct tp_server *s) {
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->new_toplevel.notify)
-		wl_list_remove(&s->new_toplevel.link);
+		tp_list_remove(&s->new_toplevel.link);
 	if (s->new_popup.notify)
-		wl_list_remove(&s->new_popup.link);
+		tp_list_remove(&s->new_popup.link);
 	s->new_toplevel.notify = s->new_popup.notify = NULL;
+#endif
 	s->focused_client = NULL;
 }
 
 /* ---- operations ---- */
 
-struct wlr_surface *tp_client_surface(const struct tp_client *c) {
+#ifndef TP_NATIVE_PRODUCTION
+struct tp_hw_surface *tp_client_surface(const struct tp_client *c) {
 	if (!c || !c->toplevel)
 		return NULL;
 	return c->toplevel->base->surface;
 }
+#endif
 
 const char *tp_client_app_id(const struct tp_client *c) {
 	if (c && c->wire_window)
 		return tp_wire_window_current(c->wire_window)->app_id;
+#ifndef TP_NATIVE_PRODUCTION
 	return (c && c->toplevel) ? c->toplevel->app_id : NULL;
+#else
+	return NULL;
+#endif
 }
 
 const char *tp_client_title(const struct tp_client *c) {
 	if (c && c->wire_window)
 		return tp_wire_window_current(c->wire_window)->title;
+#ifndef TP_NATIVE_PRODUCTION
 	return (c && c->toplevel) ? c->toplevel->title : NULL;
+#else
+	return NULL;
+#endif
 }
 
 int tp_client_pid(const struct tp_client *c) {
@@ -873,15 +930,19 @@ int tp_client_pid(const struct tp_client *c) {
 		return 0;
 	if (c->wire_window)
 		return tp_wire_window_pid(c->wire_window);
-	struct wlr_surface *surf = tp_client_surface(c);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_client_surface(c);
 	if (!surf || !surf->resource)
 		return 0;
-	struct wl_client *cl = wl_resource_get_client(surf->resource);
+	struct tp_hw_client *cl = wl_resource_get_client(surf->resource);
 	if (!cl)
 		return 0;
 	pid_t pid = 0;
 	wl_client_get_credentials(cl, &pid, NULL, NULL);
 	return (int)pid;
+#else
+	return 0;
+#endif
 }
 
 static int32_t client_border_width(const struct tp_client *c) {
@@ -930,8 +991,10 @@ void tp_client_set_activated(struct tp_client *c, bool activated) {
 		c->wire_active = activated;
 		configure_native(c);
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	if (c->toplevel)
 		wlr_xdg_toplevel_set_activated(c->toplevel, activated);
+#endif
 }
 
 bool tp_client_visible_on(const struct tp_client *c, const struct tp_monitor *m) {
@@ -961,7 +1024,9 @@ void tp_client_present_on(struct tp_client *c, struct tp_monitor *m) {
 		tp_arrange(old);
 	}
 	c->mon = m;
+#ifndef TP_NATIVE_PRODUCTION
 	tp_foreign_toplevel_set_output(c, m->output);
+#endif
 	tp_arrange(m);
 }
 
@@ -991,6 +1056,7 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 			(state->configured_width != content.w || state->configured_height != content.h))
 			c->await_configure = UINT32_MAX;
 		configure_native(c);
+#ifndef TP_NATIVE_PRODUCTION
 	} else if (resized && c->toplevel) {
 		/* Each size request costs the client a configure and a redraw, so
 		 * send one only when the size really changes. On first show, hide
@@ -1004,10 +1070,13 @@ void tp_client_place(struct tp_client *c, struct tp_rect box) {
 		} else if (!c->shown_once) {
 			client_show_log(c, "place");
 		}
+#endif
 	} else if (!c->shown_once) {
 		client_show_log(c, "place");
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	client_hint_output_scale(c);
+#endif
 	/* Resize invalidates a pending first content show until the new buffer
 	 * matches; chrome stays up. */
 	if (resized && c->content_shown && !client_buffer_matches_place(c)) {
@@ -1022,15 +1091,17 @@ void tp_client_close(struct tp_client *c) {
 		return;
 	if (c->wire_window)
 		tp_wire_window_close(c->wire_window);
+#ifndef TP_NATIVE_PRODUCTION
 	else if (c->toplevel)
 		wlr_xdg_toplevel_send_close(c->toplevel);
+#endif
 }
 
 struct tp_client *tp_client_by_id(struct tp_server *s, uint64_t id) {
 	if (!s || id == 0)
 		return NULL;
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (c->mapped && c->id == id)
 			return c;
 	}
@@ -1197,7 +1268,7 @@ void tp_scratchpad_toggle(struct tp_server *s) {
 
 	bool hid_any = false;
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (c->mapped && c->scratchpad && c->scratchpad_visible && c->mon == m) {
 			tp_pointer_cancel_grab(s, c);
 			c->scratchpad_visible = false;
@@ -1212,7 +1283,7 @@ void tp_scratchpad_toggle(struct tp_server *s) {
 
 	/* Find the most recently focused scratchpad window. */
 	struct tp_client *pick = NULL;
-	wl_list_for_each(c, &s->focus_stack, flink) {
+	tp_list_for_each(c, &s->focus_stack, flink) {
 		if (c->mapped && c->scratchpad) {
 			pick = c;
 			break;
@@ -1306,7 +1377,9 @@ void tp_client_attach(struct tp_client *c, struct tp_monitor *m,
 	c->mon = m;
 	if (tags & TP_TAG_ALL)
 		c->tags = tags & TP_TAG_ALL;
+#ifndef TP_NATIVE_PRODUCTION
 	tp_foreign_toplevel_set_output(c, m ? m->output : NULL);
+#endif
 	if (c->mapped && previous_tags != c->tags)
 		tp_arrange_all(c->server);
 	if (c->mapped && (old != m || previous_tags != c->tags))
@@ -1349,7 +1422,7 @@ void tp_client_clear_home(struct tp_client *c) {
  * parent so presentation-copy buffers (whose node data is the copy record)
  * still resolve to the client on the presentation tree. */
 static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out,
-	struct wlr_surface **surface, double *sx, double *sy) {
+	struct tp_hw_surface **surface, double *sx, double *sy) {
 	if (!hit || !hit->node)
 		return false;
 	if (surface)
@@ -1371,7 +1444,7 @@ static bool tam_hit_client(struct tp_scene_hit *hit, struct tp_client **out,
 }
 
 struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
-							   struct wlr_surface **surface, double *sx,
+							   struct tp_hw_surface **surface, double *sx,
 							   double *sy) {
 	for (int layer = TP_LAYER_LOCK; layer >= TP_LAYER_BACKGROUND; layer--) {
 		if (!s->layer_enabled[layer])

@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-bool tp_output_snapshot(struct wlr_output *output, struct tp_output *out) {
+bool tp_output_snapshot(struct tp_hw_output *output, struct tp_output *out) {
 	if (!output || !out)
 		return false;
 	memset(out, 0, sizeof(*out));
@@ -12,8 +12,8 @@ bool tp_output_snapshot(struct wlr_output *output, struct tp_output *out) {
 	snprintf(out->name, sizeof(out->name), "%s",
 		output->name ? output->name : "");
 
-	struct wlr_output_mode *mode;
-	wl_list_for_each(mode, &output->modes, link) {
+	struct tp_hw_output_mode *mode;
+	tp_list_for_each(mode, &output->modes, link) {
 		if (out->modes_len >= TP_OUTPUT_MAX_MODES) {
 			out->truncated = true;
 			/* Even when truncated (>64 EDID modes), preserve the first

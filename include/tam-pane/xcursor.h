@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct wlr_allocator;
+struct tp_hw_allocator;
 struct tp_cursor;
 
 /* P6 0.7.12: tam-pane's own Xcursor theme loader. Parses Xcursor image
@@ -78,19 +78,19 @@ int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale);
  * flips reuse the buffer without re-reading the theme (P6 0.7.45).
  * The ops variants are for tests; the plain variants use production
  * file and environment access. Returns 0 on success, -1 on failure. */
-int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_scale_ops(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale, const struct tp_xcursor_ops *ops,
 	void *ops_ctx);
-int tp_xcursor_set_named_with_scale(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_scale(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale);
 
 /* Scale-1 shorthands for the with_scale variants above. */
-int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_ops(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx);
-int tp_xcursor_set_named(struct wlr_allocator *alloc,
+int tp_xcursor_set_named(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name);
 

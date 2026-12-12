@@ -92,3 +92,28 @@ and output teardown abandons surface membership before destroy (B12).
   at 1080p60 on 2008–2018 laptops). On rejection, KMS's negative FB
   poison cache makes subsequent probes O(1) with zero syscalls, and
   execution falls through to the normal culled render pass.
+
+## Frame collection and SHM uploads (0.8.29)
+
+- **No partial frames.** Collecting the visible leaves into the entry
+  list can fail to allocate. The collector then discards the whole list
+  and the frame is skipped with full damage kept, so neither direct
+  scanout nor painting ever acts on part of the stack.
+- **Opaque hints are clipped.** A client's `opaque_region` survives
+  resizes, so each rectangle is clipped to the current logical surface
+  before it is translated and subtracted from damage. A hint larger than
+  the window can no longer stop a neighbour from repainting.
+- **SHM storage is reused.** When the previous snapshot is held only by
+  the scene node and has the same size, the next commit copies into it
+  instead of allocating. Only a single identity-transformed commit's
+  damaged rows are copied, and only that box is uploaded with
+  `glTexSubImage2D`. A second commit before drawing, a crop, scale or
+  transform falls back to a full upload.
+- **Presentation feedback** objects link directly into the output's
+  sample list; there is no per-sample record.
+- **Known cost.** A full-window SHM commit is still copied twice: once
+  into compositor storage and once into the texture. wlroots uploads
+  straight from the client's mapping, and uses about half the CPU for
+  full repaints of a large window ([PR21](../perf/PR21-native-compositor.md)).
+  Uploading at commit time and releasing the client buffer afterwards
+  is the planned fix.

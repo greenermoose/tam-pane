@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-12, with W162 (production link split)
+Updated: 2026-12-12, with W163 (native compositor)
 
 
 STATE
+
+  0.8.29 in Develop (W163), installed in ~/.local/bin for the next
+  tam-desktop session; Fred's undo script restores 0.8.27. Production
+  links only libc, libm, libEGL, libGLESv2, libgbm and libinput (no
+  wlroots, libwayland-server, Pixman or xkbcommon). make test and
+  make SANITIZE=1 test pass. P6 closes after Fred's hardware
+  acceptance. Full-window SHM repaints still cost about twice the CPU
+  of wlroots (PR21).
 
   0.8.28 in Develop (W162). The production build runs without
   wayland-scanner and drops direct links to Pixman and libxkbcommon.
@@ -908,10 +916,12 @@ STATE
 
 NEXT
 
-  1. 0.8.29: replace the remaining wlroots output, buffer, seat, and
-     renderer objects. Start with output state and its wlroots modeset
-     clear. Keep the fixture and native tests passing. Check the final
-     ELF dependency list against ROADMAP.md before bumping VERSION.
+  1. P6 hardware acceptance of the installed 0.8.29 (W163 HANDOFF),
+     then retire wlroots0.20 from hosts as an approved package step.
+  1a. 0.8.30: upload SHM at commit time from the client mapping and
+     release the buffer afterwards, to beat wlroots on full repaints
+     (PR21); limit deferred sync to changed surfaces; split
+     native_scene.c and scene_node.c (R5 findings 8-9).
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
@@ -924,7 +934,8 @@ NEXT
 
 WAITING FOR FRED
 
-  - Finish the 0.8.27 daily-driver hardware checks listed in ROADMAP.md.
+  - Hardware acceptance of 0.8.29 (replaces the 0.8.27 checks): a
+    working day on the installed build; see W163 HANDOFF for the list.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

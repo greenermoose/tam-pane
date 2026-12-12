@@ -953,7 +953,7 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		struct tp_key_spec spec;
 		char perr[128] = {0};
 		if (!tp_binding_parse_chord(chord, &spec, perr, sizeof(perr)) ||
-			spec.sym == XKB_KEY_NoSymbol) {
+			spec.sym == TP_KEYSYM_NoSymbol) {
 			if (err && err_size > 0)
 				snprintf(err, err_size, "send_key: %s",
 						 perr[0] ? perr : "invalid chord");

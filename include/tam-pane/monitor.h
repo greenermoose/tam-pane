@@ -8,31 +8,35 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_server;
 struct tp_client;
 struct tp_color_transform;
 struct tp_monitor_workspaces;
-struct wlr_output;
+struct tp_hw_output;
 
 struct tp_monitor {
-	struct wl_list link; /* tp_server.monitors */
+	struct tp_list link; /* tp_server.monitors */
 	struct tp_server *server;
-	struct wlr_output *output;
+	struct tp_hw_output *output;
 	struct tp_rect area;   /* the whole output, layout coordinates */
 	struct tp_rect usable; /* area minus panels' exclusive zones */
-	struct wl_list layers; /* tp_layer_surface.link */
+	struct tp_list layers; /* tp_layer_surface.link */
 	struct tp_tagview view;
 	struct tp_tagview independent_view;
 	unsigned int desktop_index;
 	struct tp_client *focus[TP_TAG_SLOTS]; /* slot 0: combined views */
 	struct tp_layout layouts[TP_TAG_SLOTS]; /* see tp_tags_slot() */
-	struct wl_listener frame;
-	struct wl_listener request_state;
-	struct wl_listener commit; /* logs each modeset */
-	struct wl_listener present; /* times commit -> light (stall evidence) */
-	struct wl_listener destroy;
+	struct tp_listener frame;
+	struct tp_listener request_state;
+	struct tp_listener commit; /* logs each modeset */
+	struct tp_listener present; /* times commit -> light (stall evidence) */
+	struct tp_listener destroy;
 	/* Stall evidence: monotonic ms of the oldest committed frame not yet
 	 * presented (0 when none), and when a failed commit was last logged. */
 	double frame_commit_ms;
@@ -52,6 +56,7 @@ struct tp_monitor {
 	/* Private-display client gamma LUT (0.8.20). Prefers over public
 	 * wlr_gamma_control_v1 and night-light when set. */
 	struct tp_color_transform *native_client_gamma;
+	bool gamma_dirty;
 };
 
 /* What a removed monitor was showing, kept by output name so the same
@@ -60,7 +65,7 @@ struct tp_monitor {
  * that were tiled there; those windows are on another monitor meanwhile,
  * and tp_monitors_forget_parked drops one that closes or is moved for good. */
 struct tp_parked_monitor {
-	struct wl_list link; /* tp_server.parked_monitors */
+	struct tp_list link; /* tp_server.parked_monitors */
 	char *name;
 	bool idle_was_dark; /* already dark before the idle blank */
 	struct tp_tagview view, independent_view;

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <time.h>
 
-enum { WARMUP = 30, FRAMES = 300, SIDE = 64, BYTES = SIDE * SIDE * 4 };
+enum { WARMUP = 30, FRAMES = 300 };
 
 struct bench {
 	struct shell_client client;
@@ -88,6 +88,10 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "usage: %s shm|subsurface\n", argv[0]);
 		return 2;
 	}
+	bool patch = getenv("TP_BENCH_PATCH") != NULL;
+	bool large = patch || getenv("TP_BENCH_LARGE") != NULL;
+	const int width = large ? 1264 : 64, height = large ? 704 : 64;
+	const int bytes = width * height * 4;
 	struct bench bench = {.client.version = 1, .client.peer.version = 1, .clock_id = UINT32_MAX};
 	struct wl_display *display = wl_display_connect(NULL);
 	assert(display);
@@ -128,12 +132,12 @@ int main(int argc, char **argv) {
 	}
 
 	int fd = memfd_create("tam-pane-bench-present", MFD_CLOEXEC);
-	assert(fd >= 0 && ftruncate(fd, BYTES) == 0);
-	uint32_t *pixels = mmap(NULL, BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+	assert(fd >= 0 && ftruncate(fd, bytes) == 0);
+	uint32_t *pixels = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	assert(pixels != MAP_FAILED);
-	struct wl_shm_pool *pool = wl_shm_create_pool(bench.client.shm, fd, BYTES);
-	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, SIDE, SIDE,
-		SIDE * 4, WL_SHM_FORMAT_XRGB8888);
+	struct wl_shm_pool *pool = wl_shm_create_pool(bench.client.shm, fd, bytes);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height,
+		width * 4, WL_SHM_FORMAT_XRGB8888);
 	wl_shm_pool_destroy(pool);
 	close(fd);
 
@@ -141,8 +145,11 @@ int main(int argc, char **argv) {
 	wl_buffer_add_listener(buffer, &buffer_listener, &frame);
 	uint64_t samples[FRAMES];
 	for (int i = 0; i < WARMUP + FRAMES; i++) {
-		for (int px = 0; px < SIDE * SIDE; px++)
-			pixels[px] = 0xff000000u | ((uint32_t)i * 8179u & 0xffffffu);
+		int w = patch && i ? 64 : width, h = patch && i ? 32 : height;
+		int y = patch && i ? (17 * i) % (height - h) : 0;
+		for (int row = y; row < y + h; row++)
+			for (int x = 0; x < w; x++)
+				pixels[row * width + x] = 0xff000000u | ((uint32_t)i * 8179u & 0xffffffu);
 		if (window.serial)
 			xdg_surface_ack_configure(window.xdg, window.serial);
 		uint32_t serial = window.serial;
@@ -151,7 +158,7 @@ int main(int argc, char **argv) {
 			wp_presentation_feedback(bench.presentation, animated);
 		wp_presentation_feedback_add_listener(sample, &feedback, &frame);
 		wl_surface_attach(animated, buffer, 0, 0);
-		wl_surface_damage(animated, 0, 0, SIDE, SIDE);
+		wl_surface_damage(animated, 0, y, w, h);
 		wl_surface_commit(animated);
 		if (child)
 			wl_surface_commit(window.surface);
@@ -175,7 +182,7 @@ int main(int argc, char **argv) {
 	}
 	shell_toplevel_destroy(&window);
 	wl_buffer_destroy(buffer);
-	munmap(pixels, BYTES);
+	munmap(pixels, bytes);
 	wp_presentation_destroy(bench.presentation);
 	wl_subcompositor_destroy(bench.subcompositor);
 	wl_shm_destroy(bench.client.shm);

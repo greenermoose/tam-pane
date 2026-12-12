@@ -16,7 +16,7 @@
 
 struct tp_monitor;
 struct tp_server;
-struct wlr_surface;
+struct tp_hw_surface;
 
 void tp_session_lock_set_native(struct tp_server *, bool);
 bool tp_session_lock_init(struct tp_server *s);
@@ -33,7 +33,7 @@ void tp_session_lock_arrange(struct tp_server *s);
 
 /* Focus a mapped lock surface (e.g. when clicked on another monitor). */
 void tp_session_lock_focus_surface(struct tp_server *s,
-								   struct wlr_surface *surface);
+								   struct tp_hw_surface *surface);
 
 /* Launch a locker process over a pre-created WAYLAND_SOCKET and grant that
  * exact wl_client access to ext_session_lock_manager_v1. */

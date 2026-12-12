@@ -13,7 +13,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <xkbcommon/xkbcommon.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_server;
 
@@ -78,7 +82,7 @@ struct tp_action {
 	unsigned int tag; /* 1..TP_TAG_COUNT for tag actions */
 	int32_t step;	  /* optional resize step (0 = use settings.resize_step) */
 	uint32_t mods;	  /* TP_MOD_* for TP_ACT_SEND_KEY */
-	xkb_keysym_t sym; /* keysym for TP_ACT_SEND_KEY */
+	tp_keysym_t sym; /* keysym for TP_ACT_SEND_KEY */
 	float scale;	  /* scale for TP_ACT_MONITOR_SCALE */
 	/* TP_ACT_MONITOR_MODE / TP_ACT_RESIZE_EXACT: size, and refresh in mHz. */
 	int32_t mode_w, mode_h, mode_refresh;
@@ -91,7 +95,7 @@ struct tp_action {
 
 struct tp_key_spec {
 	uint32_t mods;
-	xkb_keysym_t sym;
+	tp_keysym_t sym;
 	uint32_t keycode; /* 0 = keysym bind; 9..255 = XKB keycode (evdev + 8) */
 };
 
@@ -125,11 +129,11 @@ bool tp_binding_parse_mouse(const char *str, struct tp_mouse_spec *out,
 void tp_action_run(struct tp_server *s, const struct tp_action *act);
 
 /* Run the binding for (mods, sym) using TP_MOD_* bits. True when matched. */
-bool tp_bindings_handle(struct tp_server *s, uint32_t mods, xkb_keysym_t sym);
+bool tp_bindings_handle(struct tp_server *s, uint32_t mods, tp_keysym_t sym);
 
 /* Extended key handler supporting XKB keycodes and press/release binds. */
 bool tp_bindings_handle_key(struct tp_server *s, uint32_t mods,
-							xkb_keysym_t sym, uint32_t keycode, bool released);
+							tp_keysym_t sym, uint32_t keycode, bool released);
 
 /* Run the mouse binding for (mods, button). If the binding is a drag grab
  * (mouse_move or mouse_resize), writes the action to *out_grab and returns true. */

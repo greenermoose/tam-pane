@@ -13,7 +13,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <xkbcommon/xkbcommon.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 enum {
 	TP_CHORD_FILTER_MAX = 64,
@@ -37,7 +41,7 @@ enum tp_chord_result_kind {
 
 struct tp_chord_item {
 	uint32_t mods;
-	xkb_keysym_t sym;
+	tp_keysym_t sym;
 	bool is_lua;
 	size_t bind_index;
 	struct tp_action action;
@@ -48,7 +52,7 @@ struct tp_chord_item {
 struct tp_chord_result {
 	enum tp_chord_result_kind kind;
 	uint32_t mods;
-	xkb_keysym_t sym;
+	tp_keysym_t sym;
 	uint32_t keycode;
 	struct tp_chord_item item; /* valid for TP_CHORD_RES_RUN_ITEM */
 	bool started;
@@ -60,8 +64,8 @@ struct tp_chord_result {
 
 struct tp_chord_state {
 	bool enabled;
-	xkb_keysym_t chord_sym;
-	xkb_keysym_t secondary_sym;
+	tp_keysym_t chord_sym;
+	tp_keysym_t secondary_sym;
 
 	enum tp_chord_mode mode;
 	bool return_to_caps_lock;
@@ -71,7 +75,7 @@ struct tp_chord_state {
 	bool secondary_solo;
 
 	uint32_t mods;
-	xkb_keysym_t sym;
+	tp_keysym_t sym;
 	uint32_t keycode;
 	char filter[TP_CHORD_FILTER_MAX];
 	size_t filter_len;
@@ -108,7 +112,7 @@ bool tp_chord_is_caps_lock(const struct tp_chord_state *st);
 const char *tp_chord_mode_name(enum tp_chord_mode mode);
 
 /* Format (mods, sym) as "Meta+Shift+1" (or "Meta+" if sym == NoSymbol). */
-void tp_chord_format(uint32_t mods, xkb_keysym_t sym, char *buf,
+void tp_chord_format(uint32_t mods, tp_keysym_t sym, char *buf,
 					 size_t buf_size);
 
 /* Rebuild the menu catalog from active Lua bindings and refilter. */
@@ -130,7 +134,7 @@ bool tp_chord_cancel(struct tp_chord_state *st);
  */
 struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 									   const struct tp_lua *lua,
-									   xkb_keysym_t raw_sym, xkb_keysym_t sym,
+									   tp_keysym_t raw_sym, tp_keysym_t sym,
 									   uint32_t keycode, bool pressed,
 									   uint32_t phys_mods);
 

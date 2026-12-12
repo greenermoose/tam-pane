@@ -16,19 +16,23 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <time.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/geom.h"
 
 struct tp_scene_node;
 struct tp_server;
 struct tp_wire_surface;
-struct wlr_buffer;
-struct wlr_output;
-struct wlr_renderer;
-struct wlr_surface;
-struct wlr_texture;
-struct wlr_xdg_surface;
+struct tp_hw_buffer;
+struct tp_hw_output;
+struct tp_hw_renderer;
+struct tp_hw_surface;
+struct tp_hw_texture;
+struct tp_hw_xdg_surface;
 
 /* Optional hit remap for presentation copies: rewrite surface-local
  * coordinates before the input-region test. Return false to miss. */
@@ -55,13 +59,13 @@ struct tp_scene_box {
 
 struct tp_scene_hit {
 	struct tp_scene_node *node;
-	struct wlr_surface *surface;
+	struct tp_hw_surface *surface;
 	struct tp_wire_surface *wire_surface;
 	double sx, sy;
 };
 
 struct tp_scene_listener {
-	struct wl_list link;
+	struct tp_list link;
 	void (*notify)(struct tp_scene_listener *listener, struct tp_scene_node *node);
 };
 
@@ -84,10 +88,10 @@ struct tp_scene_node *tp_scene_tree_anchor(struct tp_server *server,
 struct tp_scene_node *tp_scene_rect_create(struct tp_scene_node *parent,
 	int width, int height, const float color[4]);
 struct tp_scene_node *tp_scene_buffer_create(struct tp_scene_node *parent,
-	struct wlr_buffer *buffer);
+	struct tp_hw_buffer *buffer);
 struct tp_scene_node *tp_scene_buffer_anchor(struct tp_server *server,
 	int layer, enum tp_scene_anchor anchor,
-	struct wlr_buffer *buffer);
+	struct tp_hw_buffer *buffer);
 
 /* The surface is one child of parent. Its interior is not part of that count. */
 struct tp_scene_node *tp_scene_surface_create(struct tp_scene_node *parent);
@@ -101,11 +105,11 @@ struct tp_scene_node *tp_scene_surface_add_above(struct tp_scene_node *surface,
 /* Bind a live wlr_surface into an existing SURFACE leaf. On commit the leaf
  * rebuilds below/main/above interiors and damages the old and new unions. */
 bool tp_scene_surface_bind(struct tp_scene_node *surface,
-	struct wlr_surface *wlr_surface);
+	struct tp_hw_surface *tp_hw_surface);
 /* Like bind, and keeps the main buffer at (-geometry.x, -geometry.y). Popups
  * also move their parent tree to popup->current.geometry. */
 bool tp_scene_surface_bind_xdg(struct tp_scene_node *surface,
-	struct wlr_xdg_surface *xdg);
+	struct tp_hw_xdg_surface *xdg);
 void tp_scene_surface_set_geometry(struct tp_scene_node *surface, int geom_x,
 	int geom_y);
 
@@ -129,14 +133,14 @@ bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server
 	int layer, enum tp_scene_anchor anchor);
 
 void tp_scene_buffer_set_buffer(struct tp_scene_node *node,
-	struct wlr_buffer *buffer);
+	struct tp_hw_buffer *buffer);
 void tp_scene_buffer_set_dest_size(struct tp_scene_node *node, int width,
 	int height);
 void tp_scene_buffer_set_transform(struct tp_scene_node *node,
-	enum wl_output_transform transform);
+	enum tp_hw_output_transform transform);
 void tp_scene_buffer_set_opacity(struct tp_scene_node *node, float opacity);
 void tp_scene_buffer_set_surface(struct tp_scene_node *node,
-	struct wlr_surface *surface);
+	struct tp_hw_surface *surface);
 /* Apply a native surface to a buffer node on the display thread. The host
  * owns placement and ordering and must clear the node on surface destruction.
  * One primary node consumes SHM for each surface. Copies use its scene buffer. */
@@ -177,15 +181,15 @@ struct tp_scene_node *tp_scene_surface_interior_at(
 
 void tp_scene_rect_color(const struct tp_scene_node *node, float out[4]);
 void tp_scene_node_wh(const struct tp_scene_node *node, int *width, int *height);
-struct wlr_buffer *tp_scene_node_buffer(const struct tp_scene_node *node);
+struct tp_hw_buffer *tp_scene_node_buffer(const struct tp_scene_node *node);
 /* Cached texture for a non-client TP_SNODE_BUFFER (0.7.58): avoids per-frame
  * SHM upload and heap-allocated deferred destroy churn. GPU-reset safe. */
-struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
-	struct wlr_renderer *renderer);
-struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node);
+struct tp_hw_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
+	struct tp_hw_renderer *renderer);
+struct tp_hw_surface *tp_scene_node_surface(const struct tp_scene_node *node);
 struct tp_wire_surface *tp_scene_node_wire_surface(const struct tp_scene_node *node);
 float tp_scene_node_opacity(const struct tp_scene_node *node);
-enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node);
+enum tp_hw_output_transform tp_scene_node_transform(const struct tp_scene_node *node);
 
 /* Bottom-to-top leaves under node. parent_x/y are the parent's layout
  * origin; node->x/y are added. Surface interiors expand; trees recurse. */
@@ -213,17 +217,17 @@ bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
  * Matches wlroots scene-surface enter/leave and preferred-scale policy.
  * Enable/move/bind also sync immediately so preferred scale arrives before
  * the client's first buffer (Chromium). O(surfaces), no allocation. */
-void tp_scene_surface_outputs_begin(struct wlr_output *output);
-void tp_scene_surface_outputs_mark(struct wlr_output *output,
-	struct wlr_surface *surface);
-void tp_scene_surface_outputs_end(struct wlr_output *output);
+void tp_scene_surface_outputs_begin(struct tp_hw_output *output);
+void tp_scene_surface_outputs_mark(struct tp_hw_output *output,
+	struct tp_hw_surface *surface);
+void tp_scene_surface_outputs_end(struct tp_hw_output *output);
 /* Before an output is destroyed: leave every tracked surface and drop
  * destroy listeners so nothing can enter it during teardown (B12). */
-void tp_scene_surface_outputs_abandon(struct wlr_output *output);
+void tp_scene_surface_outputs_abandon(struct tp_hw_output *output);
 
 /* Send wl_surface.frame done for tam-tracked surfaces whose pacing output
  * is this output (highest-refresh active member). */
-void tp_scene_nodes_send_frame_done(struct wlr_output *output,
+void tp_scene_nodes_send_frame_done(struct tp_hw_output *output,
 	const struct timespec *when);
 
 #endif

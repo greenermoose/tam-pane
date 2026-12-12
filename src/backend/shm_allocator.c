@@ -20,10 +20,14 @@
 #include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* Bytes per pixel for supported packed formats, 0 when unsupported. */
 static int format_bpp(uint32_t format) {
@@ -63,27 +67,27 @@ static int format_bpp(uint32_t format) {
 }
 
 struct tp_shm_buffer {
-	struct wlr_buffer base;
-	struct wlr_shm_attributes shm;
+	struct tp_hw_buffer base;
+	struct tp_hw_shm_attributes shm;
 	void *data;
 	size_t size;
 	int fd;
 };
 
-static const struct wlr_buffer_impl tp_shm_buffer_impl;
+static const struct tp_hw_buffer_impl tp_shm_buffer_impl;
 
-static struct tp_shm_buffer *buffer_from_wlr(struct wlr_buffer *wlr_buf) {
+static struct tp_shm_buffer *buffer_from_wlr(struct tp_hw_buffer *wlr_buf) {
 	if (!wlr_buf || wlr_buf->impl != &tp_shm_buffer_impl)
 		return NULL;
-	struct tp_shm_buffer *buf = wl_container_of(wlr_buf, buf, base);
+	struct tp_shm_buffer *buf = tp_container_of(wlr_buf, buf, base);
 	return buf;
 }
 
-static void buffer_destroy(struct wlr_buffer *wlr_buf) {
+static void buffer_destroy(struct tp_hw_buffer *wlr_buf) {
 	struct tp_shm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf)
 		return;
-	wlr_buffer_finish(&buf->base);
+	tp_hw_buffer_finish(&buf->base);
 	if (buf->data && buf->data != MAP_FAILED)
 		munmap(buf->data, buf->size);
 	if (buf->fd >= 0)
@@ -91,8 +95,8 @@ static void buffer_destroy(struct wlr_buffer *wlr_buf) {
 	free(buf);
 }
 
-static bool buffer_get_shm(struct wlr_buffer *wlr_buf,
-		struct wlr_shm_attributes *shm) {
+static bool buffer_get_shm(struct tp_hw_buffer *wlr_buf,
+		struct tp_hw_shm_attributes *shm) {
 	struct tp_shm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf || !shm)
 		return false;
@@ -100,7 +104,7 @@ static bool buffer_get_shm(struct wlr_buffer *wlr_buf,
 	return true;
 }
 
-static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
+static bool buffer_begin_data_ptr_access(struct tp_hw_buffer *wlr_buf,
 		uint32_t flags, void **data, uint32_t *format, size_t *stride) {
 	(void)flags;
 	struct tp_shm_buffer *buf = buffer_from_wlr(wlr_buf);
@@ -112,11 +116,11 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
 	return true;
 }
 
-static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf) {
+static void buffer_end_data_ptr_access(struct tp_hw_buffer *wlr_buf) {
 	(void)wlr_buf; /* MAP_SHARED mapping needs no sync step. */
 }
 
-static const struct wlr_buffer_impl tp_shm_buffer_impl = {
+static const struct tp_hw_buffer_impl tp_shm_buffer_impl = {
 	.destroy = buffer_destroy,
 	.get_shm = buffer_get_shm,
 	.begin_data_ptr_access = buffer_begin_data_ptr_access,
@@ -124,22 +128,22 @@ static const struct wlr_buffer_impl tp_shm_buffer_impl = {
 };
 
 struct tp_shm_allocator {
-	struct wlr_allocator base;
+	struct tp_hw_allocator base;
 };
 
-static const struct wlr_allocator_interface tp_shm_allocator_impl;
+static const struct tp_hw_allocator_interface tp_shm_allocator_impl;
 
 static struct tp_shm_allocator *allocator_from_wlr(
-		struct wlr_allocator *wlr_alloc) {
+		struct tp_hw_allocator *wlr_alloc) {
 	if (!wlr_alloc || wlr_alloc->impl != &tp_shm_allocator_impl)
 		return NULL;
-	struct tp_shm_allocator *alloc = wl_container_of(wlr_alloc, alloc, base);
+	struct tp_shm_allocator *alloc = tp_container_of(wlr_alloc, alloc, base);
 	return alloc;
 }
 
-static struct wlr_buffer *allocator_create_buffer(
-		struct wlr_allocator *wlr_alloc, int width, int height,
-		const struct wlr_drm_format *format) {
+static struct tp_hw_buffer *allocator_create_buffer(
+		struct tp_hw_allocator *wlr_alloc, int width, int height,
+		const struct tp_hw_drm_format *format) {
 	struct tp_shm_allocator *alloc = allocator_from_wlr(wlr_alloc);
 	if (!alloc || !format || width <= 0 || height <= 0)
 		return NULL;
@@ -197,25 +201,25 @@ static struct wlr_buffer *allocator_create_buffer(
 	buf->shm.height = height;
 	buf->shm.stride = (int)stride;
 	buf->shm.offset = 0;
-	wlr_buffer_init(&buf->base, &tp_shm_buffer_impl, width, height);
+	tp_hw_buffer_init(&buf->base, &tp_shm_buffer_impl, width, height);
 	return &buf->base;
 }
 
-static void allocator_destroy(struct wlr_allocator *wlr_alloc) {
+static void allocator_destroy(struct tp_hw_allocator *wlr_alloc) {
 	struct tp_shm_allocator *alloc = allocator_from_wlr(wlr_alloc);
 	free(alloc);
 }
 
-static const struct wlr_allocator_interface tp_shm_allocator_impl = {
+static const struct tp_hw_allocator_interface tp_shm_allocator_impl = {
 	.create_buffer = allocator_create_buffer,
 	.destroy = allocator_destroy,
 };
 
-struct wlr_allocator *tp_shm_allocator_create(void) {
+struct tp_hw_allocator *tp_shm_allocator_create(void) {
 	struct tp_shm_allocator *alloc = calloc(1, sizeof(*alloc));
 	if (!alloc)
 		return NULL;
-	wlr_allocator_init(&alloc->base, &tp_shm_allocator_impl,
-		WLR_BUFFER_CAP_DATA_PTR | WLR_BUFFER_CAP_SHM);
+	tp_hw_allocator_init(&alloc->base, &tp_shm_allocator_impl,
+		TP_HW_BUFFER_CAP_DATA_PTR | TP_HW_BUFFER_CAP_SHM);
 	return &alloc->base;
 }

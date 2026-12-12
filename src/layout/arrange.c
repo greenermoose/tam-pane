@@ -29,7 +29,7 @@ static struct tp_client *focused_in_layout(struct tp_server *s,
 										   struct tp_monitor *m,
 										   const struct tp_layout *layout) {
 	struct tp_client *c;
-	wl_list_for_each(c, &s->focus_stack, flink) {
+	tp_list_for_each(c, &s->focus_stack, flink) {
 		if (is_tiled(c, m) && tp_layout_contains(layout, c))
 			return c;
 	}
@@ -66,7 +66,7 @@ static void sync_layout(struct tp_monitor *m, struct tp_layout *layout) {
 	};
 
 	struct tp_client *c;
-	wl_list_for_each_reverse(c, &s->clients, link) {
+	tp_list_for_each_reverse(c, &s->clients, link) {
 		if (!is_tiled(c, m) || tp_layout_contains(layout, c))
 			continue;
 		tp_layout_insert(layout, c, near, &ctx);
@@ -81,7 +81,7 @@ static void arrange_monitor(struct tp_monitor *m) {
 	tp_presentations_clear_hidden(m);
 	if (m->desktop_index == UINT_MAX) {
 		struct tp_client *c;
-		wl_list_for_each(c, &s->clients, link) {
+		tp_list_for_each(c, &s->clients, link) {
 			if (c->mon == m)
 				tp_client_set_scene_enabled(c, false);
 		}
@@ -89,7 +89,7 @@ static void arrange_monitor(struct tp_monitor *m) {
 	}
 
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		bool show = tp_client_visible_on(c, m);
 		/* Hide first; show only after place so size configure and scale
 		 * hint land before the first paint. */
@@ -133,7 +133,7 @@ void tp_arrange_all(struct tp_server *s) {
 		return;
 	bool any = false;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		m->arrange_dirty = true;
 		any = true;
 	}
@@ -150,11 +150,11 @@ void tp_arrange_flush(struct tp_server *s) {
 	}
 	if (s->stopping) {
 		struct tp_monitor *m;
-		wl_list_for_each(m, &s->monitors, link) m->arrange_dirty = false;
+		tp_list_for_each(m, &s->monitors, link) m->arrange_dirty = false;
 		return;
 	}
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (tp_client_visible(c))
 			continue;
 		for (unsigned int i = 0; i < s->desktop_outputs; i++) {
@@ -167,7 +167,7 @@ void tp_arrange_flush(struct tp_server *s) {
 	}
 	bool arranged = false;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (!m->arrange_dirty)
 			continue;
 		m->arrange_dirty = false;

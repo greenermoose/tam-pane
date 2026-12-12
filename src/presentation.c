@@ -8,22 +8,26 @@
 #include <tam_loop.h>
 #include <math.h>
 #include <stdlib.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* Secondary outputs use slotted trees that mirror the primary tree's rects
  * and buffers (surface-leaf copies). */
 struct presentation {
-	struct wl_list link, client_link;
+	struct tp_list link, client_link;
 	struct tp_client *client;
 	struct tp_monitor *monitor;
 	struct tp_rect box;
 	struct tp_scene_node *tp_tree;
-	struct wl_list copies;
+	struct tp_list copies;
 };
 
 struct scene_copy {
-	struct wl_list link;
+	struct tp_list link;
 	struct tp_scene_node *tp_source, *tp_node;
 	struct tp_scene_listener tp_destroy;
 	double input_x, input_y, input_w, input_h;
@@ -33,7 +37,7 @@ struct scene_copy {
 static struct presentation *find(const struct tp_client *c,
                                   const struct tp_monitor *m) {
 	struct presentation *p;
-	wl_list_for_each(p, &c->presentations, client_link) {
+	tp_list_for_each(p, &c->presentations, client_link) {
 		if (p->monitor == m)
 			return p;
 	}
@@ -41,9 +45,9 @@ static struct presentation *find(const struct tp_client *c,
 }
 
 static void free_copy(struct scene_copy *copy) {
-	wl_list_remove(&copy->link);
+	tp_list_remove(&copy->link);
 	if (copy->tp_destroy.link.prev)
-		wl_list_remove(&copy->tp_destroy.link);
+		tp_list_remove(&copy->tp_destroy.link);
 	if (copy->tp_node)
 		tp_scene_node_destroy(copy->tp_node);
 	free(copy);
@@ -52,16 +56,16 @@ static void free_copy(struct scene_copy *copy) {
 static void tp_source_destroyed(struct tp_scene_listener *listener,
 	struct tp_scene_node *node) {
 	(void)node;
-	struct scene_copy *copy = wl_container_of(listener, copy, tp_destroy);
+	struct scene_copy *copy = tp_container_of(listener, copy, tp_destroy);
 	free_copy(copy);
 }
 
 static void free_presentation(struct presentation *p) {
 	struct scene_copy *copy, *next;
-	wl_list_for_each_safe(copy, next, &p->copies, link)
+	tp_list_for_each_safe(copy, next, &p->copies, link)
 		free_copy(copy);
-	wl_list_remove(&p->client_link);
-	wl_list_remove(&p->link);
+	tp_list_remove(&p->client_link);
+	tp_list_remove(&p->link);
 	if (p->tp_tree)
 		tp_scene_node_destroy(p->tp_tree);
 	free(p);
@@ -87,7 +91,7 @@ static bool tp_accepts_input(struct tp_scene_node *node, double *x, double *y) {
 static struct scene_copy *ensure_tp_copy(struct presentation *p,
 	struct tp_scene_node *source) {
 	struct scene_copy *copy;
-	wl_list_for_each(copy, &p->copies, link) {
+	tp_list_for_each(copy, &p->copies, link) {
 		if (copy->tp_source == source)
 			return copy;
 	}
@@ -116,7 +120,7 @@ static struct scene_copy *ensure_tp_copy(struct presentation *p,
 	copy->tp_source = source;
 	copy->tp_destroy.notify = tp_source_destroyed;
 	tp_scene_node_add_destroy_listener(source, &copy->tp_destroy);
-	wl_list_insert(&p->copies, &copy->link);
+	tp_list_insert(&p->copies, &copy->link);
 	return copy;
 }
 
@@ -148,7 +152,7 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	int width = 0, height = 0;
 	tp_scene_node_wh(node, &width, &height);
 	if (kind == TP_SNODE_BUFFER) {
-		struct wlr_buffer *buf = tp_scene_node_buffer(node);
+		struct tp_hw_buffer *buf = tp_scene_node_buffer(node);
 		if (!buf)
 			return;
 		if (width <= 0 || height <= 0) {
@@ -206,13 +210,13 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	copy->input_w = w_fraction * width;
 	copy->input_h = h_fraction * height;
 
-	struct wlr_buffer *buf = tp_scene_node_buffer(node);
+	struct tp_hw_buffer *buf = tp_scene_node_buffer(node);
 	struct tp_frect src;
 	tp_scene_buffer_source_box(node, &src);
 	if (src.w <= 0 || src.h <= 0)
 		src = (struct tp_frect){0, 0, buf->width, buf->height};
 	struct tp_frect fraction = { x_fraction, y_fraction, w_fraction, h_fraction };
-	enum wl_output_transform transform = tp_scene_node_transform(node);
+	enum tp_hw_output_transform transform = tp_scene_node_transform(node);
 	tp_frect_transform(&fraction, &fraction,
 		tp_transform_invert(transform), 1, 1);
 	src.x += src.w * fraction.x;
@@ -229,12 +233,12 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 }
 
 static void sync_client(struct tp_client *c) {
-	if (wl_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
+	if (tp_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
 		return;
 	struct tp_scene_node *sibling = c->tp_tree;
 	int layer = tp_scene_node_slot_layer(c->tp_tree);
 	struct presentation *p;
-	wl_list_for_each(p, &c->presentations, client_link) {
+	tp_list_for_each(p, &c->presentations, client_link) {
 		if (!p->tp_tree || !tp_scene_node_enabled(p->tp_tree))
 			continue;
 		if (layer >= 0 && tp_scene_node_slot_layer(p->tp_tree) != layer)
@@ -248,7 +252,7 @@ static void sync_client(struct tp_client *c) {
 				NULL);
 		}
 		struct scene_copy *copy;
-		wl_list_for_each(copy, &p->copies, link)
+		tp_list_for_each(copy, &p->copies, link)
 			copy->seen = false;
 		double sx = (double)p->box.w / c->geom.w;
 		double sy = (double)p->box.h / c->geom.h;
@@ -258,7 +262,7 @@ static void sync_client(struct tp_client *c) {
 			copy_tp_node(p, tp_scene_node_child_at(c->tp_tree, i), 0, 0, sx,
 				sy, &previous);
 		struct scene_copy *next;
-		wl_list_for_each_safe(copy, next, &p->copies, link) {
+		tp_list_for_each_safe(copy, next, &p->copies, link) {
 			if (!copy->seen)
 				free_copy(copy);
 		}
@@ -272,10 +276,10 @@ void tp_presentations_sync(struct tp_server *s) {
 		tam_loop_defer_cancel(s->event_loop, sync_idle, s);
 		s->presentations_idle = false;
 	}
-	if (wl_list_empty(&s->presentations))
+	if (tp_list_empty(&s->presentations))
 		return;
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link)
+	tp_list_for_each(c, &s->clients, link)
 		sync_client(c);
 }
 
@@ -309,9 +313,9 @@ void tp_presentation_place(struct tp_client *c, struct tp_monitor *m,
 		tp_scene_node_set_data(p->tp_tree, c);
 		p->client = c;
 		p->monitor = m;
-		wl_list_init(&p->copies);
-		wl_list_insert(&c->server->presentations, &p->link);
-		wl_list_insert(&c->presentations, &p->client_link);
+		tp_list_init(&p->copies);
+		tp_list_insert(&c->server->presentations, &p->link);
+		tp_list_insert(&c->presentations, &p->client_link);
 	}
 	if (p) {
 		p->box = box;
@@ -336,7 +340,7 @@ bool tp_presentation_copy_bounds(const struct tp_client *c, const struct tp_moni
 	if (!p)
 		return false;
 	struct scene_copy *copy;
-	wl_list_for_each(copy, &p->copies, link) {
+	tp_list_for_each(copy, &p->copies, link) {
 		if (copy->tp_source != source)
 			continue;
 		int x, y, w, h;
@@ -367,7 +371,7 @@ struct tp_rect tp_presentation_float_box(const struct tp_client *c,
 
 void tp_presentations_clear_hidden(struct tp_monitor *m) {
 	struct presentation *p, *next;
-	wl_list_for_each_safe(p, next, &m->server->presentations, link) {
+	tp_list_for_each_safe(p, next, &m->server->presentations, link) {
 		if (p->monitor != m)
 			continue;
 		if (p->client->mon == m || !tp_client_visible_on(p->client, m))
@@ -377,13 +381,13 @@ void tp_presentations_clear_hidden(struct tp_monitor *m) {
 
 void tp_presentations_client_finish(struct tp_client *c) {
 	struct presentation *p, *next;
-	wl_list_for_each_safe(p, next, &c->presentations, client_link)
+	tp_list_for_each_safe(p, next, &c->presentations, client_link)
 		free_presentation(p);
 }
 
 void tp_presentations_monitor_finish(struct tp_monitor *m) {
 	struct presentation *p, *next;
-	wl_list_for_each_safe(p, next, &m->server->presentations, link) {
+	tp_list_for_each_safe(p, next, &m->server->presentations, link) {
 		if (p->monitor == m)
 			free_presentation(p);
 	}
@@ -391,7 +395,7 @@ void tp_presentations_monitor_finish(struct tp_monitor *m) {
 
 struct surface_watch {
 	struct tp_server *server;
-	struct wl_listener commit, destroy;
+	struct tp_listener commit, destroy;
 };
 
 static void sync_idle(void *data) {
@@ -401,45 +405,47 @@ static void sync_idle(void *data) {
 }
 
 void tp_presentations_schedule(struct tp_server *s) {
-	if (!s->stopping && !s->presentations_idle && !wl_list_empty(&s->presentations))
+	if (!s->stopping && !s->presentations_idle && !tp_list_empty(&s->presentations))
 		s->presentations_idle = tam_loop_defer(s->event_loop, sync_idle, s) == 0;
 }
 
-static void surface_commit(struct wl_listener *listener, void *data) {
+#ifndef TP_NATIVE_PRODUCTION
+static void surface_commit(struct tp_listener *listener, void *data) {
 	(void)data;
-	struct surface_watch *watch = wl_container_of(listener, watch, commit);
+	struct surface_watch *watch = tp_container_of(listener, watch, commit);
 	tp_presentations_schedule(watch->server);
 }
 
-static void surface_destroy(struct wl_listener *listener, void *data) {
+static void surface_destroy(struct tp_listener *listener, void *data) {
 	(void)data;
-	struct surface_watch *watch = wl_container_of(listener, watch, destroy);
-	wl_list_remove(&watch->commit.link);
-	wl_list_remove(&watch->destroy.link);
+	struct surface_watch *watch = tp_container_of(listener, watch, destroy);
+	tp_list_remove(&watch->commit.link);
+	tp_list_remove(&watch->destroy.link);
 	free(watch);
 }
 
-static void new_surface(struct wl_listener *listener, void *data) {
-	struct tp_server *s = wl_container_of(listener, s, presentation_surface);
-	struct wlr_surface *surface = data;
+static void new_surface(struct tp_listener *listener, void *data) {
+	struct tp_server *s = tp_container_of(listener, s, presentation_surface);
+	struct tp_hw_surface *surface = data;
 	struct surface_watch *watch = calloc(1, sizeof(*watch));
 	if (watch) {
 		watch->server = s;
 		watch->commit.notify = surface_commit;
 		watch->destroy.notify = surface_destroy;
-		wl_signal_add(&surface->events.commit, &watch->commit);
-		wl_signal_add(&surface->events.destroy, &watch->destroy);
+		tp_signal_add(&surface->events.commit, &watch->commit);
+		tp_signal_add(&surface->events.destroy, &watch->destroy);
 	}
 }
 
 void tp_presentations_init(struct tp_server *s) {
 	s->presentation_surface.notify = new_surface;
-	wl_signal_add(&s->compositor->events.new_surface, &s->presentation_surface);
+	tp_signal_add(&s->compositor->events.new_surface, &s->presentation_surface);
 }
+#endif
 
 void tp_presentations_finish(struct tp_server *s) {
 	if (s->presentation_surface.notify)
-		wl_list_remove(&s->presentation_surface.link);
+		tp_list_remove(&s->presentation_surface.link);
 	if (s->presentations_idle) {
 		tam_loop_defer_cancel(s->event_loop, sync_idle, s);
 		s->presentations_idle = false;

@@ -18,11 +18,15 @@
 #include <string.h>
 #include <tam.h>
 #include <time.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/gles2.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static const char *POWER_SUPPLY_DIR = "/sys/class/power_supply";
 
@@ -133,7 +137,7 @@ static void delete_ghost_tex(struct tp_server *s, struct tp_close_ghost *g) {
 }
 
 static bool capture_surface_texture(struct tp_server *s, struct tp_visuals *v,
-									struct wlr_texture *src_tex,
+									struct tp_hw_texture *src_tex,
 									GLuint *out_tex, int *out_w, int *out_h) {
 	if (!s || !v || !src_tex || !tp_texture_is_gl2(src_tex))
 		return false;
@@ -505,8 +509,12 @@ void tp_visuals_notify_client_close(struct tp_server *s, struct tp_client *c) {
 	if (!s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
-	struct wlr_surface *surf = tp_client_surface(c);
-	struct wlr_texture *tex = surf ? wlr_surface_get_texture(surf) :
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_client_surface(c);
+	struct tp_hw_texture *tex = surf ? wlr_surface_get_texture(surf) :
+#else
+	struct tp_hw_texture *tex =
+#endif
 		c->wire_buffer ? tp_scene_node_cached_texture(c->wire_buffer, s->renderer) : NULL;
 	if (!tex || !tp_texture_is_gl2(tex))
 		return;

@@ -1,0 +1,99 @@
+W163 NATIVE COMPOSITOR
+
+Date: 2026-12-12
+AI harness: Codex 0.177.3, then Claude Code 2.1.346
+AI model: gpt-6.3-astra (Codex), claude-opus-5-5 (Claude)
+Commits: this commit. Supporting commits: libtam 118546f (0.29.1),
+tam-atom 6a29775 (0.5.1), tam-bud cb06d98 (0.80.3).
+Continues: W162
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.29. The goal is to do Wayland compositing
+  faster and better with our own code than wlroots. Consult
+  ~/Code/wlroots as a reference. Review the entire tam-pane, tam-atom,
+  and libtam repos for data structure and algorithm choices,
+  modularity, and ease of understanding and maintenance. Improve over
+  wlroots and other 3rd-party code in terms of performance. Ensure
+  code correctness. Document your design decisions in the arch/
+  folders for each repo where you make changes."
+  Fred: "Implement the plan." (Codex's plan: review all three
+  repositories, remove the remaining wlroots objects, enforce the six
+  production libraries, measure against 0.8.13 and 0.8.28, install a
+  reversible Develop build, leave P6 open for hardware acceptance.)
+  Fred: "Continue" (three times).
+  Fred, to Claude after Codex ran out of tokens: "codex was working
+  on tam-pane 0.8.29 but ran out of tokens. Review its session, figure
+  out what it was doing, take over its work claims, and finish the
+  job."
+
+DONE
+
+  Codex:
+  - Reviewed the repository against wlroots (R5, nine findings) and
+    fixed findings 1-7, part of 8 and part of 9.
+  - Replaced the last wlroots output, buffer, allocator, seat and
+    renderer objects with the native platform layer
+    (include/tam-pane/platform/, src/platform/) and retired the
+    private wl_display. Production objects build in build/prod/ with
+    TP_NATIVE_PRODUCTION; reference adapters stay in the tests.
+  - Added tests/check-retirement.sh: exactly libc, libm, libEGL,
+    libGLESv2, libgbm and libinput as NEEDED, and no wl_, wlr_,
+    pixman_ or xkb_ symbols.
+  - Dedicated region intersection sweep (474 ns to 166 ns; Pixman
+    250 ns). SHM snapshot reuse with damaged-row copy and partial
+    texture upload. Presentation feedback without a per-sample record.
+  - Fixed a headless modeset rejection on an unchanged adaptive-sync
+    setting, and a test race where a click overtook the first frame.
+  - libtam 0.29.1, tam-atom 0.5.1 and tam-bud 0.80.3, committed
+    separately in those repositories.
+
+  Claude:
+  - Took over the claims and found the tree with the optimized suite
+    passing and the sanitizer suite failing at
+    test_native_output_control.
+  - The gamma check raced the table reader thread (R5 finding 10).
+    The test now blocks on the loop, which the reader wakes, until the
+    ramp lands.
+  - Silenced GCC's false dangling-pointer warning in
+    tp_signal_emit_mutable, with the reason (finding 11).
+  - Added the missing regression test for finding 1 to
+    test_native_scene. With the fix removed it reports ASan
+    heap-use-after-free in sync_membership; with it, it passes.
+  - Added ownership comments to the platform headers. Wrote
+    arch/platform.md and updated dependencies, native-cutover, region
+    and scene. Wrote review R5 with dispositions and perf PR21; indexed
+    PR06, PR07 and PR18-PR21.
+  - make test and make SANITIZE=1 test (ASan, UBSan, LSan with Mesa
+    and libwayland-client leaks suppressed) and check-output-client
+    pass, built against libtam 0.29.1 from its commit.
+  - Repeated every benchmark on the final tree (PR21). Isolated
+    operations are 1.5-4.1 times faster than wlroots and Pixman. A
+    small update in a large window uses about 35% less compositor
+    CPU than 0.8.13. A full repaint of a large SHM window uses about
+    twice the CPU of 0.8.13.
+  - Kept 0.8.27 as tam-pane-0.8.27 and tam-pane-output-0.8.27 in
+    ~/.local/bin and installed 0.8.29 there (binaries identical to
+    the build). A short undo script in Fred's home directory was
+    verified on a scratch copy. The running session was not touched.
+
+FAILED
+
+  - Codex ran out of tokens during the sanitizer run, before the
+    records and the install.
+  - Full-window SHM repaints are still slower than wlroots (two copies
+    per commit). Not fixed; profiling needs perf, which is not
+    installed.
+
+HANDOFF
+
+  Fred: log out and start tam-desktop to run 0.8.29; the undo script
+  restores 0.8.27. The hardware acceptance day (three displays, dock
+  and applications, keyboard and mouse, clipboard, capture, night
+  light, locking, VT switching, suspend and resume, Chromium/Electron,
+  GTK and Qt) closes P6. Removing the wlroots0.20 package from hosts is
+  a separate approved step after that.
+  0.8.30 candidates: upload SHM at commit time from the client mapping
+  and release the buffer (PR21); limit deferred sync to changed
+  surfaces; split native_scene.c and scene_node.c further (R5 8-9).

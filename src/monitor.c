@@ -31,9 +31,13 @@
 #include <string.h>
 #include <tam.h>
 #include <time.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/output_layout.h"
 
 static void update_area(struct tp_monitor *m) {
@@ -77,8 +81,8 @@ static void scene_commit(struct tp_monitor *m) {
 	}
 }
 
-static void on_frame(struct wl_listener *l, void *data) {
-	struct tp_monitor *m = wl_container_of(l, m, frame);
+static void on_frame(struct tp_listener *l, void *data) {
+	struct tp_monitor *m = tp_container_of(l, m, frame);
 	struct tp_server *s = m->server;
 	struct timespec now;
 	bool committed = false;
@@ -102,10 +106,12 @@ static void on_frame(struct wl_listener *l, void *data) {
 		tp_visuals_note_plain_frame(s);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
+#ifndef TP_NATIVE_PRODUCTION
 	tp_scene_nodes_send_frame_done(m->output, &now);
 	if (s)
 		tp_cursor_send_frame_done(s->cursor, m->output, &now);
 	tp_client_frame_done_pending(m, &now);
+#endif
 	tp_native_frame_done(m, (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000));
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)
@@ -116,17 +122,19 @@ static void on_frame(struct wl_listener *l, void *data) {
 static void schedule_frame_idle(void *data) {
 	struct tp_monitor *m = data;
 	if (!m->server->stopping && !m->output->frame_pending)
-		wlr_output_send_frame(m->output);
+		tp_hw_output_send_frame(m->output);
 }
 
 void tp_monitor_schedule_frame(struct tp_monitor *m) {
 	if (!m || !m->output || m->server->stopping)
 		return;
-	struct wlr_output *output = m->output;
+	struct tp_hw_output *output = m->output;
+#ifndef TP_NATIVE_PRODUCTION
 	if (!m->server->native_public) {
 		wlr_output_schedule_frame(output);
 		return;
 	}
+#endif
 	/* A pending backend frame will satisfy this request. Otherwise
 	 * coalesce requests in the compositor's deferred queue. */
 	output->needs_frame = true;
@@ -136,9 +144,9 @@ void tp_monitor_schedule_frame(struct tp_monitor *m) {
 
 /* A committed frame that takes long to reach the screen holds back every
  * window on this output: clients wait for frame done and buffer release. */
-static void on_output_present(struct wl_listener *l, void *data) {
-	struct tp_monitor *m = wl_container_of(l, m, present);
-	struct wlr_output_event_present *ev = data;
+static void on_output_present(struct tp_listener *l, void *data) {
+	struct tp_monitor *m = tp_container_of(l, m, present);
+	struct tp_hw_output_event_present *ev = data;
 	tp_native_frame_presented(m, ev);
 	if (m->frame_commit_ms == 0.0)
 		return;
@@ -154,26 +162,26 @@ static void on_output_present(struct wl_listener *l, void *data) {
 /* One journal line per modeset, whoever asked for it (a new output, DPMS
  * on, a mode change, a monitor rule or output management): display
  * recovery scripts take this line as proof the link was retrained. */
-static void log_modeset(struct wlr_output *o) {
+static void log_modeset(struct tp_hw_output *o) {
 	tam_log_info("output %s: modeset %dx%d@%.2fHz", o->name ? o->name : "",
 				 o->width, o->height, o->refresh / 1000.0);
 }
 
-static void on_output_commit(struct wl_listener *l, void *data) {
-	struct tp_monitor *m = wl_container_of(l, m, commit);
-	struct wlr_output_event_commit *ev = data;
+static void on_output_commit(struct tp_listener *l, void *data) {
+	struct tp_monitor *m = tp_container_of(l, m, commit);
+	struct tp_hw_output_event_commit *ev = data;
 	tp_native_output_committed(m, ev);
 	if (!m->output->enabled)
 		m->frame_commit_ms = 0.0; /* no present will follow */
 	if (!ev || !ev->state || !m->output->enabled)
 		return;
 	uint32_t c = ev->state->committed;
-	if (c & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE | WLR_OUTPUT_STATE_TRANSFORM))
+	if (c & (TP_HW_OUTPUT_STATE_MODE | TP_HW_OUTPUT_STATE_SCALE | TP_HW_OUTPUT_STATE_TRANSFORM))
 		tp_native_outputs_changed(m->server);
-	if ((c & WLR_OUTPUT_STATE_BUFFER) && m->frame_commit_ms == 0.0)
+	if ((c & TP_HW_OUTPUT_STATE_BUFFER) && m->frame_commit_ms == 0.0)
 		m->frame_commit_ms = now_ms();
-	if ((c & WLR_OUTPUT_STATE_MODE) ||
-		((c & WLR_OUTPUT_STATE_ENABLED) && ev->state->enabled))
+	if ((c & TP_HW_OUTPUT_STATE_MODE) ||
+		((c & TP_HW_OUTPUT_STATE_ENABLED) && ev->state->enabled))
 		log_modeset(m->output);
 }
 
@@ -193,15 +201,15 @@ static void apply_nested_scale(struct tp_monitor *m, int32_t logical_w,
 
 	tp_nested_output_set_viewport_destination(m->output, logical_w,
 		logical_h);
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_custom_mode(&state, pw, ph, refresh);
-	wlr_output_state_set_scale(&state, m->host_scale);
-	wlr_output_commit_state(m->output, &state);
-	wlr_output_state_finish(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_custom_mode(&state, pw, ph, refresh);
+	tp_hw_output_state_set_scale(&state, m->host_scale);
+	tp_hw_output_commit_state(m->output, &state);
+	tp_hw_output_state_finish(&state);
 }
 
-static void on_preferred_scale(void *data, struct wlr_output *output,
+static void on_preferred_scale(void *data, struct tp_hw_output *output,
 	float scale) {
 	(void)output;
 	struct tp_monitor *m = data;
@@ -238,12 +246,12 @@ static void finish_nested_scale(struct tp_monitor *m) {
 	m->host_h = 0;
 }
 
-static void on_request_state(struct wl_listener *l, void *data) {
-	struct tp_monitor *m = wl_container_of(l, m, request_state);
-	const struct wlr_output_event_request_state *ev = data;
+static void on_request_state(struct tp_listener *l, void *data) {
+	struct tp_monitor *m = tp_container_of(l, m, request_state);
+	const struct tp_hw_output_event_request_state *ev = data;
 	if (tp_nested_output_has_host_viewport(m->output) &&
-		(ev->state->committed & WLR_OUTPUT_STATE_MODE) &&
-		ev->state->mode_type == WLR_OUTPUT_STATE_MODE_CUSTOM) {
+		(ev->state->committed & TP_HW_OUTPUT_STATE_MODE) &&
+		ev->state->mode_type == TP_HW_OUTPUT_STATE_MODE_CUSTOM) {
 		m->host_w = ev->state->custom_mode.width;
 		m->host_h = ev->state->custom_mode.height;
 		if (m->host_scale > 0.0f) {
@@ -253,12 +261,12 @@ static void on_request_state(struct wl_listener *l, void *data) {
 			return;
 		}
 	}
-	wlr_output_commit_state(m->output, ev->state);
+	tp_hw_output_commit_state(m->output, ev->state);
 	tp_output_mgmt_update(m->server);
 }
 
 static void parked_free(struct tp_parked_monitor *p) {
-	wl_list_remove(&p->link);
+	tp_list_remove(&p->link);
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_clear(&p->layouts[i]);
 	free(p->name);
@@ -270,7 +278,7 @@ struct tp_parked_monitor *tp_monitor_parked_find(struct tp_server *s,
 	if (!s || !name || !*name)
 		return NULL;
 	struct tp_parked_monitor *p;
-	wl_list_for_each(p, &s->parked_monitors, link) {
+	tp_list_for_each(p, &s->parked_monitors, link) {
 		if (strcmp(p->name, name) == 0)
 			return p;
 	}
@@ -281,7 +289,7 @@ void tp_monitors_forget_parked(struct tp_server *s, struct tp_client *c) {
 	if (!s || !c)
 		return;
 	struct tp_parked_monitor *p;
-	wl_list_for_each(p, &s->parked_monitors, link) {
+	tp_list_for_each(p, &s->parked_monitors, link) {
 		for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 			tp_layout_forget(&p->layouts[i], c);
 	}
@@ -313,10 +321,10 @@ static bool park_monitor(struct tp_monitor *m, const char *name) {
 		p->layouts[i] = m->layouts[i];
 		tp_layout_init(&m->layouts[i], &s->settings);
 	}
-	wl_list_insert(&s->parked_monitors, &p->link);
-	while (wl_list_length(&s->parked_monitors) > TP_PARKED_MONITORS_MAX) {
+	tp_list_insert(&s->parked_monitors, &p->link);
+	while (tp_list_length(&s->parked_monitors) > TP_PARKED_MONITORS_MAX) {
 		struct tp_parked_monitor *oldest =
-			wl_container_of(s->parked_monitors.prev, oldest, link);
+			tp_container_of(s->parked_monitors.prev, oldest, link);
 		parked_free(oldest);
 	}
 	return true;
@@ -348,7 +356,7 @@ static bool unpark_monitor(struct tp_monitor *m, bool *was_dark) {
 static struct tp_monitor *find_enabled_heir(struct tp_server *s,
 											struct tp_monitor *exclude) {
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m != exclude && !m->disabled && m->output && m->output->enabled)
 			return m;
 	}
@@ -360,7 +368,7 @@ static void displace_monitor_clients(struct tp_server *s, struct tp_monitor *m,
 									 struct tp_rect area,
 									 struct tp_rect usable) {
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (c->mon != m)
 			continue;
 		if (!c->home_output && name && *name) {
@@ -381,7 +389,7 @@ static bool reclaim_monitor_clients(struct tp_server *s, struct tp_monitor *m) {
 	bool moved = false;
 	const char *name = m->output ? m->output->name : NULL;
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		bool match = c->home_output && name &&
 					 strcmp(c->home_output, name) == 0;
 		if (!match && c->mon != NULL)
@@ -404,8 +412,8 @@ static bool reclaim_monitor_clients(struct tp_server *s, struct tp_monitor *m) {
 	return moved;
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
-	struct tp_monitor *m = wl_container_of(l, m, destroy);
+static void on_destroy(struct tp_listener *l, void *data) {
+	struct tp_monitor *m = tp_container_of(l, m, destroy);
 	struct tp_server *s = m->server;
 	const char *name = m->output->name;
 	char mon_name[64] = {0};
@@ -432,17 +440,19 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	tp_visuals_notify_monitor_destroy(s, m);
 	tp_workspace_monitor_finish(m);
 	tp_presentations_monitor_finish(m);
+#ifndef TP_NATIVE_PRODUCTION
 	tp_layers_monitor_destroy(m);
+#endif
 	tp_session_lock_monitor_destroy(s, m);
 
 	finish_nested_scale(m);
 	tam_loop_defer_cancel(s->event_loop, schedule_frame_idle, m);
-	wl_list_remove(&m->frame.link);
-	wl_list_remove(&m->request_state.link);
-	wl_list_remove(&m->commit.link);
-	wl_list_remove(&m->present.link);
-	wl_list_remove(&m->destroy.link);
-	wl_list_remove(&m->link);
+	tp_list_remove(&m->frame.link);
+	tp_list_remove(&m->request_state.link);
+	tp_list_remove(&m->commit.link);
+	tp_list_remove(&m->present.link);
+	tp_list_remove(&m->destroy.link);
+	tp_list_remove(&m->link);
 	bool parked = park_monitor(m, mon_name);
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		tp_layout_clear(&m->layouts[i]);
@@ -484,8 +494,8 @@ static float requested_scale(void) {
 
 /* Mode match over a tp_output snapshot (P6 0.7.56): the walk happens
  * once into the fixed array; selection semantics are unchanged. */
-static struct wlr_output_mode *
-find_matching_mode(struct wlr_output *output, int32_t w, int32_t h,
+static struct tp_hw_output_mode *
+find_matching_mode(struct tp_hw_output *output, int32_t w, int32_t h,
 				   int32_t refresh_mhz) {
 	struct tp_output snap;
 	tp_output_snapshot(output, &snap);
@@ -493,8 +503,8 @@ find_matching_mode(struct wlr_output *output, int32_t w, int32_t h,
 	return m ? m->wlr : NULL;
 }
 
-static struct wlr_output_mode *
-preferred_mode_of(struct wlr_output *output) {
+static struct tp_hw_output_mode *
+preferred_mode_of(struct tp_hw_output *output) {
 	struct tp_output snap;
 	tp_output_snapshot(output, &snap);
 	const struct tp_mode *m = tp_output_preferred_mode(&snap);
@@ -502,49 +512,49 @@ preferred_mode_of(struct wlr_output *output) {
 }
 
 static bool apply_monitor_rule_to_output(struct tp_server *s,
-										 struct wlr_output *output,
+										 struct tp_hw_output *output,
 										 const struct tp_monitor_config *rule) {
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
 	bool enabled = (!rule || !rule->has_enabled) ? true : rule->enabled;
-	wlr_output_state_set_enabled(&state, enabled);
+	tp_hw_output_state_set_enabled(&state, enabled);
 	if (enabled) {
 		if (rule && rule->has_mode && !rule->mode_preferred) {
-			struct wlr_output_mode *m = find_matching_mode(
+			struct tp_hw_output_mode *m = find_matching_mode(
 				output, rule->mode_w, rule->mode_h, rule->mode_refresh_mhz);
 			if (m)
-				wlr_output_state_set_mode(&state, m);
+				tp_hw_output_state_set_mode(&state, m);
 			else
-				wlr_output_state_set_custom_mode(&state, rule->mode_w,
+				tp_hw_output_state_set_custom_mode(&state, rule->mode_w,
 												 rule->mode_h,
 												 rule->mode_refresh_mhz);
 		} else {
-			struct wlr_output_mode *mode = preferred_mode_of(output);
+			struct tp_hw_output_mode *mode = preferred_mode_of(output);
 			if (mode)
-				wlr_output_state_set_mode(&state, mode);
+				tp_hw_output_state_set_mode(&state, mode);
 		}
 		if (rule && rule->has_scale) {
-			wlr_output_state_set_scale(&state, rule->scale);
+			tp_hw_output_state_set_scale(&state, rule->scale);
 		} else {
 			float env_scale = requested_scale();
 			if (env_scale > 0.0f)
-				wlr_output_state_set_scale(&state, env_scale);
+				tp_hw_output_state_set_scale(&state, env_scale);
 		}
 		if (rule && rule->has_transform) {
-			wlr_output_state_set_transform(
-				&state, (enum wl_output_transform)rule->transform);
+			tp_hw_output_state_set_transform(
+				&state, (enum tp_hw_output_transform)rule->transform);
 		}
 	}
-	bool ok = wlr_output_commit_state(output, &state);
-	wlr_output_state_finish(&state);
+	bool ok = tp_hw_output_commit_state(output, &state);
+	tp_hw_output_state_finish(&state);
 	return ok;
 }
 
 /* Registry new-output callback (P6 0.7.56): data is the server. */
-static void on_new_output(void *data, struct wlr_output *output) {
+static void on_new_output(void *data, struct tp_hw_output *output) {
 	struct tp_server *s = data;
 
-	if (!wlr_output_init_render(output, s->allocator, s->renderer)) {
+	if (!tp_hw_output_init_render(output, s->allocator, s->renderer)) {
 		tam_log_error("output %s: cannot start rendering", output->name);
 		return;
 	}
@@ -571,7 +581,7 @@ static void on_new_output(void *data, struct wlr_output *output) {
 	m->server = s;
 	m->output = output;
 	output->data = m;
-	wl_list_init(&m->layers);
+	tp_list_init(&m->layers);
 	tp_tagview_init(&m->view, tp_tag_mask(1));
 	m->independent_view = m->view;
 	m->desktop_index = UINT_MAX;
@@ -581,16 +591,16 @@ static void on_new_output(void *data, struct wlr_output *output) {
 	bool restored = unpark_monitor(m, &was_dark);
 
 	m->frame.notify = on_frame;
-	wl_signal_add(&output->events.frame, &m->frame);
+	tp_signal_add(&output->events.frame, &m->frame);
 	m->request_state.notify = on_request_state;
-	wl_signal_add(&output->events.request_state, &m->request_state);
+	tp_signal_add(&output->events.request_state, &m->request_state);
 	m->commit.notify = on_output_commit;
-	wl_signal_add(&output->events.commit, &m->commit);
+	tp_signal_add(&output->events.commit, &m->commit);
 	m->present.notify = on_output_present;
-	wl_signal_add(&output->events.present, &m->present);
+	tp_signal_add(&output->events.present, &m->present);
 	m->destroy.notify = on_destroy;
-	wl_signal_add(&output->events.destroy, &m->destroy);
-	wl_list_insert(s->monitors.prev, &m->link);
+	tp_signal_add(&output->events.destroy, &m->destroy);
+	tp_list_insert(s->monitors.prev, &m->link);
 
 	if (output->enabled) {
 		if (has_rule && rule.has_pos && !rule.pos_auto) {
@@ -618,7 +628,7 @@ static void on_new_output(void *data, struct wlr_output *output) {
 	 * good while this output was away; only this output's windows stay. */
 	if (restored) {
 		struct tp_client *c;
-		wl_list_for_each(c, &s->clients, link) {
+		tp_list_for_each(c, &s->clients, link) {
 			if (c->mon != m)
 				tp_monitor_forget(m, c);
 		}
@@ -640,10 +650,10 @@ static void on_new_output(void *data, struct wlr_output *output) {
 	tp_pointer_refresh_cursor(s);
 }
 
-static void on_layout_change(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, layout_change);
+static void on_layout_change(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, layout_change);
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) update_area(m);
+	tp_list_for_each(m, &s->monitors, link) update_area(m);
 	if (!s->output_mgmt_applying)
 		tp_desktop_update(s);
 	tp_arrange_all(s);
@@ -654,22 +664,22 @@ static void on_layout_change(struct wl_listener *l, void *data) {
 void tp_monitors_init(struct tp_server *s) {
 	tp_backend_registry_set_new_output_callback(&s->backends, on_new_output, s);
 	s->layout_change.notify = on_layout_change;
-	wl_signal_add(&s->output_layout->events.change, &s->layout_change);
+	tp_signal_add(&s->output_layout->events.change, &s->layout_change);
 }
 
 void tp_monitors_finish(struct tp_server *s) {
 	if (s->layout_change.notify)
-		wl_list_remove(&s->layout_change.link);
+		tp_list_remove(&s->layout_change.link);
 	s->layout_change.notify = NULL;
-	while (!wl_list_empty(&s->parked_monitors)) {
+	while (!tp_list_empty(&s->parked_monitors)) {
 		struct tp_parked_monitor *p =
-			wl_container_of(s->parked_monitors.next, p, link);
+			tp_container_of(s->parked_monitors.next, p, link);
 		parked_free(p);
 	}
 }
 
 struct tp_monitor *tp_monitor_at(struct tp_server *s, double x, double y) {
-	struct wlr_output *o = tp_output_layout_output_at(s->output_layout, x, y);
+	struct tp_hw_output *o = tp_output_layout_output_at(s->output_layout, x, y);
 	return o ? o->data : NULL;
 }
 
@@ -677,7 +687,7 @@ struct tp_monitor *tp_monitor_by_name(struct tp_server *s, const char *name) {
 	if (!s || !name || !*name)
 		return NULL;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->output && m->output->name &&
 			strcmp(m->output->name, name) == 0)
 			return m;
@@ -686,9 +696,9 @@ struct tp_monitor *tp_monitor_by_name(struct tp_server *s, const char *name) {
 }
 
 struct tp_monitor *tp_monitor_cycle(struct tp_server *s, int dir) {
-	if (!s->selmon || wl_list_length(&s->monitors) < 2)
+	if (!s->selmon || tp_list_length(&s->monitors) < 2)
 		return NULL;
-	struct wl_list *pos = &s->selmon->link;
+	struct tp_list *pos = &s->selmon->link;
 	for (;;) {
 		pos = dir >= 0 ? pos->next : pos->prev;
 		if (pos == &s->monitors)
@@ -696,7 +706,7 @@ struct tp_monitor *tp_monitor_cycle(struct tp_server *s, int dir) {
 		if (pos == &s->selmon->link)
 			return NULL;
 		struct tp_monitor *m = NULL;
-		m = wl_container_of(pos, m, link);
+		m = tp_container_of(pos, m, link);
 		if (!m->disabled)
 			return m;
 	}
@@ -717,7 +727,7 @@ struct tp_monitor *tp_monitor_in_dir(struct tp_server *s, struct tp_monitor *m,
 	}
 	double cx = m->area.x + m->area.w / 2.0;
 	double cy = m->area.y + m->area.h / 2.0;
-	struct wlr_output *o = tp_output_layout_adjacent_output(
+	struct tp_hw_output *o = tp_output_layout_adjacent_output(
 		s->output_layout, dir, m->output, cx, cy);
 	return o ? o->data : NULL;
 }
@@ -748,7 +758,7 @@ void tp_monitor_forget(struct tp_monitor *m, struct tp_client *c) {
 
 void tp_monitors_apply_settings(struct tp_server *s) {
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 			tp_layout_apply_settings(&m->layouts[i], &s->settings);
 	}
@@ -758,7 +768,7 @@ void tp_monitors_apply_config(struct tp_server *s) {
 	if (!s || !s->lua)
 		return;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (!m->output || !m->output->name)
 			continue;
 		struct tp_monitor_config rule = {0};
@@ -811,28 +821,28 @@ bool tp_monitor_set_mode(struct tp_server *s, const char *name, int32_t w,
 		set_err(err, err_size, "monitor is off (dpms on first)");
 		return false;
 	}
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
 	struct tp_output snap;
 	tp_output_snapshot(m->output, &snap);
 	if (snap.modes_len == 0) {
-		wlr_output_state_set_custom_mode(&state, w, h, refresh_mhz);
+		tp_hw_output_state_set_custom_mode(&state, w, h, refresh_mhz);
 	} else {
 		const struct tp_mode *found =
 			tp_output_find_mode(&snap, w, h, refresh_mhz);
-		struct wlr_output_mode *mode = found ? found->wlr : NULL;
+		struct tp_hw_output_mode *mode = found ? found->wlr : NULL;
 		int32_t diff = mode ? mode->refresh - refresh_mhz : 0;
 		if (diff < 0)
 			diff = -diff;
 		if (!mode || (refresh_mhz > 0 && diff > 10)) {
-			wlr_output_state_finish(&state);
+			tp_hw_output_state_finish(&state);
 			set_err(err, err_size, "the monitor has no such mode");
 			return false;
 		}
-		wlr_output_state_set_mode(&state, mode);
+		tp_hw_output_state_set_mode(&state, mode);
 	}
-	bool ok = wlr_output_commit_state(m->output, &state);
-	wlr_output_state_finish(&state);
+	bool ok = tp_hw_output_commit_state(m->output, &state);
+	tp_hw_output_state_finish(&state);
 	if (!ok) {
 		set_err(err, err_size, "mode commit failed");
 		return false;
@@ -853,11 +863,11 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale) {
 		m = tp_monitor_by_name(s, name);
 	if (!m || !m->output)
 		return false;
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_scale(&state, scale);
-	bool ok = wlr_output_commit_state(m->output, &state);
-	wlr_output_state_finish(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_scale(&state, scale);
+	bool ok = tp_hw_output_commit_state(m->output, &state);
+	tp_hw_output_state_finish(&state);
 	if (!ok)
 		return false;
 	update_area(m);
@@ -935,11 +945,11 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 		if (s->frozen)
 			tp_capture_unfreeze(s);
 
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		wlr_output_state_set_enabled(&state, false);
-		bool ok = wlr_output_commit_state(m->output, &state);
-		wlr_output_state_finish(&state);
+		struct tp_hw_output_state state;
+		tp_hw_output_state_init(&state);
+		tp_hw_output_state_set_enabled(&state, false);
+		bool ok = tp_hw_output_commit_state(m->output, &state);
+		tp_hw_output_state_finish(&state);
 		if (!ok) {
 			set_err(err, err_size, "monitor disable failed");
 			return false;

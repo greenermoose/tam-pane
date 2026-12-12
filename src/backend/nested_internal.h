@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <tam_loop.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -23,6 +24,9 @@
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/util/addon.h>
 #include <wlr/render/drm_format_set.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include <tam_wire.h>
 
 #define TP_NESTED_DEFAULT_WIDTH 1280
@@ -38,25 +42,25 @@ struct tp_nested_pointer;
 struct tp_nested_buffer;
 
 struct tp_nested_buffer {
-	struct wl_list link;
+	struct tp_list link;
 	struct tp_nested_backend *backend;
-	struct wlr_buffer *buffer;
+	struct tp_hw_buffer *buffer;
 	uint32_t wl_buffer_id;
-	struct wl_listener buffer_destroy;
-	struct wlr_addon addon;
+	struct tp_listener buffer_destroy;
+	struct tp_hw_addon addon;
 	bool has_addon;
 	bool released;
 };
 
 struct tp_nested_pointer {
-	struct wlr_pointer wlr;
+	struct tp_hw_pointer wlr;
 	struct tp_nested_seat *seat;
 	struct tp_nested_output *output;
-	struct wl_list link;
-	struct wl_listener output_destroy;
+	struct tp_list link;
+	struct tp_listener output_destroy;
 	int32_t axis_discrete;
-	enum wl_pointer_axis_source axis_source;
-	enum wl_pointer_axis_relative_direction axis_relative_direction;
+	enum tp_hw_pointer_axis_source axis_source;
+	enum tp_hw_pointer_axis_relative_direction axis_relative_direction;
 };
 
 struct tp_nested_seat {
@@ -64,19 +68,19 @@ struct tp_nested_seat {
 	uint32_t wl_seat_id;
 	uint32_t wl_pointer_id;
 	uint32_t wl_keyboard_id;
-	struct wl_list pointers;
+	struct tp_list pointers;
 	struct tp_nested_pointer *active_pointer;
-	struct wlr_keyboard wlr_keyboard;
+	struct tp_hw_keyboard tp_hw_keyboard;
 	bool keyboard_inited;
 	char *name;
 	uint32_t global_name;
-	struct wl_list link;
+	struct tp_list link;
 };
 
 struct tp_nested_output {
-	struct wlr_output wlr;
+	struct tp_hw_output wlr;
 	struct tp_nested_backend *backend;
-	struct wl_list link;
+	struct tp_list link;
 	uint32_t surface_id;
 	uint32_t xdg_surface_id;
 	uint32_t xdg_toplevel_id;
@@ -103,7 +107,7 @@ struct tp_nested_output {
 	float host_scale;
 	float pending_host_scale;
 	bool has_pending_scale;
-	void (*host_scale_cb)(void *data, struct wlr_output *output,
+	void (*host_scale_cb)(void *data, struct tp_hw_output *output,
 		float scale);
 	void *host_scale_data;
 };
@@ -126,13 +130,13 @@ struct tp_nested_deferred {
 };
 
 struct tp_nested_backend {
-	struct wlr_backend wlr;
-	struct wl_event_loop *event_loop; /* wlroots output ABI */
+	struct tp_hw_backend wlr;
+	struct tp_hw_event_loop *event_loop; /* wlroots output ABI */
 	tam_loop_t *loop;
 	struct tam_wire *wire;
 	bool wire_write_armed;
 	bool remote_watched;
-	struct wl_listener event_loop_destroy;
+	struct tp_listener event_loop_destroy;
 	uint32_t registry_id;
 	uint32_t compositor_id;
 	uint32_t compositor_version;
@@ -142,13 +146,13 @@ struct tp_nested_backend {
 	uint32_t viewporter_global_name;
 	uint32_t fscale_mgr_id;
 	uint32_t fscale_mgr_global_name;
-	struct wl_list outputs;
-	struct wl_list seats;
-	struct wl_list buffers;
+	struct tp_list outputs;
+	struct tp_list seats;
+	struct tp_list buffers;
 	/* Still the wlroots type: wlr_output_impl.get_*_formats returns
 	 * it until native tp_output lands in 0.7.56. Membership tests
 	 * go through tp_nested_shm_format_supported. */
-	struct wlr_drm_format_set shm_format_set;
+	struct tp_hw_drm_format_set shm_format_set;
 	size_t requested_outputs;
 	bool started;
 	bool destroying;
@@ -162,14 +166,14 @@ struct tp_nested_backend {
 	size_t deferred_tail;
 };
 
-extern const struct wlr_backend_impl tp_nested_backend_impl;
-extern const struct wlr_output_impl tp_nested_output_impl;
-extern const struct wlr_pointer_impl tp_nested_pointer_impl;
-extern const struct wlr_keyboard_impl tp_nested_keyboard_impl;
+extern const struct tp_hw_backend_impl tp_nested_backend_impl;
+extern const struct tp_hw_output_impl tp_nested_output_impl;
+extern const struct tp_hw_pointer_impl tp_nested_pointer_impl;
+extern const struct tp_hw_keyboard_impl tp_nested_keyboard_impl;
 
 /* --- nested_wire.c --- */
-struct tp_nested_backend *tp_nested_from_wlr(struct wlr_backend *wlr);
-struct tp_nested_output *tp_nested_output_from_wlr(struct wlr_output *wlr);
+struct tp_nested_backend *tp_nested_from_wlr(struct tp_hw_backend *wlr);
+struct tp_nested_output *tp_nested_output_from_wlr(struct tp_hw_output *wlr);
 int64_t tp_nested_now_msec(void);
 uint32_t tp_nested_parent_version(struct tp_nested_backend *backend,
 	uint32_t parent_id);
@@ -215,7 +219,7 @@ void tp_nested_output_preferred_scale(struct tp_nested_output *output,
 void tp_nested_buffer_release(struct tp_nested_buffer *buffer);
 void tp_nested_setup_host_scale_for_output(struct tp_nested_output *output);
 struct tp_nested_buffer *tp_nested_get_or_create_buffer(
-	struct tp_nested_backend *backend, struct wlr_buffer *wlr_buffer);
+	struct tp_nested_backend *backend, struct tp_hw_buffer *tp_hw_buffer);
 void tp_nested_destroy_buffer(struct tp_nested_buffer *buffer);
 void tp_nested_update_output_cursor(struct tp_nested_output *output);
 void tp_nested_clear_present_idle(struct tp_nested_output *output);

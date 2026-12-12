@@ -18,46 +18,23 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <tam_keymap.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_color_transform;
-struct wlr_allocator;
-struct wlr_backend;
-struct wlr_compositor;
+struct tp_hw_allocator;
+struct tp_hw_backend;
 struct tp_cursor;
-struct wlr_keyboard_group;
+struct tp_hw_keyboard_group;
 struct tp_output_layout;
-struct wlr_renderer;
-struct wlr_seat;
-struct wlr_security_context_manager_v1;
+struct tp_hw_renderer;
+struct tp_hw_seat;
 struct tp_session;
-struct wlr_session_lock_manager_v1;
-struct wlr_session_lock_v1;
-struct wlr_foreign_toplevel_manager_v1;
-struct wlr_ext_foreign_toplevel_list_v1;
-struct wlr_ext_workspace_manager_v1;
-struct wlr_idle_notifier_v1;
-struct wlr_idle_inhibit_manager_v1;
-struct wlr_keyboard_shortcuts_inhibit_manager_v1;
-struct wlr_keyboard_shortcuts_inhibitor_v1;
-struct wlr_output_power_manager_v1;
-struct wlr_screencopy_manager_v1;
-struct wlr_ext_image_copy_capture_manager_v1;
-struct wlr_ext_output_image_capture_source_manager_v1;
 struct tp_xdg_output_manager;
-struct wlr_output_manager_v1;
-struct wlr_gamma_control_manager_v1;
-struct wlr_cursor_shape_manager_v1;
-struct wlr_text_input_manager_v3;
-struct wlr_input_method_manager_v2;
-struct wlr_xdg_activation_v1;
-struct wlr_primary_selection_v1_device_manager;
-struct wlr_data_control_manager_v1;
-struct wlr_ext_data_control_manager_v1;
-struct wlr_xdg_decoration_manager_v1;
-struct wlr_xdg_shell;
-struct wlr_xdg_popup;
-struct wlr_layer_shell_v1;
+struct tp_hw_xdg_popup;
 struct tp_chord_overlay;
 struct tp_client;
 struct tp_ipc_server;
@@ -111,103 +88,48 @@ struct tp_server {
 	char config_path[PATH_MAX];
 	struct tp_event_queue events;
 
-	struct wl_display *display;
-	struct wl_event_loop *loop; /* temporary wlroots display/backend loop */
 	struct tam_loop *event_loop;
-	int legacy_dispatch_error;
-	bool legacy_loop_watched;
 	struct tp_native_scene *native_scene;
 	/* Native backend registry (P6 0.7.56): fixed array, no multi-backend. */
 	struct tp_backend_registry backends;
 	struct tp_session *session;
-	struct wlr_renderer *renderer;
-	struct wlr_allocator *allocator;
-	struct wlr_compositor *compositor;
-	struct wl_listener renderer_lost;
+	struct tp_hw_renderer *renderer;
+	struct tp_hw_allocator *allocator;
+	struct tp_listener renderer_lost;
 	uint32_t renderer_recoveries;
 	struct tp_visuals *visuals;
 
 	/* Sole scene path. Each layer has a below/above root list. */
-	struct wl_list scene_before[TP_LAYER_COUNT];
-	struct wl_list scene_after[TP_LAYER_COUNT];
+	struct tp_list scene_before[TP_LAYER_COUNT];
+	struct tp_list scene_after[TP_LAYER_COUNT];
 	bool layer_enabled[TP_LAYER_COUNT];
 	struct tp_output_layout *output_layout;
 
-	struct wl_list monitors;	/* tp_monitor.link */
+	struct tp_list monitors;	/* tp_monitor.link */
 	enum tp_desktop_mode desktop_mode;
 	struct tp_tagview desktop_set, desktop_mirror;
 	unsigned int desktop_outputs;
-	struct wl_list parked_monitors; /* tp_parked_monitor.link, newest first */
+	struct tp_list parked_monitors; /* tp_parked_monitor.link, newest first */
 	struct tp_monitor *selmon;	/* monitor that receives new windows */
-	struct wl_listener layout_change;
+	struct tp_listener layout_change;
 
-	struct wlr_xdg_shell *xdg_shell;
-	struct wl_list clients;		/* tp_client.link, stacking-independent */
-	struct wl_list presentations;
-	struct wl_listener presentation_surface;
+	struct tp_list clients;		/* tp_client.link, stacking-independent */
+	struct tp_list presentations;
+	struct tp_listener presentation_surface;
 	bool presentations_idle;
-	struct wl_list focus_stack; /* tp_client.flink, most recent first */
+	struct tp_list focus_stack; /* tp_client.flink, most recent first */
 	uint64_t next_client_id;
 	struct tp_client *focused_client; /* explicitly focused window, or NULL */
-	struct wl_listener new_toplevel;
-	struct wl_listener new_popup;
-
-	struct wlr_layer_shell_v1 *layer_shell;
-	struct wl_listener new_layer_surface;
 	struct tp_layer_surface *focused_layer;
-	struct wlr_xdg_popup *layer_popup;
-
-	struct wlr_security_context_manager_v1 *security_context_mgr;
-	struct wl_client *locker_client; /* granted ext_session_lock_manager_v1 */
-	struct wl_listener locker_client_destroy;
-	struct wl_list capture_clients; /* tp_capture_client.link */
-
-	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_mgr;
-	struct wlr_ext_foreign_toplevel_list_v1 *ext_foreign_toplevel_list;
-
-	struct wlr_ext_workspace_manager_v1 *workspace_mgr;
-	struct wl_listener workspace_commit;
-
-	struct wlr_session_lock_manager_v1 *session_lock_mgr;
-	struct wl_listener new_session_lock;
-	struct wlr_session_lock_v1 *active_lock;
 	bool native_lock, native_idle_inhibited;
-	struct wl_listener lock_new_surface;
-	struct wl_listener lock_unlock;
-	struct wl_listener lock_destroy;
-	struct wl_list lock_surfaces; /* tp_lock_surface.link */
 	struct tp_scene_node *lock_bg_tree;
 	bool locked;
 
 	int idle_blank_timer, idle_suspend_timer, idle_wake_timer;
-	struct wl_listener idle_session_active;
+	struct tp_listener idle_session_active;
 	bool idle_inhibited, idle_blanked, idle_wake_pending, idle_suspend_requested;
 	unsigned int idle_wake_retries;
-	struct wlr_idle_notifier_v1 *idle_notifier;
-	struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
-	struct wl_listener new_idle_inhibitor;
-	struct wl_list idle_inhibitors; /* tp_idle_inhibitor.link */
-
-	struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit_mgr;
-	struct wlr_keyboard_shortcuts_inhibitor_v1 *active_shortcut_inhibitor;
-	struct wl_listener new_shortcut_inhibitor;
-	struct wl_listener kb_focus_change;
-	struct wl_list shortcut_inhibitors; /* tp_shortcut_inhibitor.link */
-
-	struct wlr_output_power_manager_v1 *output_power_mgr;
-	struct wl_listener output_power_set_mode;
-
-	struct wlr_screencopy_manager_v1 *screencopy_mgr;
-	struct wlr_ext_image_copy_capture_manager_v1 *image_copy_capture_mgr;
-	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture_source_mgr;
-
-	struct tp_xdg_output_manager *xdg_output_mgr;
-	struct wlr_output_manager_v1 *output_mgr;
-	struct wl_listener output_mgr_apply;
-	struct wl_listener output_mgr_test;
 	bool output_mgmt_applying;
-	struct wlr_gamma_control_manager_v1 *gamma_mgr;
-	struct wl_listener gamma_set;
 	uint32_t gamma_temp;
 	uint64_t gamma_serial;
 	struct tp_color_transform *gamma_transform;
@@ -215,43 +137,21 @@ struct tp_server {
 	struct tp_scene_node *freeze_tree;
 	bool frozen;
 
-	struct wlr_text_input_manager_v3 *text_input_mgr;
-	struct wlr_input_method_manager_v2 *input_method_mgr;
-	struct tp_text_input_relay *im_relay;
-
-	struct wlr_xdg_activation_v1 *xdg_activation;
-	struct wl_listener request_activate;
-
-	struct wlr_primary_selection_v1_device_manager *primary_selection_mgr;
-	struct wlr_data_control_manager_v1 *data_control_mgr;
-	struct wlr_ext_data_control_manager_v1 *ext_data_control_mgr;
-
-	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_mgr;
-	struct wl_listener new_xdg_decoration;
-
-	struct wlr_seat *seat;
-	struct wlr_keyboard_group *kb_group;
-	bool (*fixture_apply_keymap)(struct tp_server *);
+	struct tp_hw_keyboard_group *kb_group;
 	struct tam_keymap tam_keymap;
 	struct tam_keymap_state tam_kb_state;
-	struct wl_listener kb_group_key;
-	struct wl_listener kb_group_modifiers;
-	struct wl_listener kb_group_leave;
+	struct tp_listener kb_group_key;
+	struct tp_listener kb_group_modifiers;
+	struct tp_listener kb_group_leave;
 	/* Linux KEY_MAX fits in twelve 64-bit words. */
 	uint64_t kb_consumed_keys[(KEY_CNT + 63) / 64];
 	/* Lua binding index plus one, or zero when no release is pending. */
 	size_t kb_release_bindings[KEY_CNT];
 	uint32_t kb_last_layout_group;
-	struct wl_list keyboards;     /* tp_keyboard.link */
-	struct wl_list input_devices; /* tp_input_device.link */
-	struct wl_listener request_cursor;
-	struct wl_listener request_set_selection;
-	struct wl_listener request_set_primary_selection;
-	struct wl_listener request_start_drag;
+	struct tp_list keyboards;     /* tp_keyboard.link */
+	struct tp_list input_devices; /* tp_input_device.link */
 
 	struct tp_cursor *cursor;
-	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
-	struct wl_listener request_cursor_shape;
 	const char *cursor_shape_name;
 	/* P6 0.7.45: last successfully applied named theme image. Cleared
 	 * when a client sets a surface cursor so empty-desktop motion can
@@ -259,11 +159,11 @@ struct tp_server {
 	bool cursor_named_live;
 	const char *cursor_named_live_name;
 	float cursor_named_live_scale;
-	struct wl_listener cursor_motion;
-	struct wl_listener cursor_motion_absolute;
-	struct wl_listener cursor_button;
-	struct wl_listener cursor_axis;
-	struct wl_listener cursor_frame;
+	struct tp_listener cursor_motion;
+	struct tp_listener cursor_motion_absolute;
+	struct tp_listener cursor_button;
+	struct tp_listener cursor_axis;
+	struct tp_listener cursor_frame;
 	struct tp_pointer_grab grab;
 
 	bool reload_idle;
@@ -278,6 +178,87 @@ struct tp_server {
 	const char *socket;
 	bool native_public;
 	struct tp_ipc_server *ipc;
+
+#ifndef TP_NATIVE_PRODUCTION
+	/* Reference hosts alone own a second display and its protocol managers. */
+	struct tp_hw_display *display;
+	struct tp_hw_event_loop *loop; /* temporary wlroots display/backend loop */
+	int legacy_dispatch_error;
+	bool legacy_loop_watched;
+	struct wlr_compositor *compositor;
+	struct wlr_xdg_shell *xdg_shell;
+	struct tp_listener new_toplevel;
+	struct tp_listener new_popup;
+
+	struct wlr_layer_shell_v1 *layer_shell;
+	struct tp_listener new_layer_surface;
+	struct tp_hw_xdg_popup *layer_popup;
+
+	struct wlr_security_context_manager_v1 *security_context_mgr;
+	struct tp_hw_client *locker_client; /* granted ext_session_lock_manager_v1 */
+	struct tp_listener locker_client_destroy;
+	struct tp_list capture_clients; /* tp_capture_client.link */
+
+	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_mgr;
+	struct wlr_ext_foreign_toplevel_list_v1 *ext_foreign_toplevel_list;
+
+	struct wlr_ext_workspace_manager_v1 *workspace_mgr;
+	struct tp_listener workspace_commit;
+
+	struct wlr_session_lock_manager_v1 *session_lock_mgr;
+	struct tp_listener new_session_lock;
+	struct wlr_session_lock_v1 *active_lock;
+	struct tp_listener lock_new_surface;
+	struct tp_listener lock_unlock;
+	struct tp_listener lock_destroy;
+	struct tp_list lock_surfaces; /* tp_lock_surface.link */
+	struct wlr_idle_notifier_v1 *idle_notifier;
+	struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
+	struct tp_listener new_idle_inhibitor;
+	struct tp_list idle_inhibitors; /* tp_idle_inhibitor.link */
+
+	struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit_mgr;
+	struct wlr_keyboard_shortcuts_inhibitor_v1 *active_shortcut_inhibitor;
+	struct tp_listener new_shortcut_inhibitor;
+	struct tp_listener kb_focus_change;
+	struct tp_list shortcut_inhibitors; /* tp_shortcut_inhibitor.link */
+
+	struct wlr_output_power_manager_v1 *output_power_mgr;
+	struct tp_listener output_power_set_mode;
+
+	struct wlr_screencopy_manager_v1 *screencopy_mgr;
+	struct wlr_ext_image_copy_capture_manager_v1 *image_copy_capture_mgr;
+	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture_source_mgr;
+
+	struct tp_xdg_output_manager *xdg_output_mgr;
+	struct wlr_output_manager_v1 *output_mgr;
+	struct tp_listener output_mgr_apply;
+	struct tp_listener output_mgr_test;
+	struct wlr_gamma_control_manager_v1 *gamma_mgr;
+	struct tp_listener gamma_set;
+	struct wlr_text_input_manager_v3 *text_input_mgr;
+	struct wlr_input_method_manager_v2 *input_method_mgr;
+	struct tp_text_input_relay *im_relay;
+
+	struct wlr_xdg_activation_v1 *xdg_activation;
+	struct tp_listener request_activate;
+
+	struct wlr_primary_selection_v1_device_manager *primary_selection_mgr;
+	struct wlr_data_control_manager_v1 *data_control_mgr;
+	struct wlr_ext_data_control_manager_v1 *ext_data_control_mgr;
+
+	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_mgr;
+	struct tp_listener new_xdg_decoration;
+
+	struct tp_hw_seat *seat;
+	bool (*fixture_apply_keymap)(struct tp_server *);
+	struct tp_listener request_cursor;
+	struct tp_listener request_set_selection;
+	struct tp_listener request_set_primary_selection;
+	struct tp_listener request_start_drag;
+	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
+	struct tp_listener request_cursor_shape;
+#endif
 };
 
 /* Create every global and module. Returns false (after logging) when the
@@ -286,10 +267,10 @@ bool tp_server_init(struct tp_server *s);
 
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
+#ifndef TP_NATIVE_PRODUCTION
 bool tp_server_init_legacy_fixture(struct tp_server *s);
-/* Installs wlroots protocol managers for in-process fixtures. Production
- * links a stub that returns false. */
 bool tp_fixture_install_protocols(struct tp_server *s);
+#endif
 
 /* After starting a single-output headless server. Consumes fd on failure too. */
 bool tp_server_adopt_native_scene(struct tp_server *s, int fd);

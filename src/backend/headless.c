@@ -5,44 +5,48 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 #define TP_HEADLESS_DEFAULT_REFRESH (60 * 1000) /* 60 Hz, mHz */
 #define TP_HEADLESS_DEFAULT_WIDTH 1280
 #define TP_HEADLESS_DEFAULT_HEIGHT 720
 
 static const uint32_t TP_HEADLESS_SUPPORTED_STATE =
-	WLR_OUTPUT_STATE_BACKEND_OPTIONAL |
-	WLR_OUTPUT_STATE_BUFFER |
-	WLR_OUTPUT_STATE_ENABLED |
-	WLR_OUTPUT_STATE_MODE;
+	TP_HW_OUTPUT_STATE_BACKEND_OPTIONAL |
+	TP_HW_OUTPUT_STATE_BUFFER |
+	TP_HW_OUTPUT_STATE_ENABLED |
+	TP_HW_OUTPUT_STATE_MODE;
 
 struct tp_headless_backend {
-	struct wlr_backend wlr;
-	struct wl_event_loop *event_loop; /* wlroots output ABI */
+	struct tp_hw_backend wlr;
+	struct tp_hw_event_loop *event_loop; /* wlroots output ABI */
 	tam_loop_t *loop;
-	struct wl_list outputs;
-	struct wl_listener event_loop_destroy;
+	struct tp_list outputs;
+	struct tp_listener event_loop_destroy;
 	bool started;
 	bool destroying;
 	size_t initial_outputs;
 };
 
 struct tp_headless_output {
-	struct wlr_output wlr;
+	struct tp_hw_output wlr;
 	struct tp_headless_backend *backend;
-	struct wl_list link;
+	struct tp_list link;
 	int frame_timer;
 	uint32_t pending_present_seq;
 	bool present_pending;
 	int frame_delay; /* ms */
 };
 
-static const struct wlr_backend_impl tp_headless_backend_impl;
-static const struct wlr_output_impl tp_headless_output_impl;
+static const struct tp_hw_backend_impl tp_headless_backend_impl;
+static const struct tp_hw_output_impl tp_headless_output_impl;
 static size_t tp_headless_last_output_num;
 
 bool tp_headless_env_valid(bool *out_use_tam) {
@@ -68,27 +72,27 @@ bool tp_headless_env_use_tam(void) {
 	return use_tam;
 }
 
-static struct tp_headless_backend *backend_from_wlr(struct wlr_backend *wlr) {
+static struct tp_headless_backend *backend_from_wlr(struct tp_hw_backend *wlr) {
 	if (!wlr || wlr->impl != &tp_headless_backend_impl)
 		return NULL;
-	struct tp_headless_backend *b = wl_container_of(wlr, b, wlr);
+	struct tp_headless_backend *b = tp_container_of(wlr, b, wlr);
 	return b;
 }
 
-bool tp_backend_is_tam_headless(const struct wlr_backend *backend) {
+bool tp_backend_is_tam_headless(const struct tp_hw_backend *backend) {
 	return backend && backend->impl == &tp_headless_backend_impl;
 }
 
-static struct tp_headless_output *output_from_wlr(struct wlr_output *wlr) {
+static struct tp_headless_output *output_from_wlr(struct tp_hw_output *wlr) {
 	if (!wlr || wlr->impl != &tp_headless_output_impl)
 		return NULL;
-	struct tp_headless_output *o = wl_container_of(wlr, o, wlr);
+	struct tp_headless_output *o = tp_container_of(wlr, o, wlr);
 	return o;
 }
 
-static bool output_pending_enabled(struct wlr_output *output,
-	const struct wlr_output_state *state) {
-	if (state->committed & WLR_OUTPUT_STATE_ENABLED)
+static bool output_pending_enabled(struct tp_hw_output *output,
+	const struct tp_hw_output_state *state) {
+	if (state->committed & TP_HW_OUTPUT_STATE_ENABLED)
 		return state->enabled;
 	return output->enabled;
 }
@@ -126,33 +130,33 @@ static void on_present_idle(void *data) {
 	if (!output->present_pending)
 		return;
 	output->present_pending = false;
-	struct wlr_output_event_present event = {
+	struct tp_hw_output_event_present event = {
 		.commit_seq = output->pending_present_seq,
 		.presented = true,
 	};
-	wlr_output_send_present(&output->wlr, &event);
+	tp_hw_output_send_present(&output->wlr, &event);
 }
 
 static bool signal_frame(void *data) {
 	struct tp_headless_output *output = data;
 	output->frame_timer = 0;
-	wlr_output_send_frame(&output->wlr);
+	tp_hw_output_send_frame(&output->wlr);
 	return false;
 }
 
-static bool output_test(struct wlr_output *wlr_output,
-	const struct wlr_output_state *state) {
-	(void)wlr_output;
+static bool output_test(struct tp_hw_output *tp_hw_output,
+	const struct tp_hw_output_state *state) {
+	(void)tp_hw_output;
 	uint32_t unsupported = state->committed & ~TP_HEADLESS_SUPPORTED_STATE;
 	if (unsupported != 0)
 		return false;
 
-	if (state->committed & WLR_OUTPUT_STATE_MODE) {
-		if (state->mode_type != WLR_OUTPUT_STATE_MODE_CUSTOM)
+	if (state->committed & TP_HW_OUTPUT_STATE_MODE) {
+		if (state->mode_type != TP_HW_OUTPUT_STATE_MODE_CUSTOM)
 			return false;
 	}
 
-	if (state->committed & WLR_OUTPUT_STATE_LAYERS) {
+	if (state->committed & TP_HW_OUTPUT_STATE_LAYERS) {
 		for (size_t i = 0; i < state->layers_len; i++)
 			state->layers[i].accepted = true;
 	}
@@ -160,19 +164,19 @@ static bool output_test(struct wlr_output *wlr_output,
 	return true;
 }
 
-static bool output_commit(struct wlr_output *wlr_output,
-	const struct wlr_output_state *state) {
-	struct tp_headless_output *output = output_from_wlr(wlr_output);
-	if (!output || !output_test(wlr_output, state))
+static bool output_commit(struct tp_hw_output *tp_hw_output,
+	const struct tp_hw_output_state *state) {
+	struct tp_headless_output *output = output_from_wlr(tp_hw_output);
+	if (!output || !output_test(tp_hw_output, state))
 		return false;
 
 	int delay = output->frame_delay;
-	if (state->committed & WLR_OUTPUT_STATE_MODE)
+	if (state->committed & TP_HW_OUTPUT_STATE_MODE)
 		delay = frame_delay_ms(state->custom_mode.refresh);
 
 	tam_loop_t *loop = output->backend->loop;
 	int timer = 0;
-	if (output_pending_enabled(wlr_output, state)) {
+	if (output_pending_enabled(tp_hw_output, state)) {
 		timer = tam_loop_timer(loop, delay, signal_frame, output);
 		if (timer < 0)
 			return false;
@@ -180,7 +184,7 @@ static bool output_commit(struct wlr_output *wlr_output,
 			tam_loop_timer_cancel(loop, timer);
 			return false;
 		}
-		output->pending_present_seq = wlr_output->commit_seq + 1;
+		output->pending_present_seq = tp_hw_output->commit_seq + 1;
 		output->present_pending = true;
 	} else {
 		clear_present_idle(output);
@@ -192,35 +196,35 @@ static bool output_commit(struct wlr_output *wlr_output,
 	return true;
 }
 
-static bool output_set_cursor(struct wlr_output *wlr_output,
-	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y) {
-	(void)wlr_output;
+static bool output_set_cursor(struct tp_hw_output *tp_hw_output,
+	struct tp_hw_buffer *buffer, int hotspot_x, int hotspot_y) {
+	(void)tp_hw_output;
 	(void)buffer;
 	(void)hotspot_x;
 	(void)hotspot_y;
 	return true;
 }
 
-static bool output_move_cursor(struct wlr_output *wlr_output, int x, int y) {
-	(void)wlr_output;
+static bool output_move_cursor(struct tp_hw_output *tp_hw_output, int x, int y) {
+	(void)tp_hw_output;
 	(void)x;
 	(void)y;
 	return true;
 }
 
-static void output_destroy(struct wlr_output *wlr_output) {
-	struct tp_headless_output *output = output_from_wlr(wlr_output);
+static void output_destroy(struct tp_hw_output *tp_hw_output) {
+	struct tp_headless_output *output = output_from_wlr(tp_hw_output);
 	if (!output)
 		return;
 
 	clear_present_idle(output);
-	wlr_output_finish(wlr_output);
-	wl_list_remove(&output->link);
+	tp_hw_output_finish(tp_hw_output);
+	tp_list_remove(&output->link);
 	tam_loop_timer_cancel(output->backend->loop, output->frame_timer);
 	free(output);
 }
 
-static const struct wlr_output_impl tp_headless_output_impl = {
+static const struct tp_hw_output_impl tp_headless_output_impl = {
 	.destroy = output_destroy,
 	.test = output_test,
 	.commit = output_commit,
@@ -228,7 +232,7 @@ static const struct wlr_output_impl tp_headless_output_impl = {
 	.move_cursor = output_move_cursor,
 };
 
-static struct wlr_output *add_output(struct tp_headless_backend *backend,
+static struct tp_hw_output *add_output(struct tp_headless_backend *backend,
 	unsigned int width, unsigned int height) {
 	struct tp_headless_output *output = calloc(1, sizeof(*output));
 	if (!output) {
@@ -237,35 +241,39 @@ static struct wlr_output *add_output(struct tp_headless_backend *backend,
 	}
 	output->backend = backend;
 
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_custom_mode(&state, (int32_t)width, (int32_t)height, 0);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_custom_mode(&state, (int32_t)width, (int32_t)height, 0);
 
-	wlr_output_init(&output->wlr, &backend->wlr, &tp_headless_output_impl,
+#ifndef TP_NATIVE_PRODUCTION
+	tp_hw_output_init(&output->wlr, &backend->wlr, &tp_headless_output_impl,
 		backend->event_loop, &state);
-	wlr_output_state_finish(&state);
+#else
+	tp_hw_output_init(&output->wlr, &backend->wlr, &tp_headless_output_impl, &state);
+#endif
+	tp_hw_output_state_finish(&state);
 
 	output->frame_delay = frame_delay_ms(0);
 
 	size_t output_num = ++tp_headless_last_output_num;
 	char name[64];
 	snprintf(name, sizeof(name), "HEADLESS-%zu", output_num);
-	wlr_output_set_name(&output->wlr, name);
+	tp_hw_output_set_name(&output->wlr, name);
 
 	char description[128];
 	snprintf(description, sizeof(description), "Headless output %zu",
 		output_num);
-	wlr_output_set_description(&output->wlr, description);
+	tp_hw_output_set_description(&output->wlr, description);
 
-	wl_list_insert(&backend->outputs, &output->link);
+	tp_list_insert(&backend->outputs, &output->link);
 
 	if (backend->started)
-		wl_signal_emit_mutable(&backend->wlr.events.new_output, &output->wlr);
+		tp_signal_emit_mutable(&backend->wlr.events.new_output, &output->wlr);
 
 	return &output->wlr;
 }
 
-struct wlr_output *tp_headless_add_output(struct wlr_backend *backend,
+struct tp_hw_output *tp_headless_add_output(struct tp_hw_backend *backend,
 	unsigned int width, unsigned int height) {
 	if (!backend)
 		return NULL;
@@ -278,7 +286,7 @@ struct wlr_output *tp_headless_add_output(struct wlr_backend *backend,
 	return add_output(tam, width, height);
 }
 
-static bool backend_start(struct wlr_backend *wlr) {
+static bool backend_start(struct tp_hw_backend *wlr) {
 	struct tp_headless_backend *backend = backend_from_wlr(wlr);
 	if (!backend)
 		return false;
@@ -289,48 +297,52 @@ static bool backend_start(struct wlr_backend *wlr) {
 	backend->started = true;
 
 	struct tp_headless_output *output, *tmp;
-	wl_list_for_each_safe(output, tmp, &backend->outputs, link) {
-		wl_signal_emit_mutable(&backend->wlr.events.new_output, &output->wlr);
+	tp_list_for_each_safe(output, tmp, &backend->outputs, link) {
+		tp_signal_emit_mutable(&backend->wlr.events.new_output, &output->wlr);
 	}
 
 	return true;
 }
 
-static void backend_destroy(struct wlr_backend *wlr) {
+static void backend_destroy(struct tp_hw_backend *wlr) {
 	struct tp_headless_backend *backend = backend_from_wlr(wlr);
 	if (!backend || backend->destroying)
 		return;
 	backend->destroying = true;
 
 	struct tp_headless_output *output, *tmp;
-	wl_list_for_each_safe(output, tmp, &backend->outputs, link) {
-		wlr_output_destroy(&output->wlr);
+	tp_list_for_each_safe(output, tmp, &backend->outputs, link) {
+		tp_hw_output_destroy(&output->wlr);
 	}
 
 	if (backend->event_loop_destroy.link.prev) {
-		wl_list_remove(&backend->event_loop_destroy.link);
+		tp_list_remove(&backend->event_loop_destroy.link);
 		backend->event_loop_destroy.link.prev = NULL;
 	}
 
-	wlr_backend_finish(wlr);
+	tp_hw_backend_finish(wlr);
 	free(backend);
 }
 
-static const struct wlr_backend_impl tp_headless_backend_impl = {
+static const struct tp_hw_backend_impl tp_headless_backend_impl = {
 	.start = backend_start,
 	.destroy = backend_destroy,
 };
 
-static void handle_event_loop_destroy(struct wl_listener *listener, void *data) {
+static void handle_event_loop_destroy(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_headless_backend *backend =
-		wl_container_of(listener, backend, event_loop_destroy);
+		tp_container_of(listener, backend, event_loop_destroy);
 	backend_destroy(&backend->wlr);
 }
 
-struct wlr_backend *tp_headless_backend_create(tam_loop_t *loop,
-	struct wl_event_loop *output_loop) {
+struct tp_hw_backend *tp_headless_backend_create(tam_loop_t *loop,
+	struct tp_hw_event_loop *output_loop) {
+#ifndef TP_NATIVE_PRODUCTION
 	if (!loop || !output_loop)
+#else
+	if (!loop)
+#endif
 		return NULL;
 
 	struct tp_headless_backend *backend = calloc(1, sizeof(*backend));
@@ -339,16 +351,20 @@ struct wlr_backend *tp_headless_backend_create(tam_loop_t *loop,
 		return NULL;
 	}
 
-	wlr_backend_init(&backend->wlr, &tp_headless_backend_impl);
-	backend->wlr.buffer_caps = WLR_BUFFER_CAP_DATA_PTR |
-		WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_SHM;
+	tp_hw_backend_init(&backend->wlr, &tp_headless_backend_impl);
+	backend->wlr.buffer_caps = TP_HW_BUFFER_CAP_DATA_PTR |
+		TP_HW_BUFFER_CAP_DMABUF | TP_HW_BUFFER_CAP_SHM;
+#ifndef TP_NATIVE_PRODUCTION
 	backend->wlr.features.timeline = true;
+#endif
 	backend->event_loop = output_loop;
 	backend->loop = loop;
-	wl_list_init(&backend->outputs);
+	tp_list_init(&backend->outputs);
 
+#ifndef TP_NATIVE_PRODUCTION
 	backend->event_loop_destroy.notify = handle_event_loop_destroy;
 	wl_event_loop_add_destroy_listener(output_loop, &backend->event_loop_destroy);
+#endif
 
 	size_t outputs = parse_headless_outputs_env();
 	backend->initial_outputs = outputs;

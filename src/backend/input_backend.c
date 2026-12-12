@@ -70,11 +70,11 @@ static void prod_led_update(void *ctx, void *li_dev, uint32_t wlr_leds) {
 	if (!li_dev)
 		return;
 	enum libinput_led leds = 0;
-	if (wlr_leds & WLR_LED_NUM_LOCK)
+	if (wlr_leds & TP_HW_LED_NUM_LOCK)
 		leds |= LIBINPUT_LED_NUM_LOCK;
-	if (wlr_leds & WLR_LED_CAPS_LOCK)
+	if (wlr_leds & TP_HW_LED_CAPS_LOCK)
 		leds |= LIBINPUT_LED_CAPS_LOCK;
-	if (wlr_leds & WLR_LED_SCROLL_LOCK)
+	if (wlr_leds & TP_HW_LED_SCROLL_LOCK)
 		leds |= LIBINPUT_LED_SCROLL_LOCK;
 	libinput_device_led_update((struct libinput_device *)li_dev, leds);
 }
@@ -345,36 +345,36 @@ static void on_uevent_readable(int fd, unsigned mask, void *data) {
 	}
 }
 
-static void on_session_active(struct wl_listener *l, void *data) {
+static void on_session_active(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_input_backend *b = wl_container_of(l, b, session_active);
+	struct tp_input_backend *b = tp_container_of(l, b, session_active);
 	if (!b || !b->session)
 		return;
 	handle_active_change(b, b->session->active);
 }
 
-static void on_session_destroy(struct wl_listener *l, void *data) {
+static void on_session_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_input_backend *b = wl_container_of(l, b, session_destroy);
-	wlr_backend_destroy(&b->wlr);
+	struct tp_input_backend *b = tp_container_of(l, b, session_destroy);
+	tp_hw_backend_destroy(&b->wlr);
 }
 
 /* ---- wlr_backend_impl ---- */
 
-static const struct wlr_backend_impl tp_input_backend_impl;
+static const struct tp_hw_backend_impl tp_input_backend_impl;
 
-static struct tp_input_backend *backend_from_wlr(struct wlr_backend *wlr) {
+static struct tp_input_backend *backend_from_wlr(struct tp_hw_backend *wlr) {
 	if (!wlr || wlr->impl != &tp_input_backend_impl)
 		return NULL;
-	struct tp_input_backend *b = wl_container_of(wlr, b, wlr);
+	struct tp_input_backend *b = tp_container_of(wlr, b, wlr);
 	return b;
 }
 
-bool tp_backend_is_tam_input(const struct wlr_backend *backend) {
+bool tp_backend_is_tam_input(const struct tp_hw_backend *backend) {
 	return backend && backend->impl == &tp_input_backend_impl;
 }
 
-static bool backend_start(struct wlr_backend *wlr) {
+static bool backend_start(struct tp_hw_backend *wlr) {
 	struct tp_input_backend *b = backend_from_wlr(wlr);
 	if (!b)
 		return false;
@@ -422,7 +422,7 @@ static bool backend_start(struct wlr_backend *wlr) {
 	return true;
 }
 
-static void backend_destroy(struct wlr_backend *wlr) {
+static void backend_destroy(struct tp_hw_backend *wlr) {
 	struct tp_input_backend *b = backend_from_wlr(wlr);
 	if (!b || b->destroying)
 		return;
@@ -438,11 +438,11 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		b->uevent_fd = -1;
 	}
 	if (b->session_active.notify) {
-		wl_list_remove(&b->session_active.link);
+		tp_list_remove(&b->session_active.link);
 		b->session_active.notify = NULL;
 	}
 	if (b->session_destroy.notify) {
-		wl_list_remove(&b->session_destroy.link);
+		tp_list_remove(&b->session_destroy.link);
 		b->session_destroy.notify = NULL;
 	}
 
@@ -457,7 +457,7 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		}
 	}
 
-	wlr_backend_finish(wlr);
+	tp_hw_backend_finish(wlr);
 
 	for (size_t i = 0; i < TP_INPUT_MAX_DEVICES; ++i) {
 		if (b->tracked[i].used) {
@@ -487,21 +487,21 @@ static void backend_destroy(struct wlr_backend *wlr) {
 	free(b);
 }
 
-static const struct wlr_backend_impl tp_input_backend_impl = {
+static const struct tp_hw_backend_impl tp_input_backend_impl = {
 	.start = backend_start,
 	.destroy = backend_destroy,
 };
 
 /* ---- Constructors ---- */
 
-static struct wlr_backend *create_common(tam_loop_t *loop,
+static struct tp_hw_backend *create_common(tam_loop_t *loop,
 	struct tp_session *session, const struct tp_input_ops *ops,
 	void *ops_ctx, bool use_real_li) {
 	struct tp_input_backend *b = calloc(1, sizeof(*b));
 	if (!b)
 		return NULL;
 
-	wlr_backend_init(&b->wlr, &tp_input_backend_impl);
+	tp_hw_backend_init(&b->wlr, &tp_input_backend_impl);
 	b->loop = loop;
 	b->session = session;
 	b->use_real_li = use_real_li;
@@ -523,21 +523,21 @@ static struct wlr_backend *create_common(tam_loop_t *loop,
 
 	if (session) {
 		b->session_active.notify = on_session_active;
-		wl_signal_add(&session->events.active, &b->session_active);
+		tp_signal_add(&session->events.active, &b->session_active);
 		b->session_destroy.notify = on_session_destroy;
-		wl_signal_add(&session->events.destroy, &b->session_destroy);
+		tp_signal_add(&session->events.destroy, &b->session_destroy);
 	}
 	return &b->wlr;
 }
 
-struct wlr_backend *tp_input_backend_create(tam_loop_t *loop,
+struct tp_hw_backend *tp_input_backend_create(tam_loop_t *loop,
 	struct tp_session *session) {
 	if (!loop || !session)
 		return NULL;
 	return create_common(loop, session, NULL, NULL, true);
 }
 
-struct wlr_backend *tp_input_backend_create_with_ops(tam_loop_t *loop,
+struct tp_hw_backend *tp_input_backend_create_with_ops(tam_loop_t *loop,
 	struct tp_session *session, const struct tp_input_ops *ops, void *ops_ctx) {
 	if (!ops)
 		return NULL;
@@ -546,20 +546,20 @@ struct wlr_backend *tp_input_backend_create_with_ops(tam_loop_t *loop,
 
 /* ---- Test helpers ---- */
 
-void tp_input_backend_set_active(struct wlr_backend *backend, bool active) {
+void tp_input_backend_set_active(struct tp_hw_backend *backend, bool active) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	if (b)
 		handle_active_change(b, active);
 }
 
-void tp_input_backend_handle_uevent(struct wlr_backend *backend,
+void tp_input_backend_handle_uevent(struct tp_hw_backend *backend,
 	const char *action, const char *devpath) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	if (b)
 		handle_uevent_action(b, action, devpath);
 }
 
-void *tp_input_backend_test_add_device(struct wlr_backend *backend,
+void *tp_input_backend_test_add_device(struct tp_hw_backend *backend,
 	const char *name, bool has_kb, bool has_ptr) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	if (!b)
@@ -567,7 +567,7 @@ void *tp_input_backend_test_add_device(struct wlr_backend *backend,
 	return tp_input_slot_register(b, NULL, name, has_kb, has_ptr);
 }
 
-void tp_input_backend_test_remove_device(struct wlr_backend *backend,
+void tp_input_backend_test_remove_device(struct tp_hw_backend *backend,
 	void *handle) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	struct tp_input_dev_slot *slot = handle;
@@ -576,7 +576,7 @@ void tp_input_backend_test_remove_device(struct wlr_backend *backend,
 	tp_input_slot_destroy(slot);
 }
 
-void tp_input_backend_test_key(struct wlr_backend *backend, void *handle,
+void tp_input_backend_test_key(struct tp_hw_backend *backend, void *handle,
 	uint32_t time_msec, uint32_t keycode, bool pressed) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	struct tp_input_dev_slot *slot = handle;
@@ -585,7 +585,7 @@ void tp_input_backend_test_key(struct wlr_backend *backend, void *handle,
 	tp_input_emit_key(slot, time_msec, keycode, pressed);
 }
 
-void tp_input_backend_test_motion(struct wlr_backend *backend, void *handle,
+void tp_input_backend_test_motion(struct tp_hw_backend *backend, void *handle,
 	uint32_t time_msec, double dx, double dy,
 	double unaccel_dx, double unaccel_dy) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
@@ -595,7 +595,7 @@ void tp_input_backend_test_motion(struct wlr_backend *backend, void *handle,
 	tp_input_emit_motion(slot, time_msec, dx, dy, unaccel_dx, unaccel_dy);
 }
 
-void tp_input_backend_test_button(struct wlr_backend *backend, void *handle,
+void tp_input_backend_test_button(struct tp_hw_backend *backend, void *handle,
 	uint32_t time_msec, uint32_t button, bool pressed) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	struct tp_input_dev_slot *slot = handle;
@@ -604,9 +604,9 @@ void tp_input_backend_test_button(struct wlr_backend *backend, void *handle,
 	tp_input_emit_button(slot, time_msec, button, pressed);
 }
 
-void tp_input_backend_test_axis(struct wlr_backend *backend, void *handle,
-	uint32_t time_msec, enum wl_pointer_axis_source source,
-	enum wl_pointer_axis orientation, double delta, int32_t delta_discrete) {
+void tp_input_backend_test_axis(struct tp_hw_backend *backend, void *handle,
+	uint32_t time_msec, enum tp_hw_pointer_axis_source source,
+	enum tp_hw_pointer_axis orientation, double delta, int32_t delta_discrete) {
 	struct tp_input_backend *b = backend_from_wlr(backend);
 	struct tp_input_dev_slot *slot = handle;
 	if (!b || !slot || slot->backend != b)

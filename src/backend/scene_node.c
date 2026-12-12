@@ -7,10 +7,15 @@
 #include "tam-pane/wire/surface.h"
 #include <drm_fourcc.h>
 #include <math.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include "region_wlr.h"
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/interfaces/wlr_buffer.h>
@@ -18,10 +23,13 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output.h>
+#endif
 #include "tam-pane/output_layout.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/addon.h>
+#endif
 
 struct tp_surface_bind;
 
@@ -29,11 +37,11 @@ struct tp_scene_node {
 	enum tp_snode_kind kind;
 	struct tp_scene_node *parent;
 	struct tp_server *server;
-	struct wl_list link;
-	struct wl_list slot_link;
-	struct wl_list children;
-	struct wl_list interior;
-	struct wl_list destroy_listeners;
+	struct tp_list link;
+	struct tp_list slot_link;
+	struct tp_list children;
+	struct tp_list interior;
+	struct tp_list destroy_listeners;
 	struct tp_scene_node *main;
 	bool enabled;
 	bool slotted;
@@ -45,16 +53,17 @@ struct tp_scene_node {
 	int dst_w, dst_h;
 	float color[4];
 	float opacity;
-	enum wl_output_transform transform;
+	enum tp_hw_output_transform transform;
 	struct tp_frect src_box;
 	tp_scene_point_accepts_fn point_accepts;
 	bool ignore_input;
-	struct wlr_buffer *buffer;
+	struct tp_hw_buffer *buffer;
 	bool buffer_locked;
-	struct wlr_texture *cached_tex;
+	struct tp_hw_texture *cached_tex;
 	bool cached_tex_dirty;
-	struct wlr_renderer *cached_tex_renderer;
-	struct wlr_surface *surface;
+	struct tp_box32 upload_box; /* empty means upload the complete texture */
+	struct tp_hw_renderer *cached_tex_renderer;
+	struct tp_hw_surface *surface;
 	struct tp_wire_surface *wire_surface;
 	uint64_t wire_attachment;
 	struct tp_surface_bind *bind;
@@ -63,29 +72,31 @@ struct tp_scene_node {
 
 struct tp_surface_watch {
 	struct tp_surface_bind *bind;
-	struct wlr_surface *surface;
-	struct wl_listener commit;
-	struct wl_listener destroy;
-	struct wl_listener new_subsurface;
-	struct wl_listener map;
-	struct wl_listener unmap;
-	struct wl_list link;
+	struct tp_hw_surface *surface;
+	struct tp_listener commit;
+	struct tp_listener destroy;
+	struct tp_listener new_subsurface;
+	struct tp_listener map;
+	struct tp_listener unmap;
+	struct tp_list link;
 };
 
 struct tp_surface_bind {
 	struct tp_scene_node *leaf;
-	struct wlr_surface *surface;
-	struct wlr_xdg_surface *xdg;
+	struct tp_hw_surface *surface;
+	struct tp_hw_xdg_surface *xdg;
 	int geom_x, geom_y;
-	struct wl_list watches;
-	struct wl_listener destroy;
+	struct tp_list watches;
+	struct tp_listener destroy;
 };
 
 static tp_scene_damage_fn damager;
 
 /* Send enter/leave and preferred scale as soon as a node is shown or moved,
  * matching wlroots scene_node_update — not only during the first present. */
+#ifndef TP_NATIVE_PRODUCTION
 static void node_sync_outputs(struct tp_scene_node *node);
+#endif
 
 void tp_scene_node_set_damager(tp_scene_damage_fn fn) {
 	damager = fn;
@@ -109,8 +120,8 @@ void tp_scene_slots_init(struct tp_server *server) {
 	if (!server)
 		return;
 	for (int i = 0; i < TP_LAYER_COUNT; i++) {
-		wl_list_init(&server->scene_before[i]);
-		wl_list_init(&server->scene_after[i]);
+		tp_list_init(&server->scene_before[i]);
+		tp_list_init(&server->scene_after[i]);
 	}
 }
 
@@ -123,15 +134,15 @@ static struct tp_scene_node *node_new(enum tp_snode_kind kind) {
 	n->opacity = 1.0f;
 	n->transform = WL_OUTPUT_TRANSFORM_NORMAL;
 	n->slot_layer = -1;
-	wl_list_init(&n->link);
-	wl_list_init(&n->slot_link);
-	wl_list_init(&n->children);
-	wl_list_init(&n->interior);
-	wl_list_init(&n->destroy_listeners);
+	tp_list_init(&n->link);
+	tp_list_init(&n->slot_link);
+	tp_list_init(&n->children);
+	tp_list_init(&n->interior);
+	tp_list_init(&n->destroy_listeners);
 	return n;
 }
 
-static struct wl_list *slot_list(struct tp_scene_node *node) {
+static struct tp_list *slot_list(struct tp_scene_node *node) {
 	if (!node->slotted || !node->server || node->slot_layer < 0)
 		return NULL;
 	if (node->anchor == TP_SCENE_ANCHOR_BEFORE)
@@ -205,13 +216,13 @@ static void bounds_at(const struct tp_scene_node *node, int lx, int ly,
 	ly += node->y;
 	if (node->kind == TP_SNODE_TREE) {
 		const struct tp_scene_node *child;
-		wl_list_for_each(child, &node->children, link)
+		tp_list_for_each(child, &node->children, link)
 			bounds_at(child, lx, ly, acc, any);
 		return;
 	}
 	if (node->kind == TP_SNODE_SURFACE) {
 		const struct tp_scene_node *child;
-		wl_list_for_each(child, &node->interior, link)
+		tp_list_for_each(child, &node->interior, link)
 			bounds_at(child, lx, ly, acc, any);
 		return;
 	}
@@ -242,18 +253,18 @@ static void drop_cached_texture(struct tp_scene_node *node) {
 	if (!node || !node->cached_tex)
 		return;
 	if (!node->server || node->server->renderer == node->cached_tex_renderer)
-		wlr_texture_destroy(node->cached_tex);
+		tp_hw_texture_destroy(node->cached_tex);
 	node->cached_tex = NULL;
 	node->cached_tex_dirty = false;
 	node->cached_tex_renderer = NULL;
 }
 
-static void swap_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
+static void swap_buffer(struct tp_scene_node *node, struct tp_hw_buffer *buffer) {
 	/* Lock before unlock: the same buffer may be set again. */
 	if (buffer)
-		wlr_buffer_lock(buffer);
+		tp_hw_buffer_lock(buffer);
 	if (node->buffer_locked && node->buffer)
-		wlr_buffer_unlock(node->buffer);
+		tp_hw_buffer_unlock(node->buffer);
 	node->buffer = buffer;
 	node->buffer_locked = buffer != NULL;
 	if (buffer) {
@@ -265,18 +276,24 @@ static void swap_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
 	}
 }
 
-static void own_buffer(struct tp_scene_node *node, struct wlr_buffer *buffer) {
+static void own_buffer(struct tp_scene_node *node, struct tp_hw_buffer *buffer) {
 	drop_cached_texture(node);
 	swap_buffer(node, buffer);
 }
 
-struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
-	struct wlr_renderer *renderer) {
+struct tp_hw_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
+	struct tp_hw_renderer *renderer) {
 	if (!node || node->kind != TP_SNODE_BUFFER || !node->buffer || !renderer)
 		return NULL;
 	if (node->cached_tex && node->cached_tex_renderer == renderer) {
-		if (!node->cached_tex_dirty ||
-			tp_egl_texture_upload(node->cached_tex, node->buffer, NULL)) {
+		if (!node->cached_tex_dirty)
+			return node->cached_tex;
+		struct tp_region damage = {0};
+		tp_region_reset(&damage, &node->upload_box);
+		bool ok = tp_egl_texture_upload(node->cached_tex, node->buffer,
+			tp_region_empty(&damage) ? NULL : &damage);
+		tp_region_fini(&damage);
+		if (ok) {
 			node->cached_tex_dirty = false;
 			return node->cached_tex;
 		}
@@ -288,23 +305,27 @@ struct wlr_texture *tp_scene_node_cached_texture(struct tp_scene_node *node,
 		node->cached_tex_renderer = NULL;
 	}
 	node->cached_tex_dirty = false;
-	node->cached_tex = wlr_texture_from_buffer(renderer, node->buffer);
+	node->cached_tex = tp_hw_texture_from_buffer(renderer, node->buffer);
 	node->cached_tex_renderer = node->cached_tex ? renderer : NULL;
 	return node->cached_tex;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static void surface_bind_detach(struct tp_surface_bind *bind);
+#endif
 
 void tp_scene_node_destroy(struct tp_scene_node *node) {
 	if (!node)
 		return;
 
 	struct tp_scene_listener *listener, *ltmp;
-	wl_list_for_each_safe(listener, ltmp, &node->destroy_listeners, link)
+	tp_list_for_each_safe(listener, ltmp, &node->destroy_listeners, link)
 		listener->notify(listener, node);
 
+#ifndef TP_NATIVE_PRODUCTION
 	if (node->bind)
 		surface_bind_detach(node->bind);
+#endif
 
 	if (node->enabled) {
 		struct tp_scene_box old;
@@ -314,21 +335,21 @@ void tp_scene_node_destroy(struct tp_scene_node *node) {
 	node->enabled = false;
 
 	struct tp_scene_node *child, *tmp;
-	wl_list_for_each_safe(child, tmp, &node->children, link)
+	tp_list_for_each_safe(child, tmp, &node->children, link)
 		tp_scene_node_destroy(child);
-	wl_list_for_each_safe(child, tmp, &node->interior, link)
+	tp_list_for_each_safe(child, tmp, &node->interior, link)
 		tp_scene_node_destroy(child);
 
 	if (node->parent) {
 		if (node->parent->main == node)
 			node->parent->main = NULL;
-		wl_list_remove(&node->link);
+		tp_list_remove(&node->link);
 	}
 	if (node->slotted)
-		wl_list_remove(&node->slot_link);
+		tp_list_remove(&node->slot_link);
 	drop_cached_texture(node);
 	if (node->buffer_locked && node->buffer)
-		wlr_buffer_unlock(node->buffer);
+		tp_hw_buffer_unlock(node->buffer);
 	free(node);
 }
 
@@ -338,9 +359,9 @@ static void propagate_server(struct tp_scene_node *node,
 		return;
 	node->server = server;
 	struct tp_scene_node *child;
-	wl_list_for_each(child, &node->children, link)
+	tp_list_for_each(child, &node->children, link)
 		propagate_server(child, server);
-	wl_list_for_each(child, &node->interior, link)
+	tp_list_for_each(child, &node->interior, link)
 		propagate_server(child, server);
 }
 
@@ -352,11 +373,11 @@ static bool anchor_node(struct tp_scene_node *node, struct tp_server *server,
 		return false;
 	node->slotted = true;
 	node->slot_layer = layer;
-	struct wl_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
+	struct tp_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
 		? &server->scene_before[layer]
 		: &server->scene_after[layer];
-	wl_list_remove(&node->slot_link);
-	wl_list_insert(list->prev, &node->slot_link);
+	tp_list_remove(&node->slot_link);
+	tp_list_insert(list->prev, &node->slot_link);
 	return true;
 }
 
@@ -372,8 +393,8 @@ struct tp_scene_node *tp_scene_tree_create(struct tp_scene_node *parent) {
 	}
 	n->parent = parent;
 	n->server = parent->server;
-	wl_list_remove(&n->link);
-	wl_list_insert(parent->children.prev, &n->link);
+	tp_list_remove(&n->link);
+	tp_list_insert(parent->children.prev, &n->link);
 	return n;
 }
 
@@ -402,15 +423,15 @@ struct tp_scene_node *tp_scene_rect_create(struct tp_scene_node *parent,
 	n->h = height;
 	if (color)
 		memcpy(n->color, color, sizeof(n->color));
-	wl_list_remove(&n->link);
-	wl_list_insert(parent->children.prev, &n->link);
+	tp_list_remove(&n->link);
+	tp_list_insert(parent->children.prev, &n->link);
 	struct tp_scene_box box;
 	if (tp_scene_node_bounds(n, &box))
 		damage_box(n, &box);
 	return n;
 }
 
-static struct tp_scene_node *buffer_new(struct wlr_buffer *buffer) {
+static struct tp_scene_node *buffer_new(struct tp_hw_buffer *buffer) {
 	struct tp_scene_node *n = node_new(TP_SNODE_BUFFER);
 	if (!n)
 		return NULL;
@@ -419,7 +440,7 @@ static struct tp_scene_node *buffer_new(struct wlr_buffer *buffer) {
 }
 
 struct tp_scene_node *tp_scene_buffer_create(struct tp_scene_node *parent,
-	struct wlr_buffer *buffer) {
+	struct tp_hw_buffer *buffer) {
 	if (!parent || parent->kind != TP_SNODE_TREE)
 		return NULL;
 	struct tp_scene_node *n = buffer_new(buffer);
@@ -427,8 +448,8 @@ struct tp_scene_node *tp_scene_buffer_create(struct tp_scene_node *parent,
 		return NULL;
 	n->parent = parent;
 	n->server = parent->server;
-	wl_list_remove(&n->link);
-	wl_list_insert(parent->children.prev, &n->link);
+	tp_list_remove(&n->link);
+	tp_list_insert(parent->children.prev, &n->link);
 	struct tp_scene_box box;
 	if (tp_scene_node_bounds(n, &box))
 		damage_box(n, &box);
@@ -437,7 +458,7 @@ struct tp_scene_node *tp_scene_buffer_create(struct tp_scene_node *parent,
 
 struct tp_scene_node *tp_scene_buffer_anchor(struct tp_server *server,
 	int layer, enum tp_scene_anchor anchor,
-	struct wlr_buffer *buffer) {
+	struct tp_hw_buffer *buffer) {
 	struct tp_scene_node *n = buffer_new(buffer);
 	if (!n)
 		return NULL;
@@ -459,14 +480,14 @@ struct tp_scene_node *tp_scene_surface_create(struct tp_scene_node *parent) {
 		return NULL;
 	n->parent = parent;
 	n->server = parent->server;
-	wl_list_remove(&n->link);
-	wl_list_insert(parent->children.prev, &n->link);
+	tp_list_remove(&n->link);
+	tp_list_insert(parent->children.prev, &n->link);
 	return n;
 }
 
 static void detach_link(struct tp_scene_node *node) {
-	wl_list_remove(&node->link);
-	wl_list_init(&node->link);
+	tp_list_remove(&node->link);
+	tp_list_init(&node->link);
 }
 
 struct tp_scene_node *tp_scene_surface_add_below(struct tp_scene_node *surface,
@@ -478,16 +499,16 @@ struct tp_scene_node *tp_scene_surface_add_below(struct tp_scene_node *surface,
 	node->server = surface->server;
 	node->above_part = false;
 	if (surface->main)
-		wl_list_insert(surface->main->link.prev, &node->link);
+		tp_list_insert(surface->main->link.prev, &node->link);
 	else {
 		struct tp_scene_node *child;
-		wl_list_for_each(child, &surface->interior, link) {
+		tp_list_for_each(child, &surface->interior, link) {
 			if (child->above_part) {
-				wl_list_insert(child->link.prev, &node->link);
+				tp_list_insert(child->link.prev, &node->link);
 				return node;
 			}
 		}
-		wl_list_insert(surface->interior.prev, &node->link);
+		tp_list_insert(surface->interior.prev, &node->link);
 	}
 	return node;
 }
@@ -504,13 +525,13 @@ struct tp_scene_node *tp_scene_surface_set_main(struct tp_scene_node *surface,
 	node->y = geom_y;
 	surface->main = node;
 	struct tp_scene_node *child;
-	wl_list_for_each(child, &surface->interior, link) {
+	tp_list_for_each(child, &surface->interior, link) {
 		if (child->above_part) {
-			wl_list_insert(child->link.prev, &node->link);
+			tp_list_insert(child->link.prev, &node->link);
 			return node;
 		}
 	}
-	wl_list_insert(surface->interior.prev, &node->link);
+	tp_list_insert(surface->interior.prev, &node->link);
 	return node;
 }
 
@@ -522,7 +543,7 @@ struct tp_scene_node *tp_scene_surface_add_above(struct tp_scene_node *surface,
 	node->parent = surface;
 	node->server = surface->server;
 	node->above_part = true;
-	wl_list_insert(surface->interior.prev, &node->link);
+	tp_list_insert(surface->interior.prev, &node->link);
 	return node;
 }
 
@@ -534,7 +555,9 @@ void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled) {
 		struct tp_scene_box box;
 		if (tp_scene_node_bounds(node, &box))
 			damage_box(node, &box);
+#ifndef TP_NATIVE_PRODUCTION
 		node_sync_outputs(node);
+#endif
 		return;
 	}
 	/* Damage while still enabled: damage_box refuses a disabled chain. */
@@ -543,7 +566,9 @@ void tp_scene_node_set_enabled(struct tp_scene_node *node, bool enabled) {
 	if (had)
 		damage_box(node, &old);
 	node->enabled = false;
+#ifndef TP_NATIVE_PRODUCTION
 	node_sync_outputs(node);
+#endif
 }
 
 void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
@@ -573,10 +598,12 @@ void tp_scene_node_set_position(struct tp_scene_node *node, int x, int y,
 		damage_box(node, &old);
 	if (has)
 		damage_box(node, &now);
+#ifndef TP_NATIVE_PRODUCTION
 	node_sync_outputs(node);
+#endif
 }
 
-static struct wl_list *sibling_link(struct tp_scene_node *node) {
+static struct tp_list *sibling_link(struct tp_scene_node *node) {
 	if (node->slotted)
 		return &node->slot_link;
 	return &node->link;
@@ -597,13 +624,13 @@ void tp_scene_node_place_above(struct tp_scene_node *node,
 		return;
 	if (!siblings(node, sibling))
 		return;
-	struct wl_list *link = sibling_link(node);
+	struct tp_list *link = sibling_link(node);
 	if (link->prev == sibling_link(sibling))
 		return;
 	struct tp_scene_box box;
 	bool had = tp_scene_node_bounds(node, &box);
-	wl_list_remove(link);
-	wl_list_insert(sibling_link(sibling), link);
+	tp_list_remove(link);
+	tp_list_insert(sibling_link(sibling), link);
 	if (had)
 		damage_box(node, &box);
 }
@@ -614,18 +641,18 @@ void tp_scene_node_place_below(struct tp_scene_node *node,
 		return;
 	if (!siblings(node, sibling))
 		return;
-	struct wl_list *link = sibling_link(node);
+	struct tp_list *link = sibling_link(node);
 	if (link->next == sibling_link(sibling))
 		return;
 	struct tp_scene_box box;
 	bool had = tp_scene_node_bounds(node, &box);
-	wl_list_remove(link);
-	wl_list_insert(sibling_link(sibling)->prev, link);
+	tp_list_remove(link);
+	tp_list_insert(sibling_link(sibling)->prev, link);
 	if (had)
 		damage_box(node, &box);
 }
 
-static struct wl_list *order_list(struct tp_scene_node *node) {
+static struct tp_list *order_list(struct tp_scene_node *node) {
 	if (!node)
 		return NULL;
 	if (node->slotted)
@@ -640,14 +667,14 @@ static struct wl_list *order_list(struct tp_scene_node *node) {
 void tp_scene_node_raise_to_top(struct tp_scene_node *node) {
 	if (!node)
 		return;
-	struct wl_list *list = order_list(node);
-	if (!list || wl_list_empty(list))
+	struct tp_list *list = order_list(node);
+	if (!list || tp_list_empty(list))
 		return;
 	struct tp_scene_node *top;
 	if (node->slotted)
-		top = wl_container_of(list->prev, top, slot_link);
+		top = tp_container_of(list->prev, top, slot_link);
 	else
-		top = wl_container_of(list->prev, top, link);
+		top = tp_container_of(list->prev, top, link);
 	if (node == top)
 		return;
 	tp_scene_node_place_above(node, top);
@@ -656,14 +683,14 @@ void tp_scene_node_raise_to_top(struct tp_scene_node *node) {
 void tp_scene_node_lower_to_bottom(struct tp_scene_node *node) {
 	if (!node)
 		return;
-	struct wl_list *list = order_list(node);
-	if (!list || wl_list_empty(list))
+	struct tp_list *list = order_list(node);
+	if (!list || tp_list_empty(list))
 		return;
 	struct tp_scene_node *bottom;
 	if (node->slotted)
-		bottom = wl_container_of(list->next, bottom, slot_link);
+		bottom = tp_container_of(list->next, bottom, slot_link);
 	else
-		bottom = wl_container_of(list->next, bottom, link);
+		bottom = tp_container_of(list->next, bottom, link);
 	if (node == bottom)
 		return;
 	tp_scene_node_place_below(node, bottom);
@@ -684,20 +711,22 @@ bool tp_scene_node_reparent(struct tp_scene_node *node,
 	if (node->parent) {
 		if (node->parent->main == node)
 			node->parent->main = NULL;
-		wl_list_remove(&node->link);
+		tp_list_remove(&node->link);
 	}
 	if (node->slotted) {
-		wl_list_remove(&node->slot_link);
-		wl_list_init(&node->slot_link);
+		tp_list_remove(&node->slot_link);
+		tp_list_init(&node->slot_link);
 		node->slotted = false;
 	}
 	node->parent = new_parent;
 	propagate_server(node, new_parent->server);
-	wl_list_insert(new_parent->children.prev, &node->link);
+	tp_list_insert(new_parent->children.prev, &node->link);
 	struct tp_scene_box now;
 	if (tp_scene_node_bounds(node, &now))
 		damage_box(node, &now);
+#ifndef TP_NATIVE_PRODUCTION
 	node_sync_outputs(node);
+#endif
 	return true;
 }
 
@@ -710,8 +739,8 @@ bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server
 	if (had)
 		damage_box(node, &old);
 	if (node->slotted) {
-		wl_list_remove(&node->slot_link);
-		wl_list_init(&node->slot_link);
+		tp_list_remove(&node->slot_link);
+		tp_list_init(&node->slot_link);
 		node->slotted = false;
 	}
 	if (!anchor_node(node, server, layer, anchor))
@@ -723,7 +752,7 @@ bool tp_scene_node_reanchor(struct tp_scene_node *node, struct tp_server *server
 }
 
 void tp_scene_buffer_set_buffer(struct tp_scene_node *node,
-	struct wlr_buffer *buffer) {
+	struct tp_hw_buffer *buffer) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return;
 	struct tp_scene_box old;
@@ -754,7 +783,7 @@ void tp_scene_buffer_set_dest_size(struct tp_scene_node *node, int width,
 }
 
 void tp_scene_buffer_set_transform(struct tp_scene_node *node,
-	enum wl_output_transform transform) {
+	enum tp_hw_output_transform transform) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return;
 	if (node->transform == transform)
@@ -781,7 +810,7 @@ void tp_scene_buffer_set_opacity(struct tp_scene_node *node, float opacity) {
 }
 
 void tp_scene_buffer_set_surface(struct tp_scene_node *node,
-	struct wlr_surface *surface) {
+	struct tp_hw_surface *surface) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return;
 	node->surface = surface;
@@ -792,27 +821,27 @@ void tp_scene_buffer_set_surface(struct tp_scene_node *node,
  * to the compositor after release; DMA-BUF descriptors remain borrowed from
  * a locked native buffer for as long as the scene or backend uses them. */
 struct wire_scene_buffer {
-	struct wlr_buffer base;
+	struct tp_hw_buffer base;
 	struct tp_wire_buffer *dmabuf;
 	size_t stride;
 	uint32_t format;
 	unsigned char pixels[];
 };
 
-static void wire_scene_buffer_destroy(struct wlr_buffer *base) {
-	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
+static void wire_scene_buffer_destroy(struct tp_hw_buffer *base) {
+	struct wire_scene_buffer *buffer = tp_container_of(base, buffer, base);
 	tp_wire_buffer_unlock(buffer->dmabuf);
-	wlr_buffer_finish(base);
+	tp_hw_buffer_finish(base);
 	free(buffer);
 }
 
-static bool wire_scene_buffer_dmabuf(struct wlr_buffer *base,
-	struct wlr_dmabuf_attributes *out) {
-	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
+static bool wire_scene_buffer_dmabuf(struct tp_hw_buffer *base,
+	struct tp_hw_dmabuf_attributes *out) {
+	struct wire_scene_buffer *buffer = tp_container_of(base, buffer, base);
 	const struct tp_wire_dmabuf *dma = tp_wire_buffer_dmabuf(buffer->dmabuf);
 	if (!dma)
 		return false;
-	*out = (struct wlr_dmabuf_attributes){
+	*out = (struct tp_hw_dmabuf_attributes){
 		.width = dma->width, .height = dma->height, .format = dma->format,
 		.modifier = dma->modifier, .n_planes = dma->planes,
 	};
@@ -824,10 +853,10 @@ static bool wire_scene_buffer_dmabuf(struct wlr_buffer *base,
 	return true;
 }
 
-static bool wire_scene_buffer_begin(struct wlr_buffer *base, uint32_t flags,
+static bool wire_scene_buffer_begin(struct tp_hw_buffer *base, uint32_t flags,
 	void **pixels, uint32_t *format, size_t *stride) {
-	struct wire_scene_buffer *buffer = wl_container_of(base, buffer, base);
-	if (buffer->dmabuf || (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE))
+	struct wire_scene_buffer *buffer = tp_container_of(base, buffer, base);
+	if (buffer->dmabuf || (flags & TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE))
 		return false;
 	*pixels = buffer->pixels;
 	*format = buffer->format;
@@ -835,56 +864,91 @@ static bool wire_scene_buffer_begin(struct wlr_buffer *base, uint32_t flags,
 	return true;
 }
 
-static void wire_scene_buffer_end(struct wlr_buffer *base) {
+static void wire_scene_buffer_end(struct tp_hw_buffer *base) {
 	(void)base;
 }
 
-static const struct wlr_buffer_impl wire_scene_buffer_impl = {
+static const struct tp_hw_buffer_impl wire_scene_buffer_impl = {
 	.destroy = wire_scene_buffer_destroy,
 	.get_dmabuf = wire_scene_buffer_dmabuf,
 	.begin_data_ptr_access = wire_scene_buffer_begin,
 	.end_data_ptr_access = wire_scene_buffer_end,
 };
 
-struct wire_scene_upload {
-	int32_t width, height;
-	struct wire_scene_buffer *buffer;
-};
-
-static bool wire_scene_copy_shm(const void *pixels, uint32_t format,
-	size_t stride, void *data) {
-	struct wire_scene_upload *upload = data;
-	size_t pitch = (size_t)upload->width * 4;
-	if ((size_t)upload->height > (SIZE_MAX - sizeof(struct wire_scene_buffer)) / pitch)
+static bool exclusive_snapshot(struct tp_hw_buffer *b, int width, int height) {
+	if (!b || b->impl != &wire_scene_buffer_impl || b->width != width || b->height != height)
 		return false;
-	struct wire_scene_buffer *buffer = calloc(1,
-		sizeof(*buffer) + pitch * upload->height);
-	if (!buffer)
+	struct wire_scene_buffer *snapshot = tp_container_of(b, snapshot, base);
+	if (snapshot->dmabuf)
 		return false;
-	for (int32_t y = 0; y < upload->height; y++)
-		memcpy(buffer->pixels + y * pitch, (const char *)pixels + y * stride, pitch);
-	buffer->format = format == WL_SHM_FORMAT_ARGB8888 ?
-		DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888;
-	buffer->stride = pitch;
-	upload->buffer = buffer;
-	return true;
+#ifdef TP_NATIVE_PRODUCTION
+	return b->locks == 1 && !b->mapped;
+#else
+	return b->n_locks == 1 && !b->accessing_data_ptr;
+#endif
 }
 
-static struct wlr_buffer *wire_scene_attach(struct tp_wire_surface *surface,
-	struct tp_wire_buffer *source) {
-	struct wire_scene_upload upload = {0};
-	tp_wire_buffer_size(source, &upload.width, &upload.height);
-	if (tp_wire_buffer_dmabuf(source)) {
-		upload.buffer = calloc(1, sizeof(*upload.buffer));
-		if (!upload.buffer)
-			return NULL;
-		upload.buffer->dmabuf = tp_wire_buffer_lock(source);
-	} else if (!tp_wire_surface_consume_shm(surface, wire_scene_copy_shm, &upload)) {
+/* A single attachment in identity coordinates can refresh part of
+ * the previous snapshot. A second commit before drawing still copies
+ * its rows, but needs a full GPU upload to cover both commits. */
+static struct tp_box32 changed_pixels(struct tp_scene_node *node,
+	const struct tp_wire_surface_state *state, int width, int height) {
+	if (state->has_source || state->scale != 1 || state->transform ||
+		state->width != width || state->height != height ||
+		node->transform || node->dst_w != width || node->dst_h != height ||
+		node->src_box.x || node->src_box.y ||
+		node->src_box.w != width || node->src_box.h != height)
+		return (struct tp_box32){0};
+	const struct tp_region *a = state->damage, *b = state->buffer_damage;
+	bool da = a && tp_region_not_empty(a), db = b && tp_region_not_empty(b);
+	if (da == db)
+		return (struct tp_box32){0};
+	struct tp_box32 r = *tp_region_extents(da ? a : b);
+	if (r.x1 < 0 || r.y1 < 0 || r.x2 > width || r.y2 > height ||
+		(r.x1 == 0 && r.y1 == 0 && r.x2 == width && r.y2 == height))
+		return (struct tp_box32){0};
+	return r;
+}
+
+static struct tp_hw_buffer *wire_scene_attach(struct tp_wire_surface *surface,
+	struct tp_wire_buffer *source, struct tp_scene_node *node) {
+	struct tp_hw_buffer *previous = node->buffer_locked ? node->buffer : NULL;
+	int32_t width, height;
+	tp_wire_buffer_size(source, &width, &height);
+	bool dma = tp_wire_buffer_dmabuf(source) != NULL;
+	size_t pitch = (size_t)width * 4;
+	if (!pitch || (size_t)height > (SIZE_MAX - sizeof(struct wire_scene_buffer)) / pitch)
 		return NULL;
+	size_t bytes = dma ? 0 : pitch * height;
+	bool reuse = !dma && exclusive_snapshot(previous, width, height);
+	struct wire_scene_buffer *buffer = reuse ? tp_container_of(previous, buffer, base) :
+		malloc(sizeof(*buffer) + bytes);
+	if (!buffer)
+		return NULL;
+	if (dma) {
+		buffer->dmabuf = tp_wire_buffer_lock(source);
+	} else {
+		struct tp_box32 r = {0};
+		uint32_t format = 0;
+		if (reuse && node->wire_surface == surface) {
+			r = changed_pixels(node, tp_wire_surface_current(surface), width, height);
+			format = buffer->format == DRM_FORMAT_ARGB8888 ?
+				WL_SHM_FORMAT_ARGB8888 : WL_SHM_FORMAT_XRGB8888;
+		}
+		if (!tp_wire_surface_snapshot_shm(surface, buffer->pixels, bytes, &format, &r)) {
+			if (!reuse)
+				free(buffer);
+			return NULL;
+		}
+		node->upload_box = node->cached_tex_dirty ? (struct tp_box32){0} : r;
+		buffer->dmabuf = NULL;
+		buffer->stride = pitch;
+		buffer->format = format == WL_SHM_FORMAT_ARGB8888 ?
+			DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888;
 	}
-	wlr_buffer_init(&upload.buffer->base, &wire_scene_buffer_impl,
-		upload.width, upload.height);
-	return &upload.buffer->base;
+	if (!reuse)
+		tp_hw_buffer_init(&buffer->base, &wire_scene_buffer_impl, width, height);
+	return &buffer->base;
 }
 
 void tp_scene_buffer_set_wire_peer(struct tp_scene_node *node, struct tp_wire_surface *surface) {
@@ -901,18 +965,18 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 	bool has_buffer = state && state->buffer;
 	bool changed = node->wire_surface != surface ||
 		(state && node->wire_attachment != state->attachment);
-	struct wlr_buffer *new_buffer = NULL;
+	struct tp_hw_buffer *new_buffer = NULL;
 	if (has_buffer && (changed || !node->buffer)) {
-		new_buffer = wire_scene_attach(surface, state->buffer);
+		new_buffer = wire_scene_attach(surface, state->buffer, node);
 		if (!new_buffer)
 			return false;
 	}
 
 	struct tp_scene_box old = {0};
 	bool had = tp_scene_node_bounds(node, &old);
-	enum wl_output_transform transform = state ? state->transform : WL_OUTPUT_TRANSFORM_NORMAL;
+	enum tp_hw_output_transform transform = state ? state->transform : WL_OUTPUT_TRANSFORM_NORMAL;
 	struct tp_frect source = {0};
-	struct wlr_buffer *buffer = new_buffer ? new_buffer : node->buffer;
+	struct tp_hw_buffer *buffer = new_buffer ? new_buffer : node->buffer;
 	if (has_buffer) {
 		source.w = buffer->width;
 		source.h = buffer->height;
@@ -936,7 +1000,10 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 		node->dst_h != state->height || node->transform != transform ||
 		memcmp(&node->src_box, &source, sizeof(source)) != 0 ||
 		(buffer_dirty && !identity);
-	if (new_buffer && node->cached_tex && node->buffer &&
+	if (new_buffer && new_buffer == node->buffer) {
+		node->cached_tex_dirty = true;
+		new_buffer = NULL; /* Existing owner and lock are unchanged. */
+	} else if (new_buffer && node->cached_tex && node->buffer &&
 		!tp_wire_buffer_dmabuf(state->buffer) &&
 		node->buffer->width == new_buffer->width && node->buffer->height == new_buffer->height) {
 		swap_buffer(node, new_buffer);
@@ -945,7 +1012,7 @@ bool tp_scene_buffer_apply_wire(struct tp_scene_node *node,
 		own_buffer(node, new_buffer);
 	}
 	if (new_buffer)
-		wlr_buffer_drop(new_buffer);
+		tp_hw_buffer_drop(new_buffer);
 	node->surface = NULL;
 	node->wire_surface = surface;
 	node->wire_attachment = state ? state->attachment : 0;
@@ -1055,7 +1122,7 @@ void tp_scene_node_add_destroy_listener(struct tp_scene_node *node,
 	struct tp_scene_listener *listener) {
 	if (!node || !listener)
 		return;
-	wl_list_insert(&node->destroy_listeners, &listener->link);
+	tp_list_insert(&node->destroy_listeners, &listener->link);
 }
 
 void tp_scene_node_set_data(struct tp_scene_node *node, void *data) {
@@ -1114,7 +1181,7 @@ size_t tp_scene_node_child_count(const struct tp_scene_node *node) {
 	if (!node)
 		return 0;
 	const struct tp_scene_node *child;
-	wl_list_for_each(child, &node->children, link)
+	tp_list_for_each(child, &node->children, link)
 		count++;
 	return count;
 }
@@ -1125,7 +1192,7 @@ struct tp_scene_node *tp_scene_node_child_at(const struct tp_scene_node *node,
 		return NULL;
 	size_t i = 0;
 	struct tp_scene_node *child;
-	wl_list_for_each(child, &node->children, link) {
+	tp_list_for_each(child, &node->children, link) {
 		if (i == index)
 			return child;
 		i++;
@@ -1138,7 +1205,7 @@ size_t tp_scene_surface_interior_count(const struct tp_scene_node *node) {
 	if (!node || node->kind != TP_SNODE_SURFACE)
 		return 0;
 	const struct tp_scene_node *child;
-	wl_list_for_each(child, &node->interior, link)
+	tp_list_for_each(child, &node->interior, link)
 		count++;
 	return count;
 }
@@ -1149,7 +1216,7 @@ struct tp_scene_node *tp_scene_surface_interior_at(
 		return NULL;
 	size_t i = 0;
 	struct tp_scene_node *child;
-	wl_list_for_each(child, &node->interior, link) {
+	tp_list_for_each(child, &node->interior, link) {
 		if (i == index)
 			return child;
 		i++;
@@ -1184,13 +1251,13 @@ void tp_scene_node_wh(const struct tp_scene_node *node, int *width, int *height)
 		*height = h;
 }
 
-struct wlr_buffer *tp_scene_node_buffer(const struct tp_scene_node *node) {
+struct tp_hw_buffer *tp_scene_node_buffer(const struct tp_scene_node *node) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return NULL;
 	return node->buffer;
 }
 
-struct wlr_surface *tp_scene_node_surface(const struct tp_scene_node *node) {
+struct tp_hw_surface *tp_scene_node_surface(const struct tp_scene_node *node) {
 	if (!node || node->kind != TP_SNODE_BUFFER)
 		return NULL;
 	return node->surface;
@@ -1204,12 +1271,12 @@ float tp_scene_node_opacity(const struct tp_scene_node *node) {
 	return node ? node->opacity : 1.0f;
 }
 
-enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *node) {
+enum tp_hw_output_transform tp_scene_node_transform(const struct tp_scene_node *node) {
 	return node ? node->transform : WL_OUTPUT_TRANSFORM_NORMAL;
 }
 
 #ifndef TP_NATIVE_PRODUCTION
-static bool point_accepts_surface(struct wlr_surface *surface, double sx,
+static bool point_accepts_surface(struct tp_hw_surface *surface, double sx,
 	double sy) {
 	if (!surface)
 		return true;
@@ -1231,7 +1298,7 @@ static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 	ly += node->y;
 	if (node->kind == TP_SNODE_TREE) {
 		struct tp_scene_node *child;
-		wl_list_for_each_reverse(child, &node->children, link) {
+		tp_list_for_each_reverse(child, &node->children, link) {
 			if (at_node(child, x, y, lx, ly, hit))
 				return true;
 		}
@@ -1239,7 +1306,7 @@ static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 	}
 	if (node->kind == TP_SNODE_SURFACE) {
 		struct tp_scene_node *child;
-		wl_list_for_each_reverse(child, &node->interior, link) {
+		tp_list_for_each_reverse(child, &node->interior, link) {
 			if (at_node(child, x, y, lx, ly, hit))
 				return true;
 		}
@@ -1284,13 +1351,14 @@ bool tp_scene_node_at(struct tp_scene_node *node, double x, double y,
 	return at_node(node, x, y, 0, 0, hit);
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static void sync_buffer_from_surface(struct tp_scene_node *buf,
-	struct wlr_surface *surface) {
-	struct wlr_buffer *buffer =
+	struct tp_hw_surface *surface) {
+	struct tp_hw_buffer *buffer =
 		surface && surface->buffer ? &surface->buffer->base : NULL;
 	tp_scene_buffer_set_buffer(buf, buffer);
 	if (surface) {
-		struct wlr_fbox wb;
+		struct tp_hw_fbox wb;
 		wlr_surface_get_buffer_source_box(surface, &wb);
 		struct tp_frect src_box = {.x = wb.x, .y = wb.y,
 			.w = wb.width, .h = wb.height};
@@ -1309,13 +1377,13 @@ static void sync_buffer_from_surface(struct tp_scene_node *buf,
 }
 
 static bool emit_surface_buffers(struct tp_scene_node *leaf,
-	struct wlr_surface *surface, int ox, int oy,
+	struct tp_hw_surface *surface, int ox, int oy,
 	struct tp_scene_node *(*attach)(struct tp_scene_node *,
 		struct tp_scene_node *)) {
 	if (!leaf || !surface || !attach)
 		return false;
 	struct wlr_subsurface *sub;
-	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
 		if (!emit_surface_buffers(leaf, sub->surface, ox + sub->current.x,
 				oy + sub->current.y, attach))
 			return false;
@@ -1330,7 +1398,7 @@ static bool emit_surface_buffers(struct tp_scene_node *leaf,
 		tp_scene_node_destroy(buf);
 		return false;
 	}
-	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
 		if (!emit_surface_buffers(leaf, sub->surface, ox + sub->current.x,
 				oy + sub->current.y, attach))
 			return false;
@@ -1366,7 +1434,7 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 	bool had = tp_scene_node_bounds(leaf, &old);
 
 	struct tp_scene_node *child, *tmp;
-	wl_list_for_each_safe(child, tmp, &leaf->interior, link)
+	tp_list_for_each_safe(child, tmp, &leaf->interior, link)
 		tp_scene_node_destroy(child);
 	leaf->main = NULL;
 
@@ -1376,9 +1444,9 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 
 	/* Match wlroots scene_xdg_surface: the whole subsurface tree (below,
 	 * main, above) sits at -geometry so the leaf origin is window geometry. */
-	struct wlr_surface *surface = bind->surface;
+	struct tp_hw_surface *surface = bind->surface;
 	struct wlr_subsurface *sub;
-	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
 		if (!emit_surface_buffers(leaf, sub->surface, gx + sub->current.x,
 				gy + sub->current.y, tp_scene_surface_add_below))
 			break;
@@ -1390,7 +1458,7 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
 		tp_scene_surface_set_main(leaf, main, gx, gy);
 	}
 
-	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
 		if (!emit_surface_buffers(leaf, sub->surface, gx + sub->current.x,
 				gy + sub->current.y, tp_scene_surface_add_above))
 			break;
@@ -1411,15 +1479,15 @@ static void surface_bind_sync(struct tp_surface_bind *bind) {
  * does. Anything else takes the full rebuild in surface_bind_sync. */
 
 struct interior_match {
-	struct wl_list *head;
-	struct wl_list *pos;
+	struct tp_list *head;
+	struct tp_list *pos;
 	bool ok;
 };
 
 static void match_surface_tree(struct interior_match *m,
-	struct wlr_surface *surface, int ox, int oy) {
+	struct tp_hw_surface *surface, int ox, int oy) {
 	struct wlr_subsurface *sub;
-	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
 		if (!m->ok)
 			return;
 		match_surface_tree(m, sub->surface, ox + sub->current.x,
@@ -1428,13 +1496,13 @@ static void match_surface_tree(struct interior_match *m,
 	if (!m->ok)
 		return;
 	m->pos = m->pos->next;
-	struct tp_scene_node *node = wl_container_of(m->pos, node, link);
+	struct tp_scene_node *node = tp_container_of(m->pos, node, link);
 	if (m->pos == m->head || node->surface != surface || node->x != ox ||
 		node->y != oy) {
 		m->ok = false;
 		return;
 	}
-	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
 		if (!m->ok)
 			return;
 		match_surface_tree(m, sub->surface, ox + sub->current.x,
@@ -1444,7 +1512,7 @@ static void match_surface_tree(struct interior_match *m,
 
 #ifndef TP_NATIVE_PRODUCTION
 static void damage_surface_region(struct tp_scene_node *node,
-	struct wlr_surface *surface) {
+	struct tp_hw_surface *surface) {
 	if (!damager || !chain_enabled(node))
 		return;
 	struct tp_region damage = {0};
@@ -1464,9 +1532,9 @@ static void damage_surface_region(struct tp_scene_node *node,
 #endif
 
 static bool surface_bind_update(struct tp_surface_bind *bind,
-	struct wlr_surface *committed) {
+	struct tp_hw_surface *committed) {
 	struct tp_scene_node *leaf = bind->leaf;
-	if (!leaf || !committed || wl_list_empty(&leaf->interior))
+	if (!leaf || !committed || tp_list_empty(&leaf->interior))
 		return false;
 	int gx, gy;
 	bind_geometry_origin(bind, &gx, &gy);
@@ -1480,10 +1548,10 @@ static bool surface_bind_update(struct tp_surface_bind *bind,
 	bind_place_popup(bind);
 
 	struct tp_scene_node *node;
-	wl_list_for_each(node, &leaf->interior, link) {
+	tp_list_for_each(node, &leaf->interior, link) {
 		if (node->surface != committed)
 			continue;
-		struct wlr_buffer *buffer =
+		struct tp_hw_buffer *buffer =
 			committed->buffer ? &committed->buffer->base : NULL;
 		int w = committed->current.width, h = committed->current.height;
 		bool same_geometry = node->enabled == committed->mapped &&
@@ -1496,7 +1564,7 @@ static bool surface_bind_update(struct tp_surface_bind *bind,
 			continue;
 		}
 		own_buffer(node, buffer);
-		struct wlr_fbox wb;
+		struct tp_hw_fbox wb;
 		wlr_surface_get_buffer_source_box(committed, &wb);
 		struct tp_frect src_box = {.x = wb.x, .y = wb.y,
 			.w = wb.width, .h = wb.height};
@@ -1517,36 +1585,36 @@ static bool surface_bind_update(struct tp_surface_bind *bind,
 static void surface_watch_destroy(struct tp_surface_watch *watch) {
 	if (!watch)
 		return;
-	wl_list_remove(&watch->commit.link);
-	wl_list_remove(&watch->destroy.link);
-	wl_list_remove(&watch->new_subsurface.link);
-	wl_list_remove(&watch->map.link);
-	wl_list_remove(&watch->unmap.link);
-	wl_list_remove(&watch->link);
+	tp_list_remove(&watch->commit.link);
+	tp_list_remove(&watch->destroy.link);
+	tp_list_remove(&watch->new_subsurface.link);
+	tp_list_remove(&watch->map.link);
+	tp_list_remove(&watch->unmap.link);
+	tp_list_remove(&watch->link);
 	free(watch);
 }
 
 static bool surface_bind_watch(struct tp_surface_bind *bind,
-	struct wlr_surface *surface);
+	struct tp_hw_surface *surface);
 
-static void on_surface_watch_commit(struct wl_listener *l, void *data) {
+static void on_surface_watch_commit(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surface_watch *watch = wl_container_of(l, watch, commit);
+	struct tp_surface_watch *watch = tp_container_of(l, watch, commit);
 	if (!surface_bind_update(watch->bind, watch->surface))
 		surface_bind_sync(watch->bind);
 }
 
-static void on_surface_watch_destroy(struct wl_listener *l, void *data) {
+static void on_surface_watch_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surface_watch *watch = wl_container_of(l, watch, destroy);
+	struct tp_surface_watch *watch = tp_container_of(l, watch, destroy);
 	struct tp_surface_bind *bind = watch->bind;
-	struct wlr_surface *dead_surf = watch->surface;
+	struct tp_hw_surface *dead_surf = watch->surface;
 	surface_watch_destroy(watch);
 	/* Subsurface destroyed before parent commits: purge any interior buffer
 	 * referencing dead_surf so hit-test/render cannot UAF it. */
 	if (bind && bind->leaf && dead_surf && dead_surf != bind->surface) {
 		struct tp_scene_node *child, *tmp;
-		wl_list_for_each_safe(child, tmp, &bind->leaf->interior, link) {
+		tp_list_for_each_safe(child, tmp, &bind->leaf->interior, link) {
 			if (child->surface == dead_surf)
 				tp_scene_node_destroy(child);
 		}
@@ -1555,20 +1623,20 @@ static void on_surface_watch_destroy(struct wl_listener *l, void *data) {
 
 /* Map and unmap of any surface in the tree (a subsurface maps on its
  * parent's commit, after that commit's own event) rebuild the leaf. */
-static void on_surface_watch_map(struct wl_listener *l, void *data) {
+static void on_surface_watch_map(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surface_watch *watch = wl_container_of(l, watch, map);
+	struct tp_surface_watch *watch = tp_container_of(l, watch, map);
 	surface_bind_sync(watch->bind);
 }
 
-static void on_surface_watch_unmap(struct wl_listener *l, void *data) {
+static void on_surface_watch_unmap(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surface_watch *watch = wl_container_of(l, watch, unmap);
+	struct tp_surface_watch *watch = tp_container_of(l, watch, unmap);
 	surface_bind_sync(watch->bind);
 }
 
-static void on_surface_watch_new_subsurface(struct wl_listener *l, void *data) {
-	struct tp_surface_watch *watch = wl_container_of(l, watch, new_subsurface);
+static void on_surface_watch_new_subsurface(struct tp_listener *l, void *data) {
+	struct tp_surface_watch *watch = tp_container_of(l, watch, new_subsurface);
 	struct wlr_subsurface *sub = data;
 	if (!sub || !surface_bind_watch(watch->bind, sub->surface))
 		return;
@@ -1576,11 +1644,11 @@ static void on_surface_watch_new_subsurface(struct wl_listener *l, void *data) {
 }
 
 static bool surface_bind_watch(struct tp_surface_bind *bind,
-	struct wlr_surface *surface) {
+	struct tp_hw_surface *surface) {
 	if (!bind || !surface)
 		return false;
 	struct tp_surface_watch *existing;
-	wl_list_for_each(existing, &bind->watches, link) {
+	tp_list_for_each(existing, &bind->watches, link) {
 		if (existing->surface == surface)
 			return true;
 	}
@@ -1589,25 +1657,25 @@ static bool surface_bind_watch(struct tp_surface_bind *bind,
 		return false;
 	watch->bind = bind;
 	watch->surface = surface;
-	wl_list_init(&watch->link);
+	tp_list_init(&watch->link);
 	watch->commit.notify = on_surface_watch_commit;
-	wl_signal_add(&surface->events.commit, &watch->commit);
+	tp_signal_add(&surface->events.commit, &watch->commit);
 	watch->destroy.notify = on_surface_watch_destroy;
-	wl_signal_add(&surface->events.destroy, &watch->destroy);
+	tp_signal_add(&surface->events.destroy, &watch->destroy);
 	watch->new_subsurface.notify = on_surface_watch_new_subsurface;
-	wl_signal_add(&surface->events.new_subsurface, &watch->new_subsurface);
+	tp_signal_add(&surface->events.new_subsurface, &watch->new_subsurface);
 	watch->map.notify = on_surface_watch_map;
-	wl_signal_add(&surface->events.map, &watch->map);
+	tp_signal_add(&surface->events.map, &watch->map);
 	watch->unmap.notify = on_surface_watch_unmap;
-	wl_signal_add(&surface->events.unmap, &watch->unmap);
-	wl_list_insert(bind->watches.prev, &watch->link);
+	tp_signal_add(&surface->events.unmap, &watch->unmap);
+	tp_list_insert(bind->watches.prev, &watch->link);
 
 	struct wlr_subsurface *sub;
-	wl_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_below, current.link) {
 		if (!surface_bind_watch(bind, sub->surface))
 			return false;
 	}
-	wl_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
+	tp_list_for_each(sub, &surface->current.subsurfaces_above, current.link) {
 		if (!surface_bind_watch(bind, sub->surface))
 			return false;
 	}
@@ -1620,28 +1688,28 @@ static void surface_bind_detach(struct tp_surface_bind *bind) {
 	if (bind->leaf)
 		bind->leaf->bind = NULL;
 	struct tp_surface_watch *watch, *tmp;
-	wl_list_for_each_safe(watch, tmp, &bind->watches, link)
+	tp_list_for_each_safe(watch, tmp, &bind->watches, link)
 		surface_watch_destroy(watch);
-	wl_list_remove(&bind->destroy.link);
+	tp_list_remove(&bind->destroy.link);
 	free(bind);
 }
 
-static void on_surface_bind_destroy(struct wl_listener *l, void *data) {
+static void on_surface_bind_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surface_bind *bind = wl_container_of(l, bind, destroy);
+	struct tp_surface_bind *bind = tp_container_of(l, bind, destroy);
 	struct tp_scene_node *leaf = bind->leaf;
 	surface_bind_detach(bind);
 	if (leaf) {
 		struct tp_scene_node *child, *tmp;
-		wl_list_for_each_safe(child, tmp, &leaf->interior, link)
+		tp_list_for_each_safe(child, tmp, &leaf->interior, link)
 			tp_scene_node_destroy(child);
 		leaf->main = NULL;
 	}
 }
 
 static bool surface_bind_attach(struct tp_scene_node *surface,
-	struct wlr_surface *wlr_surface, struct wlr_xdg_surface *xdg) {
-	if (!surface || surface->kind != TP_SNODE_SURFACE || !wlr_surface)
+	struct tp_hw_surface *tp_hw_surface, struct tp_hw_xdg_surface *xdg) {
+	if (!surface || surface->kind != TP_SNODE_SURFACE || !tp_hw_surface)
 		return false;
 	if (surface->bind)
 		surface_bind_detach(surface->bind);
@@ -1649,13 +1717,13 @@ static bool surface_bind_attach(struct tp_scene_node *surface,
 	if (!bind)
 		return false;
 	bind->leaf = surface;
-	bind->surface = wlr_surface;
+	bind->surface = tp_hw_surface;
 	bind->xdg = xdg;
-	wl_list_init(&bind->watches);
+	tp_list_init(&bind->watches);
 	bind->destroy.notify = on_surface_bind_destroy;
-	wl_signal_add(&wlr_surface->events.destroy, &bind->destroy);
+	tp_signal_add(&tp_hw_surface->events.destroy, &bind->destroy);
 	surface->bind = bind;
-	if (!surface_bind_watch(bind, wlr_surface)) {
+	if (!surface_bind_watch(bind, tp_hw_surface)) {
 		surface_bind_detach(bind);
 		return false;
 	}
@@ -1664,12 +1732,12 @@ static bool surface_bind_attach(struct tp_scene_node *surface,
 }
 
 bool tp_scene_surface_bind(struct tp_scene_node *surface,
-	struct wlr_surface *wlr_surface) {
-	return surface_bind_attach(surface, wlr_surface, NULL);
+	struct tp_hw_surface *tp_hw_surface) {
+	return surface_bind_attach(surface, tp_hw_surface, NULL);
 }
 
 bool tp_scene_surface_bind_xdg(struct tp_scene_node *surface,
-	struct wlr_xdg_surface *xdg) {
+	struct tp_hw_xdg_surface *xdg) {
 	if (!xdg)
 		return false;
 	return surface_bind_attach(surface, xdg->surface, xdg);
@@ -1687,6 +1755,7 @@ void tp_scene_surface_set_geometry(struct tp_scene_node *surface, int geom_x,
 	surface->bind->geom_y = geom_y;
 	surface_bind_sync(surface->bind);
 }
+#endif
 
 static void visit_node(struct tp_scene_node *node, int lx, int ly,
 	tp_scene_leaf_fn fn, void *user) {
@@ -1696,13 +1765,13 @@ static void visit_node(struct tp_scene_node *node, int lx, int ly,
 	ly += node->y;
 	if (node->kind == TP_SNODE_TREE) {
 		struct tp_scene_node *child;
-		wl_list_for_each(child, &node->children, link)
+		tp_list_for_each(child, &node->children, link)
 			visit_node(child, lx, ly, fn, user);
 		return;
 	}
 	if (node->kind == TP_SNODE_SURFACE) {
 		struct tp_scene_node *child;
-		wl_list_for_each(child, &node->interior, link)
+		tp_list_for_each(child, &node->interior, link)
 			visit_node(child, lx, ly, fn, user);
 		return;
 	}
@@ -1718,11 +1787,11 @@ void tp_scene_visit_anchored(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, tp_scene_leaf_fn fn, void *user) {
 	if (!server || !fn || layer < 0 || layer >= TP_LAYER_COUNT)
 		return;
-	struct wl_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
+	struct tp_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
 		? &server->scene_before[layer]
 		: &server->scene_after[layer];
 	struct tp_scene_node *root;
-	wl_list_for_each(root, list, slot_link)
+	tp_list_for_each(root, list, slot_link)
 		visit_node(root, 0, 0, fn, user);
 }
 
@@ -1730,11 +1799,11 @@ void tp_scene_visit_anchored_roots(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, tp_scene_root_fn fn, void *user) {
 	if (!server || !fn || layer < 0 || layer >= TP_LAYER_COUNT)
 		return;
-	struct wl_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
+	struct tp_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
 		? &server->scene_before[layer]
 		: &server->scene_after[layer];
 	struct tp_scene_node *root;
-	wl_list_for_each(root, list, slot_link) {
+	tp_list_for_each(root, list, slot_link) {
 		if (!root->enabled)
 			continue;
 		fn(root, root->x, root->y, user);
@@ -1745,17 +1814,18 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
 	enum tp_scene_anchor anchor, double x, double y, struct tp_scene_hit *hit) {
 	if (!server || layer < 0 || layer >= TP_LAYER_COUNT)
 		return false;
-	struct wl_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
+	struct tp_list *list = anchor == TP_SCENE_ANCHOR_BEFORE
 		? &server->scene_before[layer]
 		: &server->scene_after[layer];
 	struct tp_scene_node *root;
-	wl_list_for_each_reverse(root, list, slot_link) {
+	tp_list_for_each_reverse(root, list, slot_link) {
 		if (tp_scene_node_at(root, x, y, hit))
 			return true;
 	}
 	return false;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 /* ---- Output membership and frame-done for tam-bound surfaces ------------ */
 
 /* One track per tam-bound surface, found through the surface's addon set.
@@ -1763,29 +1833,29 @@ bool tp_scene_anchored_at(struct tp_server *server, int layer,
  * output the track is suspended: it keeps the entered outputs and scale
  * (as wlroots does for hidden scene surfaces) until it shows again. */
 struct tp_surf_out {
-	struct wl_list link; /* tp_surf_track.outs */
+	struct tp_list link; /* tp_surf_track.outs */
 	struct tp_surf_track *track;
-	struct wlr_output *output;
-	struct wl_listener destroy;
+	struct tp_hw_output *output;
+	struct tp_listener destroy;
 };
 
 struct tp_surf_track {
-	struct wl_list link; /* surf_tracks */
-	struct wlr_surface *surface;
-	struct wlr_addon addon;
-	struct wl_list outs;
-	struct wlr_output *pacing_output; /* cached highest-refresh visible output */
+	struct tp_list link; /* surf_tracks */
+	struct tp_hw_surface *surface;
+	struct tp_hw_addon addon;
+	struct tp_list outs;
+	struct tp_hw_output *pacing_output; /* cached highest-refresh visible output */
 	uint64_t mark; /* sync_epoch when last painted on the syncing output */
 	bool suspended;
 };
 
-static struct wl_list surf_tracks = { .prev = &surf_tracks, .next = &surf_tracks };
+static struct tp_list surf_tracks = { .prev = &surf_tracks, .next = &surf_tracks };
 static uint64_t sync_epoch;
 
 static struct tp_surf_out *surf_track_find_out(const struct tp_surf_track *track,
-	const struct wlr_output *output) {
+	const struct tp_hw_output *output) {
 	struct tp_surf_out *o;
-	wl_list_for_each(o, &track->outs, link) {
+	tp_list_for_each(o, &track->outs, link) {
 		if (o->output == output)
 			return o;
 	}
@@ -1793,19 +1863,19 @@ static struct tp_surf_out *surf_track_find_out(const struct tp_surf_track *track
 }
 
 static void surf_out_destroy(struct tp_surf_out *o) {
-	wl_list_remove(&o->destroy.link);
-	wl_list_remove(&o->link);
+	tp_list_remove(&o->destroy.link);
+	tp_list_remove(&o->link);
 	free(o);
 }
 
 static void surf_track_update_pacing(struct tp_surf_track *track) {
-	if (track->suspended || wl_list_empty(&track->outs)) {
+	if (track->suspended || tp_list_empty(&track->outs)) {
 		track->pacing_output = NULL;
 		return;
 	}
-	struct wlr_output *best = NULL;
+	struct tp_hw_output *best = NULL;
 	struct tp_surf_out *o;
-	wl_list_for_each(o, &track->outs, link) {
+	tp_list_for_each(o, &track->outs, link) {
 		if (!best || o->output->refresh > best->refresh)
 			best = o->output;
 	}
@@ -1814,11 +1884,11 @@ static void surf_track_update_pacing(struct tp_surf_track *track) {
 
 static void surf_track_apply_scale(struct tp_surf_track *track) {
 	surf_track_update_pacing(track);
-	if (track->suspended || wl_list_empty(&track->outs))
+	if (track->suspended || tp_list_empty(&track->outs))
 		return;
 	double scale = 1.0;
 	struct tp_surf_out *o;
-	wl_list_for_each(o, &track->outs, link) {
+	tp_list_for_each(o, &track->outs, link) {
 		if (o->output->scale > scale)
 			scale = o->output->scale;
 	}
@@ -1829,30 +1899,30 @@ static void surf_track_apply_scale(struct tp_surf_track *track) {
 /* After outs changed: leave entered outputs that are no longer visible,
  * enter the visible ones, and refresh the preferred scale. */
 static void surf_track_apply_membership(struct tp_surf_track *track) {
-	if (wl_list_empty(&track->outs)) {
+	if (tp_list_empty(&track->outs)) {
 		track->suspended = true;
 		track->pacing_output = NULL;
 		return;
 	}
 	track->suspended = false;
 	struct wlr_surface_output *entered, *tmp;
-	wl_list_for_each_safe(entered, tmp, &track->surface->current_outputs,
+	tp_list_for_each_safe(entered, tmp, &track->surface->current_outputs,
 		link) {
 		if (!surf_track_find_out(track, entered->output))
 			wlr_surface_send_leave(track->surface, entered->output);
 	}
 	struct tp_surf_out *o;
-	wl_list_for_each(o, &track->outs, link)
+	tp_list_for_each(o, &track->outs, link)
 		wlr_surface_send_enter(track->surface, o->output);
 	surf_track_apply_scale(track);
 }
 
-static void on_surf_out_destroy(struct wl_listener *l, void *data) {
+static void on_surf_out_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_surf_out *o = wl_container_of(l, o, destroy);
+	struct tp_surf_out *o = tp_container_of(l, o, destroy);
 	struct tp_surf_track *track = o->track;
 	surf_out_destroy(o);
-	if (wl_list_empty(&track->outs)) {
+	if (tp_list_empty(&track->outs)) {
 		track->suspended = true;
 		track->pacing_output = NULL;
 	} else {
@@ -1861,7 +1931,7 @@ static void on_surf_out_destroy(struct wl_listener *l, void *data) {
 }
 
 static bool surf_track_add_out(struct tp_surf_track *track,
-	struct wlr_output *output) {
+	struct tp_hw_output *output) {
 	if (surf_track_find_out(track, output))
 		return false;
 	struct tp_surf_out *o = calloc(1, sizeof(*o));
@@ -1870,34 +1940,34 @@ static bool surf_track_add_out(struct tp_surf_track *track,
 	o->track = track;
 	o->output = output;
 	o->destroy.notify = on_surf_out_destroy;
-	wl_signal_add(&output->events.destroy, &o->destroy);
-	wl_list_insert(track->outs.prev, &o->link);
+	tp_signal_add(&output->events.destroy, &o->destroy);
+	tp_list_insert(track->outs.prev, &o->link);
 	return true;
 }
 
-static void surf_track_addon_destroy(struct wlr_addon *addon) {
-	struct tp_surf_track *track = wl_container_of(addon, track, addon);
+static void surf_track_addon_destroy(struct tp_hw_addon *addon) {
+	struct tp_surf_track *track = tp_container_of(addon, track, addon);
 	struct tp_surf_out *o, *tmp;
-	wl_list_for_each_safe(o, tmp, &track->outs, link)
+	tp_list_for_each_safe(o, tmp, &track->outs, link)
 		surf_out_destroy(o);
-	wlr_addon_finish(&track->addon);
-	wl_list_remove(&track->link);
+	tp_hw_addon_finish(&track->addon);
+	tp_list_remove(&track->link);
 	free(track);
 }
 
-static const struct wlr_addon_interface surf_track_addon_impl = {
+static const struct tp_hw_addon_interface surf_track_addon_impl = {
 	.name = "tp_surf_track",
 	.destroy = surf_track_addon_destroy,
 };
 
-static struct tp_surf_track *surf_track_get(struct wlr_surface *surface,
+static struct tp_surf_track *surf_track_get(struct tp_hw_surface *surface,
 	bool create) {
 	if (!surface)
 		return NULL;
-	struct wlr_addon *addon = wlr_addon_find(&surface->addons, &surf_tracks,
+	struct tp_hw_addon *addon = tp_hw_addon_find(&surface->addons, &surf_tracks,
 		&surf_track_addon_impl);
 	if (addon) {
-		struct tp_surf_track *track = wl_container_of(addon, track, addon);
+		struct tp_surf_track *track = tp_container_of(addon, track, addon);
 		return track;
 	}
 	if (!create)
@@ -1907,15 +1977,15 @@ static struct tp_surf_track *surf_track_get(struct wlr_surface *surface,
 		return NULL;
 	track->surface = surface;
 	track->suspended = true;
-	wl_list_init(&track->outs);
-	wlr_addon_init(&track->addon, &surface->addons, &surf_tracks,
+	tp_list_init(&track->outs);
+	tp_hw_addon_init(&track->addon, &surface->addons, &surf_tracks,
 		&surf_track_addon_impl);
-	wl_list_insert(&surf_tracks, &track->link);
+	tp_list_insert(&surf_tracks, &track->link);
 	return track;
 }
 
 static bool monitor_shows_box(const struct tp_server *server,
-	const struct wlr_output *output, int x, int y, int w, int h) {
+	const struct tp_hw_output *output, int x, int y, int w, int h) {
 	const struct tp_monitor *m = output ? output->data : NULL;
 	if (!m || m->output != output || m->server != server || m->disabled)
 		return false;
@@ -1928,7 +1998,7 @@ static bool monitor_shows_box(const struct tp_server *server,
 
 static void sync_buffer_outputs(struct tp_scene_node *leaf, int lx, int ly,
 	struct tp_server *server) {
-	struct wlr_surface *surf = tp_scene_node_surface(leaf);
+	struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
 	if (!surf || !server)
 		return;
 	struct tp_surf_track *track = surf_track_get(surf, true);
@@ -1940,13 +2010,13 @@ static void sync_buffer_outputs(struct tp_scene_node *leaf, int lx, int ly,
 	if (shown)
 		tp_scene_node_wh(leaf, &w, &h);
 	struct tp_surf_out *o, *tmp;
-	wl_list_for_each_safe(o, tmp, &track->outs, link) {
+	tp_list_for_each_safe(o, tmp, &track->outs, link) {
 		if (!shown || !monitor_shows_box(server, o->output, lx, ly, w, h))
 			surf_out_destroy(o);
 	}
 	if (shown) {
 		struct tp_monitor *m;
-		wl_list_for_each(m, &server->monitors, link) {
+		tp_list_for_each(m, &server->monitors, link) {
 			if (monitor_shows_box(server, m->output, lx, ly, w, h))
 				surf_track_add_out(track, m->output);
 		}
@@ -1962,13 +2032,13 @@ static void sync_outputs_walk(struct tp_scene_node *node, int lx, int ly,
 	ly += node->y;
 	if (node->kind == TP_SNODE_TREE) {
 		struct tp_scene_node *child;
-		wl_list_for_each(child, &node->children, link)
+		tp_list_for_each(child, &node->children, link)
 			sync_outputs_walk(child, lx, ly, server);
 		return;
 	}
 	if (node->kind == TP_SNODE_SURFACE) {
 		struct tp_scene_node *child;
-		wl_list_for_each(child, &node->interior, link)
+		tp_list_for_each(child, &node->interior, link)
 			sync_outputs_walk(child, lx, ly, server);
 		return;
 	}
@@ -1990,14 +2060,14 @@ static void node_sync_outputs(struct tp_scene_node *node) {
 	sync_outputs_walk(node, ox, oy, server);
 }
 
-void tp_scene_surface_outputs_abandon(struct wlr_output *output) {
+void tp_scene_surface_outputs_abandon(struct tp_hw_output *output) {
 	if (!output)
 		return;
 	struct tp_surf_track *track, *tmp;
-	wl_list_for_each_safe(track, tmp, &surf_tracks, link) {
+	tp_list_for_each_safe(track, tmp, &surf_tracks, link) {
 		/* Leave even when wlroots kept membership without our entry. */
 		struct wlr_surface_output *entered;
-		wl_list_for_each(entered, &track->surface->current_outputs, link) {
+		tp_list_for_each(entered, &track->surface->current_outputs, link) {
 			if (entered->output == output) {
 				wlr_surface_send_leave(track->surface, output);
 				break;
@@ -2007,20 +2077,20 @@ void tp_scene_surface_outputs_abandon(struct wlr_output *output) {
 		if (!o)
 			continue;
 		surf_out_destroy(o);
-		if (wl_list_empty(&track->outs))
+		if (tp_list_empty(&track->outs))
 			track->suspended = true;
 		else
 			surf_track_apply_scale(track);
 	}
 }
 
-void tp_scene_surface_outputs_begin(struct wlr_output *output) {
+void tp_scene_surface_outputs_begin(struct tp_hw_output *output) {
 	(void)output;
 	sync_epoch++;
 }
 
-void tp_scene_surface_outputs_mark(struct wlr_output *output,
-	struct wlr_surface *surface) {
+void tp_scene_surface_outputs_mark(struct tp_hw_output *output,
+	struct tp_hw_surface *surface) {
 	if (!output || !surface)
 		return;
 	struct tp_surf_track *track = surf_track_get(surface, true);
@@ -2033,11 +2103,11 @@ void tp_scene_surface_outputs_mark(struct wlr_output *output,
 		surf_track_apply_scale(track); /* scales may change elsewhere */
 }
 
-void tp_scene_surface_outputs_end(struct wlr_output *output) {
+void tp_scene_surface_outputs_end(struct tp_hw_output *output) {
 	if (!output)
 		return;
 	struct tp_surf_track *track;
-	wl_list_for_each(track, &surf_tracks, link) {
+	tp_list_for_each(track, &surf_tracks, link) {
 		if (track->mark == sync_epoch)
 			continue;
 		struct tp_surf_out *o = surf_track_find_out(track, output);
@@ -2049,17 +2119,18 @@ void tp_scene_surface_outputs_end(struct wlr_output *output) {
 }
 
 /* Frame callbacks are paced by the highest-refresh visible output (cached). */
-static struct wlr_output *surf_track_pacing(const struct tp_surf_track *track) {
+static struct tp_hw_output *surf_track_pacing(const struct tp_surf_track *track) {
 	return track->suspended ? NULL : track->pacing_output;
 }
 
-void tp_scene_nodes_send_frame_done(struct wlr_output *output,
+void tp_scene_nodes_send_frame_done(struct tp_hw_output *output,
 	const struct timespec *when) {
 	if (!output || !when)
 		return;
 	struct tp_surf_track *track;
-	wl_list_for_each(track, &surf_tracks, link) {
+	tp_list_for_each(track, &surf_tracks, link) {
 		if (surf_track_pacing(track) == output)
 			wlr_surface_send_frame_done(track->surface, when);
 	}
 }
+#endif

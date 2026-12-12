@@ -10,7 +10,7 @@
 
 struct tp_lua_binding {
 	uint32_t mods;
-	xkb_keysym_t sym;
+	tp_keysym_t sym;
 	uint32_t keycode;
 	bool on_release;
 	bool is_lua;

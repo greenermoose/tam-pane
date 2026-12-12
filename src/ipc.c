@@ -39,14 +39,18 @@
 #include <tam.h>
 #include <tam_keymap.h>
 #include <unistd.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_ipc_client {
-	struct wl_list link;
+	struct tp_list link;
 	struct tp_ipc_server *ipc;
 	int fd;
 	char rbuf[TP_IPC_MAX_LINE + 1];
@@ -62,7 +66,7 @@ struct tp_ipc_server {
 	int listen_fd;
 	char socket_path[PATH_MAX];
 	bool socket_created;
-	struct wl_list clients; /* tp_ipc_client.link */
+	struct tp_list clients; /* tp_ipc_client.link */
 	size_t client_count;
 	uint32_t sub_counts[TP_EVENT_COUNT];
 };
@@ -79,7 +83,7 @@ static void ipc_client_destroy(struct tp_ipc_client *c) {
 	tam_loop_unwatch(ipc->server->event_loop, c->fd);
 	close(c->fd);
 	tam_str_free(c->wbuf);
-	wl_list_remove(&c->link);
+	tp_list_remove(&c->link);
 	free(c);
 }
 
@@ -224,7 +228,7 @@ static tam_str_t build_version(const struct tp_server *s) {
 static tam_str_t build_monitors(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		const char *name =
 			(m->output && m->output->name) ? m->output->name : "";
 		const char *desc = "";
@@ -263,7 +267,7 @@ static tam_str_t build_monitors(const struct tp_server *s) {
 static tam_str_t build_windows(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (!c->mapped)
 			continue;
 		out = append_window_line(out, s, c);
@@ -284,10 +288,10 @@ static tam_str_t build_focused(struct tp_server *s) {
 static tam_str_t build_tags(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		tp_tags_t occupied = 0;
 		struct tp_client *c;
-		wl_list_for_each(c, &s->clients, link) {
+		tp_list_for_each(c, &s->clients, link) {
 			if (c->mapped && c->mon == m && !c->scratchpad)
 				occupied |= c->tags;
 		}
@@ -323,7 +327,7 @@ static tam_str_t build_desktop(struct tp_server *s) {
 	tp_tags_t occupied = 0, omitted = 0;
 	unsigned int total = 0;
 	const char *local;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (!desktop_list_window(c, &local))
 			continue;
 		total++;
@@ -346,7 +350,7 @@ static tam_str_t build_desktop(struct tp_server *s) {
 		out = tam_str_cat_printf(out, "\t%u\n", tp_desktop_selection(m));
 	}
 	unsigned int windows = 0;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (!out || windows == WINDOW_LIMIT)
 			break;
 		if (!desktop_list_window(c, &local))
@@ -452,15 +456,19 @@ static tam_str_t build_binds(const struct tp_server *s) {
 
 static tam_str_t build_keyboards(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
-	struct wlr_keyboard *seat_kb =
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_keyboard *seat_kb =
 		s->seat ? wlr_seat_get_keyboard(s->seat) : NULL;
-	struct wlr_keyboard *group_kb = s->kb_group ? &s->kb_group->keyboard : NULL;
+#else
+	struct tp_hw_keyboard *seat_kb = s->kb_group ? &s->kb_group->keyboard : NULL;
+#endif
+	struct tp_hw_keyboard *group_kb = s->kb_group ? &s->kb_group->keyboard : NULL;
 	struct tp_keyboard *k;
 	bool first = true;
-	wl_list_for_each(k, &s->keyboards, link) {
+	tp_list_for_each(k, &s->keyboards, link) {
 		if (!k->wlr)
 			continue;
-		struct wlr_keyboard *state_kb = (k->grouped && group_kb) ? group_kb : k->wlr;
+		struct tp_hw_keyboard *state_kb = (k->grouped && group_kb) ? group_kb : k->wlr;
 		const char *name = k->wlr->base.name ? k->wlr->base.name : "";
 		uint32_t group = state_kb->modifiers.group;
 		const char *active_keymap = "";
@@ -498,7 +506,7 @@ static tam_str_t build_keyboards(const struct tp_server *s) {
 static tam_str_t build_devices(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
 	struct tp_input_device *d;
-	wl_list_for_each(d, &s->input_devices, link) {
+	tp_list_for_each(d, &s->input_devices, link) {
 		if (!d->wlr)
 			continue;
 		const char *type = tp_input_device_kind_name(d->kind);
@@ -530,22 +538,34 @@ static tam_str_t build_chord(const struct tp_server *s) {
 	return tam_str_cat(out, "END\n");
 }
 
+static bool locker_running(struct tp_server *s) {
+#ifndef TP_NATIVE_PRODUCTION
+	if (s->locker_client)
+		return true;
+#endif
+	return tp_native_locker_running(s);
+}
+
 static tam_str_t build_lock_state(struct tp_server *s) {
 	size_t outputs = 0;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->output && m->output->enabled)
 			outputs++;
 	}
 	size_t surfaces = tp_session_lock_mapped_surface_count(s);
+	bool active = tp_native_lock_has_owner(s);
+#ifndef TP_NATIVE_PRODUCTION
+	active |= s->active_lock != NULL;
+#endif
 	tam_str_t out = tam_str_new("OK\n");
 	if (!out)
 		return NULL;
 	out = tam_str_cat_printf(
 		out,
 		"lock\tlocked=%d\tactive=%d\tlocker_running=%d\tsurfaces=%zu\toutputs=%zu\n",
-		s->locked ? 1 : 0, (s->active_lock || tp_native_lock_has_owner(s)) ? 1 : 0,
-		(s->locker_client || tp_native_locker_running(s)) ? 1 : 0,
+		s->locked ? 1 : 0, active ? 1 : 0,
+		locker_running(s) ? 1 : 0,
 		surfaces, outputs);
 	return tam_str_cat(out, "END\n");
 }
@@ -745,7 +765,7 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 	if (strcmp(line, "lock") == 0) {
 		if (*args)
 			return ipc_send_err(c, "lock takes no arguments");
-		if (s->locker_client)
+		if (locker_running(s))
 			return ipc_send_err(c, "locker already running");
 		if (!s->settings.locker[0])
 			return ipc_send_err(c, "no locker configured");
@@ -1012,7 +1032,7 @@ static void on_accept(int fd, unsigned events, void *data) {
 			free(c);
 			continue;
 		}
-		wl_list_insert(&ipc->clients, &c->link);
+		tp_list_insert(&ipc->clients, &c->link);
 		ipc->client_count++;
 	}
 }
@@ -1065,7 +1085,7 @@ bool tp_ipc_start(struct tp_server *s) {
 	ipc->listen_fd = fd;
 	snprintf(ipc->socket_path, sizeof(ipc->socket_path), "%s", path);
 	ipc->socket_created = true;
-	wl_list_init(&ipc->clients);
+	tp_list_init(&ipc->clients);
 
 	if (tam_loop_watch(s->event_loop, fd, TAM_FD_READ, on_accept, ipc) < 0) {
 		close(fd);
@@ -1086,7 +1106,7 @@ void tp_ipc_finish(struct tp_server *s) {
 	s->ipc = NULL;
 
 	struct tp_ipc_client *c, *tmp;
-	wl_list_for_each_safe(c, tmp, &ipc->clients, link) {
+	tp_list_for_each_safe(c, tmp, &ipc->clients, link) {
 		ipc_client_destroy(c);
 	}
 	tam_loop_unwatch(s->event_loop, ipc->listen_fd);
@@ -1121,7 +1141,7 @@ void tp_ipc_emit_event(struct tp_server *s, const struct tp_event *ev) {
 
 	uint32_t bit = 1u << ev->kind;
 	struct tp_ipc_client *c, *tmp;
-	wl_list_for_each_safe(c, tmp, &ipc->clients, link) {
+	tp_list_for_each_safe(c, tmp, &ipc->clients, link) {
 		if ((c->sub_mask & bit) == 0)
 			continue;
 		if (!ipc_client_queue(c, line, tam_str_len(line))) {

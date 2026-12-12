@@ -22,7 +22,11 @@
 #include <tam.h>
 #include <unistd.h>
 
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/dmabuf.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static bool check_ext(const char *exts, const char *ext) {
 	if (!exts) {
@@ -83,26 +87,26 @@ static void init_dmabuf_formats(struct tp_egl *egl) {
 		has_modifiers = has_modifiers || modifiers_len > 0;
 		bool all_external_only = true;
 		for (int j = 0; j < modifiers_len; j++) {
-			wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+			tp_hw_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
 				modifiers[j]);
 			if (!external_only[j]) {
-				wlr_drm_format_set_add(&egl->dmabuf_render_formats,
+				tp_hw_drm_format_set_add(&egl->dmabuf_render_formats,
 					fmt, modifiers[j]);
 				all_external_only = false;
 			}
 		}
 		/* Implicit modifiers always work; renderable when any
 		 * explicit modifier renders (or none are reported). */
-		wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+		tp_hw_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
 			DRM_FORMAT_MOD_INVALID);
 		if (modifiers_len == 0 || !all_external_only) {
-			wlr_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
+			tp_hw_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
 				DRM_FORMAT_MOD_INVALID);
 		}
 		if (modifiers_len == 0) {
-			wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
+			tp_hw_drm_format_set_add(&egl->dmabuf_texture_formats, fmt,
 				DRM_FORMAT_MOD_LINEAR);
-			wlr_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
+			tp_hw_drm_format_set_add(&egl->dmabuf_render_formats, fmt,
 				DRM_FORMAT_MOD_LINEAR);
 		}
 		free(modifiers);
@@ -442,8 +446,8 @@ static void egl_reset_display_state(struct tp_egl *egl) {
 	egl->eglDestroyImageKHR = NULL;
 	egl->eglQueryDmaBufFormatsEXT = NULL;
 	egl->eglQueryDmaBufModifiersEXT = NULL;
-	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
-	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_render_formats);
 	memset(&egl->dmabuf_texture_formats, 0,
 		sizeof(egl->dmabuf_texture_formats));
 	memset(&egl->dmabuf_render_formats, 0,
@@ -599,8 +603,8 @@ struct tp_egl *tp_egl_create_with_drm_fd(int drm_fd) {
 		}
 	}
 	tam_log_error("tam egl: failed to initialize EGL (drm fd %d)", drm_fd);
-	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
-	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_render_formats);
 	free(egl);
 	eglReleaseThread();
 	return NULL;
@@ -610,8 +614,8 @@ void tp_egl_destroy(struct tp_egl *egl) {
 	if (!egl) {
 		return;
 	}
-	wlr_drm_format_set_finish(&egl->dmabuf_render_formats);
-	wlr_drm_format_set_finish(&egl->dmabuf_texture_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_render_formats);
+	tp_hw_drm_format_set_finish(&egl->dmabuf_texture_formats);
 	eglMakeCurrent(egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE,
 		EGL_NO_CONTEXT);
 	if (egl->context != EGL_NO_CONTEXT) {
@@ -659,7 +663,7 @@ bool tp_egl_restore_context(const struct tp_saved_ctx *save) {
 }
 
 EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
-		struct wlr_dmabuf_attributes *attributes, bool *external_only) {
+		struct tp_hw_dmabuf_attributes *attributes, bool *external_only) {
 	if (!egl->eglCreateImageKHR || !egl->ext_image_dma_buf_import) {
 		tam_log_error("tam egl: dmabuf import extension not present");
 		return EGL_NO_IMAGE_KHR;
@@ -680,7 +684,7 @@ EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
 	attribs[atti++] = (EGLint)attributes->format;
 	static const struct {
 		EGLint fd, offset, pitch, mod_lo, mod_hi;
-	} plane_attrs[WLR_DMABUF_MAX_PLANES] = {
+	} plane_attrs[TP_HW_DMABUF_MAX_PLANES] = {
 		{EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT,
 			EGL_DMA_BUF_PLANE0_PITCH_EXT,
 			EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT,
@@ -699,7 +703,7 @@ EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
 			EGL_DMA_BUF_PLANE3_MODIFIER_HI_EXT},
 	};
 	if (attributes->n_planes < 1 ||
-			attributes->n_planes > WLR_DMABUF_MAX_PLANES) {
+			attributes->n_planes > TP_HW_DMABUF_MAX_PLANES) {
 		tam_log_error("tam egl: invalid dmabuf n_planes=%d",
 			attributes->n_planes);
 		return EGL_NO_IMAGE_KHR;
@@ -728,7 +732,7 @@ EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
 		tam_log_error("tam egl: eglCreateImageKHR failed");
 		return EGL_NO_IMAGE_KHR;
 	}
-	*external_only = !wlr_drm_format_set_has(&egl->dmabuf_render_formats,
+	*external_only = !tp_hw_drm_format_set_has(&egl->dmabuf_render_formats,
 		attributes->format, attributes->modifier);
 	return image;
 }

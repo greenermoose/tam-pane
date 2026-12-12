@@ -5,10 +5,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /*
  * Native backend registry (P6 0.7.56), replacing wlr_multi_backend and
@@ -42,17 +46,17 @@ enum tp_backend_kind {
 };
 
 struct tp_backend {
-	struct wlr_backend *wlr;
+	struct tp_hw_backend *wlr;
 	enum tp_backend_kind kind;
 	int drm_fd; /* cached at add; -1 when the backend has none */
 	uint32_t buffer_caps; /* cached at add */
 	bool started;
-	struct wl_listener new_output_fwd;
-	struct wl_listener new_input_fwd;
-	struct wl_listener destroy_fwd;
-	void (*on_new_output)(void *data, struct wlr_output *output);
+	struct tp_listener new_output_fwd;
+	struct tp_listener new_input_fwd;
+	struct tp_listener destroy_fwd;
+	void (*on_new_output)(void *data, struct tp_hw_output *output);
 	void *on_new_output_data;
-	void (*on_new_input)(void *data, struct wlr_input_device *device);
+	void (*on_new_input)(void *data, struct tp_hw_input_device *device);
 	void *on_new_input_data;
 };
 
@@ -60,9 +64,9 @@ struct tp_backend_registry {
 	struct tp_backend entries[TP_BACKEND_MAX];
 	size_t len;
 	/* Last callbacks set through the setters, inherited by later adds. */
-	void (*new_output_cb)(void *data, struct wlr_output *output);
+	void (*new_output_cb)(void *data, struct tp_hw_output *output);
 	void *new_output_data;
-	void (*new_input_cb)(void *data, struct wlr_input_device *device);
+	void (*new_input_cb)(void *data, struct tp_hw_input_device *device);
 	void *new_input_data;
 };
 
@@ -71,17 +75,17 @@ void tp_backend_registry_init(struct tp_backend_registry *r);
 /* Register wlr (ownership passes to the registry). False when full or
  * wlr is NULL; on false the caller still owns wlr. */
 bool tp_backend_registry_add(struct tp_backend_registry *r,
-	struct wlr_backend *wlr, enum tp_backend_kind kind);
+	struct tp_hw_backend *wlr, enum tp_backend_kind kind);
 
 /* Direct callbacks applied to every entry, present and future adds
  * made before the call keep working because setters rewrite entries
  * in place; backends added later inherit the stored pair. */
 void tp_backend_registry_set_new_output_callback(
 	struct tp_backend_registry *r,
-	void (*cb)(void *data, struct wlr_output *output), void *data);
+	void (*cb)(void *data, struct tp_hw_output *output), void *data);
 void tp_backend_registry_set_new_input_callback(
 	struct tp_backend_registry *r,
-	void (*cb)(void *data, struct wlr_input_device *device), void *data);
+	void (*cb)(void *data, struct tp_hw_input_device *device), void *data);
 
 /* Start every backend in registration order. False on first failure
  * (already-started backends stay started; destroy cleans up). */
@@ -96,7 +100,7 @@ size_t tp_backend_registry_len(const struct tp_backend_registry *r);
  * This is the backend renderer/allocator/presentation creation sees:
  * on DRM that is the KMS backend, exactly what the multi-backend's
  * get_drm_fd scan returned. */
-struct wlr_backend *tp_backend_registry_primary_wlr(
+struct tp_hw_backend *tp_backend_registry_primary_wlr(
 	const struct tp_backend_registry *r);
 int tp_backend_registry_drm_fd(const struct tp_backend_registry *r);
 
@@ -104,7 +108,7 @@ int tp_backend_registry_drm_fd(const struct tp_backend_registry *r);
  * Groups run in registry order; states naming an unregistered
  * backend run one-by-one against output->backend. */
 bool tp_backend_registry_test_or_commit(struct tp_backend_registry *r,
-	const struct wlr_backend_output_state *states, size_t states_len,
+	const struct tp_hw_backend_output_state *states, size_t states_len,
 	bool commit);
 
 #endif

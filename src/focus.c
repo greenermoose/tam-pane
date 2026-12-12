@@ -13,22 +13,27 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/text_input.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_seat.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
+#ifndef TP_NATIVE_PRODUCTION
 static struct tp_layer_surface *
 exclusive_on_monitor(struct tp_server *s, struct tp_monitor *m,
 					 enum zwlr_layer_shell_v1_layer l) {
 	struct tp_layer_surface *ls;
 	if (m->disabled)
 		return NULL; /* hidden with its monitor (B30) */
-	wl_list_for_each(ls, &m->layers, link) {
+	tp_list_for_each(ls, &m->layers, link) {
 		if (!ls->mapped || ls->layer != (uint32_t)l ||
 			ls->layer_surface->current.keyboard_interactive !=
 				ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
 			continue;
 		if (l == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY) {
-			struct wl_client *cl =
+			struct tp_hw_client *cl =
 				wl_resource_get_client(ls->layer_surface->resource);
 			if (!tp_security_allow_exclusive_overlay(s, cl))
 				continue;
@@ -51,7 +56,7 @@ static struct tp_layer_surface *exclusive_layer(struct tp_server *s) {
 				return ls;
 		}
 		struct tp_monitor *m;
-		wl_list_for_each(m, &s->monitors, link) {
+		tp_list_for_each(m, &s->monitors, link) {
 			if (m == s->selmon)
 				continue;
 			struct tp_layer_surface *ls =
@@ -62,11 +67,13 @@ static struct tp_layer_surface *exclusive_layer(struct tp_server *s) {
 	}
 	return NULL;
 }
+#endif
 
 struct tp_client *tp_focused(struct tp_server *s) {
 	return s ? s->focused_client : NULL;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 void tp_focus_layer(struct tp_server *s, struct tp_layer_surface *ls) {
 	if (!ls || !ls->mapped || s->locked)
 		return;
@@ -84,41 +91,50 @@ void tp_focus_layer(struct tp_server *s, struct tp_layer_surface *ls) {
 	if (old)
 		tp_events_emit_window(s, TP_EVENT_WINDOW_FOCUS, NULL, false);
 }
+#endif
 
 void tp_focus(struct tp_server *s, struct tp_client *c) {
 	if (s->locked)
 		return;
+#ifndef TP_NATIVE_PRODUCTION
 	struct tp_layer_surface *excl = exclusive_layer(s);
 	if (excl) {
 		if (s->focused_layer != excl)
 			tp_focus_layer(s, excl);
 		return;
 	}
+#endif
 
 	struct tp_client *old = s->focused_client;
 	if (old && old != c) {
 		tp_client_set_activated(old, false);
+#ifndef TP_NATIVE_PRODUCTION
 		tp_foreign_toplevel_set_activated(old, false);
+#endif
 	}
 	s->focused_layer = NULL;
 	s->focused_client = c;
 	tp_native_focus_client(s, c);
 
 	if (!c) {
+#ifndef TP_NATIVE_PRODUCTION
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		tp_text_input_set_focus(s, NULL);
+#endif
 		if (old)
 			tp_events_emit_window(s, TP_EVENT_WINDOW_FOCUS, NULL, false);
 		return;
 	}
 
-	wl_list_remove(&c->flink);
-	wl_list_insert(&s->focus_stack, &c->flink);
+	tp_list_remove(&c->flink);
+	tp_list_insert(&s->focus_stack, &c->flink);
 	tp_client_present_on(c, s->selmon);
 	tp_client_raise_scene(c);
 	tp_presentations_schedule(s);
 	tp_client_set_activated(c, true);
+#ifndef TP_NATIVE_PRODUCTION
 	tp_foreign_toplevel_set_activated(c, true);
+#endif
 	if (c->mon)
 		s->selmon = c->mon;
 	if (c->mon && tp_client_visible(c) && !c->scratchpad)
@@ -129,7 +145,8 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 			tp_arrange(c->mon);
 	}
 
-	struct wlr_surface *surf = tp_client_surface(c);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_client_surface(c);
 	if (surf) {
 		tp_keyboard_enter(s, surf);
 		tp_text_input_set_focus(s, surf);
@@ -137,13 +154,14 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		tp_text_input_set_focus(s, NULL);
 	}
+#endif
 	if (old != c)
 		tp_events_emit_window(s, TP_EVENT_WINDOW_FOCUS, c, true);
 }
 
 struct tp_client *tp_focus_top(struct tp_server *s, struct tp_monitor *m) {
 	struct tp_client *c;
-	wl_list_for_each(c, &s->focus_stack, flink) {
+	tp_list_for_each(c, &s->focus_stack, flink) {
 		if (tp_client_visible_on(c, m))
 			return c;
 	}
@@ -153,11 +171,13 @@ struct tp_client *tp_focus_top(struct tp_server *s, struct tp_monitor *m) {
 void tp_focus_refresh(struct tp_server *s) {
 	if (s->locked)
 		return;
+#ifndef TP_NATIVE_PRODUCTION
 	struct tp_layer_surface *excl = exclusive_layer(s);
 	if (excl) {
 		tp_focus_layer(s, excl);
 		return;
 	}
+#endif
 	struct tp_monitor *m = s->selmon;
 	struct tp_client *c =
 		m ? m->focus[tp_tags_slot(tp_tagview_current(&m->view))] : NULL;
@@ -172,12 +192,12 @@ void tp_focus_cycle(struct tp_server *s, int dir) {
 		return;
 	/* Walk the client list in the chosen direction, skipping the list
 	 * head and windows that are not visible on this monitor. */
-	struct wl_list *pos = &cur->link;
+	struct tp_list *pos = &cur->link;
 	do {
 		pos = dir > 0 ? pos->next : pos->prev;
 		if (pos == &s->clients)
 			continue;
-		struct tp_client *c = wl_container_of(pos, c, link);
+		struct tp_client *c = tp_container_of(pos, c, link);
 		if (tp_client_visible_on(c, cur->mon)) {
 			tp_focus(s, c);
 			return;
@@ -199,7 +219,7 @@ void tp_focus_dir(struct tp_server *s, enum tp_dir dir) {
 	int64_t best_score = 0;
 
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (c == cur || !tp_client_visible_on(c, cur->mon))
 			continue;
 		struct tp_rect box = tp_presentation_geometry(c, cur->mon);

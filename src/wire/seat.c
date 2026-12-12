@@ -613,6 +613,10 @@ static bool drag_button(struct tp_wire_seat *s, uint32_t time,
 	return false;
 }
 
+bool tp_wire_seat_buttons_held(const struct tp_wire_seat *s) {
+	return s && s->button_count;
+}
+
 uint32_t tp_wire_seat_button(struct tp_wire_seat *s, uint32_t time,
 	uint32_t button, bool pressed) {
 	if (s->display->data_device && drag_button(s, time, button, pressed))

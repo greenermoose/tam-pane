@@ -32,6 +32,7 @@ void tp_wire_destroy_request(struct tp_wire_client *, struct tam_wire_closure *,
 extern const struct tp_wire_handlers tp_wire_buffer_handlers;
 void tp_wire_buffer_publish(struct tp_wire_client *, uint32_t,
 							struct tp_wire_buffer *);
+bool tp_wire_shm_snapshot(struct tp_wire_buffer *, void *, size_t, const struct tp_box32 *);
 void tp_wire_buffer_ref(struct tp_wire_buffer *);
 void tp_wire_buffer_unref(struct tp_wire_buffer *);
 bool tp_wire_bind_child(struct tp_wire_client *, uint32_t,

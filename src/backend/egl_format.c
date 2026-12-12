@@ -187,14 +187,14 @@ bool tp_format_supported(struct tp_egl_renderer *renderer,
 }
 
 void tp_fill_shm_formats(struct tp_egl_renderer *renderer,
-		struct wlr_drm_format_set *out) {
+		struct tp_hw_drm_format_set *out) {
 	for (size_t i = 0; i < sizeof(tp_formats) / sizeof(tp_formats[0]); i++) {
 		if (!tp_format_supported(renderer, &tp_formats[i])) {
 			continue;
 		}
-		wlr_drm_format_set_add(out, tp_formats[i].drm_format,
+		tp_hw_drm_format_set_add(out, tp_formats[i].drm_format,
 			DRM_FORMAT_MOD_INVALID);
-		wlr_drm_format_set_add(out, tp_formats[i].drm_format,
+		tp_hw_drm_format_set_add(out, tp_formats[i].drm_format,
 			DRM_FORMAT_MOD_LINEAR);
 	}
 }

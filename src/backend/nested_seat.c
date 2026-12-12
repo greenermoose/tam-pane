@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <stdio.h>
 /* Nested seat bridge (P6 0.7.55): wl_seat/wl_pointer/wl_keyboard wire
  * events become wlr pointer/keyboard events. Ported from the
  * 0.7.29 libwayland-client handlers; opcodes per libtam generated
@@ -12,14 +13,18 @@
 #include <tam.h>
 #include <tam_wire.h>
 #include <tam_wire_protocol.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
-const struct wlr_pointer_impl tp_nested_pointer_impl = {
+const struct tp_hw_pointer_impl tp_nested_pointer_impl = {
 	.name = "tp-nested-pointer",
 };
 
-const struct wlr_keyboard_impl tp_nested_keyboard_impl = {
+const struct tp_hw_keyboard_impl tp_nested_keyboard_impl = {
 	.name = "tp-nested-keyboard",
 };
 
@@ -36,10 +41,10 @@ struct tp_nested_output *tp_nested_output_from_surface(
 	return output;
 }
 
-static void pointer_output_destroy(struct wl_listener *listener, void *data) {
+static void pointer_output_destroy(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_nested_pointer *pointer =
-		wl_container_of(listener, pointer, output_destroy);
+		tp_container_of(listener, pointer, output_destroy);
 	tp_nested_pointer_destroy(pointer);
 }
 
@@ -52,17 +57,17 @@ void tp_nested_pointer_destroy(struct tp_nested_pointer *pointer) {
 		pointer->output->cursor_pointer = NULL;
 		pointer->output->enter_serial = 0;
 	}
-	wl_list_remove(&pointer->output_destroy.link);
-	wl_list_remove(&pointer->link);
+	tp_list_remove(&pointer->output_destroy.link);
+	tp_list_remove(&pointer->link);
 	/* wlr_pointer_finish frees output_name. */
-	wlr_pointer_finish(&pointer->wlr);
+	tp_hw_pointer_finish(&pointer->wlr);
 	free(pointer);
 }
 
 void tp_nested_seat_create_pointer_for_output(struct tp_nested_seat *seat,
 	struct tp_nested_output *output) {
 	struct tp_nested_pointer *existing;
-	wl_list_for_each(existing, &seat->pointers, link) {
+	tp_list_for_each(existing, &seat->pointers, link) {
 		if (existing->output == output)
 			return;
 	}
@@ -74,21 +79,21 @@ void tp_nested_seat_create_pointer_for_output(struct tp_nested_seat *seat,
 	char name[64];
 	snprintf(name, sizeof(name), "wayland-pointer-%s",
 		seat->name ? seat->name : "default");
-	wlr_pointer_init(&pointer->wlr, &tp_nested_pointer_impl, name);
+	tp_hw_pointer_init(&pointer->wlr, &tp_nested_pointer_impl, name);
 	pointer->wlr.output_name = strdup(output->wlr.name);
 	pointer->seat = seat;
 	pointer->output = output;
 	pointer->output_destroy.notify = pointer_output_destroy;
-	wl_signal_add(&output->wlr.events.destroy, &pointer->output_destroy);
-	wl_list_insert(&seat->pointers, &pointer->link);
-	wl_signal_emit_mutable(&seat->backend->wlr.events.new_input,
+	tp_signal_add(&output->wlr.events.destroy, &pointer->output_destroy);
+	tp_list_insert(&seat->pointers, &pointer->link);
+	tp_signal_emit_mutable(&seat->backend->wlr.events.new_input,
 		&pointer->wlr.base);
 }
 
 static struct tp_nested_pointer *pointer_for_output(
 	struct tp_nested_seat *seat, struct tp_nested_output *output) {
 	struct tp_nested_pointer *pointer;
-	wl_list_for_each(pointer, &seat->pointers, link) {
+	tp_list_for_each(pointer, &seat->pointers, link) {
 		if (pointer->output == output)
 			return pointer;
 	}
@@ -108,13 +113,13 @@ static void finish_seat_pointer(struct tp_nested_seat *seat) {
 	tp_nested_wire_remove_object(seat->backend, seat->wl_pointer_id);
 	seat->wl_pointer_id = 0u;
 	struct tp_nested_pointer *pointer, *tmp;
-	wl_list_for_each_safe(pointer, tmp, &seat->pointers, link)
+	tp_list_for_each_safe(pointer, tmp, &seat->pointers, link)
 		tp_nested_pointer_destroy(pointer);
 }
 
 static void init_seat_pointer(struct tp_nested_seat *seat) {
 	struct tp_nested_output *output;
-	wl_list_for_each(output, &seat->backend->outputs, link)
+	tp_list_for_each(output, &seat->backend->outputs, link)
 		tp_nested_seat_create_pointer_for_output(seat, output);
 }
 
@@ -122,10 +127,10 @@ void tp_nested_seat_init_keyboard(struct tp_nested_seat *seat) {
 	char name[128];
 	snprintf(name, sizeof(name), "wayland-keyboard-%s",
 		seat->name ? seat->name : "default");
-	wlr_keyboard_init(&seat->wlr_keyboard, &tp_nested_keyboard_impl, name);
+	tp_hw_keyboard_init(&seat->tp_hw_keyboard, &tp_nested_keyboard_impl, name);
 	seat->keyboard_inited = true;
-	wl_signal_emit_mutable(&seat->backend->wlr.events.new_input,
-		&seat->wlr_keyboard.base);
+	tp_signal_emit_mutable(&seat->backend->wlr.events.new_input,
+		&seat->tp_hw_keyboard.base);
 }
 
 void tp_nested_seat_destroy(struct tp_nested_seat *seat) {
@@ -137,7 +142,7 @@ void tp_nested_seat_destroy(struct tp_nested_seat *seat) {
 				0u /* release */, NULL, 0u);
 		tp_nested_wire_remove_object(seat->backend, seat->wl_keyboard_id);
 		if (seat->keyboard_inited)
-			wlr_keyboard_finish(&seat->wlr_keyboard);
+			tp_hw_keyboard_finish(&seat->tp_hw_keyboard);
 		seat->wl_keyboard_id = 0u;
 		seat->keyboard_inited = false;
 	}
@@ -148,7 +153,7 @@ void tp_nested_seat_destroy(struct tp_nested_seat *seat) {
 		tp_nested_wire_remove_object(seat->backend, seat->wl_seat_id);
 		seat->wl_seat_id = 0u;
 	}
-	wl_list_remove(&seat->link);
+	tp_list_remove(&seat->link);
 	free(seat->name);
 	free(seat);
 }
@@ -198,7 +203,7 @@ static void seat_handle_capabilities(struct tp_nested_seat *seat,
 				NULL, 0u);
 		tp_nested_wire_remove_object(backend, seat->wl_keyboard_id);
 		if (seat->keyboard_inited) {
-			wlr_keyboard_finish(&seat->wlr_keyboard);
+			tp_hw_keyboard_finish(&seat->tp_hw_keyboard);
 			seat->keyboard_inited = false;
 		}
 		seat->wl_keyboard_id = 0u;
@@ -242,37 +247,37 @@ static void pointer_event(struct tp_nested_seat *seat,
 		pointer = seat->active_pointer;
 		if (!pointer)
 			return;
-		struct wlr_output *wlr_output = &pointer->output->wlr;
-		if (wlr_output->width <= 0 || wlr_output->height <= 0)
+		struct tp_hw_output *tp_hw_output = &pointer->output->wlr;
+		if (tp_hw_output->width <= 0 || tp_hw_output->height <= 0)
 			return;
-		struct wlr_pointer_motion_absolute_event event = {
+		struct tp_hw_pointer_motion_absolute_event event = {
 			.pointer = &pointer->wlr,
 			.time_msec = closure->args[0].u,
 			.x = tam_wire_fixed_to_double(closure->args[1].f) /
-				(double)wlr_output->width,
+				(double)tp_hw_output->width,
 			.y = tam_wire_fixed_to_double(closure->args[2].f) /
-				(double)wlr_output->height,
+				(double)tp_hw_output->height,
 		};
-		wl_signal_emit_mutable(&pointer->wlr.events.motion_absolute,
+		tp_signal_emit_mutable(&pointer->wlr.events.motion_absolute,
 			&event);
 		break;
 	case 3: /* button: serial, time, button, state */
 		pointer = seat->active_pointer;
 		if (!pointer)
 			return;
-		struct wlr_pointer_button_event bevent = {
+		struct tp_hw_pointer_button_event bevent = {
 			.pointer = &pointer->wlr,
 			.button = closure->args[2].u,
 			.state = closure->args[3].u,
 			.time_msec = closure->args[1].u,
 		};
-		wlr_pointer_notify_button(&pointer->wlr, &bevent);
+		tp_hw_pointer_notify_button(&pointer->wlr, &bevent);
 		break;
 	case 4: /* axis: time, axis, value */
 		pointer = seat->active_pointer;
 		if (!pointer)
 			return;
-		struct wlr_pointer_axis_event aevent = {
+		struct tp_hw_pointer_axis_event aevent = {
 			.pointer = &pointer->wlr,
 			.delta = tam_wire_fixed_to_double(closure->args[2].f),
 			.delta_discrete = pointer->axis_discrete,
@@ -281,14 +286,14 @@ static void pointer_event(struct tp_nested_seat *seat,
 			.source = pointer->axis_source,
 			.relative_direction = pointer->axis_relative_direction,
 		};
-		wl_signal_emit_mutable(&pointer->wlr.events.axis, &aevent);
+		tp_signal_emit_mutable(&pointer->wlr.events.axis, &aevent);
 		pointer->axis_discrete = 0;
 		break;
 	case 5: /* frame */
 		pointer = seat->active_pointer;
 		if (!pointer)
 			return;
-		wl_signal_emit_mutable(&pointer->wlr.events.frame, NULL);
+		tp_signal_emit_mutable(&pointer->wlr.events.frame, NULL);
 		break;
 	case 6: /* axis_source */
 		pointer = seat->active_pointer;
@@ -299,7 +304,7 @@ static void pointer_event(struct tp_nested_seat *seat,
 		pointer = seat->active_pointer;
 		if (!pointer)
 			return;
-		struct wlr_pointer_axis_event sevent = {
+		struct tp_hw_pointer_axis_event sevent = {
 			.pointer = &pointer->wlr,
 			.delta = 0,
 			.delta_discrete = 0,
@@ -307,14 +312,14 @@ static void pointer_event(struct tp_nested_seat *seat,
 			.time_msec = closure->args[0].u,
 			.source = pointer->axis_source,
 		};
-		wl_signal_emit_mutable(&pointer->wlr.events.axis, &sevent);
+		tp_signal_emit_mutable(&pointer->wlr.events.axis, &sevent);
 		break;
 	}
 	case 8: /* axis_discrete: axis, discrete */
 		pointer = seat->active_pointer;
 		if (pointer)
 			pointer->axis_discrete =
-				closure->args[1].i * WLR_POINTER_AXIS_DISCRETE_STEP;
+				closure->args[1].i * TP_HW_POINTER_AXIS_DISCRETE_STEP;
 		break;
 	case 9: /* axis_value120: axis, value120 */
 		pointer = seat->active_pointer;
@@ -333,7 +338,7 @@ static void pointer_event(struct tp_nested_seat *seat,
 
 static void keyboard_event(struct tp_nested_seat *seat,
 	struct tam_wire_closure *closure) {
-	struct wlr_keyboard *keyboard = &seat->wlr_keyboard;
+	struct tp_hw_keyboard *keyboard = &seat->tp_hw_keyboard;
 	switch (closure->opcode) {
 	case 0: { /* keymap: format, fd, size — host keymap not used */
 		int fd = tam_wire_closure_take_fd(closure, 1u);
@@ -346,42 +351,42 @@ static void keyboard_event(struct tp_nested_seat *seat,
 		size_t count = closure->args[2].a.len / sizeof(uint32_t);
 		const uint32_t *keys = closure->args[2].a.data;
 		for (size_t i = 0; i < count; i++) {
-			struct wlr_keyboard_key_event event = {
+			struct tp_hw_keyboard_key_event event = {
 				.keycode = keys[i],
 				.state = WL_KEYBOARD_KEY_STATE_PRESSED,
 				.time_msec = (uint32_t)time_msec,
 				.update_state = false,
 			};
-			wlr_keyboard_notify_key(keyboard, &event);
+			tp_hw_keyboard_notify_key(keyboard, &event);
 		}
 		break;
 	}
 	case 2: { /* leave: serial, surface */
 		int64_t time_msec = tp_nested_now_msec();
 		while (keyboard->num_keycodes > 0) {
-			struct wlr_keyboard_key_event event = {
+			struct tp_hw_keyboard_key_event event = {
 				.keycode = keyboard->keycodes[
 					keyboard->num_keycodes - 1],
 				.state = WL_KEYBOARD_KEY_STATE_RELEASED,
 				.time_msec = (uint32_t)time_msec,
 				.update_state = false,
 			};
-			wlr_keyboard_notify_key(keyboard, &event);
+			tp_hw_keyboard_notify_key(keyboard, &event);
 		}
 		break;
 	}
 	case 3: { /* key: serial, time, key, state */
-		struct wlr_keyboard_key_event event = {
+		struct tp_hw_keyboard_key_event event = {
 			.keycode = closure->args[2].u,
 			.state = closure->args[3].u,
 			.time_msec = closure->args[1].u,
 			.update_state = false,
 		};
-		wlr_keyboard_notify_key(keyboard, &event);
+		tp_hw_keyboard_notify_key(keyboard, &event);
 		break;
 	}
 	case 4: /* modifiers: serial, depressed, latched, locked, group */
-		wlr_keyboard_notify_modifiers(keyboard, closure->args[1].u,
+		tp_hw_keyboard_notify_modifiers(keyboard, closure->args[1].u,
 			closure->args[2].u, closure->args[3].u,
 			closure->args[4].u);
 		break;

@@ -7,13 +7,17 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <tam_loop.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_session {
 	bool active;
 	struct {
-		struct wl_signal active;   /* data = NULL; read session->active */
-		struct wl_signal destroy;  /* data = NULL */
+		struct tp_signal active;   /* data = NULL; read session->active */
+		struct tp_signal destroy;  /* data = NULL */
 	} events;
 };
 

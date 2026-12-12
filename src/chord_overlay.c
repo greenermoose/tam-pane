@@ -9,41 +9,45 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/interfaces/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_chord_overlay {
 	struct tp_scene_node *scene_buf;
 };
 
 struct tp_pixel_buf {
-	struct wlr_buffer base;
+	struct tp_hw_buffer base;
 	uint32_t *pixels;
 	size_t stride;
 };
 
-static void pixel_buf_destroy(struct wlr_buffer *wlr_buf) {
-	struct tp_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+static void pixel_buf_destroy(struct tp_hw_buffer *wlr_buf) {
+	struct tp_pixel_buf *pb = tp_container_of(wlr_buf, pb, base);
 	free(pb->pixels);
 	free(pb);
 }
 
-static bool pixel_buf_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
+static bool pixel_buf_begin_data_ptr_access(struct tp_hw_buffer *wlr_buf,
 											uint32_t flags, void **data,
 											uint32_t *format, size_t *stride) {
-	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE)
+	if (flags & TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE)
 		return false;
-	struct tp_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+	struct tp_pixel_buf *pb = tp_container_of(wlr_buf, pb, base);
 	*data = pb->pixels;
 	*format = DRM_FORMAT_ARGB8888;
 	*stride = pb->stride;
 	return true;
 }
 
-static void pixel_buf_end_data_ptr_access(struct wlr_buffer *wlr_buf) {
+static void pixel_buf_end_data_ptr_access(struct tp_hw_buffer *wlr_buf) {
 	(void)wlr_buf;
 }
 
-static const struct wlr_buffer_impl pixel_buf_impl = {
+static const struct tp_hw_buffer_impl pixel_buf_impl = {
 	.destroy = pixel_buf_destroy,
 	.begin_data_ptr_access = pixel_buf_begin_data_ptr_access,
 	.end_data_ptr_access = pixel_buf_end_data_ptr_access,
@@ -61,7 +65,7 @@ static struct tp_pixel_buf *pixel_buf_create(int w, int h) {
 		free(pb);
 		return NULL;
 	}
-	wlr_buffer_init(&pb->base, &pixel_buf_impl, w, h);
+	tp_hw_buffer_init(&pb->base, &pixel_buf_impl, w, h);
 	return pb;
 }
 
@@ -190,11 +194,11 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	int max_cols = (panel_w - 24) / 8;
 
 	char header[128];
-	if (st->mods != 0 || st->sym != XKB_KEY_NoSymbol) {
+	if (st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol) {
 		char cbuf[64];
 		tp_chord_format(st->mods, st->sym, cbuf, sizeof(cbuf));
 		snprintf(header, sizeof(header), "CHORD: %s%s", cbuf,
-				 st->sym == XKB_KEY_NoSymbol ? "_" : "");
+				 st->sym == TP_KEYSYM_NoSymbol ? "_" : "");
 	} else if (st->filter_len > 0) {
 		snprintf(header, sizeof(header), "COMMAND FILTER: %s_", st->filter);
 	} else if (st->mode == TP_CHORD_PLURIPOTENT) {
@@ -217,7 +221,7 @@ void tp_chord_overlay_update(struct tp_server *s) {
 
 	if (st->filtered_len == 0) {
 		const char *msg =
-			(st->mods != 0 || st->sym != XKB_KEY_NoSymbol)
+			(st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol)
 				? "  (no compositor binding -- Chord key will send to app)"
 				: "  (no matching commands)";
 		draw_text(pb->pixels, panel_w, panel_h, 12, list_top + 4, max_cols, msg,
@@ -246,19 +250,19 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	int fy = panel_h - footer_h;
 	fill_rect(pb->pixels, panel_w, panel_h, 2, fy, panel_w - 4, footer_h - 2,
 			  hdr_bg);
-	xkb_keysym_t confirm_sym =
+	tp_keysym_t confirm_sym =
 		st->confirm_with_secondary ? st->secondary_sym : st->chord_sym;
 	char key[32];
-	if (confirm_sym == XKB_KEY_Caps_Lock)
+	if (confirm_sym == TP_KEYSYM_Caps_Lock)
 		snprintf(key, sizeof(key), "CapsLock");
-	else if (st->confirm_with_secondary && confirm_sym == XKB_KEY_Alt_R)
+	else if (st->confirm_with_secondary && confirm_sym == TP_KEYSYM_Alt_R)
 		snprintf(key, sizeof(key), "Tap Right Alt");
 	else
 		tp_chord_format(0, confirm_sym, key, sizeof(key));
 	char hint[96];
-	const char *action = st->sym != XKB_KEY_NoSymbol ? "send" :
+	const char *action = st->sym != TP_KEYSYM_NoSymbol ? "send" :
 						 tp_chord_menu_ready(st) ? "run" : "cancel";
-	if (confirm_sym == XKB_KEY_NoSymbol)
+	if (confirm_sym == TP_KEYSYM_NoSymbol)
 		snprintf(hint, sizeof(hint), "Use chord_cancel to close");
 	else
 		snprintf(hint, sizeof(hint), "%s: %s | %s", key, action,
@@ -269,7 +273,7 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	draw_text(pb->pixels, panel_w, panel_h, 12, fy + 6, max_cols, hint, fg_dim);
 
 	tp_scene_buffer_set_buffer(ov->scene_buf, &pb->base);
-	wlr_buffer_drop(&pb->base);
+	tp_hw_buffer_drop(&pb->base);
 
 	int px = area.x + (area.w - panel_w) / 2;
 	int py = area.y + (area.h - panel_h) / 2;

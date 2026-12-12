@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "tam-pane/native_scene.h"
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/focus.h"
@@ -8,13 +9,20 @@
 #include "tam-pane/session_lock.h"
 #include <stdlib.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/output_layout.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_output_management_v1.h>
+#endif
 #include "tam-pane/xdg_output.h"
 
+#ifndef TP_NATIVE_PRODUCTION
 void tp_output_mgmt_update(struct tp_server *s) {
 #ifdef TP_NATIVE_PRODUCTION
 	(void)s;
@@ -29,7 +37,7 @@ void tp_output_mgmt_update(struct tp_server *s) {
 		return;
 
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (!m->output)
 			continue;
 		struct wlr_output_configuration_head_v1 *head =
@@ -62,7 +70,7 @@ static void apply_or_test(struct tp_server *s,
 	}
 
 	size_t states_len = 0;
-	struct wlr_backend_output_state *states =
+	struct tp_hw_backend_output_state *states =
 		wlr_output_configuration_v1_build_state(config, &states_len);
 	if (!states) {
 		wlr_output_configuration_v1_send_failed(config);
@@ -78,10 +86,10 @@ static void apply_or_test(struct tp_server *s,
 		struct wlr_output_configuration_head_v1 *head;
 		/* Establish new enabled outputs before displacing any windows. */
 		for (int pass = 0; pass < 2; pass++) {
-		wl_list_for_each(head, &config->heads, link) {
+		tp_list_for_each(head, &config->heads, link) {
 			if ((pass == 0) != head->state.enabled)
 				continue;
-			struct wlr_output *out = head->state.output;
+			struct tp_hw_output *out = head->state.output;
 			if (!out)
 				continue;
 			struct tp_monitor *m = out->data;
@@ -106,7 +114,7 @@ static void apply_or_test(struct tp_server *s,
 	}
 
 	for (size_t i = 0; i < states_len; i++)
-		wlr_output_state_finish(&states[i].base);
+		tp_hw_output_state_finish(&states[i].base);
 	free(states);
 
 	if (ok)
@@ -116,18 +124,18 @@ static void apply_or_test(struct tp_server *s,
 	wlr_output_configuration_v1_destroy(config);
 }
 
-static void on_apply(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, output_mgr_apply);
+static void on_apply(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, output_mgr_apply);
 	apply_or_test(s, data, false);
 }
 
-static void on_test(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, output_mgr_test);
+static void on_test(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, output_mgr_test);
 	apply_or_test(s, data, true);
 }
 
-static void on_set_gamma(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, gamma_set);
+static void on_set_gamma(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, gamma_set);
 	struct wlr_gamma_control_manager_v1_set_gamma_event *event = data;
 	struct tp_monitor *m = event && event->output ? event->output->data : NULL;
 	if (m)
@@ -152,9 +160,9 @@ bool tp_output_mgmt_init(struct tp_server *s) {
 		return false;
 	}
 	s->output_mgr_apply.notify = on_apply;
-	wl_signal_add(&s->output_mgr->events.apply, &s->output_mgr_apply);
+	tp_signal_add(&s->output_mgr->events.apply, &s->output_mgr_apply);
 	s->output_mgr_test.notify = on_test;
-	wl_signal_add(&s->output_mgr->events.test, &s->output_mgr_test);
+	tp_signal_add(&s->output_mgr->events.test, &s->output_mgr_test);
 
 	s->gamma_mgr = wlr_gamma_control_manager_v1_create(s->display);
 	if (!s->gamma_mgr) {
@@ -162,7 +170,7 @@ bool tp_output_mgmt_init(struct tp_server *s) {
 		return false;
 	}
 	s->gamma_set.notify = on_set_gamma;
-	wl_signal_add(&s->gamma_mgr->events.set_gamma, &s->gamma_set);
+	tp_signal_add(&s->gamma_mgr->events.set_gamma, &s->gamma_set);
 	return true;
 
 #endif
@@ -172,15 +180,21 @@ void tp_output_mgmt_finish(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->output_mgr_apply.notify) {
-		wl_list_remove(&s->output_mgr_apply.link);
+		tp_list_remove(&s->output_mgr_apply.link);
 		s->output_mgr_apply.notify = NULL;
 	}
 	if (s->output_mgr_test.notify) {
-		wl_list_remove(&s->output_mgr_test.link);
+		tp_list_remove(&s->output_mgr_test.link);
 		s->output_mgr_test.notify = NULL;
 	}
 	if (s->gamma_set.notify) {
-		wl_list_remove(&s->gamma_set.link);
+		tp_list_remove(&s->gamma_set.link);
 		s->gamma_set.notify = NULL;
 	}
 }
+#else
+void tp_output_mgmt_update(struct tp_server *s) {
+	if (s && !s->stopping)
+		tp_native_outputs_changed(s);
+}
+#endif

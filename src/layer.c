@@ -11,12 +11,17 @@
 #include "tam-pane/server.h"
 #include <stdlib.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
+#ifndef TP_NATIVE_PRODUCTION
 static enum tp_layer scene_layer_for(enum zwlr_layer_shell_v1_layer l) {
 	switch (l) {
 	case ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND:
@@ -38,16 +43,16 @@ static bool rect_eq(struct tp_rect a, struct tp_rect b) {
 /* ---- layer popups ---- */
 
 struct tp_layer_popup {
-	struct wlr_xdg_popup *popup;
-	struct wlr_xdg_popup *parent_popup; /* NULL for a first-level popup */
+	struct tp_hw_xdg_popup *popup;
+	struct tp_hw_xdg_popup *parent_popup; /* NULL for a first-level popup */
 	struct tp_server *server;
 	struct tp_scene_node *tp_tree;
-	struct wl_listener map;
+	struct tp_listener map;
 	struct tp_rect constrain_box;
-	struct wl_listener commit;
-	struct wl_listener reposition;
-	struct wl_listener new_popup;
-	struct wl_listener destroy;
+	struct tp_listener commit;
+	struct tp_listener reposition;
+	struct tp_listener new_popup;
+	struct tp_listener destroy;
 };
 
 static void popup_reject(void *data) {
@@ -55,8 +60,8 @@ static void popup_reject(void *data) {
 	wlr_xdg_popup_destroy(p->popup);
 }
 
-static void popup_commit(struct wl_listener *l, void *data) {
-	struct tp_layer_popup *p = wl_container_of(l, p, commit);
+static void popup_commit(struct tp_listener *l, void *data) {
+	struct tp_layer_popup *p = tp_container_of(l, p, commit);
 	if (p->popup->base->initial_commit) {
 		if (p->server->locked && p->popup->seat) {
 			if (tam_loop_defer(p->server->event_loop, popup_reject, p) < 0)
@@ -64,7 +69,7 @@ static void popup_commit(struct wl_listener *l, void *data) {
 			return;
 		}
 		wlr_xdg_popup_unconstrain_from_box(p->popup,
-			&(struct wlr_box){.x = p->constrain_box.x,
+			&(struct tp_hw_box){.x = p->constrain_box.x,
 				.y = p->constrain_box.y,
 				.width = p->constrain_box.w,
 				.height = p->constrain_box.h});
@@ -74,17 +79,17 @@ static void popup_commit(struct wl_listener *l, void *data) {
 
 /* New rules from xdg_popup.reposition are configured on the next idle;
  * unconstrain them first, as on the first commit (B7). */
-static void popup_reposition(struct wl_listener *l, void *data) {
-	struct tp_layer_popup *p = wl_container_of(l, p, reposition);
+static void popup_reposition(struct tp_listener *l, void *data) {
+	struct tp_layer_popup *p = tp_container_of(l, p, reposition);
 	wlr_xdg_popup_unconstrain_from_box(p->popup,
-			&(struct wlr_box){.x = p->constrain_box.x,
+			&(struct tp_hw_box){.x = p->constrain_box.x,
 				.y = p->constrain_box.y,
 				.width = p->constrain_box.w,
 				.height = p->constrain_box.h});
 }
 
-static void popup_map(struct wl_listener *l, void *data) {
-	struct tp_layer_popup *p = wl_container_of(l, p, map);
+static void popup_map(struct tp_listener *l, void *data) {
+	struct tp_layer_popup *p = tp_container_of(l, p, map);
 	struct tp_server *s = p->server;
 	if (p->popup->seat != s->seat)
 		return;
@@ -103,14 +108,14 @@ void tp_layer_popup_cancel(struct tp_server *s) {
 		wlr_xdg_popup_destroy(s->layer_popup);
 }
 
-static void popup_destroy(struct wl_listener *l, void *data) {
-	struct tp_layer_popup *p = wl_container_of(l, p, destroy);
+static void popup_destroy(struct tp_listener *l, void *data) {
+	struct tp_layer_popup *p = tp_container_of(l, p, destroy);
 	struct tp_server *s = p->server;
 	if (s->layer_popup == p->popup) {
 		/* A closing submenu hands the keyboard back to its parent menu. */
 		s->layer_popup = p->parent_popup;
 		if (!s->locked && !s->stopping) {
-			struct wlr_surface *restore = NULL;
+			struct tp_hw_surface *restore = NULL;
 			if (p->parent_popup)
 				restore = p->parent_popup->base->surface;
 			else if (s->focused_layer && s->focused_layer->mapped)
@@ -127,11 +132,11 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 		}
 	}
 	tam_loop_defer_cancel(s->event_loop, popup_reject, p);
-	wl_list_remove(&p->map.link);
-	wl_list_remove(&p->commit.link);
-	wl_list_remove(&p->reposition.link);
-	wl_list_remove(&p->new_popup.link);
-	wl_list_remove(&p->destroy.link);
+	tp_list_remove(&p->map.link);
+	tp_list_remove(&p->commit.link);
+	tp_list_remove(&p->reposition.link);
+	tp_list_remove(&p->new_popup.link);
+	tp_list_remove(&p->destroy.link);
 	if (p->tp_tree) {
 		tp_scene_node_destroy(p->tp_tree);
 		p->tp_tree = NULL;
@@ -139,7 +144,7 @@ static void popup_destroy(struct wl_listener *l, void *data) {
 	free(p);
 }
 
-static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
+static void layer_surface_box(struct tp_hw_layer_surface_v1 *layer_surface,
 	const struct tp_rect *full_area, struct tp_rect *usable_area,
 	struct tp_rect *out_box) {
 	struct wlr_layer_surface_v1_state *state = &layer_surface->current;
@@ -182,35 +187,35 @@ static void layer_surface_box(struct wlr_layer_surface_v1 *layer_surface,
 	*out_box = box;
 	uint32_t pending_w = layer_surface->current.actual_width;
 	uint32_t pending_h = layer_surface->current.actual_height;
-	if (!wl_list_empty(&layer_surface->configure_list)) {
+	if (!tp_list_empty(&layer_surface->configure_list)) {
 		struct wlr_layer_surface_v1_configure *conf =
-			wl_container_of(layer_surface->configure_list.prev, conf, link);
+			tp_container_of(layer_surface->configure_list.prev, conf, link);
 		pending_w = conf->width;
 		pending_h = conf->height;
 	}
 	bool configured = layer_surface->configured ||
-					  !wl_list_empty(&layer_surface->configure_list);
+					  !tp_list_empty(&layer_surface->configure_list);
 	if (!configured || box.w != (int)pending_w ||
 		box.h != (int)pending_h)
 		wlr_layer_surface_v1_configure(layer_surface, (uint32_t)box.w,
 			(uint32_t)box.h);
 	if (layer_surface->surface->mapped && state->exclusive_zone > 0) {
-		enum wlr_edges edge =
+		enum tp_hw_edges edge =
 			wlr_layer_surface_v1_get_exclusive_edge(layer_surface);
 		int exclusive = state->exclusive_zone;
 		switch (edge) {
-		case WLR_EDGE_TOP:
+		case TP_HW_EDGE_TOP:
 			usable_area->y += exclusive + state->margin.top;
 			usable_area->h -= exclusive + state->margin.top;
 			break;
-		case WLR_EDGE_BOTTOM:
+		case TP_HW_EDGE_BOTTOM:
 			usable_area->h -= exclusive + state->margin.bottom;
 			break;
-		case WLR_EDGE_LEFT:
+		case TP_HW_EDGE_LEFT:
 			usable_area->x += exclusive + state->margin.left;
 			usable_area->w -= exclusive + state->margin.left;
 			break;
-		case WLR_EDGE_RIGHT:
+		case TP_HW_EDGE_RIGHT:
 			usable_area->w -= exclusive + state->margin.right;
 			break;
 		default:
@@ -236,21 +241,21 @@ static int layer_tree_y(const struct tp_layer_surface *ls) {
 }
 
 static void layer_popup_create(struct tp_server *s,
-	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
-	struct tp_rect constrain_box, struct wlr_xdg_popup *parent_popup);
+	struct tp_hw_xdg_popup *popup, struct tp_scene_node *parent_tree,
+	struct tp_rect constrain_box, struct tp_hw_xdg_popup *parent_popup);
 
 /* B29: a popup of a layer popup (a submenu in a dock or tray menu) goes
  * under its parent popup's tree, with the same constraint box, which
  * wlroots reads in the root layer surface's coordinates. */
-static void popup_new_popup(struct wl_listener *l, void *data) {
-	struct tp_layer_popup *p = wl_container_of(l, p, new_popup);
+static void popup_new_popup(struct tp_listener *l, void *data) {
+	struct tp_layer_popup *p = tp_container_of(l, p, new_popup);
 	layer_popup_create(p->server, data, p->tp_tree, p->constrain_box,
 		p->popup);
 }
 
 static void layer_popup_create(struct tp_server *s,
-	struct wlr_xdg_popup *popup, struct tp_scene_node *parent_tree,
-	struct tp_rect constrain_box, struct wlr_xdg_popup *parent_popup) {
+	struct tp_hw_xdg_popup *popup, struct tp_scene_node *parent_tree,
+	struct tp_rect constrain_box, struct tp_hw_xdg_popup *parent_popup) {
 	struct tp_layer_popup *p = calloc(1, sizeof(*p));
 	if (!p)
 		return;
@@ -269,19 +274,19 @@ static void layer_popup_create(struct tp_server *s,
 	popup->base->data = surface;
 
 	p->map.notify = popup_map;
-	wl_signal_add(&popup->base->surface->events.map, &p->map);
+	tp_signal_add(&popup->base->surface->events.map, &p->map);
 	p->commit.notify = popup_commit;
-	wl_signal_add(&popup->base->surface->events.commit, &p->commit);
+	tp_signal_add(&popup->base->surface->events.commit, &p->commit);
 	p->reposition.notify = popup_reposition;
-	wl_signal_add(&popup->events.reposition, &p->reposition);
+	tp_signal_add(&popup->events.reposition, &p->reposition);
 	p->new_popup.notify = popup_new_popup;
-	wl_signal_add(&popup->base->events.new_popup, &p->new_popup);
+	tp_signal_add(&popup->base->events.new_popup, &p->new_popup);
 	p->destroy.notify = popup_destroy;
-	wl_signal_add(&popup->events.destroy, &p->destroy);
+	tp_signal_add(&popup->events.destroy, &p->destroy);
 }
 
-static void on_new_popup(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, new_popup);
+static void on_new_popup(struct tp_listener *l, void *data) {
+	struct tp_layer_surface *ls = tp_container_of(l, ls, new_popup);
 	if (!ls->mon || !ls->tp_popup_tree)
 		return;
 	struct tp_rect box = {
@@ -299,7 +304,7 @@ static void arrange_pass(struct tp_monitor *m, enum zwlr_layer_shell_v1_layer l,
 						 bool exclusive, const struct tp_rect *full,
 						 struct tp_rect *usable) {
 	struct tp_layer_surface *ls;
-	wl_list_for_each(ls, &m->layers, link) {
+	tp_list_for_each(ls, &m->layers, link) {
 		if (!ls->layer_surface->initialized &&
 			!ls->layer_surface->initial_commit)
 			continue;
@@ -334,7 +339,7 @@ void tp_layers_arrange(struct tp_monitor *m) {
 	/* B30: a disabled monitor has no area. Hide its layer surfaces
 	 * instead of placing them at (margin) with a 0-size configure. */
 	struct tp_layer_surface *ls;
-	wl_list_for_each(ls, &m->layers, link) {
+	tp_list_for_each(ls, &m->layers, link) {
 		tp_scene_node_set_enabled(ls->tp_tree, !m->disabled);
 		if (ls->tp_popup_tree)
 			tp_scene_node_set_enabled(ls->tp_popup_tree,
@@ -345,7 +350,7 @@ void tp_layers_arrange(struct tp_monitor *m) {
 		return;
 	}
 
-	wl_list_for_each(ls, &m->layers, link) {
+	tp_list_for_each(ls, &m->layers, link) {
 		uint32_t cur = ls->layer_surface->current.layer;
 		if (ls->layer != cur) {
 			ls->layer = cur;
@@ -361,7 +366,7 @@ void tp_layers_arrange(struct tp_monitor *m) {
 	for (int i = 0; i < 4; i++)
 		arrange_pass(m, order[i], false, &full, &usable);
 
-	wl_list_for_each(ls, &m->layers, link) {
+	tp_list_for_each(ls, &m->layers, link) {
 		int x = layer_tree_x(ls);
 		int y = layer_tree_y(ls);
 		if (ls->tp_popup_tree)
@@ -373,11 +378,11 @@ void tp_layers_arrange(struct tp_monitor *m) {
 
 /* ---- surface lifecycle ---- */
 
-static void on_commit(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, commit);
+static void on_commit(struct tp_listener *l, void *data) {
+	struct tp_layer_surface *ls = tp_container_of(l, ls, commit);
 	if (!ls->mon)
 		return;
-	struct wlr_layer_surface_v1 *wlr = ls->layer_surface;
+	struct tp_hw_layer_surface_v1 *wlr = ls->layer_surface;
 	if (!wlr->initial_commit && wlr->current.committed == 0)
 		return;
 
@@ -401,8 +406,8 @@ static void on_commit(struct wl_listener *l, void *data) {
 	}
 }
 
-static void on_map(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, map);
+static void on_map(struct tp_listener *l, void *data) {
+	struct tp_layer_surface *ls = tp_container_of(l, ls, map);
 	ls->mapped = true;
 	if (ls->tp_popup_tree)
 		tp_scene_node_set_enabled(ls->tp_popup_tree, true);
@@ -420,8 +425,8 @@ static void on_map(struct wl_listener *l, void *data) {
 				  ls->layer_surface->current.keyboard_interactive);
 }
 
-static void on_unmap(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, unmap);
+static void on_unmap(struct tp_listener *l, void *data) {
+	struct tp_layer_surface *ls = tp_container_of(l, ls, unmap);
 	struct tp_server *s = ls->server;
 	ls->mapped = false;
 	if (ls->tp_popup_tree)
@@ -439,17 +444,17 @@ static void on_unmap(struct wl_listener *l, void *data) {
 		tp_focus_refresh(s);
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
-	struct tp_layer_surface *ls = wl_container_of(l, ls, destroy);
+static void on_destroy(struct tp_listener *l, void *data) {
+	struct tp_layer_surface *ls = tp_container_of(l, ls, destroy);
 	struct tp_server *s = ls->server;
 	struct tp_monitor *m = ls->mon;
 
-	wl_list_remove(&ls->map.link);
-	wl_list_remove(&ls->unmap.link);
-	wl_list_remove(&ls->commit.link);
-	wl_list_remove(&ls->destroy.link);
-	wl_list_remove(&ls->new_popup.link);
-	wl_list_remove(&ls->link);
+	tp_list_remove(&ls->map.link);
+	tp_list_remove(&ls->unmap.link);
+	tp_list_remove(&ls->commit.link);
+	tp_list_remove(&ls->destroy.link);
+	tp_list_remove(&ls->new_popup.link);
+	tp_list_remove(&ls->link);
 	bool had_focus = s->focused_layer == ls;
 	if (had_focus)
 		s->focused_layer = NULL;
@@ -467,9 +472,9 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	}
 }
 
-static void on_new_layer_surface(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_layer_surface);
-	struct wlr_layer_surface_v1 *layer_surface = data;
+static void on_new_layer_surface(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, new_layer_surface);
+	struct tp_hw_layer_surface_v1 *layer_surface = data;
 
 	if (!layer_surface->output) {
 		if (!s->selmon) {
@@ -512,48 +517,48 @@ static void on_new_layer_surface(struct wl_listener *l, void *data) {
 	if (ls->tp_popup_tree)
 		tp_scene_node_set_enabled(ls->tp_popup_tree, false);
 	layer_surface->data = ls;
-	wl_list_insert(m->layers.prev, &ls->link);
+	tp_list_insert(m->layers.prev, &ls->link);
 
-	struct wlr_surface *surface = layer_surface->surface;
+	struct tp_hw_surface *surface = layer_surface->surface;
 	ls->map.notify = on_map;
-	wl_signal_add(&surface->events.map, &ls->map);
+	tp_signal_add(&surface->events.map, &ls->map);
 	ls->unmap.notify = on_unmap;
-	wl_signal_add(&surface->events.unmap, &ls->unmap);
+	tp_signal_add(&surface->events.unmap, &ls->unmap);
 	ls->commit.notify = on_commit;
-	wl_signal_add(&surface->events.commit, &ls->commit);
+	tp_signal_add(&surface->events.commit, &ls->commit);
 	ls->destroy.notify = on_destroy;
-	wl_signal_add(&layer_surface->events.destroy, &ls->destroy);
+	tp_signal_add(&layer_surface->events.destroy, &ls->destroy);
 	ls->new_popup.notify = on_new_popup;
-	wl_signal_add(&layer_surface->events.new_popup, &ls->new_popup);
+	tp_signal_add(&layer_surface->events.new_popup, &ls->new_popup);
 }
 
 void tp_layers_init(struct tp_server *s) {
 	s->new_layer_surface.notify = on_new_layer_surface;
-	wl_signal_add(&s->layer_shell->events.new_surface, &s->new_layer_surface);
+	tp_signal_add(&s->layer_shell->events.new_surface, &s->new_layer_surface);
 }
 
 void tp_layers_finish(struct tp_server *s) {
 	if (s->new_layer_surface.notify)
-		wl_list_remove(&s->new_layer_surface.link);
+		tp_list_remove(&s->new_layer_surface.link);
 	s->new_layer_surface.notify = NULL;
 	s->focused_layer = NULL;
 }
 
 void tp_layers_monitor_destroy(struct tp_monitor *m) {
 	struct tp_layer_surface *ls, *tmp;
-	wl_list_for_each_safe(ls, tmp, &m->layers, link) {
+	tp_list_for_each_safe(ls, tmp, &m->layers, link) {
 		ls->mon = NULL;
 		wlr_layer_surface_v1_destroy(ls->layer_surface);
 	}
 }
 
-struct tp_layer_surface *tp_layer_from_surface(struct wlr_surface *surface) {
+struct tp_layer_surface *tp_layer_from_surface(struct tp_hw_surface *surface) {
 	while (surface) {
-		struct wlr_layer_surface_v1 *wlr =
+		struct tp_hw_layer_surface_v1 *wlr =
 			wlr_layer_surface_v1_try_from_wlr_surface(surface);
 		if (wlr)
 			return wlr->data;
-		struct wlr_xdg_popup *popup =
+		struct tp_hw_xdg_popup *popup =
 			wlr_xdg_popup_try_from_wlr_surface(surface);
 		if (!popup)
 			break;
@@ -561,3 +566,10 @@ struct tp_layer_surface *tp_layer_from_surface(struct wlr_surface *surface) {
 	}
 	return NULL;
 }
+#else
+void tp_layers_arrange(struct tp_monitor *m) {
+	m->usable = m->disabled ? (struct tp_rect){0} : m->area;
+	if (!m->disabled)
+		tp_native_layer_usable(m, &m->usable);
+}
+#endif

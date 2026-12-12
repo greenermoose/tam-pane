@@ -2,7 +2,11 @@
 #include "tam-pane/scene.h"
 #include <stdint.h>
 #include <string.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static void slot_release(struct tp_damage_slot *slot);
 
@@ -64,7 +68,7 @@ void tp_damage_ring_add_whole(struct tp_damage_ring *ring) {
 
 static void slot_release(struct tp_damage_slot *slot) {
 	if (slot->buffer_destroy.notify) {
-		wl_list_remove(&slot->buffer_destroy.link);
+		tp_list_remove(&slot->buffer_destroy.link);
 		slot->buffer_destroy.notify = NULL;
 	}
 	slot->buffer = NULL;
@@ -72,14 +76,14 @@ static void slot_release(struct tp_damage_slot *slot) {
 	tp_region_clear(&slot->damage);
 }
 
-static void on_slot_buffer_destroy(struct wl_listener *l, void *data) {
+static void on_slot_buffer_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_damage_slot *slot = wl_container_of(l, slot, buffer_destroy);
+	struct tp_damage_slot *slot = tp_container_of(l, slot, buffer_destroy);
 	slot_release(slot);
 }
 
 static struct tp_damage_slot *find_slot(struct tp_damage_ring *ring,
-	const struct wlr_buffer *buffer) {
+	const struct tp_hw_buffer *buffer) {
 	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
 		if (ring->slots[i].used && ring->slots[i].buffer == buffer)
 			return &ring->slots[i];
@@ -90,7 +94,7 @@ static struct tp_damage_slot *find_slot(struct tp_damage_ring *ring,
 /* A buffer the ring has not seen holds undefined content: its age damage
  * is the whole buffer. */
 static struct tp_damage_slot *claim_slot(struct tp_damage_ring *ring,
-	struct wlr_buffer *buffer) {
+	struct tp_hw_buffer *buffer) {
 	struct tp_damage_slot *slot = &ring->slots[0];
 	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++) {
 		if (!ring->slots[i].used) {
@@ -102,7 +106,7 @@ static struct tp_damage_slot *claim_slot(struct tp_damage_ring *ring,
 	slot->buffer = buffer;
 	slot->used = true;
 	slot->buffer_destroy.notify = on_slot_buffer_destroy;
-	wl_signal_add(&buffer->events.destroy, &slot->buffer_destroy);
+	tp_signal_add(&buffer->events.destroy, &slot->buffer_destroy);
 	whole(ring, &slot->damage);
 	return slot;
 }
@@ -119,7 +123,7 @@ static void collapse_if_fragmented(struct tp_region *region) {
 }
 
 void tp_damage_ring_rotate(struct tp_damage_ring *ring,
-	struct wlr_buffer *buffer, struct tp_region *damage) {
+	struct tp_hw_buffer *buffer, struct tp_region *damage) {
 	struct tp_damage_slot *slot = find_slot(ring, buffer);
 	if (!slot)
 		slot = claim_slot(ring, buffer);

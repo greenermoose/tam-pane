@@ -6,10 +6,14 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
-static bool set_power(struct tp_server *s, struct wlr_output *output,
+static bool set_power(struct tp_server *s, struct tp_hw_output *output,
 					  bool enable, bool idle) {
 	if (!s || !output || s->stopping)
 		return false;
@@ -33,11 +37,11 @@ static bool set_power(struct tp_server *s, struct wlr_output *output,
 					 output->name ? output->name : "(unnamed)");
 		return false;
 	}
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, enable);
-	bool ok = wlr_output_commit_state(output, &state);
-	wlr_output_state_finish(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_enabled(&state, enable);
+	bool ok = tp_hw_output_commit_state(output, &state);
+	tp_hw_output_state_finish(&state);
 	if (!ok) {
 		tam_log_warn("output-power: cannot set output %s %s",
 					 output->name ? output->name : "(unnamed)",
@@ -50,7 +54,7 @@ static bool set_power(struct tp_server *s, struct wlr_output *output,
 	return true;
 }
 
-bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
+bool tp_output_power_set(struct tp_server *s, struct tp_hw_output *output,
 						 bool enable) {
 	if (!set_power(s, output, enable, false))
 		return false;
@@ -60,13 +64,14 @@ bool tp_output_power_set(struct tp_server *s, struct wlr_output *output,
 	return true;
 }
 
-bool tp_output_power_set_idle(struct tp_server *s, struct wlr_output *output,
+bool tp_output_power_set_idle(struct tp_server *s, struct tp_hw_output *output,
 							  bool enable) {
 	return !tp_output_is_nested(output) && set_power(s, output, enable, true);
 }
 
-static void on_set_mode(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, output_power_set_mode);
+#ifndef TP_NATIVE_PRODUCTION
+static void on_set_mode(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, output_power_set_mode);
 	struct wlr_output_power_v1_set_mode_event *ev = data;
 	if (!ev || !ev->output || s->stopping)
 		return;
@@ -86,7 +91,7 @@ bool tp_output_power_init(struct tp_server *s) {
 		return false;
 	}
 	s->output_power_set_mode.notify = on_set_mode;
-	wl_signal_add(&s->output_power_mgr->events.set_mode,
+	tp_signal_add(&s->output_power_mgr->events.set_mode,
 				  &s->output_power_set_mode);
 	return true;
 
@@ -97,7 +102,8 @@ void tp_output_power_finish(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->output_power_set_mode.notify) {
-		wl_list_remove(&s->output_power_set_mode.link);
+		tp_list_remove(&s->output_power_set_mode.link);
 		s->output_power_set_mode.notify = NULL;
 	}
 }
+#endif

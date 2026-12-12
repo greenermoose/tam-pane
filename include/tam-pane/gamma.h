@@ -16,8 +16,8 @@
 struct tp_color_transform;
 struct tp_monitor;
 struct tp_server;
-struct wlr_output;
-struct wlr_output_state;
+struct tp_hw_output;
+struct tp_hw_output_state;
 
 enum {
 	TP_GAMMA_TEMP_MIN = 1000,
@@ -45,13 +45,13 @@ void tp_gamma_finish(struct tp_server *s);
 bool tp_gamma_set(struct tp_server *s, uint32_t kelvin);
 void tp_gamma_reset(struct tp_server *s);
 struct tp_color_transform *tp_gamma_transform_for_output(
-	struct tp_server *s, struct wlr_output *output);
+	struct tp_server *s, struct tp_hw_output *output);
 struct tp_region;
 
 /* Apply pending client or night-light gamma to `state` and commit `m->output`,
  * falling back to a gamma-free commit if the output rejects the LUT. */
 bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
-	struct wlr_output_state *state, const struct tp_region *damage);
+	struct tp_hw_output_state *state, const struct tp_region *damage);
 
 /* Native wire gamma control (0.8.20). `table` is three contiguous ramps of
  * `size` entries; NULL restores the host baseline. Damages the output. */

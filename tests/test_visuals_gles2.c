@@ -678,6 +678,8 @@ int main(void) {
 	CHECK(s.renderer_recoveries == 3);
 
 	wl_list_remove(&cap.commit.link);
+	tp_scene_node_destroy(blur_root);
+	tp_scene_node_destroy(bg_root);
 	free(cap.rgba);
 
 	wl_buffer_destroy(vc.panel_buf);

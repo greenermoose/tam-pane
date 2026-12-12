@@ -402,3 +402,22 @@ The surrounding design also uses
 `backend/drm/drm.c` as references for frame pacing, focus and key
 delivery, and DRM flip completion. See
 [arch/native-cutover.md](arch/native-cutover.md).
+
+## Native platform layer and wlroots unlink (0.8.29)
+
+- **Reference:** wlroots 0.20.2 at `d7835334` and the checkout at
+  `42c5c04d`: `types/output/output.c`, `types/output/state.c`,
+  `types/output/swapchain.c`, `types/buffer/buffer.c`,
+  `types/wlr_keyboard.c`, `types/wlr_keyboard_group.c`,
+  `types/wlr_pointer.c`, `render/drm_format_set.c`, `util/addon.c`,
+  and libwayland's `wl_signal_emit_mutable` (MIT; see COPYRIGHT).
+- **Used:** Field names, the pending-state commit mask, the buffer
+  lock and drop contract, the cursor-marker emission and grouped
+  output commits. tam-pane writes its own implementations on tam_loop
+  and libtam-keymap. It differs in applying output state only after
+  the backend succeeds, publishing modifiers once per change, counting
+  key holders per group, and reporting unplugged keys separately from
+  releases. See [arch/platform.md](arch/platform.md).
+- **Opaque region clipping** follows `types/wlr_compositor.c`, which
+  intersects the client hint with the surface. **Direct scanout
+  failure** follows the buffer lock release in `types/output/state.c`.

@@ -20,10 +20,10 @@
 #include <tam_wire_viewporter_protocol.h>
 #include <tam_wire_fractional_protocol.h>
 
-struct tp_nested_backend *tp_nested_from_wlr(struct wlr_backend *wlr) {
+struct tp_nested_backend *tp_nested_from_wlr(struct tp_hw_backend *wlr) {
 	if (!wlr || wlr->impl != &tp_nested_backend_impl)
 		return NULL;
-	struct tp_nested_backend *backend = wl_container_of(wlr, backend, wlr);
+	struct tp_nested_backend *backend = tp_container_of(wlr, backend, wlr);
 	return backend;
 }
 
@@ -228,7 +228,7 @@ void tp_nested_wire_clear_deferred(struct tp_nested_backend *backend) {
 
 void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend) {
 	struct tp_nested_output *output;
-	wl_list_for_each(output, &backend->outputs, link) {
+	tp_list_for_each(output, &backend->outputs, link) {
 		if (!output->has_pending_scale)
 			continue;
 		output->has_pending_scale = false;
@@ -295,7 +295,7 @@ static void registry_global(struct tp_nested_backend *backend,
 			if (backend->viewporter_id != 0u)
 				backend->viewporter_global_name = name;
 			struct tp_nested_output *output;
-			wl_list_for_each(output, &backend->outputs, link)
+			tp_list_for_each(output, &backend->outputs, link)
 				tp_nested_setup_host_scale_for_output(output);
 		}
 	} else if (strcmp(iface,
@@ -307,7 +307,7 @@ static void registry_global(struct tp_nested_backend *backend,
 			if (backend->fscale_mgr_id != 0u)
 				backend->fscale_mgr_global_name = name;
 			struct tp_nested_output *output;
-			wl_list_for_each(output, &backend->outputs, link)
+			tp_list_for_each(output, &backend->outputs, link)
 				tp_nested_setup_host_scale_for_output(output);
 		}
 	} else if (strcmp(iface, tam_wire_seat_interface.name) == 0) {
@@ -317,7 +317,7 @@ static void registry_global(struct tp_nested_backend *backend,
 		seat->backend = backend;
 		seat->global_name = name;
 		seat->name = strdup("default");
-		wl_list_init(&seat->pointers);
+		tp_list_init(&seat->pointers);
 		seat->wl_seat_id = registry_bind(backend, name,
 			&tam_wire_seat_interface, bind_clamped(version, 8u), seat);
 		if (seat->wl_seat_id == 0u) {
@@ -325,7 +325,7 @@ static void registry_global(struct tp_nested_backend *backend,
 			free(seat);
 			return;
 		}
-		wl_list_insert(&backend->seats, &seat->link);
+		tp_list_insert(&backend->seats, &seat->link);
 	}
 }
 
@@ -333,7 +333,7 @@ static void registry_global_remove(struct tp_nested_backend *backend,
 	struct tam_wire_closure *closure) {
 	uint32_t name = closure->args[0].u;
 	struct tp_nested_seat *seat, *tmp;
-	wl_list_for_each_safe(seat, tmp, &backend->seats, link) {
+	tp_list_for_each_safe(seat, tmp, &backend->seats, link) {
 		if (seat->global_name == name) {
 			tp_nested_seat_destroy(seat);
 			break;
@@ -418,7 +418,7 @@ void tp_nested_wire_dispatch(struct tp_nested_backend *backend,
 			tp_nested_output_toplevel_configure(output,
 				closure->args[0].i, closure->args[1].i);
 		else if (closure->opcode == 1u)
-			wlr_output_destroy(&output->wlr);
+			tp_hw_output_destroy(&output->wlr);
 		return;
 	}
 	if (iface == &tam_wire_shm_interface) {
@@ -429,7 +429,7 @@ void tp_nested_wire_dispatch(struct tp_nested_backend *backend,
 				drm_format = DRM_FORMAT_ARGB8888;
 			else if (shm_format == (uint32_t)WL_SHM_FORMAT_XRGB8888)
 				drm_format = DRM_FORMAT_XRGB8888;
-			wlr_drm_format_set_add(&backend->shm_format_set,
+			tp_hw_drm_format_set_add(&backend->shm_format_set,
 				drm_format, DRM_FORMAT_MOD_INVALID);
 		}
 		return;
@@ -604,7 +604,7 @@ static void dispatch_remote(int fd, unsigned mask, void *data) {
 
 disconnect:
 	tam_log_error("nested: lost remote Wayland display");
-	wlr_backend_destroy(&backend->wlr);
+	tp_hw_backend_destroy(&backend->wlr);
 out:
 	backend->dispatch_depth--;
 	if (backend->destroying && backend->dispatch_depth == 0)

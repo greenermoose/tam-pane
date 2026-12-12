@@ -8,33 +8,33 @@
 #include <tam.h>
 #include <tam_keymap.h>
 
-static xkb_keysym_t resolve_key_name(const char *name, xkb_keysym_t fallback) {
+static tp_keysym_t resolve_key_name(const char *name, tp_keysym_t fallback) {
 	if (!name || !*name)
 		return fallback;
 	if (strcmp(name, "none") == 0 || strcmp(name, "off") == 0)
-		return XKB_KEY_NoSymbol;
+		return TP_KEYSYM_NoSymbol;
 	tam_keysym_t sym = tam_keysym_from_name(name, false);
 	if (sym == TAM_KEYSYM_NO_SYMBOL)
 		sym = tam_keysym_from_name(name, true);
 	return sym != TAM_KEYSYM_NO_SYMBOL ? sym : fallback;
 }
 
-static uint32_t keysym_to_mod(xkb_keysym_t sym) {
+static uint32_t keysym_to_mod(tp_keysym_t sym) {
 	switch (sym) {
-	case XKB_KEY_Shift_L:
-	case XKB_KEY_Shift_R:
+	case TP_KEYSYM_Shift_L:
+	case TP_KEYSYM_Shift_R:
 		return TP_MOD_SHIFT;
-	case XKB_KEY_Control_L:
-	case XKB_KEY_Control_R:
+	case TP_KEYSYM_Control_L:
+	case TP_KEYSYM_Control_R:
 		return TP_MOD_CTRL;
-	case XKB_KEY_Alt_L:
-	case XKB_KEY_Alt_R:
-	case XKB_KEY_ISO_Level3_Shift:
+	case TP_KEYSYM_Alt_L:
+	case TP_KEYSYM_Alt_R:
+	case TP_KEYSYM_ISO_Level3_Shift:
 		return TP_MOD_ALT;
-	case XKB_KEY_Super_L:
-	case XKB_KEY_Super_R:
-	case XKB_KEY_Meta_L:
-	case XKB_KEY_Meta_R:
+	case TP_KEYSYM_Super_L:
+	case TP_KEYSYM_Super_R:
+	case TP_KEYSYM_Meta_L:
+	case TP_KEYSYM_Meta_R:
 		return TP_MOD_META;
 	default:
 		return 0;
@@ -62,7 +62,7 @@ static bool ci_strstr(const char *hay, const char *needle) {
 static void clear_pending(struct tp_chord_state *st) {
 	st->menu_navigated = false;
 	st->mods = 0;
-	st->sym = XKB_KEY_NoSymbol;
+	st->sym = TP_KEYSYM_NoSymbol;
 	st->keycode = 0;
 	st->filter[0] = '\0';
 	st->filter_len = 0;
@@ -81,13 +81,13 @@ static void refilter(struct tp_chord_state *st) {
 	}
 	st->filtered_len = 0;
 
-	bool by_chord = (st->mods != 0 || st->sym != XKB_KEY_NoSymbol);
+	bool by_chord = (st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol);
 	for (size_t i = 0; i < st->items_len; i++) {
 		const struct tp_chord_item *it = &st->items[i];
 		if (by_chord) {
 			if ((it->mods & st->mods) != st->mods)
 				continue;
-			if (st->sym != XKB_KEY_NoSymbol && it->sym != st->sym)
+			if (st->sym != TP_KEYSYM_NoSymbol && it->sym != st->sym)
 				continue;
 		} else if (st->filter_len > 0) {
 			if (!ci_strstr(it->chord_str, st->filter) &&
@@ -128,7 +128,7 @@ static void move_selection(struct tp_chord_state *st, int delta) {
 		st->scroll = st->selected - TP_CHORD_VISIBLE_ROWS + 1;
 }
 
-void tp_chord_format(uint32_t mods, xkb_keysym_t sym, char *buf,
+void tp_chord_format(uint32_t mods, tp_keysym_t sym, char *buf,
 					 size_t buf_size) {
 	if (!buf || buf_size == 0)
 		return;
@@ -152,7 +152,7 @@ void tp_chord_format(uint32_t mods, xkb_keysym_t sym, char *buf,
 		}
 	}
 
-	if (sym != XKB_KEY_NoSymbol) {
+	if (sym != TP_KEYSYM_NoSymbol) {
 		char kname[64];
 		if (tam_keysym_to_name(sym, kname, sizeof(kname)) < 0)
 			snprintf(kname, sizeof(kname), "0x%x", (unsigned)sym);
@@ -223,8 +223,8 @@ void tp_chord_init(struct tp_chord_state *st) {
 		return;
 	memset(st, 0, sizeof(*st));
 	st->enabled = true;
-	st->chord_sym = XKB_KEY_Caps_Lock;
-	st->secondary_sym = XKB_KEY_Alt_R;
+	st->chord_sym = TP_KEYSYM_Caps_Lock;
+	st->secondary_sym = TP_KEYSYM_Alt_R;
 	st->mode = TP_CHORD_IDLE;
 }
 
@@ -242,8 +242,8 @@ void tp_chord_configure(struct tp_chord_state *st, bool enabled,
 	if (!st)
 		return;
 	st->enabled = enabled;
-	st->chord_sym = resolve_key_name(chord_key, XKB_KEY_Caps_Lock);
-	st->secondary_sym = resolve_key_name(secondary_key, XKB_KEY_Alt_R);
+	st->chord_sym = resolve_key_name(chord_key, TP_KEYSYM_Caps_Lock);
+	st->secondary_sym = resolve_key_name(secondary_key, TP_KEYSYM_Alt_R);
 	(void)cancel_key; /* Legacy setting. Only the confirmation key exits. */
 	if (!enabled) {
 		st->mode = TP_CHORD_IDLE;
@@ -258,7 +258,7 @@ bool tp_chord_is_composing(const struct tp_chord_state *st) {
 }
 
 bool tp_chord_menu_ready(const struct tp_chord_state *st) {
-	return st->mods == 0 && st->sym == XKB_KEY_NoSymbol &&
+	return st->mods == 0 && st->sym == TP_KEYSYM_NoSymbol &&
 		   (st->menu_navigated || st->filter_len > 0) &&
 		   st->selected < st->filtered_len;
 }
@@ -286,7 +286,7 @@ bool tp_chord_open(struct tp_chord_state *st, const struct tp_lua *lua,
 	if (!st || !st->enabled)
 		return false;
 	st->return_to_caps_lock = (st->mode == TP_CHORD_CAPS_LOCK);
-	st->confirm_with_secondary = st->chord_sym == XKB_KEY_NoSymbol;
+	st->confirm_with_secondary = st->chord_sym == TP_KEYSYM_NoSymbol;
 	clear_pending(st);
 	st->mode = pluripotent ? TP_CHORD_PLURIPOTENT : TP_CHORD_BUILDING;
 	tp_chord_rebuild_catalog(st, lua);
@@ -304,7 +304,7 @@ bool tp_chord_cancel(struct tp_chord_state *st) {
 
 static struct tp_chord_result finish_or_cancel(struct tp_chord_state *st) {
 	struct tp_chord_result res = {.kind = TP_CHORD_RES_CONSUME};
-	if (st->mode == TP_CHORD_BUILDING && st->sym != XKB_KEY_NoSymbol) {
+	if (st->mode == TP_CHORD_BUILDING && st->sym != TP_KEYSYM_NoSymbol) {
 		res.kind = TP_CHORD_RES_FINISH_CHORD;
 		res.mods = st->mods;
 		res.sym = st->sym;
@@ -323,7 +323,7 @@ static struct tp_chord_result finish_or_cancel(struct tp_chord_state *st) {
 
 struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 									   const struct tp_lua *lua,
-									   xkb_keysym_t raw_sym, xkb_keysym_t sym,
+									   tp_keysym_t raw_sym, tp_keysym_t sym,
 									   uint32_t keycode, bool pressed,
 									   uint32_t phys_mods) {
 	struct tp_chord_result res = {.kind = TP_CHORD_RES_PASSTHROUGH};
@@ -331,7 +331,7 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		return res;
 
 	/* Track solo secondary chord key (default: Right Alt tap). */
-	if (st->secondary_sym != XKB_KEY_NoSymbol && raw_sym == st->secondary_sym &&
+	if (st->secondary_sym != TP_KEYSYM_NoSymbol && raw_sym == st->secondary_sym &&
 		raw_sym != st->chord_sym &&
 		(!tp_chord_is_composing(st) || st->confirm_with_secondary)) {
 		if (pressed) {
@@ -365,7 +365,7 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		st->secondary_solo = false;
 
 	/* Primary chord key (default: Caps Lock). */
-	if (st->chord_sym != XKB_KEY_NoSymbol && raw_sym == st->chord_sym) {
+	if (st->chord_sym != TP_KEYSYM_NoSymbol && raw_sym == st->chord_sym) {
 		if (!pressed) {
 			res.kind = TP_CHORD_RES_CONSUME;
 			return res;
@@ -377,7 +377,7 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 			return res;
 		}
 		if (st->mode == TP_CHORD_IDLE) {
-			bool pluri = (st->chord_sym == XKB_KEY_Caps_Lock);
+			bool pluri = (st->chord_sym == TP_KEYSYM_Caps_Lock);
 			tp_chord_open(st, lua, pluri);
 			res.kind = TP_CHORD_RES_CONSUME;
 			res.started = true;
@@ -392,7 +392,7 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 
 	/* Regular Caps Lock mode: A-Z behave as shifted, all other keys pass through. */
 	if (st->mode == TP_CHORD_CAPS_LOCK) {
-		if (pressed && phys_mods == 0 && sym >= XKB_KEY_a && sym <= XKB_KEY_z) {
+		if (pressed && phys_mods == 0 && sym >= TP_KEYSYM_a && sym <= TP_KEYSYM_z) {
 			res.kind = TP_CHORD_RES_CAPS_LETTER;
 			res.mods = TP_MOD_SHIFT;
 			res.sym = sym;
@@ -410,14 +410,14 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		return res;
 
 	uint32_t mod_bit = keysym_to_mod(raw_sym);
-	if (st->mods == 0 && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter))
+	if (st->mods == 0 && (sym == TP_KEYSYM_Return || sym == TP_KEYSYM_KP_Enter))
 		return res;
 
-	if (st->mode == TP_CHORD_PLURIPOTENT && sym == XKB_KEY_BackSpace)
+	if (st->mode == TP_CHORD_PLURIPOTENT && sym == TP_KEYSYM_BackSpace)
 		return res;
 
 	if (st->mode == TP_CHORD_PLURIPOTENT &&
-		sym >= XKB_KEY_a && sym <= XKB_KEY_z) {
+		sym >= TP_KEYSYM_a && sym <= TP_KEYSYM_z) {
 		clear_pending(st);
 		st->mode = TP_CHORD_CAPS_LOCK;
 		st->return_to_caps_lock = false;
@@ -438,29 +438,29 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		st->filter_len = 0;
 		st->menu_navigated = false;
 	} else if (st->mods == 0 &&
-			   (sym == XKB_KEY_Up || sym == XKB_KEY_Down ||
-				sym == XKB_KEY_Page_Up || sym == XKB_KEY_Page_Down)) {
-		int delta = (sym == XKB_KEY_Up) ? -1 :
-					(sym == XKB_KEY_Down) ? 1 :
-					(sym == XKB_KEY_Page_Up) ? -TP_CHORD_VISIBLE_ROWS :
+			   (sym == TP_KEYSYM_Up || sym == TP_KEYSYM_Down ||
+				sym == TP_KEYSYM_Page_Up || sym == TP_KEYSYM_Page_Down)) {
+		int delta = (sym == TP_KEYSYM_Up) ? -1 :
+					(sym == TP_KEYSYM_Down) ? 1 :
+					(sym == TP_KEYSYM_Page_Up) ? -TP_CHORD_VISIBLE_ROWS :
 					TP_CHORD_VISIBLE_ROWS;
-		st->sym = XKB_KEY_NoSymbol;
+		st->sym = TP_KEYSYM_NoSymbol;
 		st->keycode = 0;
 		refilter(st);
 		move_selection(st, delta);
 		st->menu_navigated = true;
 		res.updated = true;
 		return res;
-	} else if (st->mods == 0 && sym == XKB_KEY_BackSpace) {
+	} else if (st->mods == 0 && sym == TP_KEYSYM_BackSpace) {
 		if (st->filter_len > 0)
 			st->filter[--st->filter_len] = '\0';
-		else if (st->sym != XKB_KEY_NoSymbol || st->menu_navigated)
+		else if (st->sym != TP_KEYSYM_NoSymbol || st->menu_navigated)
 			clear_pending(st);
 		else
 			return res;
 		st->menu_navigated = false;
 	} else if (was_building && st->mods == 0 && sym >= 0x20 && sym <= 0x7e) {
-		st->sym = XKB_KEY_NoSymbol;
+		st->sym = TP_KEYSYM_NoSymbol;
 		st->keycode = 0;
 		if (st->filter_len + 1 >= TP_CHORD_FILTER_MAX)
 			return res;

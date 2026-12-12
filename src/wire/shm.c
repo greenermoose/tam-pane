@@ -91,6 +91,59 @@ const struct tp_wire_dmabuf *tp_wire_buffer_dmabuf(const struct tp_wire_buffer *
 	return b && !b->pool ? &b->dmabuf : NULL;
 }
 
+static bool read_pool(struct tp_wire_buffer *b, char *pixels, size_t size, size_t start) {
+	struct tp_wire_pool *pool = b->pool;
+	for (size_t offset = start; offset < size;) {
+		ssize_t n = pread(pool->fd, pixels + offset, size - offset,
+						  (off_t)b->offset + (off_t)offset);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return false;
+		offset += (size_t)n;
+	}
+	return true;
+}
+
+/* A packed unsealed pool can be read straight into the owned snapshot.
+ * Never map a file the client can shrink. Padded input stays row-wise. */
+bool tp_wire_shm_snapshot(struct tp_wire_buffer *b, void *dst, size_t size,
+	const struct tp_box32 *damage) {
+	if (!b || !b->pool || !dst)
+		return false;
+	size_t pitch = (size_t)b->width * 4;
+	if (!pitch || (size_t)b->height > size / pitch)
+		return false;
+	/* One contiguous transfer avoids a syscall per damaged row. */
+	size_t start = 0, end = pitch * b->height;
+	if (damage->y1 >= 0 && damage->y1 < damage->y2 && damage->y2 <= b->height) {
+		start = pitch * damage->y1;
+		end = pitch * damage->y2;
+	}
+	if (pitch == b->stride && !b->pool->sealed)
+		return read_pool(b, dst, end, start);
+	const char *src;
+	char *tmp = NULL;
+	if (b->pool->sealed) {
+		src = (char *)b->pool->mapping + b->offset;
+	} else {
+		size_t bytes = (size_t)b->stride * b->height;
+		tmp = malloc(bytes);
+		if (!tmp || !read_pool(b, tmp, bytes, 0)) {
+			free(tmp);
+			return false;
+		}
+		src = tmp;
+	}
+	if (pitch == b->stride)
+		memcpy((char *)dst + start, src + start, end - start);
+	else
+		for (int32_t y = 0; y < b->height; y++)
+			memcpy((char *)dst + pitch * y, src + (size_t)y * b->stride, pitch);
+	free(tmp);
+	return true;
+}
+
 bool tp_wire_buffer_read_shm(struct tp_wire_buffer *b,
 	bool (*visit)(const void *, uint32_t, size_t, void *), void *data) {
 	if (!b || !b->pool || !visit)
@@ -103,16 +156,9 @@ bool tp_wire_buffer_read_shm(struct tp_wire_buffer *b,
 	char *pixels = malloc(size);
 	if (!pixels)
 		return false;
-	for (size_t offset = 0; offset < size;) {
-		ssize_t n = pread(pool->fd, pixels + offset, size - offset,
-						  (off_t)b->offset + (off_t)offset);
-		if (n < 0 && errno == EINTR)
-			continue;
-		if (n <= 0) {
-			free(pixels);
-			return false;
-		}
-		offset += (size_t)n;
+	if (!read_pool(b, pixels, size, 0)) {
+		free(pixels);
+		return false;
 	}
 	bool ok = visit(pixels, b->format, b->stride, data);
 	free(pixels);

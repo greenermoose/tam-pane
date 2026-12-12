@@ -59,6 +59,7 @@ void tp_wire_seat_modifiers(struct tp_wire_seat *, uint32_t depressed,
 void tp_wire_seat_pointer_focus(struct tp_wire_seat *, struct tp_wire_surface *,
 	int32_t x, int32_t y);
 void tp_wire_seat_motion(struct tp_wire_seat *, uint32_t time, int32_t x, int32_t y);
+bool tp_wire_seat_buttons_held(const struct tp_wire_seat *);
 uint32_t tp_wire_seat_button(struct tp_wire_seat *, uint32_t time, uint32_t button,
 	bool pressed);
 

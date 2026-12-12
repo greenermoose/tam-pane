@@ -15,8 +15,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_ext_workspace_v1.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/output_layout.h"
 
 struct tp_workspace_entry {
@@ -69,7 +73,7 @@ static int output_order(const struct tp_monitor *a, const struct tp_monitor *b) 
 
 struct tp_monitor *tp_desktop_output(struct tp_server *s, unsigned int index) {
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->desktop_index == index)
 			return m;
 	}
@@ -116,7 +120,7 @@ static void publish_view(struct tp_monitor *m, tp_tags_t before) {
 
 static void apply_views(struct tp_server *s) {
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->desktop_index == UINT_MAX)
 			continue;
 		tp_tags_t before = tp_tagview_current(&m->view);
@@ -142,11 +146,11 @@ void tp_desktop_update(struct tp_server *s) {
 	s->desktop_outputs = 0;
 	bool reordered = false;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (desktop_output_available(m))
 			s->desktop_outputs++;
 	}
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		unsigned int old_index = m->desktop_index;
 		m->desktop_index = UINT_MAX;
 		if (!desktop_output_available(m)) {
@@ -155,7 +159,7 @@ void tp_desktop_update(struct tp_server *s) {
 		}
 		m->desktop_index = 0;
 		struct tp_monitor *other;
-		wl_list_for_each(other, &s->monitors, link) {
+		tp_list_for_each(other, &s->monitors, link) {
 			if (desktop_output_available(other) && output_order(other, m) < 0)
 				m->desktop_index++;
 		}
@@ -188,9 +192,13 @@ void tp_desktop_update(struct tp_server *s) {
 		tp_tags_t tags = tp_tagview_current(&s->selmon->view);
 		tp_events_emit_tag(s, s->selmon, tags, tags);
 		struct tp_client *focused = tp_focused(s);
-		if (focused && !s->layer_popup && desktop_output_available(s->selmon)) {
+		if (focused && desktop_output_available(s->selmon)
+#ifndef TP_NATIVE_PRODUCTION
+				&& !s->layer_popup
+#endif
+				) {
 			bool visible = false;
-			wl_list_for_each(m, &s->monitors, link)
+			tp_list_for_each(m, &s->monitors, link)
 				visible |= tp_client_visible_on(focused, m);
 			if (!visible)
 				tp_focus_refresh(s);
@@ -209,7 +217,7 @@ bool tp_desktop_cycle(struct tp_server *s) {
 	if (!saved)
 		tam_log_warn("desktop: could not save mode");
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->desktop_index == UINT_MAX)
 			continue;
 		if (s->desktop_mode == TP_DESKTOP_OMARCHY)
@@ -306,14 +314,15 @@ bool tp_desktop_reveal(struct tp_client *c) {
 	return false;
 }
 
-static void on_commit(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, workspace_commit);
+#ifndef TP_NATIVE_PRODUCTION
+static void on_commit(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, workspace_commit);
 	struct wlr_ext_workspace_v1_commit_event *ev = data;
 	if (s->locked || s->stopping || !ev || !ev->requests)
 		return;
 
 	struct wlr_ext_workspace_v1_request *req;
-	wl_list_for_each(req, ev->requests, link) {
+	tp_list_for_each(req, ev->requests, link) {
 		struct wlr_ext_workspace_handle_v1 *ws = NULL;
 		bool activate = false;
 		if (req->type == WLR_EXT_WORKSPACE_V1_REQUEST_ACTIVATE) {
@@ -349,7 +358,7 @@ bool tp_workspace_init(struct tp_server *s) {
 		return false;
 	}
 	s->workspace_commit.notify = on_commit;
-	wl_signal_add(&s->workspace_mgr->events.commit, &s->workspace_commit);
+	tp_signal_add(&s->workspace_mgr->events.commit, &s->workspace_commit);
 	return true;
 
 #endif
@@ -359,7 +368,7 @@ void tp_workspace_finish(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->workspace_commit.notify)
-		wl_list_remove(&s->workspace_commit.link);
+		tp_list_remove(&s->workspace_commit.link);
 	s->workspace_commit.notify = NULL;
 }
 
@@ -443,3 +452,14 @@ void tp_workspace_sync_monitor(struct tp_monitor *m) {
 	}
 	tp_native_tags_changed(m->server);
 }
+#else
+void tp_workspace_monitor_init(struct tp_monitor *m) {
+	tp_native_tags_changed(m->server);
+}
+void tp_workspace_monitor_finish(struct tp_monitor *m) {
+	tp_native_tags_changed(m->server);
+}
+void tp_workspace_sync_monitor(struct tp_monitor *m) {
+	tp_native_tags_changed(m->server);
+}
+#endif

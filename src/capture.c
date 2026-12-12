@@ -17,6 +17,7 @@
 #include <sys/socket.h>
 #include <tam.h>
 #include <unistd.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/render/wlr_renderer.h>
@@ -25,8 +26,13 @@
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/output_layout.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_screencopy_v1.h>
+#endif
 
 bool tp_capture_init(struct tp_server *s) {
 #ifdef TP_NATIVE_PRODUCTION
@@ -58,7 +64,11 @@ bool tp_capture_init(struct tp_server *s) {
 }
 
 void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
+#ifndef TP_NATIVE_PRODUCTION
 	if (!s || !s->display || !argv || !argv[0] || !*argv[0])
+#else
+	if (!s || !s->native_scene || !argv || !argv[0] || !*argv[0])
+#endif
 		return;
 	int sv[2] = {-1, -1};
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0) {
@@ -72,7 +82,8 @@ void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
 			close(sv[1]);
 		return;
 	}
-	struct wl_client *cl = wl_client_create(s->display, sv[0]);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_client *cl = wl_client_create(s->display, sv[0]);
 	if (!cl) {
 		tam_log_error("capture: wl_client_create failed");
 		close(sv[0]);
@@ -86,6 +97,7 @@ void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
 		return;
 	}
 	tp_spawn_with_fd_argv(argv, sv[1]);
+#endif
 }
 
 void tp_capture_launch(struct tp_server *s, const char *cmd) {
@@ -97,7 +109,7 @@ void tp_capture_launch(struct tp_server *s, const char *cmd) {
 
 /* Render a single monitor's current scene into a locked wlr_buffer.
  * Caller must call wlr_buffer_unlock() on the returned buffer. */
-static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
+static struct tp_hw_buffer *snapshot_monitor(struct tp_server *s,
 										   struct tp_monitor *m) {
 	if (!s || !m || !m->output || !m->output->enabled || !s->allocator ||
 		!s->renderer)
@@ -107,19 +119,19 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	if (w <= 0 || h <= 0)
 		return NULL;
 
-	const struct wlr_drm_format_set *fmts = wlr_renderer_get_texture_formats(
+	const struct tp_hw_drm_format_set *fmts = tp_hw_renderer_get_texture_formats(
 		s->renderer, s->renderer->render_buffer_caps);
-	const struct wlr_drm_format *fmt = NULL;
+	const struct tp_hw_drm_format *fmt = NULL;
 	if (fmts) {
-		fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_XRGB8888);
+		fmt = tp_hw_drm_format_set_get(fmts, DRM_FORMAT_XRGB8888);
 		if (!fmt)
-			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_ARGB8888);
+			fmt = tp_hw_drm_format_set_get(fmts, DRM_FORMAT_ARGB8888);
 		if (!fmt)
-			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_XBGR8888);
+			fmt = tp_hw_drm_format_set_get(fmts, DRM_FORMAT_XBGR8888);
 		if (!fmt)
-			fmt = wlr_drm_format_set_get(fmts, DRM_FORMAT_ABGR8888);
+			fmt = tp_hw_drm_format_set_get(fmts, DRM_FORMAT_ABGR8888);
 	}
-	struct wlr_drm_format fallback = {.format = DRM_FORMAT_XRGB8888};
+	struct tp_hw_drm_format fallback = {.format = DRM_FORMAT_XRGB8888};
 	if (!fmt)
 		fmt = &fallback;
 
@@ -131,7 +143,7 @@ static struct wlr_buffer *snapshot_monitor(struct tp_server *s,
 	/* Paint into the offscreen swapchain without rotating the on-screen
 	 * damage ring (intentional divergence from the retired
 	 * wlr_scene_output_build_state custom-swapchain side effect). */
-	struct wlr_buffer *buf = tp_scene_render_to_swapchain(m, &sc, true);
+	struct tp_hw_buffer *buf = tp_scene_render_to_swapchain(m, &sc, true);
 	tp_swapchain_finish(&sc);
 	return buf;
 }
@@ -169,18 +181,18 @@ bool tp_capture_freeze(struct tp_server *s) {
 
 	size_t count = 0;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (!m->output || !m->output->enabled || m->area.w <= 0 ||
 			m->area.h <= 0)
 			continue;
-		struct wlr_buffer *buf = snapshot_monitor(s, m);
+		struct tp_hw_buffer *buf = snapshot_monitor(s, m);
 		if (!buf) {
 			tam_log_warn("capture: freeze failed to snapshot output %s",
 						 m->output->name ? m->output->name : "(unnamed)");
 			continue;
 		}
 		struct tp_scene_node *sb = tp_scene_buffer_create(tree, buf);
-		wlr_buffer_unlock(buf);
+		tp_hw_buffer_unlock(buf);
 		if (!sb)
 			continue;
 		tp_scene_node_set_position(sb, m->area.x, m->area.y, NULL, NULL);
@@ -197,7 +209,7 @@ bool tp_capture_freeze(struct tp_server *s) {
 
 	s->freeze_tree = tree;
 	s->frozen = true;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->output && m->output->enabled)
 			tp_monitor_schedule_frame(m);
 	}
@@ -215,7 +227,7 @@ void tp_capture_unfreeze(struct tp_server *s) {
 	s->frozen = false;
 	if (was_frozen && !s->stopping) {
 		struct tp_monitor *m;
-		wl_list_for_each(m, &s->monitors, link) {
+		tp_list_for_each(m, &s->monitors, link) {
 			if (m->output && m->output->enabled)
 				tp_monitor_schedule_frame(m);
 		}
@@ -237,7 +249,7 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 		return false;
 	}
 
-	struct wlr_output *out =
+	struct tp_hw_output *out =
 		tp_output_layout_output_at(s->output_layout, (double)lx, (double)ly);
 	struct tp_monitor *m = out ? out->data : NULL;
 	if (!m || !m->output || !m->output->enabled) {
@@ -246,7 +258,7 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 		return false;
 	}
 
-	struct wlr_buffer *buf = snapshot_monitor(s, m);
+	struct tp_hw_buffer *buf = snapshot_monitor(s, m);
 	if (!buf) {
 		if (err && err_size > 0)
 			snprintf(err, err_size, "cannot snapshot output");
@@ -296,20 +308,20 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 	void *data = NULL;
 	uint32_t fmt = 0;
 	size_t stride = 0;
-	if (wlr_buffer_begin_data_ptr_access(buf, WLR_BUFFER_DATA_PTR_ACCESS_READ,
+	if (tp_hw_buffer_begin_data_ptr_access(buf, TP_HW_BUFFER_DATA_PTR_ACCESS_READ,
 										 &data, &fmt, &stride)) {
 		const uint8_t *row = (const uint8_t *)data + (size_t)py * stride;
 		uint32_t word = 0;
 		memcpy(&word, row + (size_t)px * 4, sizeof(word));
 		ok = extract_pixel_from_word(fmt, word, rgb);
-		wlr_buffer_end_data_ptr_access(buf);
+		tp_hw_buffer_end_data_ptr_access(buf);
 	}
 
 	if (!ok && s->renderer) {
-		struct wlr_texture *tex = wlr_texture_from_buffer(s->renderer, buf);
+		struct tp_hw_texture *tex = tp_hw_texture_from_buffer(s->renderer, buf);
 		if (tex) {
 			uint32_t word = 0;
-			struct wlr_texture_read_pixels_options ropts = {
+			struct tp_hw_texture_read_pixels_options ropts = {
 				.data = &word,
 				.format = DRM_FORMAT_XRGB8888,
 				.stride = sizeof(word),
@@ -317,13 +329,13 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 				.dst_y = 0,
 				.src_box = {.x = px, .y = py, .width = 1, .height = 1},
 			};
-			if (wlr_texture_read_pixels(tex, &ropts))
+			if (tp_hw_texture_read_pixels(tex, &ropts))
 				ok = extract_pixel_from_word(DRM_FORMAT_XRGB8888, word, rgb);
-			wlr_texture_destroy(tex);
+			tp_hw_texture_destroy(tex);
 		}
 	}
 
-	wlr_buffer_unlock(buf);
+	tp_hw_buffer_unlock(buf);
 	if (!ok && err && err_size > 0)
 		snprintf(err, err_size, "cannot read pixel from output buffer");
 	return ok;

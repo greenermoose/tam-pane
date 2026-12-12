@@ -4,19 +4,23 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_client;
 struct tp_server;
-struct wlr_input_device;
-struct wlr_keyboard;
-struct wlr_surface;
+struct tp_hw_input_device;
+struct tp_hw_keyboard;
+struct tp_hw_surface;
 
 struct tp_keyboard {
-	struct wl_list link; /* tp_server.keyboards */
+	struct tp_list link; /* tp_server.keyboards */
 	struct tp_server *server;
-	struct wlr_keyboard *wlr;
-	struct wl_listener destroy;
+	struct tp_hw_keyboard *wlr;
+	struct tp_listener destroy;
 	bool grouped;
 };
 
@@ -39,11 +43,11 @@ enum tp_input_device_kind {
 };
 
 struct tp_input_device {
-	struct wl_list link; /* tp_server.input_devices */
-	struct wlr_input_device *wlr;
+	struct tp_list link; /* tp_server.input_devices */
+	struct tp_hw_input_device *wlr;
 	enum tp_input_device_kind kind;
 	char name[128];
-	struct wl_listener destroy;
+	struct tp_listener destroy;
 };
 
 /* Seat, device discovery and seat requests (input.c). */
@@ -58,21 +62,21 @@ uint32_t tp_wlr_mods_to_tp(uint32_t wlr_mods);
 
 /* Keyboards (keyboard.c). */
 bool tp_keyboards_init(struct tp_server *s);
-void tp_keyboard_add(struct tp_server *s, struct wlr_input_device *dev);
+void tp_keyboard_add(struct tp_server *s, struct tp_hw_input_device *dev);
 void tp_keyboards_finish(struct tp_server *s);
 void tp_keyboards_apply_settings(struct tp_server *s);
 bool tp_keyboard_next_layout(struct tp_server *s, const char *name);
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods,
 						  uint32_t sym);
-void tp_keyboard_enter_popup(struct tp_server *s, struct wlr_surface *surface);
-void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface);
+void tp_keyboard_enter_popup(struct tp_server *s, struct tp_hw_surface *surface);
+void tp_keyboard_enter(struct tp_server *s, struct tp_hw_surface *surface);
 void tp_keyboard_cancel_pending_releases(struct tp_server *s);
 bool tp_keyboard_key_consumed(const struct tp_server *s, uint32_t code);
 
 /* Cursor and pointer devices (pointer.c). */
 bool tp_pointer_init(struct tp_server *s);
 void tp_pointer_finish(struct tp_server *s);
-void tp_pointer_add(struct tp_server *s, struct wlr_input_device *dev);
+void tp_pointer_add(struct tp_server *s, struct tp_hw_input_device *dev);
 void tp_pointer_apply_settings(struct tp_server *s);
 /* Re-load the current cursor image at the current maximum output scale
  * (P6 0.7.13). Called when outputs arrive, leave, or change scale. */

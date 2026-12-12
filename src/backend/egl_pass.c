@@ -13,13 +13,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-protocol.h>
 #include <wlr/util/box.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 #define TP_MAX_QUADS 32
 
 struct tp_egl_render_pass {
-	struct wlr_render_pass base;
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_render_pass base;
+#endif
 	struct tp_egl_buffer *buffer;
 	float projection[9];
 	struct tp_saved_ctx prev_ctx;
@@ -95,7 +101,7 @@ static const float tp_transforms[][9] = {
 		0.0f, -1.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f},
 };
 
-static void mat_transform(float mat[9], enum wl_output_transform transform) {
+static void mat_transform(float mat[9], enum tp_hw_output_transform transform) {
 	mat_multiply(mat, mat, tp_transforms[transform]);
 }
 
@@ -108,8 +114,8 @@ static void mat_projection(float mat[9], int width, int height) {
 	mat[8] = 1.0f;
 }
 
-static enum wl_output_transform transform_invert(
-		enum wl_output_transform transform) {
+static enum tp_hw_output_transform transform_invert(
+		enum tp_hw_output_transform transform) {
 	if ((transform & WL_OUTPUT_TRANSFORM_90) &&
 			!(transform & WL_OUTPUT_TRANSFORM_FLIPPED)) {
 		transform ^= WL_OUTPUT_TRANSFORM_180;
@@ -118,7 +124,7 @@ static enum wl_output_transform transform_invert(
 }
 
 static void set_proj_matrix(GLint loc, const float proj[9],
-		const struct wlr_box *box) {
+		const struct tp_hw_box *box) {
 	/* Closed form of proj * translate(x, y) * scale(w, h) since proj is
 	 * diagonal + translation (4 muls, 2 adds vs 81 muls, 54 adds). */
 	float gl_matrix[9] = {
@@ -129,8 +135,8 @@ static void set_proj_matrix(GLint loc, const float proj[9],
 	glUniformMatrix3fv(loc, 1, GL_FALSE, gl_matrix);
 }
 
-static void set_tex_matrix(GLint loc, enum wl_output_transform transform,
-		const struct wlr_fbox *box) {
+static void set_tex_matrix(GLint loc, enum tp_hw_output_transform transform,
+		const struct tp_hw_fbox *box) {
 	float tex_matrix[9];
 	mat_identity(tex_matrix);
 	mat_translate(tex_matrix, (float)box->x, (float)box->y);
@@ -146,8 +152,8 @@ static void set_tex_matrix(GLint loc, enum wl_output_transform transform,
 }
 
 static void setup_blending(struct tp_egl_render_pass *pass,
-		enum wlr_render_blend_mode mode) {
-	int want = (mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED) ? 1 : 0;
+		enum tp_hw_render_blend_mode mode) {
+	int want = (mode == TP_HW_RENDER_BLEND_MODE_PREMULTIPLIED) ? 1 : 0;
 	if (pass->blend_state == want)
 		return;
 	pass->blend_state = want;
@@ -176,7 +182,7 @@ static void bind_texture_cached(struct tp_egl_render_pass *pass,
 }
 
 static void render_clipped(struct tp_egl_render_pass *pass,
-		const struct wlr_box *box, struct tp_render_clip clip, GLint attrib) {
+		const struct tp_hw_box *box, struct tp_render_clip clip, GLint attrib) {
 	if (box->width <= 0 || box->height <= 0 || (clip.enabled && !clip.count))
 		return;
 	struct tp_region draw;
@@ -223,17 +229,19 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 	glDisableVertexAttribArray((GLuint)attrib);
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static const struct wlr_render_pass_impl tp_pass_impl;
 
-static struct tp_egl_render_pass *get_pass(struct wlr_render_pass *wlr_pass) {
+static struct tp_egl_render_pass *get_pass(struct tp_hw_render_pass *wlr_pass) {
 	if (!wlr_pass || wlr_pass->impl != &tp_pass_impl) {
 		return NULL;
 	}
-	return wl_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
+	return tp_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
 }
+#endif
 
 static void add_texture(struct tp_egl_render_pass *pass,
-		const struct wlr_render_texture_options *options, struct tp_render_clip clip) {
+		const struct tp_hw_render_texture_options *options, struct tp_render_clip clip) {
 	if (!pass || !options->texture) {
 		return;
 	}
@@ -246,10 +254,12 @@ static void add_texture(struct tp_egl_render_pass *pass,
 		}
 		return;
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	if (options->wait_timeline && !pass->logged_timeline) {
 		pass->logged_timeline = true;
 		tam_log_debug("tam egl: wait timeline ignored (no syncobj)");
 	}
+#endif
 	const struct tp_egl_tex_shader *shader = NULL;
 	switch (texture->target) {
 	case GL_TEXTURE_2D:
@@ -265,11 +275,11 @@ static void add_texture(struct tp_egl_render_pass *pass,
 	default:
 		return;
 	}
-	struct wlr_box dst_box;
-	struct wlr_fbox src_fbox;
-	wlr_render_texture_options_get_src_box(options, &src_fbox);
-	wlr_render_texture_options_get_dst_box(options, &dst_box);
-	float alpha = wlr_render_texture_options_get_alpha(options);
+	struct tp_hw_box dst_box;
+	struct tp_hw_fbox src_fbox;
+	tp_hw_render_texture_options_get_src_box(options, &src_fbox);
+	tp_hw_render_texture_options_get_dst_box(options, &dst_box);
+	float alpha = tp_hw_render_texture_options_get_alpha(options);
 	if (options->texture->width > 0) {
 		src_fbox.x /= (double)options->texture->width;
 		src_fbox.width /= (double)options->texture->width;
@@ -279,10 +289,10 @@ static void add_texture(struct tp_egl_render_pass *pass,
 		src_fbox.height /= (double)options->texture->height;
 	}
 	setup_blending(pass, !texture->has_alpha && alpha == 1.0f ?
-		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
+		TP_HW_RENDER_BLEND_MODE_NONE : options->blend_mode);
 	use_program_cached(pass, shader->program);
 	bind_texture_cached(pass, texture->target, texture->tex);
-	GLenum filter = options->filter_mode == WLR_SCALE_FILTER_NEAREST ?
+	GLenum filter = options->filter_mode == TP_HW_SCALE_FILTER_NEAREST ?
 		GL_NEAREST : GL_LINEAR;
 	if (texture->last_filter != filter) {
 		glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, filter);
@@ -296,21 +306,21 @@ static void add_texture(struct tp_egl_render_pass *pass,
 }
 
 static void add_rect(struct tp_egl_render_pass *pass,
-		const struct wlr_render_rect_options *options, struct tp_render_clip clip) {
+		const struct tp_hw_render_rect_options *options, struct tp_render_clip clip) {
 	if (!pass) {
 		return;
 	}
 	struct tp_egl_renderer *renderer = pass->buffer->renderer;
-	struct wlr_box box;
-	wlr_render_rect_options_get_box(options, pass->buffer->buffer, &box);
-	const struct wlr_render_color *color = &options->color;
-	enum wlr_render_blend_mode blend_mode = color->a == 1.0f ?
-		WLR_RENDER_BLEND_MODE_NONE : options->blend_mode;
-	struct wlr_buffer *wlr_buffer = pass->buffer->buffer;
-	if (blend_mode == WLR_RENDER_BLEND_MODE_NONE && !clip.enabled &&
+	struct tp_hw_box box;
+	tp_hw_render_rect_options_get_box(options, pass->buffer->buffer, &box);
+	const struct tp_hw_render_color *color = &options->color;
+	enum tp_hw_render_blend_mode blend_mode = color->a == 1.0f ?
+		TP_HW_RENDER_BLEND_MODE_NONE : options->blend_mode;
+	struct tp_hw_buffer *tp_hw_buffer = pass->buffer->buffer;
+	if (blend_mode == TP_HW_RENDER_BLEND_MODE_NONE && !clip.enabled &&
 			box.x == 0 && box.y == 0 &&
-			box.width == wlr_buffer->width &&
-			box.height == wlr_buffer->height) {
+			box.width == tp_hw_buffer->width &&
+			box.height == tp_hw_buffer->height) {
 		glClearColor(color->r, color->g, color->b, color->a);
 		glClear(GL_COLOR_BUFFER_BIT);
 		return;
@@ -324,8 +334,9 @@ static void add_rect(struct tp_egl_render_pass *pass,
 		renderer->shaders.quad.pos_attrib);
 }
 
-static void pass_add_texture(struct wlr_render_pass *pass,
-	const struct wlr_render_texture_options *options) {
+#ifndef TP_NATIVE_PRODUCTION
+static void pass_add_texture(struct tp_hw_render_pass *pass,
+	const struct tp_hw_render_texture_options *options) {
 #ifdef TP_NATIVE_PRODUCTION
 	/* wlroots reaches this bridge only to clear a buffer before modeset. */
 	get_pass(pass)->invalid = true;
@@ -334,8 +345,8 @@ static void pass_add_texture(struct wlr_render_pass *pass,
 #endif
 }
 
-static void pass_add_rect_options(struct wlr_render_pass *pass,
-	const struct wlr_render_rect_options *options) {
+static void pass_add_rect_options(struct tp_hw_render_pass *pass,
+	const struct tp_hw_render_rect_options *options) {
 #ifdef TP_NATIVE_PRODUCTION
 	struct tp_egl_render_pass *egl_pass = get_pass(pass);
 	if (options->clip) {
@@ -347,14 +358,15 @@ static void pass_add_rect_options(struct wlr_render_pass *pass,
 	add_rect(get_pass(pass), options, tp_render_clip_wlr(options->clip));
 #endif
 }
+#endif
 
 void tp_egl_add_texture(struct tp_egl_render_pass *pass,
-	const struct wlr_render_texture_options *options, const struct tp_region *clip) {
+	const struct tp_hw_render_texture_options *options, const struct tp_region *clip) {
 	add_texture(pass, options, tp_render_clip_native(clip));
 }
 
 void tp_egl_add_rect(struct tp_egl_render_pass *pass,
-	const struct wlr_render_rect_options *options, const struct tp_region *clip) {
+	const struct tp_hw_render_rect_options *options, const struct tp_region *clip) {
 	add_rect(pass, options, tp_render_clip_native(clip));
 }
 
@@ -366,8 +378,8 @@ bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {
 	void *data = NULL;
 	uint32_t format = 0;
 	size_t stride = 0;
-	if (!wlr_buffer_begin_data_ptr_access(tb->buffer,
-			WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
+	if (!tp_hw_buffer_begin_data_ptr_access(tb->buffer,
+			TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &format, &stride)) {
 		return false;
 	}
 	bool ok = false;
@@ -397,7 +409,7 @@ bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {
 		}
 		ok = glGetError() == GL_NO_ERROR;
 	}
-	wlr_buffer_end_data_ptr_access(tb->buffer);
+	tp_hw_buffer_end_data_ptr_access(tb->buffer);
 	return ok;
 }
 
@@ -450,7 +462,7 @@ static bool submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 		glFlush();
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	tp_egl_restore_context(&pass->prev_ctx);
-	wlr_buffer_unlock(pass->buffer->buffer);
+	tp_hw_buffer_unlock(pass->buffer->buffer);
 	ok = ok && !pass->invalid;
 	free(pass);
 	return ok;
@@ -460,23 +472,27 @@ bool tp_egl_submit_pass(struct tp_egl_render_pass *pass) {
 	return submit(pass, NULL);
 }
 
-static bool pass_submit(struct wlr_render_pass *pass) {
+#ifndef TP_NATIVE_PRODUCTION
+static bool pass_submit(struct tp_hw_render_pass *pass) {
 	return tp_egl_submit_pass(get_pass(pass));
 }
+#endif
 
 bool tp_egl_capture_submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 	return submit(pass, fence_fd);
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static const struct wlr_render_pass_impl tp_pass_impl = {
 	.submit = pass_submit,
 	.add_texture = pass_add_texture,
 	.add_rect = pass_add_rect_options,
 };
+#endif
 
 struct tp_egl_render_pass *tp_egl_begin_pass(
-		struct wlr_renderer *wlr_renderer, struct wlr_buffer *wlr_buffer) {
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+		struct tp_hw_renderer *tp_hw_renderer, struct tp_hw_buffer *tp_hw_buffer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	if (!renderer)
 		return NULL;
 	struct tp_saved_ctx prev;
@@ -488,13 +504,13 @@ struct tp_egl_render_pass *tp_egl_begin_pass(
 		if (status != GL_NO_ERROR) {
 			tam_log_warn("tam egl: GPU reset (%u)", (unsigned)status);
 			tp_egl_restore_context(&prev);
-			wl_signal_emit_mutable(&renderer->wlr_renderer.events.lost,
+			tp_signal_emit_mutable(&renderer->tp_hw_renderer.events.lost,
 				NULL);
 			return NULL;
 		}
 	}
 	struct tp_egl_buffer *buffer =
-		tp_buffer_get_or_create(renderer, wlr_buffer);
+		tp_buffer_get_or_create(renderer, tp_hw_buffer);
 	if (!buffer) {
 		tp_egl_restore_context(&prev);
 		return NULL;
@@ -509,25 +525,27 @@ struct tp_egl_render_pass *tp_egl_begin_pass(
 		tp_egl_restore_context(&prev);
 		return NULL;
 	}
-	wlr_buffer_lock(wlr_buffer);
+	tp_hw_buffer_lock(tp_hw_buffer);
 	pass->buffer = buffer;
 	pass->prev_ctx = prev;
 	pass->blend_state = -1;
-	mat_projection(pass->projection, wlr_buffer->width, wlr_buffer->height);
+	mat_projection(pass->projection, tp_hw_buffer->width, tp_hw_buffer->height);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-	glViewport(0, 0, wlr_buffer->width, wlr_buffer->height);
+	glViewport(0, 0, tp_hw_buffer->width, tp_hw_buffer->height);
 	glActiveTexture(GL_TEXTURE0);
 	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glDisable(GL_SCISSOR_TEST);
 	return pass;
 }
 
-struct wlr_render_pass *tp_egl_begin_legacy_pass(
-		struct wlr_renderer *renderer, struct wlr_buffer *buffer,
-		const struct wlr_buffer_pass_options *options) {
+#ifndef TP_NATIVE_PRODUCTION
+struct tp_hw_render_pass *tp_egl_begin_legacy_pass(
+		struct tp_hw_renderer *renderer, struct tp_hw_buffer *buffer,
+		const struct tp_hw_buffer_pass_options *options) {
 	struct tp_egl_render_pass *pass = tp_egl_begin_pass(renderer, buffer);
 	if (!pass)
 		return NULL;
 	wlr_render_pass_init(&pass->base, &tp_pass_impl);
 	return &pass->base;
 }
+#endif

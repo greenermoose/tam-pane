@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <tam.h>
 #include "tam-pane/session.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
@@ -18,19 +19,23 @@
 #include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_idle_inhibitor {
-	struct wl_list link; /* tp_server.idle_inhibitors */
+	struct tp_list link; /* tp_server.idle_inhibitors */
 	struct tp_server *server;
 	struct wlr_idle_inhibitor_v1 *inhibitor;
-	struct wl_listener destroy;
+	struct tp_listener destroy;
 };
 
-static bool surface_visible(struct tp_server *s, struct wlr_surface *surface) {
+#ifndef TP_NATIVE_PRODUCTION
+static bool surface_visible(struct tp_server *s, struct tp_hw_surface *surface) {
 	if (!surface)
 		return false;
 
-	struct wlr_surface *root = surface;
+	struct tp_hw_surface *root = surface;
 	for (;;) {
 		struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(root);
 		if (!sub || !sub->parent)
@@ -43,7 +48,7 @@ static bool surface_visible(struct tp_server *s, struct wlr_surface *surface) {
 			   root->mapped;
 	}
 
-	struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(root);
+	struct tp_hw_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(root);
 	while (xs && xs->role == WLR_XDG_SURFACE_ROLE_POPUP && xs->popup &&
 		   xs->popup->parent) {
 		root = xs->popup->parent;
@@ -54,7 +59,7 @@ static bool surface_visible(struct tp_server *s, struct wlr_surface *surface) {
 		return c && tp_client_visible(c);
 	}
 
-	struct wlr_layer_surface_v1 *wlr_ls =
+	struct tp_hw_layer_surface_v1 *wlr_ls =
 		wlr_layer_surface_v1_try_from_wlr_surface(root);
 	if (wlr_ls) {
 		struct tp_layer_surface *ls = wlr_ls->data;
@@ -64,6 +69,7 @@ static bool surface_visible(struct tp_server *s, struct wlr_surface *surface) {
 	return root->mapped;
 }
 
+#endif
 static bool seat_active(const struct tp_server *s) {
 	return !s->session || s->session->active;
 }
@@ -108,7 +114,7 @@ static bool blank_outputs(void *data) {
 		return false;
 	s->idle_blanked = true;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link)
+	tp_list_for_each(m, &s->monitors, link)
 		tp_idle_output_added(m, false);
 	return false;
 }
@@ -120,7 +126,7 @@ static bool wake_outputs(void *data) {
 		return false;
 	bool retry = false;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (!m->idle_powered_off)
 			continue;
 		if (m->disabled || m->output->enabled ||
@@ -142,7 +148,7 @@ static void end_blank(struct tp_server *s) {
 		s->idle_blanked = false;
 		s->idle_wake_pending = true;
 		struct tp_parked_monitor *p;
-		wl_list_for_each(p, &s->parked_monitors, link)
+		tp_list_for_each(p, &s->parked_monitors, link)
 			p->idle_was_dark = false;
 	}
 	tam_loop_timer_cancel(s->event_loop, s->idle_wake_timer);
@@ -162,9 +168,9 @@ static bool suspend_after_idle(void *data) {
 	return false;
 }
 
-static void on_session_active(struct wl_listener *listener, void *data) {
+static void on_session_active(struct tp_listener *listener, void *data) {
 	(void)data;
-	struct tp_server *s = wl_container_of(listener, s, idle_session_active);
+	struct tp_server *s = tp_container_of(listener, s, idle_session_active);
 	arm_idle_timers(s);
 	if (s->session->active && s->idle_wake_pending && !s->idle_blanked)
 		arm_timer(s, &s->idle_wake_timer, 1, wake_outputs);
@@ -184,38 +190,47 @@ void tp_idle_lock_changed(struct tp_server *s) {
 }
 
 void tp_idle_update_inhibit(struct tp_server *s) {
-	if (!s || !s->idle_inhibitors.next)
+	if (!s)
 		return;
+#ifndef TP_NATIVE_PRODUCTION
+	if (!s->idle_inhibitors.next)
+		return;
+#endif
 	bool inhibited = false;
+#ifndef TP_NATIVE_PRODUCTION
 	struct tp_idle_inhibitor *item;
-	wl_list_for_each(item, &s->idle_inhibitors, link) {
+	tp_list_for_each(item, &s->idle_inhibitors, link) {
 		if (surface_visible(s, item->inhibitor->surface)) {
 			inhibited = true;
 			break;
 		}
 	}
+#endif
 	tp_native_idle_external(s, inhibited);
 	inhibited = inhibited || s->native_idle_inhibited;
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->idle_notifier)
 		wlr_idle_notifier_v1_set_inhibited(s->idle_notifier, inhibited);
+#endif
 	if (s->idle_inhibited != inhibited) {
 		s->idle_inhibited = inhibited;
 		arm_idle_timers(s);
 	}
 }
 
-static void on_inhibitor_destroy(struct wl_listener *l, void *data) {
-	struct tp_idle_inhibitor *item = wl_container_of(l, item, destroy);
+#ifndef TP_NATIVE_PRODUCTION
+static void on_inhibitor_destroy(struct tp_listener *l, void *data) {
+	struct tp_idle_inhibitor *item = tp_container_of(l, item, destroy);
 	struct tp_server *s = item->server;
-	wl_list_remove(&item->destroy.link);
-	wl_list_remove(&item->link);
+	tp_list_remove(&item->destroy.link);
+	tp_list_remove(&item->link);
 	free(item);
 	if (!s->stopping)
 		tp_idle_update_inhibit(s);
 }
 
-static void on_new_inhibitor(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, new_idle_inhibitor);
+static void on_new_inhibitor(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, new_idle_inhibitor);
 	struct wlr_idle_inhibitor_v1 *inhibitor = data;
 	struct tp_idle_inhibitor *item = calloc(1, sizeof(*item));
 	if (!item)
@@ -223,16 +238,19 @@ static void on_new_inhibitor(struct wl_listener *l, void *data) {
 	item->server = s;
 	item->inhibitor = inhibitor;
 	item->destroy.notify = on_inhibitor_destroy;
-	wl_signal_add(&inhibitor->events.destroy, &item->destroy);
-	wl_list_insert(&s->idle_inhibitors, &item->link);
+	tp_signal_add(&inhibitor->events.destroy, &item->destroy);
+	tp_list_insert(&s->idle_inhibitors, &item->link);
 	tp_idle_update_inhibit(s);
 }
 
+#endif
 bool tp_idle_init(struct tp_server *s) {
-	wl_list_init(&s->idle_inhibitors);
+#ifndef TP_NATIVE_PRODUCTION
+	tp_list_init(&s->idle_inhibitors);
+#endif
 	if (s->session) {
 		s->idle_session_active.notify = on_session_active;
-		wl_signal_add(&s->session->events.active, &s->idle_session_active);
+		tp_signal_add(&s->session->events.active, &s->idle_session_active);
 	}
 #ifdef TP_NATIVE_PRODUCTION
 	(void)s;
@@ -251,7 +269,7 @@ bool tp_idle_init(struct tp_server *s) {
 		return false;
 	}
 	s->new_idle_inhibitor.notify = on_new_inhibitor;
-	wl_signal_add(&s->idle_inhibit_mgr->events.new_inhibitor,
+	tp_signal_add(&s->idle_inhibit_mgr->events.new_inhibitor,
 				  &s->new_idle_inhibitor);
 	return true;
 #endif
@@ -261,31 +279,35 @@ void tp_idle_finish(struct tp_server *s) {
 	if (!s)
 		return;
 	if (s->idle_session_active.notify)
-		wl_list_remove(&s->idle_session_active.link);
+		tp_list_remove(&s->idle_session_active.link);
 	tam_loop_timer_cancel(s->event_loop, s->idle_blank_timer);
 	tam_loop_timer_cancel(s->event_loop, s->idle_suspend_timer);
 	tam_loop_timer_cancel(s->event_loop, s->idle_wake_timer);
 	s->idle_blank_timer = s->idle_suspend_timer = s->idle_wake_timer = 0;
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->new_idle_inhibitor.notify) {
-		wl_list_remove(&s->new_idle_inhibitor.link);
+		tp_list_remove(&s->new_idle_inhibitor.link);
 		s->new_idle_inhibitor.notify = NULL;
 	}
 	if (!s->idle_inhibitors.next)
 		return;
 	struct tp_idle_inhibitor *item, *tmp;
-	wl_list_for_each_safe(item, tmp, &s->idle_inhibitors, link) {
-		wl_list_remove(&item->destroy.link);
-		wl_list_remove(&item->link);
+	tp_list_for_each_safe(item, tmp, &s->idle_inhibitors, link) {
+		tp_list_remove(&item->destroy.link);
+		tp_list_remove(&item->link);
 		free(item);
 	}
+#endif
 }
 
 void tp_idle_notify_activity(struct tp_server *s) {
 	if (!s || s->stopping)
 		return;
 	tp_native_idle_activity(s);
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->idle_notifier && s->seat)
 		wlr_idle_notifier_v1_notify_activity(s->idle_notifier, s->seat);
+#endif
 	/* Retain failed wake requests on their monitors until a commit succeeds. */
 	if (s->idle_blanked || s->idle_wake_pending)
 		end_blank(s);

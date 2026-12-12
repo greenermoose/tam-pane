@@ -8,9 +8,9 @@
 
 struct gbm_bo;
 struct gbm_device;
-struct wlr_allocator;
-struct wlr_backend;
-struct wlr_renderer;
+struct tp_hw_allocator;
+struct tp_hw_backend;
+struct tp_hw_renderer;
 
 /* Injectable Mesa libgbm operations seam for hardware-free unit tests. */
 struct tp_gbm_ops {
@@ -44,21 +44,21 @@ bool tp_allocator_env_valid(bool *out_use_tam);
 /* Create an allocator for backend + renderer: direct Mesa libgbm when
  * a DMABUF fd is available, otherwise our own SHM allocator (P6 0.7.54;
  * no probing). Returns NULL on error. */
-struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
-	struct wlr_renderer *renderer);
+struct tp_hw_allocator *tp_allocator_create(struct tp_hw_backend *backend,
+	struct tp_hw_renderer *renderer);
 
 /* True when alloc was created by tp_gbm_allocator_create*. */
-bool tp_allocator_is_tam(const struct wlr_allocator *alloc);
+bool tp_allocator_is_tam(const struct tp_hw_allocator *alloc);
 
 /* Create a direct Mesa libgbm DMABUF allocator owning a dup'd copy of drm_fd. */
-struct wlr_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage);
+struct tp_hw_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage);
 
 /* Create our own SHM allocator (memfd-backed buffers) for non-DMABUF
  * sessions (headless and nested test backends). */
-struct wlr_allocator *tp_shm_allocator_create(void);
+struct tp_hw_allocator *tp_shm_allocator_create(void);
 
 /* Injectable-ops variant for deterministic unit testing without GPU hardware. */
-struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
+struct tp_hw_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
 	uint32_t bo_usage, const struct tp_gbm_ops *ops, void *ops_ctx);
 
 #endif

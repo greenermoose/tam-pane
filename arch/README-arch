@@ -43,7 +43,8 @@ IN THIS REPOSITORY
   hyprland-evaluation.md the same for Hyprland
   session-ownership.md   session contract and owner options (open)
   region.md              native region algebra and wlroots boundary (0.8.13)
-  native-cutover.md      dispatch and SHM ownership during the 0.8.14 cutover
+  native-cutover.md      dispatch and SHM ownership from the 0.8.14
+                         cutover to the 0.8.29 unlink
   wire-surfaces.md       native buffer and surface lifetimes (0.8.3)
   wire-output-seat.md    native output and input protocols (0.8.4)
   wire-window-shell.md   native xdg shell, decoration, activation (0.8.5)
@@ -57,6 +58,8 @@ IN THIS REPOSITORY
   nested.md              nested backend on libtam-wire (0.7.55)
   backend.md             native tp_backend registry, tp_output/tp_buffer
                          views, tp_input_device kinds (0.7.56)
+  platform.md            native outputs, buffers, transactions, input
+                         and signals that replaced wlroots (0.8.29)
 
   Later phases add their own files here, for example lua-api.md (P2),
   ipc.md and protocols.md (P3).

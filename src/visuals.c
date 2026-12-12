@@ -13,8 +13,12 @@
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/gamma.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/color.h>
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -29,6 +33,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/pass.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
@@ -37,6 +42,7 @@
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#endif
 
 struct tp_clip_box {
 	bool enabled;
@@ -543,7 +549,7 @@ static bool tp_buffer_is_transparent(struct tp_scene_node *leaf, int dw,
 		return false;
 	if (tp_scene_node_opacity(leaf) < 0.999f)
 		return true;
-	if (tp_scene_node_buffer(leaf) && wlr_buffer_is_opaque(tp_scene_node_buffer(leaf)))
+	if (tp_scene_node_buffer(leaf) && tp_hw_buffer_is_opaque(tp_scene_node_buffer(leaf)))
 		return false;
 	struct tp_wire_surface *wire = tp_scene_node_wire_surface(leaf);
 	const struct tp_wire_surface_state *state =
@@ -577,17 +583,23 @@ static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
 			continue;
 		if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 			continue;
-		struct wlr_surface *surf = tp_scene_node_surface(leaf);
+#ifndef TP_NATIVE_PRODUCTION
+		struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
 		if (surf && wlr_xdg_popup_try_from_wlr_surface(surf))
 			continue;
+#endif
 		int dw = 0, dh = 0;
 		tp_scene_node_wh(leaf, &dw, &dh);
 		if (dw <= 0 || dh <= 0) {
-			struct wlr_buffer *buf = tp_scene_node_buffer(leaf);
+			struct tp_hw_buffer *buf = tp_scene_node_buffer(leaf);
+#ifndef TP_NATIVE_PRODUCTION
 			if (surf) {
 				dw = surf->current.width;
 				dh = surf->current.height;
 			} else if (buf) {
+#else
+			if (buf) {
+#endif
 				dw = buf->width;
 				dh = buf->height;
 			}
@@ -608,9 +620,11 @@ static bool tp_leaf_is_border(struct tp_client *c, struct tp_scene_node *leaf) {
 	return false;
 }
 
-static bool tp_surface_is_popup(struct wlr_surface *surf) {
+#ifndef TP_NATIVE_PRODUCTION
+static bool tp_surface_is_popup(struct tp_hw_surface *surf) {
 	return surf && wlr_xdg_popup_try_from_wlr_surface(surf) != NULL;
 }
+#endif
 
 static void run_blur_pass(const struct tp_blur_prog *prog, GLuint dst_fbo,
 						  int dst_w, int dst_h, GLuint src_tex, int src_w,
@@ -982,17 +996,27 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	const struct tp_node_xform *xf, bool blur_backdrop, bool popup_context) {
 	if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 		return;
-	struct wlr_surface *surf = tp_scene_node_surface(leaf);
-	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
+#endif
+	struct tp_hw_buffer *buffer = tp_scene_node_buffer(leaf);
+#ifndef TP_NATIVE_PRODUCTION
 	bool is_popup = popup_context || tp_surface_is_popup(surf);
+#else
+	bool is_popup = popup_context;
+#endif
 
 	int dw = 0, dh = 0;
 	tp_scene_node_wh(leaf, &dw, &dh);
 	if (dw <= 0 || dh <= 0) {
+#ifndef TP_NATIVE_PRODUCTION
 		if (surf) {
 			dw = surf->current.width;
 			dh = surf->current.height;
 		} else if (buffer) {
+#else
+		if (buffer) {
+#endif
 			dw = buffer->width;
 			dh = buffer->height;
 		}
@@ -1015,8 +1039,9 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	if (blur_backdrop && !is_popup && tp_buffer_is_transparent(leaf, dw, dh))
 		apply_backdrop_blur(fc, x0, y0, x1, y1, clip);
 
-	struct wlr_texture *tex = NULL;
+	struct tp_hw_texture *tex = NULL;
 	bool owned_tex = false;
+#ifndef TP_NATIVE_PRODUCTION
 	if (surf)
 		tex = wlr_surface_get_texture(surf);
 	if (!tex && buffer) {
@@ -1024,7 +1049,11 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 		if (client && client->texture)
 			tex = client->texture;
 		else {
-			tex = wlr_texture_from_buffer(fc->s->renderer, buffer);
+#else
+	if (buffer) {
+		{
+#endif
+			tex = tp_hw_texture_from_buffer(fc->s->renderer, buffer);
 			owned_tex = tex != NULL;
 			if (owned_tex)
 				restore_frame_state(fc);
@@ -1032,7 +1061,7 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	}
 	if (!tex || !tp_texture_is_gl2(tex)) {
 		if (owned_tex && tex)
-			wlr_texture_destroy(tex);
+			tp_hw_texture_destroy(tex);
 		return;
 	}
 
@@ -1047,7 +1076,7 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 		p = &fc->v->tex_ext;
 	if (!p || !p->id) {
 		if (owned_tex)
-			wlr_texture_destroy(tex);
+			tp_hw_texture_destroy(tex);
 		return;
 	}
 
@@ -1095,7 +1124,7 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	glBindTexture(tex_target, 0);
 
 	if (owned_tex)
-		wlr_texture_destroy(tex);
+		tp_hw_texture_destroy(tex);
 }
 
 static void render_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
@@ -1371,7 +1400,7 @@ void tp_visuals_damage_all(struct tp_server *s) {
 	if (!s)
 		return;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link)
+	tp_list_for_each(m, &s->monitors, link)
 		tp_scene_damage_output(m);
 }
 
@@ -1445,17 +1474,17 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 	struct tp_swapchain *swapchain = tp_scene_output_swapchain(m);
 	if (!swapchain)
 		return false;
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
 	if (!tp_swapchain_configure_output(swapchain, m->output,
 			s->allocator, &state)) {
-		wlr_output_state_finish(&state);
+		tp_hw_output_state_finish(&state);
 		return false;
 	}
 
-	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
+	struct tp_hw_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf) {
-		wlr_output_state_finish(&state);
+		tp_hw_output_state_finish(&state);
 		return false;
 	}
 
@@ -1513,8 +1542,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_damage_ring_add_whole(ring);
 			tp_region_fini(&buffer_damage);
 			tp_region_fini(&output_damage);
-			wlr_buffer_unlock(buf);
-			wlr_output_state_finish(&state);
+			tp_hw_buffer_unlock(buf);
+			tp_hw_output_state_finish(&state);
 			tp_native_frame_failed(m);
 			return false;
 		}
@@ -1524,8 +1553,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_damage_ring_add_whole(ring);
 			tp_region_fini(&buffer_damage);
 			tp_region_fini(&output_damage);
-			wlr_buffer_unlock(buf);
-			wlr_output_state_finish(&state);
+			tp_hw_buffer_unlock(buf);
+			tp_hw_output_state_finish(&state);
 			tp_native_frame_failed(m);
 			return false;
 		}
@@ -1539,8 +1568,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 			tp_damage_ring_add_whole(ring);
 			tp_region_fini(&buffer_damage);
 			tp_region_fini(&output_damage);
-			wlr_buffer_unlock(buf);
-			wlr_output_state_finish(&state);
+			tp_hw_buffer_unlock(buf);
+			tp_hw_output_state_finish(&state);
 			tp_native_frame_failed(m);
 			return false;
 		}
@@ -1598,7 +1627,7 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 		}
 	}
 
-	wlr_output_state_set_buffer(&state, buf);
+	tp_hw_output_state_set_buffer(&state, buf);
 	bool ok = tp_gamma_commit_output(s, m, &state, &output_damage);
 	if (!ok) {
 		tp_native_frame_failed(m);
@@ -1607,8 +1636,8 @@ bool tp_visuals_commit_output(struct tp_server *s, struct tp_monitor *m) {
 
 	tp_region_fini(&buffer_damage);
 	tp_region_fini(&output_damage);
-	wlr_buffer_unlock(buf);
-	wlr_output_state_finish(&state);
+	tp_hw_buffer_unlock(buf);
+	tp_hw_output_state_finish(&state);
 
 	if (ok) {
 		v->frames_visual++;

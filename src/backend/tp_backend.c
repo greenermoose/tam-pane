@@ -9,17 +9,17 @@
  * device types become native kinds. Declared in tam-pane/input.h. */
 enum tp_input_device_kind tp_input_device_kind_from_wlr(int wlr_type) {
 	switch (wlr_type) {
-	case WLR_INPUT_DEVICE_KEYBOARD:
+	case TP_HW_INPUT_DEVICE_KEYBOARD:
 		return TP_INPUT_DEVICE_KIND_KEYBOARD;
-	case WLR_INPUT_DEVICE_POINTER:
+	case TP_HW_INPUT_DEVICE_POINTER:
 		return TP_INPUT_DEVICE_KIND_POINTER;
-	case WLR_INPUT_DEVICE_TOUCH:
+	case TP_HW_INPUT_DEVICE_TOUCH:
 		return TP_INPUT_DEVICE_KIND_TOUCH;
-	case WLR_INPUT_DEVICE_TABLET:
+	case TP_HW_INPUT_DEVICE_TABLET:
 		return TP_INPUT_DEVICE_KIND_TABLET;
-	case WLR_INPUT_DEVICE_TABLET_PAD:
+	case TP_HW_INPUT_DEVICE_TABLET_PAD:
 		return TP_INPUT_DEVICE_KIND_TABLET_PAD;
-	case WLR_INPUT_DEVICE_SWITCH:
+	case TP_HW_INPUT_DEVICE_SWITCH:
 		return TP_INPUT_DEVICE_KIND_SWITCH;
 	default:
 		return TP_INPUT_DEVICE_KIND_OTHER;
@@ -49,31 +49,31 @@ const char *tp_input_device_type_name(int type) {
 	return tp_input_device_kind_name(tp_input_device_kind_from_wlr(type));
 }
 
-static void fwd_new_output(struct wl_listener *l, void *data) {
-	struct tp_backend *e = wl_container_of(l, e, new_output_fwd);
+static void fwd_new_output(struct tp_listener *l, void *data) {
+	struct tp_backend *e = tp_container_of(l, e, new_output_fwd);
 	if (e->on_new_output)
 		e->on_new_output(e->on_new_output_data, data);
 }
 
-static void fwd_new_input(struct wl_listener *l, void *data) {
-	struct tp_backend *e = wl_container_of(l, e, new_input_fwd);
+static void fwd_new_input(struct tp_listener *l, void *data) {
+	struct tp_backend *e = tp_container_of(l, e, new_input_fwd);
 	if (e->on_new_input)
 		e->on_new_input(e->on_new_input_data, data);
 }
 
-static void fwd_destroy(struct wl_listener *l, void *data) {
+static void fwd_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_backend *e = wl_container_of(l, e, destroy_fwd);
+	struct tp_backend *e = tp_container_of(l, e, destroy_fwd);
 	if (e->new_output_fwd.notify) {
-		wl_list_remove(&e->new_output_fwd.link);
+		tp_list_remove(&e->new_output_fwd.link);
 		e->new_output_fwd.notify = NULL;
 	}
 	if (e->new_input_fwd.notify) {
-		wl_list_remove(&e->new_input_fwd.link);
+		tp_list_remove(&e->new_input_fwd.link);
 		e->new_input_fwd.notify = NULL;
 	}
 	if (e->destroy_fwd.notify) {
-		wl_list_remove(&e->destroy_fwd.link);
+		tp_list_remove(&e->destroy_fwd.link);
 		e->destroy_fwd.notify = NULL;
 	}
 	e->wlr = NULL;
@@ -87,32 +87,32 @@ void tp_backend_registry_init(struct tp_backend_registry *r) {
 }
 
 bool tp_backend_registry_add(struct tp_backend_registry *r,
-	struct wlr_backend *wlr, enum tp_backend_kind kind) {
+	struct tp_hw_backend *wlr, enum tp_backend_kind kind) {
 	if (!r || !wlr || r->len >= TP_BACKEND_MAX)
 		return false;
 	struct tp_backend *e = &r->entries[r->len];
 	memset(e, 0, sizeof(*e));
 	e->wlr = wlr;
 	e->kind = kind;
-	e->drm_fd = wlr_backend_get_drm_fd(wlr);
+	e->drm_fd = tp_hw_backend_get_drm_fd(wlr);
 	e->buffer_caps = wlr->buffer_caps;
 	e->on_new_output = r->new_output_cb;
 	e->on_new_output_data = r->new_output_data;
 	e->on_new_input = r->new_input_cb;
 	e->on_new_input_data = r->new_input_data;
 	e->new_output_fwd.notify = fwd_new_output;
-	wl_signal_add(&wlr->events.new_output, &e->new_output_fwd);
+	tp_signal_add(&wlr->events.new_output, &e->new_output_fwd);
 	e->new_input_fwd.notify = fwd_new_input;
-	wl_signal_add(&wlr->events.new_input, &e->new_input_fwd);
+	tp_signal_add(&wlr->events.new_input, &e->new_input_fwd);
 	e->destroy_fwd.notify = fwd_destroy;
-	wl_signal_add(&wlr->events.destroy, &e->destroy_fwd);
+	tp_signal_add(&wlr->events.destroy, &e->destroy_fwd);
 	r->len++;
 	return true;
 }
 
 void tp_backend_registry_set_new_output_callback(
 		struct tp_backend_registry *r,
-		void (*cb)(void *data, struct wlr_output *output), void *data) {
+		void (*cb)(void *data, struct tp_hw_output *output), void *data) {
 	if (!r)
 		return;
 	r->new_output_cb = cb;
@@ -125,7 +125,7 @@ void tp_backend_registry_set_new_output_callback(
 
 void tp_backend_registry_set_new_input_callback(
 		struct tp_backend_registry *r,
-		void (*cb)(void *data, struct wlr_input_device *device), void *data) {
+		void (*cb)(void *data, struct tp_hw_input_device *device), void *data) {
 	if (!r)
 		return;
 	r->new_input_cb = cb;
@@ -143,7 +143,7 @@ bool tp_backend_registry_start(struct tp_backend_registry *r) {
 		struct tp_backend *e = &r->entries[i];
 		if (!e->wlr || e->started)
 			continue;
-		if (!wlr_backend_start(e->wlr)) {
+		if (!tp_hw_backend_start(e->wlr)) {
 			tam_log_error("tp backend: %s backend failed to start",
 				e->kind == TP_BACKEND_KMS ? "KMS" :
 				e->kind == TP_BACKEND_INPUT ? "input" :
@@ -162,18 +162,18 @@ void tp_backend_registry_destroy(struct tp_backend_registry *r) {
 	for (size_t i = 0; i < r->len; i++) {
 		struct tp_backend *e = &r->entries[i];
 		if (e->new_output_fwd.notify)
-			wl_list_remove(&e->new_output_fwd.link);
+			tp_list_remove(&e->new_output_fwd.link);
 		if (e->new_input_fwd.notify)
-			wl_list_remove(&e->new_input_fwd.link);
+			tp_list_remove(&e->new_input_fwd.link);
 		if (e->destroy_fwd.notify)
-			wl_list_remove(&e->destroy_fwd.link);
+			tp_list_remove(&e->destroy_fwd.link);
 		e->new_output_fwd.notify = NULL;
 		e->new_input_fwd.notify = NULL;
 		e->destroy_fwd.notify = NULL;
 	}
 	for (size_t i = r->len; i > 0; i--) {
 		if (r->entries[i - 1].wlr)
-			wlr_backend_destroy(r->entries[i - 1].wlr);
+			tp_hw_backend_destroy(r->entries[i - 1].wlr);
 	}
 	memset(r, 0, sizeof(*r));
 }
@@ -182,7 +182,7 @@ size_t tp_backend_registry_len(const struct tp_backend_registry *r) {
 	return r ? r->len : 0;
 }
 
-struct wlr_backend *tp_backend_registry_primary_wlr(
+struct tp_hw_backend *tp_backend_registry_primary_wlr(
 	const struct tp_backend_registry *r) {
 	if (!r || r->len == 0)
 		return NULL;
@@ -203,14 +203,14 @@ int tp_backend_registry_drm_fd(const struct tp_backend_registry *r) {
 	return -1;
 }
 
-static bool backend_test_or_commit_one(struct wlr_backend *backend,
-	const struct wlr_backend_output_state *states, size_t len, bool commit) {
-	return commit ? wlr_backend_commit(backend, states, len)
-				  : wlr_backend_test(backend, states, len);
+static bool backend_test_or_commit_one(struct tp_hw_backend *backend,
+	const struct tp_hw_backend_output_state *states, size_t len, bool commit) {
+	return commit ? tp_hw_backend_commit(backend, states, len)
+				  : tp_hw_backend_test(backend, states, len);
 }
 
 bool tp_backend_registry_test_or_commit(struct tp_backend_registry *r,
-	const struct wlr_backend_output_state *states, size_t states_len,
+	const struct tp_hw_backend_output_state *states, size_t states_len,
 	bool commit) {
 	if (states_len == 0)
 		return true;
@@ -223,7 +223,7 @@ bool tp_backend_registry_test_or_commit(struct tp_backend_registry *r,
 	/* Single-backend fast path (0.7.59): 100% of single-GPU KMS, headless,
 	 * and nested sessions share one backend; forward states directly with
 	 * zero stack copies. */
-	struct wlr_backend *first = states[0].output->backend;
+	struct tp_hw_backend *first = states[0].output->backend;
 	bool all_same = true;
 	for (size_t i = 1; i < states_len; i++) {
 		if (states[i].output->backend != first) {
@@ -248,7 +248,7 @@ bool tp_backend_registry_test_or_commit(struct tp_backend_registry *r,
 	size_t matched = 0;
 	if (r) {
 		for (size_t e = 0; e < r->len; e++) {
-			struct wlr_backend_output_state grouped[TP_BACKEND_STATES_MAX];
+			struct tp_hw_backend_output_state grouped[TP_BACKEND_STATES_MAX];
 			size_t n = 0;
 			for (size_t i = 0; i < states_len; i++) {
 				if (states[i].output->backend == r->entries[e].wlr)

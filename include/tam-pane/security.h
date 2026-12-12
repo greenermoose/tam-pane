@@ -18,7 +18,7 @@
 #include <sys/types.h>
 
 struct tp_server;
-struct wl_client;
+struct tp_hw_client;
 
 enum tp_global_class {
 	TP_GLOBAL_UNKNOWN = 0,
@@ -51,27 +51,27 @@ void tp_security_finish(struct tp_server *s);
 
 /* Whether `client` may take exclusive keyboard focus on the OVERLAY layer. */
 bool tp_security_allow_exclusive_overlay(const struct tp_server *s,
-										 const struct wl_client *client);
+										 const struct tp_hw_client *client);
 
 /* Designate (or clear, with NULL) the locker connection allowed to see and
  * bind ext_session_lock_manager_v1. Automatically cleared on disconnect. */
 void tp_security_set_locker_client(struct tp_server *s,
-								   struct wl_client *client);
+								   struct tp_hw_client *client);
 
 /* Whether `client` is the authorized locker connection. */
 bool tp_security_allow_session_lock(const struct tp_server *s,
-									const struct wl_client *client);
+									const struct tp_hw_client *client);
 
 /* Authorize (or revoke) a connection for the raw capture globals
  * (zwlr_screencopy_manager_v1, ext_image_copy_capture_manager_v1, and
  * capture-source companions). Automatically revoked on disconnect. */
 bool tp_security_add_capture_client(struct tp_server *s,
-									struct wl_client *client);
+									struct tp_hw_client *client);
 void tp_security_remove_capture_client(struct tp_server *s,
-									   struct wl_client *client);
+									   struct tp_hw_client *client);
 
 /* Whether `client` is authorized to see and bind raw capture globals. */
 bool tp_security_allow_capture(const struct tp_server *s,
-							   const struct wl_client *client);
+							   const struct tp_hw_client *client);
 
 #endif

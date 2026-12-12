@@ -4,7 +4,11 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/native_scene.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include "region_wlr.h"
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -16,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/pass.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/render/wlr_texture.h>
@@ -23,8 +28,11 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_output.h>
+#endif
 #include "tam-pane/output_layout.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_presentation_time.h>
+#endif
 
 struct tp_scene_entry {
 	struct tp_scene_node *tp;
@@ -44,7 +52,7 @@ struct tp_scene_paint_item {
 };
 
 struct tp_scene_output_state {
-	struct wl_list link;
+	struct tp_list link;
 	struct tp_monitor *monitor;
 	struct tp_damage_ring damage;
 	struct tp_swapchain swapchain;
@@ -54,21 +62,21 @@ struct tp_scene_output_state {
 	struct tp_scene_paint_item *items;
 	size_t items_cap;
 #ifndef TP_NATIVE_PRODUCTION
-	struct wl_listener damage_listener;
+	struct tp_listener damage_listener;
 #endif
-	struct wl_listener needs_frame;
-	struct wl_listener commit;
-	struct wl_listener destroy;
+	struct tp_listener needs_frame;
+	struct tp_listener commit;
+	struct tp_listener destroy;
 };
 
 struct tp_scene_paint_ctx {
 	float scale;
-	enum wl_output_transform transform;
+	enum tp_hw_output_transform transform;
 	int so_x, so_y;
 	int trans_width, trans_height;
 };
 
-static struct wl_list scene_states = {&scene_states, &scene_states};
+static struct tp_list scene_states = {&scene_states, &scene_states};
 static bool states_inited;
 
 /* Step-tagged commit failure evidence (B41): the aggregate
@@ -76,7 +84,7 @@ static bool states_inited;
  * most steps fail silently. Log which step failed, rate-limited
  * globally to one line per 10 s so a failure burst stays readable. */
 static void log_commit_step_fail(const char *step,
-		struct wlr_output *output) {
+		struct tp_hw_output *output) {
 	static double last_logged_ms;
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -89,8 +97,8 @@ static void log_commit_step_fail(const char *step,
 }
 
 static void free_output_state(struct tp_scene_output_state *st) {
-	wl_list_remove(&st->link);
-	struct wl_listener *ls[] = {
+	tp_list_remove(&st->link);
+	struct tp_listener *ls[] = {
 #ifndef TP_NATIVE_PRODUCTION
 		&st->damage_listener,
 #endif
@@ -98,7 +106,7 @@ static void free_output_state(struct tp_scene_output_state *st) {
 	};
 	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
 		if (ls[i]->notify) {
-			wl_list_remove(&ls[i]->link);
+			tp_list_remove(&ls[i]->link);
 			ls[i]->notify = NULL;
 		}
 	}
@@ -111,7 +119,7 @@ static void free_output_state(struct tp_scene_output_state *st) {
 
 static bool damage_transformed_box(struct tp_scene_output_state *st,
 		struct tp_rect box) {
-	struct wlr_output *output = st->monitor->output;
+	struct tp_hw_output *output = st->monitor->output;
 	int width, height;
 	tp_transformed_size(output->width, output->height,
 		output->transform, &width, &height);
@@ -125,9 +133,9 @@ static bool damage_transformed_box(struct tp_scene_output_state *st,
 }
 
 #ifndef TP_NATIVE_PRODUCTION
-static void on_output_damage(struct wl_listener *listener, void *data) {
+static void on_output_damage(struct tp_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
-		wl_container_of(listener, st, damage_listener);
+		tp_container_of(listener, st, damage_listener);
 	const struct wlr_output_event_damage *ev = data;
 	if (!ev || !ev->damage)
 		return;
@@ -145,37 +153,37 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 }
 #endif
 
-static void on_output_needs_frame(struct wl_listener *listener, void *data) {
+static void on_output_needs_frame(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_scene_output_state *st =
-		wl_container_of(listener, st, needs_frame);
+		tp_container_of(listener, st, needs_frame);
 	if (st->monitor && st->monitor->output)
 		tp_monitor_schedule_frame(st->monitor);
 }
 
-static void on_output_commit(struct wl_listener *listener, void *data) {
+static void on_output_commit(struct tp_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
-		wl_container_of(listener, st, commit);
-	struct wlr_output_event_commit *ev = data;
+		tp_container_of(listener, st, commit);
+	struct tp_hw_output_event_commit *ev = data;
 	if (!ev || !ev->state)
 		return;
-	uint32_t geom_mask = WLR_OUTPUT_STATE_TRANSFORM | WLR_OUTPUT_STATE_SCALE |
-		WLR_OUTPUT_STATE_SUBPIXEL | WLR_OUTPUT_STATE_MODE |
-		WLR_OUTPUT_STATE_ENABLED;
+	uint32_t geom_mask = TP_HW_OUTPUT_STATE_TRANSFORM | TP_HW_OUTPUT_STATE_SCALE |
+		TP_HW_OUTPUT_STATE_SUBPIXEL | TP_HW_OUTPUT_STATE_MODE |
+		TP_HW_OUTPUT_STATE_ENABLED;
 	if (ev->state->committed & geom_mask)
 		tp_damage_ring_add_whole(&st->damage);
 }
 
-static void on_output_destroy(struct wl_listener *listener, void *data) {
+static void on_output_destroy(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_scene_output_state *st =
-		wl_container_of(listener, st, destroy);
+		tp_container_of(listener, st, destroy);
 	free_output_state(st);
 }
 
 static struct tp_scene_output_state *find_output_state(struct tp_monitor *monitor) {
 	struct tp_scene_output_state *st;
-	wl_list_for_each(st, &scene_states, link) {
+	tp_list_for_each(st, &scene_states, link) {
 		if (st->monitor == monitor)
 			return st;
 	}
@@ -186,7 +194,7 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	if (!monitor || !monitor->output)
 		return NULL;
 	if (!states_inited) {
-		wl_list_init(&scene_states);
+		tp_list_init(&scene_states);
 		states_inited = true;
 	}
 	struct tp_scene_output_state *st = find_output_state(monitor);
@@ -206,15 +214,17 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	tp_damage_ring_add_whole(&st->damage);
 #ifndef TP_NATIVE_PRODUCTION
 	st->damage_listener.notify = on_output_damage;
-	wl_signal_add(&monitor->output->events.damage, &st->damage_listener);
+	tp_signal_add(&monitor->output->events.damage, &st->damage_listener);
 #endif
+#ifndef TP_NATIVE_PRODUCTION
 	st->needs_frame.notify = on_output_needs_frame;
-	wl_signal_add(&monitor->output->events.needs_frame, &st->needs_frame);
+	tp_signal_add(&monitor->output->events.needs_frame, &st->needs_frame);
+#endif
 	st->commit.notify = on_output_commit;
-	wl_signal_add(&monitor->output->events.commit, &st->commit);
+	tp_signal_add(&monitor->output->events.commit, &st->commit);
 	st->destroy.notify = on_output_destroy;
-	wl_signal_add(&monitor->output->events.destroy, &st->destroy);
-	wl_list_insert(&scene_states, &st->link);
+	tp_signal_add(&monitor->output->events.destroy, &st->destroy);
+	tp_list_insert(&scene_states, &st->link);
 	return st;
 }
 
@@ -227,6 +237,8 @@ static bool ensure_entries(struct tp_scene_output_state *st, size_t need) {
 			return false;
 		cap *= 2;
 	}
+	if (cap > SIZE_MAX / sizeof(*st->entries))
+		return false;
 	struct tp_scene_entry *e = realloc(st->entries, cap * sizeof(*e));
 	if (!e)
 		return false;
@@ -235,17 +247,17 @@ static bool ensure_entries(struct tp_scene_output_state *st, size_t need) {
 	return true;
 }
 
-struct tp_scene_collect_tp {
+struct collect_ctx {
 	struct tp_scene_output_state *st;
 	const struct tp_rect *box;
-	int base_x, base_y;
+	bool failed;
 };
 
 static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
 	void *user) {
-	struct tp_scene_collect_tp *c = user;
-	lx += c->base_x;
-	ly += c->base_y;
+	struct collect_ctx *c = user;
+	if (c->failed)
+		return;
 	int w = 0, h = 0;
 	tp_scene_node_wh(leaf, &w, &h);
 	if (w <= 0 || h <= 0)
@@ -254,8 +266,10 @@ static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
 	struct tp_rect hit;
 	if (!tp_rect_intersection(&hit, &node_box, c->box))
 		return;
-	if (!ensure_entries(c->st, c->st->entry_len + 1))
+	if (!ensure_entries(c->st, c->st->entry_len + 1)) {
+		c->failed = true;
 		return;
+	}
 	c->st->entries[c->st->entry_len++] = (struct tp_scene_entry){
 		.tp = leaf,
 		.lx = lx,
@@ -263,16 +277,22 @@ static void collect_tp_leaf(struct tp_scene_node *leaf, int lx, int ly,
 	};
 }
 
-static void collect_anchored(struct tp_scene_output_state *st,
-	struct tp_server *server, int layer, enum tp_scene_anchor anchor,
-	const struct tp_rect *box) {
-	struct tp_scene_collect_tp ctx = {
-		.st = st,
-		.box = box,
-		.base_x = 0,
-		.base_y = 0,
-	};
-	tp_scene_visit_anchored(server, layer, anchor, collect_tp_leaf, &ctx);
+/* Never accept a partial stack for either scanout or painting. */
+static bool collect_entries(struct tp_scene_output_state *st,
+	struct tp_server *server, const struct tp_rect *box) {
+	struct collect_ctx ctx = {.st = st, .box = box};
+	st->entry_len = 0;
+	for (int layer = 0; layer < TP_LAYER_COUNT; layer++) {
+		if (!server->layer_enabled[layer])
+			continue;
+		tp_scene_visit_anchored(server, layer, TP_SCENE_ANCHOR_BEFORE, collect_tp_leaf, &ctx);
+		tp_scene_visit_anchored(server, layer, TP_SCENE_ANCHOR_AFTER, collect_tp_leaf, &ctx);
+		if (ctx.failed) {
+			st->entry_len = 0;
+			return false;
+		}
+	}
+	return true;
 }
 
 static bool ensure_paint_items(struct tp_scene_output_state *st, size_t need) {
@@ -289,12 +309,13 @@ static bool ensure_paint_items(struct tp_scene_output_state *st, size_t need) {
 	return true;
 }
 
-static bool single_pixel_color(struct wlr_buffer *buffer, float alpha,
+static bool single_pixel_color(struct tp_hw_buffer *buffer, float alpha,
 	float out[4]) {
 	if (!buffer)
 		return false;
+#ifndef TP_NATIVE_PRODUCTION
 	struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
-	struct wlr_buffer *src = (client && client->source) ? client->source : buffer;
+	struct tp_hw_buffer *src = (client && client->source) ? client->source : buffer;
 	struct wlr_single_pixel_buffer_v1 *sp =
 		wlr_single_pixel_buffer_v1_try_from_buffer(src);
 	if (!sp)
@@ -305,6 +326,9 @@ static bool single_pixel_color(struct wlr_buffer *buffer, float alpha,
 	out[2] = ((float)sp->b / (float)UINT32_MAX) * a;
 	out[3] = a;
 	return true;
+#else
+	return false;
+#endif
 }
 
 /* Subtract opaque rects (translated to buffer coords) from remaining, and
@@ -320,8 +344,20 @@ static bool opaque_rects_cull(const struct tp_box32 *rects, size_t count,
 	bool frac = floorf(ctx->scale) != ctx->scale;
 	struct tp_region opq;
 	tp_region_init(&opq);
+	int w, h;
+	tp_scene_node_wh(e->tp, &w, &h);
 	for (size_t i = 0; i < count; i++) {
 		struct tp_box32 rect = rects[i];
+		/* The region survives resizes. Clip to the current logical
+		 * surface before translating into output coordinates. */
+		if (rect.x1 < 0) rect.x1 = 0;
+		if (rect.y1 < 0) rect.y1 = 0;
+		if (rect.x2 > w) rect.x2 = w;
+		if (rect.y2 > h) rect.y2 = h;
+		if (rect.x2 <= rect.x1 || rect.y2 <= rect.y1 ||
+				(int64_t)e->lx + rect.x2 > INT32_MAX ||
+				(int64_t)e->ly + rect.y2 > INT32_MAX)
+			continue;
 		struct tp_rect b = {
 			.x = e->lx + rect.x1,
 			.y = e->ly + rect.y1,
@@ -367,7 +403,7 @@ static bool wire_opaque_cull(const struct tp_region *opaque,
 
 /* Legacy fixture surfaces still carry Pixman opaque regions. */
 #ifndef TP_NATIVE_PRODUCTION
-static bool surface_opaque_cull(struct wlr_surface *surf,
+static bool surface_opaque_cull(struct tp_hw_surface *surf,
 	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
 	const struct tp_region *clip, struct tp_region *remaining) {
 	if (!surf)
@@ -400,8 +436,8 @@ static bool entry_opaque_cull(const struct tp_scene_entry *e,
  * wallpaper/windows and the background clear are skipped completely, and
  * opaque draws run with WLR_RENDER_BLEND_MODE_NONE (no framebuffer readback). */
 static bool paint_entries_culled(struct tp_scene_output_state *st,
-	struct tp_egl_render_pass *pass, struct wlr_renderer *renderer,
-	struct wlr_output *output, const struct tp_scene_paint_ctx *ctx,
+	struct tp_egl_render_pass *pass, struct tp_hw_renderer *renderer,
+	struct tp_hw_output *output, const struct tp_scene_paint_ctx *ctx,
 	const struct tp_region *buffer_damage, int buf_w, int buf_h,
 	bool track_own_damage) {
 	struct tp_region remaining;
@@ -460,8 +496,8 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			continue;
 		}
 
-		struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
-		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+		struct tp_hw_buffer *buffer = tp_scene_node_buffer(e->tp);
+		struct tp_hw_surface *surf = tp_scene_node_surface(e->tp);
 		float alpha = tp_scene_node_opacity(e->tp);
 		if (single_pixel_color(buffer, alpha, it->sp_color)) {
 			it->is_single_pixel = true;
@@ -477,7 +513,7 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 		}
 
 		if (alpha >= 1.0f && buffer) {
-			if (wlr_buffer_is_opaque(buffer)) {
+			if (tp_hw_buffer_is_opaque(buffer)) {
 				it->blend_none = true;
 				struct tp_region box_reg;
 				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
@@ -493,10 +529,10 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 
 	/* Clear black background ONLY for uncovered damage. */
 	if (tp_region_not_empty(&remaining)) {
-		tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
+		tp_egl_add_rect(pass, &(struct tp_hw_render_rect_options){
 			.box = {.width = buf_w, .height = buf_h},
 			.color = {.r = 0, .g = 0, .b = 0, .a = 1},
-			.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+			.blend_mode = TP_HW_RENDER_BLEND_MODE_NONE,
 		}, &remaining);
 	}
 	tp_region_fini(&remaining);
@@ -510,12 +546,12 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			continue;
 		}
 		struct tp_scene_entry *e = &st->entries[i];
-		enum wlr_render_blend_mode blend = it->blend_none ?
-			WLR_RENDER_BLEND_MODE_NONE : WLR_RENDER_BLEND_MODE_PREMULTIPLIED;
+		enum tp_hw_render_blend_mode blend = it->blend_none ?
+			TP_HW_RENDER_BLEND_MODE_NONE : TP_HW_RENDER_BLEND_MODE_PREMULTIPLIED;
 		if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
 			float color[4];
 			tp_scene_rect_color(e->tp, color);
-			tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
+			tp_egl_add_rect(pass, &(struct tp_hw_render_rect_options){
 				.box = {.x = it->dst.x, .y = it->dst.y,
 					.width = it->dst.w, .height = it->dst.h},
 				.color = {
@@ -529,10 +565,12 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			tp_region_fini(&it->clip);
 			continue;
 		}
-		struct wlr_surface *surf = tp_scene_node_surface(e->tp);
+#ifndef TP_NATIVE_PRODUCTION
+		struct tp_hw_surface *surf = tp_scene_node_surface(e->tp);
+#endif
 		if (it->is_single_pixel) {
 			if (it->sp_color[3] > 0.0f) {
-				tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
+				tp_egl_add_rect(pass, &(struct tp_hw_render_rect_options){
 					.box = {.x = it->dst.x, .y = it->dst.y,
 						.width = it->dst.w, .height = it->dst.h},
 					.color = {
@@ -544,15 +582,20 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 					.blend_mode = blend,
 				}, &it->clip);
 			}
+#ifndef TP_NATIVE_PRODUCTION
 			if (surf)
 				wlr_presentation_surface_textured_on_output(surf, output);
 			else if (track_own_damage && it->sp_color[3] > 0.0f)
+#else
+			if (track_own_damage && it->sp_color[3] > 0.0f)
+#endif
 				tp_native_frame_sample(st->monitor, tp_scene_node_wire_surface(e->tp), false);
 			tp_region_fini(&it->clip);
 			continue;
 		}
-		struct wlr_buffer *buffer = tp_scene_node_buffer(e->tp);
-		struct wlr_texture *tex = NULL;
+		struct tp_hw_buffer *buffer = tp_scene_node_buffer(e->tp);
+		struct tp_hw_texture *tex = NULL;
+#ifndef TP_NATIVE_PRODUCTION
 		if (surf)
 			tex = wlr_surface_get_texture(surf);
 		if (!tex && buffer) {
@@ -560,6 +603,9 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			if (client && client->texture)
 				tex = client->texture;
 			else
+#else
+		if (buffer) {
+#endif
 				tex = tp_scene_node_cached_texture(e->tp, renderer);
 		}
 		if (!tex) {
@@ -569,12 +615,12 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			continue;
 		}
 		float alpha = tp_scene_node_opacity(e->tp);
-		enum wl_output_transform transform = tp_transform_invert(
+		enum tp_hw_output_transform transform = tp_transform_invert(
 			tp_scene_node_transform(e->tp));
 		transform = tp_transform_compose(transform, ctx->transform);
 		struct tp_frect src_box;
 		tp_scene_buffer_source_box(e->tp, &src_box);
-		tp_egl_add_texture(pass, &(struct wlr_render_texture_options){
+		tp_egl_add_texture(pass, &(struct tp_hw_render_texture_options){
 			.texture = tex,
 			.src_box = {.x = src_box.x, .y = src_box.y,
 				.width = src_box.w, .height = src_box.h},
@@ -584,9 +630,13 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 			.transform = transform,
 			.blend_mode = blend,
 		}, &it->clip);
+#ifndef TP_NATIVE_PRODUCTION
 		if (surf)
 			wlr_presentation_surface_textured_on_output(surf, output);
 		else if (track_own_damage && alpha > 0.0f)
+#else
+		if (track_own_damage && alpha > 0.0f)
+#endif
 			tp_native_frame_sample(st->monitor, tp_scene_node_wire_surface(e->tp), false);
 		tp_region_fini(&it->clip);
 	}
@@ -601,7 +651,7 @@ fail:
 
 static void fill_paint_ctx(struct tp_scene_paint_ctx *ctx,
 	struct tp_monitor *m, int buf_w, int buf_h) {
-	struct wlr_output *output = m->output;
+	struct tp_hw_output *output = m->output;
 	ctx->scale = output->scale > 0.0f ? output->scale : 1.0f;
 	ctx->transform = output->transform;
 	ctx->so_x = m->area.x;
@@ -613,9 +663,9 @@ static void fill_paint_ctx(struct tp_scene_paint_ctx *ctx,
 /* Paint scene into buf. rotate_damage advances the on-screen ring.
  * Snapshot path passes false and paints the whole buffer. */
 static bool paint_to_buffer(struct tp_monitor *m,
-	struct tp_scene_output_state *st, struct wlr_buffer *buf,
+	struct tp_scene_output_state *st, struct tp_hw_buffer *buf,
 	bool rotate_damage, bool software_cursors, struct tp_region *out_damage) {
-	struct wlr_output *output = m->output;
+	struct tp_hw_output *output = m->output;
 	struct tp_scene_paint_ctx ctx;
 	fill_paint_ctx(&ctx, m, buf->width, buf->height);
 
@@ -623,16 +673,10 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	tp_scene_logical_viewport(&out_box, ctx.so_x, ctx.so_y, buf->width,
 		buf->height, ctx.scale, ctx.transform);
 
-	st->entry_len = 0;
-	for (int layer = 0; layer < TP_LAYER_COUNT; layer++) {
-		if (!m->server->layer_enabled[layer])
-			continue;
-		collect_anchored(st, m->server, layer, TP_SCENE_ANCHOR_BEFORE,
-			&out_box);
-		collect_anchored(st, m->server, layer, TP_SCENE_ANCHOR_AFTER,
-			&out_box);
-	}
+	if (!collect_entries(st, m->server, &out_box))
+		return false;
 
+#ifndef TP_NATIVE_PRODUCTION
 	/* On-screen frames update surface enter/leave and preferred scale.
 	 * Freeze snapshots skip this so they do not change membership. */
 	if (rotate_damage) {
@@ -642,6 +686,7 @@ static bool paint_to_buffer(struct tp_monitor *m,
 				tp_scene_node_surface(st->entries[i].tp));
 		tp_scene_surface_outputs_end(output);
 	}
+#endif
 
 	struct tp_region buffer_damage;
 	tp_region_init(&buffer_damage);
@@ -696,9 +741,9 @@ static bool paint_to_buffer(struct tp_monitor *m,
  * compositing (~1 GB/s memory bus traffic saved at 1080p60). On rejection
  * (cached in O(1) by KMS's negative FB poison addon), falls through cleanly. */
 static bool try_direct_scanout(struct tp_monitor *m,
-	struct tp_scene_output_state *st, struct wlr_output_state *state,
+	struct tp_scene_output_state *st, struct tp_hw_output_state *state,
 	bool applying_gamma) {
-	struct wlr_output *output = m->output;
+	struct tp_hw_output *output = m->output;
 	struct tp_server *s = m->server;
 	if (applying_gamma || output->width <= 0 || output->height <= 0)
 		return false;
@@ -712,13 +757,8 @@ static bool try_direct_scanout(struct tp_monitor *m,
 	tp_scene_logical_viewport(&out_box, ctx.so_x, ctx.so_y, output->width,
 		output->height, ctx.scale, ctx.transform);
 
-	st->entry_len = 0;
-	for (int layer = 0; layer < TP_LAYER_COUNT; layer++) {
-		if (!s->layer_enabled[layer])
-			continue;
-		collect_anchored(st, s, layer, TP_SCENE_ANCHOR_BEFORE, &out_box);
-		collect_anchored(st, s, layer, TP_SCENE_ANCHOR_AFTER, &out_box);
-	}
+	if (!collect_entries(st, m->server, &out_box))
+		return false;
 	if (st->entry_len == 0)
 		return false;
 
@@ -748,19 +788,23 @@ static bool try_direct_scanout(struct tp_monitor *m,
 			dst.h != output->height)
 		return false;
 
-	enum wl_output_transform tr = tp_transform_compose(
+	enum tp_hw_output_transform tr = tp_transform_compose(
 		tp_transform_invert(tp_scene_node_transform(top->tp)), ctx.transform);
 	if (tr != WL_OUTPUT_TRANSFORM_NORMAL)
 		return false;
 
-	struct wlr_buffer *buffer = tp_scene_node_buffer(top->tp);
+	struct tp_hw_buffer *buffer = tp_scene_node_buffer(top->tp);
 	if (!buffer)
 		return false;
+#ifndef TP_NATIVE_PRODUCTION
 	struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
-	struct wlr_buffer *scan_buf = (client && client->source) ?
+	struct tp_hw_buffer *scan_buf = (client && client->source) ?
 		client->source : buffer;
 	if (!scan_buf || wlr_single_pixel_buffer_v1_try_from_buffer(scan_buf))
 		return false;
+#else
+	struct tp_hw_buffer *scan_buf = buffer;
+#endif
 	if (scan_buf->width != output->width || scan_buf->height != output->height)
 		return false;
 
@@ -772,7 +816,7 @@ static bool try_direct_scanout(struct tp_monitor *m,
 			 src_box.h != (double)scan_buf->height))
 		return false;
 
-	bool opaque = wlr_buffer_is_opaque(buffer);
+	bool opaque = tp_hw_buffer_is_opaque(buffer);
 	if (!opaque && (tp_scene_node_surface(top->tp) ||
 			tp_scene_node_wire_surface(top->tp))) {
 		struct tp_region rem;
@@ -784,30 +828,36 @@ static bool try_direct_scanout(struct tp_monitor *m,
 	if (!opaque)
 		return false;
 
-	wlr_output_state_set_buffer(state, scan_buf);
-	if (!wlr_output_test_state(output, state)) {
-		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
+	tp_hw_output_state_set_buffer(state, scan_buf);
+	if (!tp_hw_output_test_state(output, state)) {
+		state->committed &= ~TP_HW_OUTPUT_STATE_BUFFER;
+		tp_hw_buffer_unlock(state->buffer);
 		state->buffer = NULL;
 		return false;
 	}
 
+#ifndef TP_NATIVE_PRODUCTION
 	tp_scene_surface_outputs_begin(output);
 	for (size_t i = 0; i < st->entry_len; i++)
 		tp_scene_surface_outputs_mark(output,
 			tp_scene_node_surface(st->entries[i].tp));
 	tp_scene_surface_outputs_end(output);
+#endif
 
 	tp_native_frame_begin(m);
 	tp_native_frame_sample(m, tp_scene_node_wire_surface(top->tp), true);
 	if (!tp_gamma_commit_output(s, m, state, NULL)) {
 		tp_native_frame_failed(m);
-		state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
+		state->committed &= ~TP_HW_OUTPUT_STATE_BUFFER;
+		tp_hw_buffer_unlock(state->buffer);
 		state->buffer = NULL;
 		return false;
 	}
-	struct wlr_surface *surf = tp_scene_node_surface(top->tp);
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_scene_node_surface(top->tp);
 	if (surf)
 		wlr_presentation_surface_scanned_out_on_output(surf, output);
+#endif
 	tp_damage_ring_add_whole(&st->damage);
 	return true;
 }
@@ -816,39 +866,44 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	if (!m || !m->output || !m->server || !m->server->renderer)
 		return false;
 
-	struct wlr_output *output = m->output;
+	struct tp_hw_output *output = m->output;
 	struct tp_scene_output_state *st = state_for(m);
 	if (!st)
 		return false;
 
 	struct tp_server *s = m->server;
+#ifndef TP_NATIVE_PRODUCTION
 	struct wlr_gamma_control_v1 *client_gamma =
 		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
 			output) : NULL;
 	bool applying_gamma =
 		!client_gamma && m->gamma_serial != s->gamma_serial;
+#else
+	bool applying_gamma = m->gamma_dirty ||
+		(!m->native_client_gamma && m->gamma_serial != s->gamma_serial);
+#endif
 
 	if (!applying_gamma && !output->needs_frame &&
 		!tp_region_not_empty(&st->damage.current))
 		return true;
 
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
 	if (try_direct_scanout(m, st, &state, applying_gamma)) {
-		wlr_output_state_finish(&state);
+		tp_hw_output_state_finish(&state);
 		return true;
 	}
 	if (!tp_swapchain_configure_output(&st->swapchain, output,
 			s->allocator, &state)) {
 		log_commit_step_fail("configure swapchain", output);
-		wlr_output_state_finish(&state);
+		tp_hw_output_state_finish(&state);
 		return false;
 	}
 
-	struct wlr_buffer *buf = tp_swapchain_acquire(&st->swapchain);
+	struct tp_hw_buffer *buf = tp_swapchain_acquire(&st->swapchain);
 	if (!buf) {
 		log_commit_step_fail("acquire swapchain buffer", output);
-		wlr_output_state_finish(&state);
+		tp_hw_output_state_finish(&state);
 		return false;
 	}
 
@@ -857,13 +912,14 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	tp_native_frame_begin(m);
 	if (!paint_to_buffer(m, st, buf, true, true, &buffer_damage)) {
 		tp_native_frame_failed(m);
-		wlr_buffer_unlock(buf);
-		wlr_output_state_finish(&state);
+		tp_damage_ring_add_whole(&st->damage);
+		tp_hw_buffer_unlock(buf);
+		tp_hw_output_state_finish(&state);
 		tp_region_fini(&buffer_damage);
 		return false;
 	}
 
-	wlr_output_state_set_buffer(&state, buf);
+	tp_hw_output_state_set_buffer(&state, buf);
 	bool ok = tp_gamma_commit_output(s, m, &state, &buffer_damage);
 	if (!ok) {
 		tp_native_frame_failed(m);
@@ -872,12 +928,12 @@ bool tp_scene_commit_output(struct tp_monitor *m) {
 	}
 
 	tp_region_fini(&buffer_damage);
-	wlr_buffer_unlock(buf);
-	wlr_output_state_finish(&state);
+	tp_hw_buffer_unlock(buf);
+	tp_hw_output_state_finish(&state);
 	return ok;
 }
 
-struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
+struct tp_hw_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	struct tp_swapchain *swapchain, bool software_cursors) {
 	if (!m || !m->output || !m->server || !m->server->renderer || !swapchain)
 		return NULL;
@@ -886,12 +942,12 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 	if (!st)
 		return NULL;
 
-	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
+	struct tp_hw_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf)
 		return NULL;
 
 	if (!paint_to_buffer(m, st, buf, false, software_cursors, NULL)) {
-		wlr_buffer_unlock(buf);
+		tp_hw_buffer_unlock(buf);
 		return NULL;
 	}
 
@@ -901,7 +957,7 @@ struct wlr_buffer *tp_scene_render_to_swapchain(struct tp_monitor *m,
 
 struct tree_paint {
 	struct tp_egl_render_pass *pass;
-	struct wlr_renderer *renderer;
+	struct tp_hw_renderer *renderer;
 	int origin_x, origin_y;
 };
 
@@ -911,9 +967,12 @@ static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *us
 	tp_scene_node_wh(leaf, &w, &h);
 	if (w <= 0 || h <= 0)
 		return;
-	struct wlr_surface *surf = tp_scene_node_surface(leaf);
-	struct wlr_buffer *buffer = tp_scene_node_buffer(leaf);
-	struct wlr_texture *tex = NULL;
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
+#endif
+	struct tp_hw_buffer *buffer = tp_scene_node_buffer(leaf);
+	struct tp_hw_texture *tex = NULL;
+#ifndef TP_NATIVE_PRODUCTION
 	if (surf)
 		tex = wlr_surface_get_texture(surf);
 	if (!tex && buffer) {
@@ -921,6 +980,9 @@ static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *us
 		if (client && client->texture)
 			tex = client->texture;
 		else
+#else
+	if (buffer) {
+#endif
 			tex = tp_scene_node_cached_texture(leaf, p->renderer);
 	}
 	if (!tex && tp_scene_node_kind(leaf) == TP_SNODE_RECT) {
@@ -929,7 +991,7 @@ static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *us
 		struct tp_region clip;
 		tp_region_init_rect(&clip, lx - p->origin_x, ly - p->origin_y,
 			(unsigned)w, (unsigned)h);
-		tp_egl_add_rect(p->pass, &(struct wlr_render_rect_options){
+		tp_egl_add_rect(p->pass, &(struct tp_hw_render_rect_options){
 			.box = {.x = lx - p->origin_x, .y = ly - p->origin_y,
 				.width = w, .height = h},
 			.color = {.r = color[0], .g = color[1], .b = color[2], .a = color[3]},
@@ -945,7 +1007,7 @@ static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *us
 	struct tp_region clip;
 	tp_region_init_rect(&clip, lx - p->origin_x, ly - p->origin_y,
 		(unsigned)w, (unsigned)h);
-	tp_egl_add_texture(p->pass, &(struct wlr_render_texture_options){
+	tp_egl_add_texture(p->pass, &(struct tp_hw_render_texture_options){
 		.texture = tex,
 		.src_box = {.x = source.x, .y = source.y, .width = source.w, .height = source.h},
 		.dst_box = {.x = lx - p->origin_x, .y = ly - p->origin_y, .width = w, .height = h},
@@ -955,25 +1017,25 @@ static void paint_tree_leaf(struct tp_scene_node *leaf, int lx, int ly, void *us
 	tp_region_fini(&clip);
 }
 
-struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
+struct tp_hw_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
 	struct tp_scene_node *root, struct tp_swapchain *swapchain) {
 	if (!server || !server->renderer || !root || !swapchain)
 		return NULL;
-	struct wlr_buffer *buf = tp_swapchain_acquire(swapchain);
+	struct tp_hw_buffer *buf = tp_swapchain_acquire(swapchain);
 	if (!buf)
 		return NULL;
 	struct tp_egl_render_pass *pass =
 		tp_egl_begin_pass(server->renderer, buf);
 	if (!pass) {
-		wlr_buffer_unlock(buf);
+		tp_hw_buffer_unlock(buf);
 		return NULL;
 	}
 	struct tp_region full;
 	tp_region_init_rect(&full, 0, 0, (unsigned)buf->width, (unsigned)buf->height);
-	tp_egl_add_rect(pass, &(struct wlr_render_rect_options){
+	tp_egl_add_rect(pass, &(struct tp_hw_render_rect_options){
 		.box = {.width = buf->width, .height = buf->height},
 		.color = {.r = 0, .g = 0, .b = 0, .a = 1},
-		.blend_mode = WLR_RENDER_BLEND_MODE_NONE,
+		.blend_mode = TP_HW_RENDER_BLEND_MODE_NONE,
 	}, &full);
 	tp_region_fini(&full);
 	int ox = 0, oy = 0, px = 0, py = 0;
@@ -984,13 +1046,13 @@ struct wlr_buffer *tp_scene_render_tree_to_swapchain(struct tp_server *server,
 	};
 	tp_scene_visit_node(root, ox - px, oy - py, paint_tree_leaf, &paint);
 	if (!tp_egl_submit_pass(pass)) {
-		wlr_buffer_unlock(buf);
+		tp_hw_buffer_unlock(buf);
 		return NULL;
 	}
 	return buf;
 }
 
-void tp_scene_damage_cursor_box(struct wlr_output *output, const struct tp_rect *box) {
+void tp_scene_damage_cursor_box(struct tp_hw_output *output, const struct tp_rect *box) {
 	struct tp_monitor *m = output->data;
 	if (!m)
 		return;
@@ -1004,7 +1066,7 @@ void tp_scene_damage_layout_box(struct tp_server *server, int x, int y,
 	if (!server || w <= 0 || h <= 0)
 		return;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &server->monitors, link) {
+	tp_list_for_each(m, &server->monitors, link) {
 		if (!m->output || !m->output->enabled || m->disabled)
 			continue;
 		if (server->output_layout &&
@@ -1050,12 +1112,14 @@ struct tp_swapchain *tp_scene_output_swapchain(struct tp_monitor *m) {
 void tp_scene_output_abandon(struct tp_monitor *m) {
 	if (!m)
 		return;
+#ifndef TP_NATIVE_PRODUCTION
 	if (m->output)
 		tp_scene_surface_outputs_abandon(m->output);
+#endif
 	if (!states_inited)
 		return;
 	struct tp_scene_output_state *st, *tmp;
-	wl_list_for_each_safe(st, tmp, &scene_states, link) {
+	tp_list_for_each_safe(st, tmp, &scene_states, link) {
 		if (st->monitor != m)
 			continue;
 		free_output_state(st);

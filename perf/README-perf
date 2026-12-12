@@ -65,6 +65,8 @@ IN THIS REPOSITORY
                                       (no live-session timing yet)
     PR04-wire-surfaces.md             0.8.3 SHM commit and release timing
     PR05-wire-seat.md                 0.8.4 pointer emission and delivery timing
+    PR06-wire-shell.md                0.8.5 window configure and acknowledgment cost
+    PR07-wire-layer.md                0.8.6 layer configure and acknowledgment cost
     PR08-wire-data.md                 0.8.7 clipboard replacement and transfer
     PR09-wire-desktop.md              0.8.8 desktop shell update timing
     PR10-wire-lock-idle.md            0.8.9 idle notification activity timing
@@ -75,3 +77,8 @@ IN THIS REPOSITORY
     PR15-native-cutover-reference.md  wire and region comparisons during cutover
     PR16-backend-dispatch.md         headless presentation before the socket cutover
     PR17-milestone-0.8.14.md         Develop milestone headless and isolated comparisons
+    PR18-milestone-0.8.23.md         headless presentation on the native public display
+    PR19-native-frame-dispatch.md    headless presentation with native frame scheduling
+    PR20-native-adapters.md          0.8.24 headless parity after adapter retirement
+    PR21-native-compositor.md        0.8.29 without wlroots: isolated operations
+                                      and headless presentation versus 0.8.13/0.8.28

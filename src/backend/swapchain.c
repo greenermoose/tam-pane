@@ -11,15 +11,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* Exported by libwlroots but declared only in its internal headers
  * (same situation as wlr_shm_allocator_create in gbm_allocator.c). */
-const struct wlr_drm_format_set *wlr_renderer_get_render_formats(
-	struct wlr_renderer *renderer);
+const struct tp_hw_drm_format_set *tp_hw_renderer_get_render_formats(
+	struct tp_hw_renderer *renderer);
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_output.h>
+#endif
 
 void tp_swapchain_init(struct tp_swapchain *sc) {
 	if (sc)
@@ -28,7 +34,7 @@ void tp_swapchain_init(struct tp_swapchain *sc) {
 
 static void slot_reset(struct tp_swapchain_slot *slot) {
 	if (slot->acquired)
-		wl_list_remove(&slot->release.link);
+		tp_list_remove(&slot->release.link);
 	tp_buffer_drop(slot->buffer);
 	*slot = (struct tp_swapchain_slot){0};
 }
@@ -43,13 +49,13 @@ void tp_swapchain_finish(struct tp_swapchain *sc) {
 	if (!sc)
 		return;
 	slots_reset(sc);
-	wlr_drm_format_finish(&sc->format);
+	tp_hw_drm_format_finish(&sc->format);
 	memset(sc, 0, sizeof(*sc));
 }
 
-static bool format_copy(struct wlr_drm_format *dst,
-		const struct wlr_drm_format *src) {
-	struct wlr_drm_format tmp = {0};
+static bool format_copy(struct tp_hw_drm_format *dst,
+		const struct tp_hw_drm_format *src) {
+	struct tp_hw_drm_format tmp = {0};
 	tmp.format = src->format;
 	tmp.len = src->len;
 	tmp.capacity = src->len;
@@ -60,12 +66,12 @@ static bool format_copy(struct wlr_drm_format *dst,
 		memcpy(tmp.modifiers, src->modifiers,
 			src->len * sizeof(uint64_t));
 	}
-	wlr_drm_format_finish(dst);
+	tp_hw_drm_format_finish(dst);
 	*dst = tmp;
 	return true;
 }
 
-static bool format_has(const struct wlr_drm_format *fmt, uint64_t modifier) {
+static bool format_has(const struct tp_hw_drm_format *fmt, uint64_t modifier) {
 	for (size_t i = 0; i < fmt->len; i++) {
 		if (fmt->modifiers[i] == modifier)
 			return true;
@@ -73,9 +79,9 @@ static bool format_has(const struct wlr_drm_format *fmt, uint64_t modifier) {
 	return false;
 }
 
-static bool format_intersect(struct wlr_drm_format *dst,
-		const struct wlr_drm_format *a, const struct wlr_drm_format *b) {
-	struct wlr_drm_format tmp = {0};
+static bool format_intersect(struct tp_hw_drm_format *dst,
+		const struct tp_hw_drm_format *a, const struct tp_hw_drm_format *b) {
+	struct tp_hw_drm_format tmp = {0};
 	tmp.format = a->format;
 	size_t cap = a->len < b->len ? a->len : b->len;
 	if (cap > 0) {
@@ -90,16 +96,16 @@ static bool format_intersect(struct wlr_drm_format *dst,
 		tmp.modifiers[tmp.len++] = a->modifiers[i];
 	}
 	if (tmp.len == 0) {
-		wlr_drm_format_finish(&tmp);
+		tp_hw_drm_format_finish(&tmp);
 		return false;
 	}
-	wlr_drm_format_finish(dst);
+	tp_hw_drm_format_finish(dst);
 	*dst = tmp;
 	return true;
 }
 
-static bool format_equals(const struct wlr_drm_format *a,
-		const struct wlr_drm_format *b) {
+static bool format_equals(const struct tp_hw_drm_format *a,
+		const struct tp_hw_drm_format *b) {
 	if (a->format != b->format || a->len != b->len)
 		return false;
 	if (a->len == 0)
@@ -115,18 +121,18 @@ bool tp_swapchain_matches(const struct tp_swapchain *sc, int width,
 }
 
 bool tp_swapchain_configure(struct tp_swapchain *sc,
-		struct wlr_allocator *allocator, int width, int height,
-		const struct wlr_drm_format *format) {
+		struct tp_hw_allocator *allocator, int width, int height,
+		const struct tp_hw_drm_format *format) {
 	if (!sc || !allocator || !format || width <= 0 || height <= 0)
 		return false;
 	if (sc->inited && sc->allocator == allocator && sc->width == width &&
 			sc->height == height && format_equals(&sc->format, format))
 		return true;
-	struct wlr_drm_format copy = {0};
+	struct tp_hw_drm_format copy = {0};
 	if (!format_copy(&copy, format))
 		return false;
 	slots_reset(sc);
-	wlr_drm_format_finish(&sc->format);
+	tp_hw_drm_format_finish(&sc->format);
 	sc->format = copy;
 	sc->allocator = allocator;
 	sc->width = width;
@@ -135,24 +141,24 @@ bool tp_swapchain_configure(struct tp_swapchain *sc,
 	return true;
 }
 
-static void slot_handle_release(struct wl_listener *listener, void *data) {
+static void slot_handle_release(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_swapchain_slot *slot =
-		wl_container_of(listener, slot, release);
-	wl_list_remove(&slot->release.link);
+		tp_container_of(listener, slot, release);
+	tp_list_remove(&slot->release.link);
 	slot->acquired = false;
 }
 
-static struct wlr_buffer *slot_acquire(struct tp_swapchain *sc,
+static struct tp_hw_buffer *slot_acquire(struct tp_swapchain *sc,
 		struct tp_swapchain_slot *slot, size_t index) {
 	slot->acquired = true;
 	slot->release.notify = slot_handle_release;
-	wl_signal_add(&slot->buffer->events.release, &slot->release);
+	tp_signal_add(&slot->buffer->events.release, &slot->release);
 	sc->cursor = (uint8_t)((index + 1) % TP_SWAPCHAIN_CAP);
 	return tp_buffer_lock(slot->buffer);
 }
 
-struct wlr_buffer *tp_swapchain_acquire(struct tp_swapchain *sc) {
+struct tp_hw_buffer *tp_swapchain_acquire(struct tp_swapchain *sc) {
 	if (!sc || !sc->inited || !sc->allocator)
 		return NULL;
 	struct tp_swapchain_slot *empty_slot = NULL;
@@ -175,7 +181,7 @@ struct wlr_buffer *tp_swapchain_acquire(struct tp_swapchain *sc) {
 		tam_log_error("tp swapchain: no free buffer slot");
 		return NULL;
 	}
-	empty_slot->buffer = wlr_allocator_create_buffer(sc->allocator,
+	empty_slot->buffer = tp_hw_allocator_create_buffer(sc->allocator,
 		sc->width, sc->height, &sc->format);
 	if (!empty_slot->buffer) {
 		tam_log_error("tp swapchain: failed to allocate %dx%d buffer",
@@ -187,15 +193,15 @@ struct wlr_buffer *tp_swapchain_acquire(struct tp_swapchain *sc) {
 
 /* ---- Output configure (mirrors wlr_output_configure_primary_swapchain) ---- */
 
-static void pending_resolution(struct wlr_output *output,
-		const struct wlr_output_state *state, int *width, int *height) {
-	if (state && (state->committed & WLR_OUTPUT_STATE_MODE)) {
+static void pending_resolution(struct tp_hw_output *output,
+		const struct tp_hw_output_state *state, int *width, int *height) {
+	if (state && (state->committed & TP_HW_OUTPUT_STATE_MODE)) {
 		switch (state->mode_type) {
-		case WLR_OUTPUT_STATE_MODE_FIXED:
+		case TP_HW_OUTPUT_STATE_MODE_FIXED:
 			*width = state->mode->width;
 			*height = state->mode->height;
 			return;
-		case WLR_OUTPUT_STATE_MODE_CUSTOM:
+		case TP_HW_OUTPUT_STATE_MODE_CUSTOM:
 			*width = state->custom_mode.width;
 			*height = state->custom_mode.height;
 			return;
@@ -205,33 +211,33 @@ static void pending_resolution(struct wlr_output *output,
 	*height = output->height;
 }
 
-static bool pick_format(struct wlr_output *output,
-		struct wlr_allocator *allocator, uint32_t fmt,
-		struct wlr_drm_format *out) {
-	struct wlr_renderer *renderer = output->renderer;
+static bool pick_format(struct tp_hw_output *output,
+		struct tp_hw_allocator *allocator, uint32_t fmt,
+		struct tp_hw_drm_format *out) {
+	struct tp_hw_renderer *renderer = output->renderer;
 	if (!renderer) {
 		tam_log_error("tp swapchain: output %s has no renderer",
 			output->name ? output->name : "?");
 		return false;
 	}
-	const struct wlr_drm_format_set *render_formats =
-		wlr_renderer_get_render_formats(renderer);
+	const struct tp_hw_drm_format_set *render_formats =
+		tp_hw_renderer_get_render_formats(renderer);
 	if (!render_formats) {
 		tam_log_error("tp swapchain: failed to get render formats");
 		return false;
 	}
-	const struct wlr_drm_format *render_format =
-		wlr_drm_format_set_get(render_formats, fmt);
+	const struct tp_hw_drm_format *render_format =
+		tp_hw_drm_format_set_get(render_formats, fmt);
 	if (!render_format) {
 		tam_log_error("tp swapchain: renderer doesn't support format 0x%08x",
 			fmt);
 		return false;
 	}
-	const struct wlr_drm_format_set *display_formats =
-		wlr_output_get_primary_formats(output, allocator->buffer_caps);
+	const struct tp_hw_drm_format_set *display_formats =
+		tp_hw_output_get_primary_formats(output, allocator->buffer_caps);
 	if (display_formats) {
-		const struct wlr_drm_format *display_format =
-			wlr_drm_format_set_get(display_formats, fmt);
+		const struct tp_hw_drm_format *display_format =
+			tp_hw_drm_format_set_get(display_formats, fmt);
 		if (!display_format) {
 			tam_log_error("tp swapchain: output %s doesn't support format 0x%08x",
 				output->name ? output->name : "?", fmt);
@@ -243,30 +249,30 @@ static bool pick_format(struct wlr_output *output,
 }
 
 static bool test_candidate(struct tp_swapchain *cand,
-		struct wlr_output *output, const struct wlr_output_state *state) {
-	struct wlr_buffer *buffer = tp_swapchain_acquire(cand);
+		struct tp_hw_output *output, const struct tp_hw_output_state *state) {
+	struct tp_hw_buffer *buffer = tp_swapchain_acquire(cand);
 	if (!buffer)
 		return false;
-	struct wlr_output_state copy;
-	struct wlr_output_state empty;
+	struct tp_hw_output_state copy;
+	struct tp_hw_output_state empty;
 	if (!state) {
-		wlr_output_state_init(&empty);
+		tp_hw_output_state_init(&empty);
 		state = &empty;
 	}
 	copy = *state;
-	copy.committed |= WLR_OUTPUT_STATE_BUFFER;
+	copy.committed |= TP_HW_OUTPUT_STATE_BUFFER;
 	copy.buffer = buffer;
-	bool ok = wlr_output_test_state(output, &copy);
+	bool ok = tp_hw_output_test_state(output, &copy);
 	tp_buffer_unlock(buffer);
 	if (!state || state == &empty)
-		wlr_output_state_finish(&empty);
+		tp_hw_output_state_finish(&empty);
 	return ok;
 }
 
 static bool build_candidate(struct tp_swapchain *cand,
-		struct wlr_output *output, struct wlr_allocator *allocator,
+		struct tp_hw_output *output, struct tp_hw_allocator *allocator,
 		int width, int height, uint32_t fmt, bool allow_modifiers,
-		struct wlr_drm_format *picked) {
+		struct tp_hw_drm_format *picked) {
 	if (!pick_format(output, allocator, fmt, picked))
 		return false;
 	if (!allow_modifiers &&
@@ -276,22 +282,22 @@ static bool build_candidate(struct tp_swapchain *cand,
 			tam_log_error("tp swapchain: implicit modifiers not supported");
 			return false;
 		}
-		struct wlr_drm_format implicit = {.format = picked->format};
+		struct tp_hw_drm_format implicit = {.format = picked->format};
 		implicit.capacity = 1;
 		implicit.len = 1;
 		implicit.modifiers = malloc(sizeof(uint64_t));
 		if (!implicit.modifiers)
 			return false;
 		implicit.modifiers[0] = DRM_FORMAT_MOD_INVALID;
-		wlr_drm_format_finish(picked);
+		tp_hw_drm_format_finish(picked);
 		*picked = implicit;
 	}
 	return tp_swapchain_configure(cand, allocator, width, height, picked);
 }
 
 bool tp_swapchain_configure_output(struct tp_swapchain *sc,
-		struct wlr_output *output, struct wlr_allocator *allocator,
-		const struct wlr_output_state *state) {
+		struct tp_hw_output *output, struct tp_hw_allocator *allocator,
+		const struct tp_hw_output_state *state) {
 	if (!sc || !output)
 		return false;
 	if (!allocator)
@@ -309,7 +315,7 @@ bool tp_swapchain_configure_output(struct tp_swapchain *sc,
 		return false;
 	}
 	uint32_t fmt = output->render_format;
-	if (state && (state->committed & WLR_OUTPUT_STATE_RENDER_FORMAT))
+	if (state && (state->committed & TP_HW_OUTPUT_STATE_RENDER_FORMAT))
 		fmt = state->render_format;
 	if (tp_swapchain_matches(sc, width, height, fmt) &&
 			sc->allocator == allocator)
@@ -317,10 +323,10 @@ bool tp_swapchain_configure_output(struct tp_swapchain *sc,
 
 	struct tp_swapchain cand;
 	tp_swapchain_init(&cand);
-	struct wlr_drm_format picked = {0};
+	struct tp_hw_drm_format picked = {0};
 	bool have_candidate = build_candidate(&cand, output, allocator,
 		width, height, fmt, true, &picked);
-	wlr_drm_format_finish(&picked);
+	tp_hw_drm_format_finish(&picked);
 	/* wlr_drm_format_finish leaves a dangling modifiers pointer. */
 	memset(&picked, 0, sizeof(picked));
 	if (have_candidate && !test_candidate(&cand, output, state)) {
@@ -329,7 +335,7 @@ bool tp_swapchain_configure_output(struct tp_swapchain *sc,
 		tp_swapchain_finish(&cand);
 		have_candidate = build_candidate(&cand, output, allocator,
 			width, height, fmt, false, &picked);
-		wlr_drm_format_finish(&picked);
+		tp_hw_drm_format_finish(&picked);
 		if (have_candidate && !test_candidate(&cand, output, state))
 			have_candidate = false;
 	}
@@ -345,9 +351,9 @@ bool tp_swapchain_configure_output(struct tp_swapchain *sc,
 	 * inside *sc so no wl_signal points at the stack-local cand. */
 	for (size_t i = 0; i < TP_SWAPCHAIN_CAP; i++) {
 		if (cand.slots[i].acquired) {
-			wl_list_remove(&cand.slots[i].release.link);
+			tp_list_remove(&cand.slots[i].release.link);
 			if (sc->slots[i].buffer) {
-				wl_signal_add(&sc->slots[i].buffer->events.release,
+				tp_signal_add(&sc->slots[i].buffer->events.release,
 					&sc->slots[i].release);
 			} else {
 				sc->slots[i].acquired = false;

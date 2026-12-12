@@ -21,6 +21,7 @@
 #include <tam_wire_xdg_protocol.h>
 #include <tam_wire_viewporter_protocol.h>
 #include <tam_wire_fractional_protocol.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/drm_format_set.h>
@@ -28,19 +29,22 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static const uint32_t TP_NESTED_SUPPORTED_STATE =
-	WLR_OUTPUT_STATE_BACKEND_OPTIONAL |
-	WLR_OUTPUT_STATE_BUFFER |
-	WLR_OUTPUT_STATE_ENABLED |
-	WLR_OUTPUT_STATE_MODE;
+	TP_HW_OUTPUT_STATE_BACKEND_OPTIONAL |
+	TP_HW_OUTPUT_STATE_BUFFER |
+	TP_HW_OUTPUT_STATE_ENABLED |
+	TP_HW_OUTPUT_STATE_MODE;
 
 static size_t tp_nested_last_output_num;
 
-struct tp_nested_output *tp_nested_output_from_wlr(struct wlr_output *wlr) {
+struct tp_nested_output *tp_nested_output_from_wlr(struct tp_hw_output *wlr) {
 	if (!wlr || wlr->impl != &tp_nested_output_impl)
 		return NULL;
-	struct tp_nested_output *output = wl_container_of(wlr, output, wlr);
+	struct tp_nested_output *output = tp_container_of(wlr, output, wlr);
 	return output;
 }
 
@@ -67,34 +71,34 @@ bool tp_nested_env_use_tam(void) {
 	return use_tam;
 }
 
-bool tp_backend_is_tam_nested(const struct wlr_backend *backend) {
+bool tp_backend_is_tam_nested(const struct tp_hw_backend *backend) {
 	return backend && backend->impl == &tp_nested_backend_impl;
 }
 
-bool tp_backend_is_nested(const struct wlr_backend *backend) {
+bool tp_backend_is_nested(const struct tp_hw_backend *backend) {
 	return tp_backend_is_tam_nested(backend);
 }
 
-bool tp_output_is_tam_nested(const struct wlr_output *output) {
+bool tp_output_is_tam_nested(const struct tp_hw_output *output) {
 	return output && output->impl == &tp_nested_output_impl;
 }
 
-bool tp_output_is_nested(const struct wlr_output *output) {
+bool tp_output_is_nested(const struct tp_hw_output *output) {
 	return tp_output_is_tam_nested(output);
 }
 
-bool tp_input_device_is_tam_nested(const struct wlr_input_device *device) {
+bool tp_input_device_is_tam_nested(const struct tp_hw_input_device *device) {
 	if (!device)
 		return false;
 	switch (device->type) {
-	case WLR_INPUT_DEVICE_POINTER: {
-		struct wlr_pointer *pointer = wlr_pointer_from_input_device(
-			(struct wlr_input_device *)device);
+	case TP_HW_INPUT_DEVICE_POINTER: {
+		struct tp_hw_pointer *pointer = tp_hw_pointer_from_input_device(
+			(struct tp_hw_input_device *)device);
 		return pointer && pointer->impl == &tp_nested_pointer_impl;
 	}
-	case WLR_INPUT_DEVICE_KEYBOARD: {
-		struct wlr_keyboard *keyboard = wlr_keyboard_from_input_device(
-			(struct wlr_input_device *)device);
+	case TP_HW_INPUT_DEVICE_KEYBOARD: {
+		struct tp_hw_keyboard *keyboard = tp_hw_keyboard_from_input_device(
+			(struct tp_hw_input_device *)device);
 		return keyboard && keyboard->impl == &tp_nested_keyboard_impl;
 	}
 	default:
@@ -102,7 +106,7 @@ bool tp_input_device_is_tam_nested(const struct wlr_input_device *device) {
 	}
 }
 
-bool tp_input_device_is_nested(const struct wlr_input_device *device) {
+bool tp_input_device_is_nested(const struct tp_hw_input_device *device) {
 	return tp_input_device_is_tam_nested(device);
 }
 
@@ -116,7 +120,7 @@ static uint32_t drm_to_wl_shm(uint32_t drm) {
 
 bool tp_nested_shm_format_supported(struct tp_nested_backend *backend,
 	uint32_t drm_format) {
-	return wlr_drm_format_set_has(&backend->shm_format_set, drm_format,
+	return tp_hw_drm_format_set_has(&backend->shm_format_set, drm_format,
 		DRM_FORMAT_MOD_INVALID);
 }
 
@@ -135,13 +139,13 @@ static size_t parse_wl_outputs_env(void) {
 
 /* --- buffer cache (SHM import through the parent wl_shm) --- */
 
-static void nested_buf_addon_destroy(struct wlr_addon *addon) {
-	struct tp_nested_buffer *buffer = wl_container_of(addon, buffer, addon);
-	wlr_addon_finish(&buffer->addon);
+static void nested_buf_addon_destroy(struct tp_hw_addon *addon) {
+	struct tp_nested_buffer *buffer = tp_container_of(addon, buffer, addon);
+	tp_hw_addon_finish(&buffer->addon);
 	buffer->has_addon = false;
 }
 
-static const struct wlr_addon_interface nested_buf_addon_impl = {
+static const struct tp_hw_addon_interface nested_buf_addon_impl = {
 	.name = "tp_nested_buffer",
 	.destroy = nested_buf_addon_destroy,
 };
@@ -150,11 +154,11 @@ void tp_nested_destroy_buffer(struct tp_nested_buffer *buffer) {
 	if (!buffer)
 		return;
 	if (buffer->has_addon) {
-		wlr_addon_finish(&buffer->addon);
+		tp_hw_addon_finish(&buffer->addon);
 		buffer->has_addon = false;
 	}
-	wl_list_remove(&buffer->buffer_destroy.link);
-	wl_list_remove(&buffer->link);
+	tp_list_remove(&buffer->buffer_destroy.link);
+	tp_list_remove(&buffer->link);
 	if (buffer->backend && buffer->backend->wire &&
 			buffer->wl_buffer_id != 0u) {
 		tp_nested_wire_send(buffer->backend, buffer->wl_buffer_id, 0u,
@@ -163,7 +167,7 @@ void tp_nested_destroy_buffer(struct tp_nested_buffer *buffer) {
 			buffer->wl_buffer_id);
 	}
 	if (!buffer->released)
-		wlr_buffer_unlock(buffer->buffer);
+		tp_hw_buffer_unlock(buffer->buffer);
 	free(buffer);
 }
 
@@ -171,52 +175,52 @@ void tp_nested_buffer_release(struct tp_nested_buffer *buffer) {
 	if (buffer->released)
 		return;
 	buffer->released = true;
-	wlr_buffer_unlock(buffer->buffer);
+	tp_hw_buffer_unlock(buffer->buffer);
 }
 
-static void buffer_handle_destroy(struct wl_listener *listener, void *data) {
+static void buffer_handle_destroy(struct tp_listener *listener, void *data) {
 	(void)data;
 	struct tp_nested_buffer *buffer =
-		wl_container_of(listener, buffer, buffer_destroy);
+		tp_container_of(listener, buffer, buffer_destroy);
 	tp_nested_destroy_buffer(buffer);
 }
 
 static bool test_shm_buffer(struct tp_nested_backend *backend,
-	struct wlr_buffer *wlr_buffer) {
+	struct tp_hw_buffer *tp_hw_buffer) {
 	struct tp_buffer view;
-	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm)
+	if (!tp_buffer_resolve(tp_hw_buffer, &view) || !view.has_shm)
 		return false;
 	return tp_nested_shm_format_supported(backend, view.shm.format);
 }
 
 struct tp_nested_buffer *tp_nested_get_or_create_buffer(
-	struct tp_nested_backend *backend, struct wlr_buffer *wlr_buffer) {
+	struct tp_nested_backend *backend, struct tp_hw_buffer *tp_hw_buffer) {
 	/* O(1) addon fast path (0.7.59). */
-	struct wlr_addon *addon = wlr_addon_find(&wlr_buffer->addons, backend,
+	struct tp_hw_addon *addon = tp_hw_addon_find(&tp_hw_buffer->addons, backend,
 		&nested_buf_addon_impl);
 	if (addon) {
-		struct tp_nested_buffer *hit = wl_container_of(addon, hit, addon);
+		struct tp_nested_buffer *hit = tp_container_of(addon, hit, addon);
 		if (hit->released) {
 			hit->released = false;
-			wlr_buffer_lock(wlr_buffer);
+			tp_hw_buffer_lock(tp_hw_buffer);
 			return hit;
 		}
 	}
 	struct tp_nested_buffer *buffer;
-	wl_list_for_each(buffer, &backend->buffers, link) {
-		if (buffer->buffer == wlr_buffer && buffer->released) {
+	tp_list_for_each(buffer, &backend->buffers, link) {
+		if (buffer->buffer == tp_hw_buffer && buffer->released) {
 			buffer->released = false;
-			wlr_buffer_lock(wlr_buffer);
+			tp_hw_buffer_lock(tp_hw_buffer);
 			return buffer;
 		}
 	}
 
 	/* Single tp_buffer_resolve() on cache miss (0.7.59). */
 	struct tp_buffer view;
-	if (!tp_buffer_resolve(wlr_buffer, &view) || !view.has_shm ||
+	if (!tp_buffer_resolve(tp_hw_buffer, &view) || !view.has_shm ||
 			!tp_nested_shm_format_supported(backend, view.shm.format))
 		return NULL;
-	struct wlr_shm_attributes shm = view.shm;
+	struct tp_hw_shm_attributes shm = view.shm;
 	if (shm.fd < 0 || shm.width <= 0 || shm.height <= 0 ||
 			shm.stride <= 0 || shm.offset < 0)
 		return NULL;
@@ -269,12 +273,12 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 		return NULL;
 	}
 
-	buffer->buffer = wlr_buffer_lock(wlr_buffer);
-	wl_list_insert(&backend->buffers, &buffer->link);
+	buffer->buffer = tp_hw_buffer_lock(tp_hw_buffer);
+	tp_list_insert(&backend->buffers, &buffer->link);
 	buffer->buffer_destroy.notify = buffer_handle_destroy;
-	wl_signal_add(&wlr_buffer->events.destroy, &buffer->buffer_destroy);
-	if (!wlr_addon_find(&wlr_buffer->addons, backend, &nested_buf_addon_impl)) {
-		wlr_addon_init(&buffer->addon, &wlr_buffer->addons, backend,
+	tp_signal_add(&tp_hw_buffer->events.destroy, &buffer->buffer_destroy);
+	if (!tp_hw_addon_find(&tp_hw_buffer->addons, backend, &nested_buf_addon_impl)) {
+		tp_hw_addon_init(&buffer->addon, &tp_hw_buffer->addons, backend,
 			&nested_buf_addon_impl);
 		buffer->has_addon = true;
 	}
@@ -283,16 +287,16 @@ struct tp_nested_buffer *tp_nested_get_or_create_buffer(
 
 /* --- output helpers --- */
 
-static bool output_pending_enabled(struct wlr_output *output,
-	const struct wlr_output_state *state) {
-	if (state->committed & WLR_OUTPUT_STATE_ENABLED)
+static bool output_pending_enabled(struct tp_hw_output *output,
+	const struct tp_hw_output_state *state) {
+	if (state->committed & TP_HW_OUTPUT_STATE_ENABLED)
 		return state->enabled;
 	return output->enabled;
 }
 
-static void pending_resolution(struct wlr_output *output,
-	const struct wlr_output_state *state, int *width, int *height) {
-	if (state->committed & WLR_OUTPUT_STATE_MODE) {
+static void pending_resolution(struct tp_hw_output *output,
+	const struct tp_hw_output_state *state, int *width, int *height) {
+	if (state->committed & TP_HW_OUTPUT_STATE_MODE) {
 		*width = state->custom_mode.width;
 		*height = state->custom_mode.height;
 		return;
@@ -313,11 +317,11 @@ static void on_present_idle(void *data) {
 	if (!output->present_pending)
 		return;
 	output->present_pending = false;
-	struct wlr_output_event_present event = {
+	struct tp_hw_output_event_present event = {
 		.commit_seq = output->pending_present_seq,
 		.presented = true,
 	};
-	wlr_output_send_present(&output->wlr, &event);
+	tp_hw_output_send_present(&output->wlr, &event);
 }
 
 static void defer_present(struct tp_nested_output *output,
@@ -405,12 +409,12 @@ void tp_nested_update_output_cursor(struct tp_nested_output *output) {
 
 void tp_nested_output_frame_done(struct tp_nested_output *output) {
 	wire_drop_object(output->backend, &output->frame_callback_id);
-	wlr_output_send_frame(&output->wlr);
+	tp_hw_output_send_frame(&output->wlr);
 }
 
-static bool output_test(struct wlr_output *wlr_output,
-	const struct wlr_output_state *state) {
-	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
+static bool output_test(struct tp_hw_output *tp_hw_output,
+	const struct tp_hw_output_state *state) {
+	struct tp_nested_output *output = tp_nested_output_from_wlr(tp_hw_output);
 	if (!output)
 		return false;
 
@@ -418,18 +422,18 @@ static bool output_test(struct wlr_output *wlr_output,
 	if (unsupported != 0)
 		return false;
 
-	if (state->committed & WLR_OUTPUT_STATE_MODE) {
-		if (state->mode_type != WLR_OUTPUT_STATE_MODE_CUSTOM)
+	if (state->committed & TP_HW_OUTPUT_STATE_MODE) {
+		if (state->mode_type != TP_HW_OUTPUT_STATE_MODE_CUSTOM)
 			return false;
 		if (state->custom_mode.refresh != 0)
 			return false;
 	}
 
-	if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+	if (state->committed & TP_HW_OUTPUT_STATE_BUFFER) {
 		if (!state->buffer)
 			return false;
 		int pending_width = 0, pending_height = 0;
-		pending_resolution(wlr_output, state, &pending_width,
+		pending_resolution(tp_hw_output, state, &pending_width,
 			&pending_height);
 		if (state->buffer->width != pending_width ||
 				state->buffer->height != pending_height)
@@ -441,28 +445,28 @@ static bool output_test(struct wlr_output *wlr_output,
 	return true;
 }
 
-bool tp_output_commit_with_damage(struct wlr_output *output,
-		const struct wlr_output_state *state, const struct tp_region *damage) {
+bool tp_output_commit_with_damage(struct tp_hw_output *output,
+		const struct tp_hw_output_state *state, const struct tp_region *damage) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	if (!nested)
-		return wlr_output_commit_state(output, state);
+		return tp_hw_output_commit_state(output, state);
 	const struct tp_region *prev = nested->frame_damage;
 	nested->frame_damage = damage;
-	bool ok = wlr_output_commit_state(output, state);
+	bool ok = tp_hw_output_commit_state(output, state);
 	nested->frame_damage = prev;
 	return ok;
 }
 
-static bool output_commit(struct wlr_output *wlr_output,
-	const struct wlr_output_state *state) {
-	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
-	if (!output || !output_test(wlr_output, state))
+static bool output_commit(struct tp_hw_output *tp_hw_output,
+	const struct tp_hw_output_state *state) {
+	struct tp_nested_output *output = tp_nested_output_from_wlr(tp_hw_output);
+	if (!output || !output_test(tp_hw_output, state))
 		return false;
 
 	struct tp_nested_backend *backend = output->backend;
-	bool pending_enabled = output_pending_enabled(wlr_output, state);
+	bool pending_enabled = output_pending_enabled(tp_hw_output, state);
 
-	if (wlr_output->enabled && !pending_enabled) {
+	if (tp_hw_output->enabled && !pending_enabled) {
 		wire_drop_object(backend, &output->frame_callback_id);
 		tp_nested_clear_present_idle(output);
 		surface_attach(backend, output->surface_id, 0u);
@@ -487,12 +491,12 @@ static bool output_commit(struct wlr_output *wlr_output,
 		if (!output->configured) {
 			output->initialized = false;
 			tam_log_error("tam nested: output %s configure timed out",
-				wlr_output->name);
+				tp_hw_output->name);
 			return false;
 		}
 	}
 
-	if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+	if (state->committed & TP_HW_OUTPUT_STATE_BUFFER) {
 		struct tp_nested_buffer *buffer =
 			tp_nested_get_or_create_buffer(backend, state->buffer);
 		if (!buffer)
@@ -525,16 +529,16 @@ static bool output_commit(struct wlr_output *wlr_output,
 		}
 
 		surface_commit(backend, output->surface_id);
-		defer_present(output, wlr_output->commit_seq + 1);
+		defer_present(output, tp_hw_output->commit_seq + 1);
 	}
 
 	tp_nested_wire_flush(backend);
 	return !backend->wire_broken;
 }
 
-static bool output_set_cursor(struct wlr_output *wlr_output,
-	struct wlr_buffer *wlr_buffer, int hotspot_x, int hotspot_y) {
-	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
+static bool output_set_cursor(struct tp_hw_output *tp_hw_output,
+	struct tp_hw_buffer *tp_hw_buffer, int hotspot_x, int hotspot_y) {
+	struct tp_nested_output *output = tp_nested_output_from_wlr(tp_hw_output);
 	if (!output)
 		return false;
 
@@ -557,9 +561,9 @@ static bool output_set_cursor(struct wlr_output *wlr_output,
 		}
 	}
 
-	if (wlr_buffer) {
+	if (tp_hw_buffer) {
 		struct tp_nested_buffer *buffer =
-			tp_nested_get_or_create_buffer(backend, wlr_buffer);
+			tp_nested_get_or_create_buffer(backend, tp_hw_buffer);
 		if (!buffer)
 			return false;
 		surface_attach(backend, output->cursor_surface_id,
@@ -577,32 +581,32 @@ static bool output_set_cursor(struct wlr_output *wlr_output,
 	return true;
 }
 
-static bool output_move_cursor(struct wlr_output *wlr_output, int x, int y) {
-	(void)wlr_output;
+static bool output_move_cursor(struct tp_hw_output *tp_hw_output, int x, int y) {
+	(void)tp_hw_output;
 	(void)x;
 	(void)y;
 	return true;
 }
 
-static const struct wlr_drm_format_set *output_get_formats(
-	struct wlr_output *wlr_output, uint32_t buffer_caps) {
-	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
+static const struct tp_hw_drm_format_set *output_get_formats(
+	struct tp_hw_output *tp_hw_output, uint32_t buffer_caps) {
+	struct tp_nested_output *output = tp_nested_output_from_wlr(tp_hw_output);
 	if (!output)
 		return NULL;
-	if (buffer_caps & WLR_BUFFER_CAP_SHM)
+	if (buffer_caps & TP_HW_BUFFER_CAP_SHM)
 		return &output->backend->shm_format_set;
 	return NULL;
 }
 
-static void output_destroy(struct wlr_output *wlr_output) {
-	struct tp_nested_output *output = tp_nested_output_from_wlr(wlr_output);
+static void output_destroy(struct tp_hw_output *tp_hw_output) {
+	struct tp_nested_output *output = tp_nested_output_from_wlr(tp_hw_output);
 	if (!output)
 		return;
 	struct tp_nested_backend *backend = output->backend;
 
 	tp_nested_clear_present_idle(output);
-	wlr_output_finish(wlr_output);
-	wl_list_remove(&output->link);
+	tp_hw_output_finish(tp_hw_output);
+	tp_list_remove(&output->link);
 
 	/* Host-scale callbacks must not fire into a freed monitor. */
 	output->host_scale_cb = NULL;
@@ -622,7 +626,7 @@ static void output_destroy(struct wlr_output *wlr_output) {
 	free(output);
 }
 
-const struct wlr_output_impl tp_nested_output_impl = {
+const struct tp_hw_output_impl tp_nested_output_impl = {
 	.destroy = output_destroy,
 	.test = output_test,
 	.commit = output_commit,
@@ -652,11 +656,11 @@ void tp_nested_output_xdg_configure(struct tp_nested_output *output,
 	if (!output->wlr.enabled)
 		return;
 
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_custom_mode(&state, req_width, req_height, 0);
-	wlr_output_send_request_state(&output->wlr, &state);
-	wlr_output_state_finish(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_custom_mode(&state, req_width, req_height, 0);
+	tp_hw_output_send_request_state(&output->wlr, &state);
+	tp_hw_output_state_finish(&state);
 }
 
 void tp_nested_output_toplevel_configure(struct tp_nested_output *output,
@@ -717,18 +721,18 @@ void tp_nested_setup_host_scale_for_output(struct tp_nested_output *output) {
 	tp_nested_wire_flush(backend);
 }
 
-float tp_nested_output_host_scale(struct wlr_output *output) {
+float tp_nested_output_host_scale(struct tp_hw_output *output) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	return nested ? nested->host_scale : 0.0f;
 }
 
-bool tp_nested_output_has_host_viewport(struct wlr_output *output) {
+bool tp_nested_output_has_host_viewport(struct tp_hw_output *output) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	return nested && nested->viewport_id != 0u;
 }
 
-void tp_nested_output_set_host_scale_cb(struct wlr_output *output,
-	void (*cb)(void *data, struct wlr_output *output, float scale),
+void tp_nested_output_set_host_scale_cb(struct tp_hw_output *output,
+	void (*cb)(void *data, struct tp_hw_output *output, float scale),
 	void *data) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	if (!nested)
@@ -743,13 +747,13 @@ void tp_nested_output_set_host_scale_cb(struct wlr_output *output,
 	}
 }
 
-void tp_nested_setup_host_scale(struct wlr_output *output) {
+void tp_nested_setup_host_scale(struct tp_hw_output *output) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	if (nested)
 		tp_nested_setup_host_scale_for_output(nested);
 }
 
-bool tp_nested_output_set_viewport_destination(struct wlr_output *output,
+bool tp_nested_output_set_viewport_destination(struct tp_hw_output *output,
 	int32_t width, int32_t height) {
 	struct tp_nested_output *nested = tp_nested_output_from_wlr(output);
 	if (!nested || nested->viewport_id == 0u)
@@ -773,7 +777,7 @@ static struct tp_nested_output *add_output(
 	if (!output)
 		return NULL;
 	output->backend = backend;
-	wl_list_init(&output->link);
+	tp_list_init(&output->link);
 	output->title = strdup("tam-pane");
 	output->app_id = strdup("tam-pane");
 	if (!output->title || !output->app_id) {
@@ -827,34 +831,38 @@ static struct tp_nested_output *add_output(
 		goto error_no_wlr;
 
 	{
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		wlr_output_state_set_custom_mode(&state,
+		struct tp_hw_output_state state;
+		tp_hw_output_state_init(&state);
+		tp_hw_output_state_set_custom_mode(&state,
 			TP_NESTED_DEFAULT_WIDTH, TP_NESTED_DEFAULT_HEIGHT, 0);
-		wlr_output_init(&output->wlr, &backend->wlr,
+#ifndef TP_NATIVE_PRODUCTION
+		tp_hw_output_init(&output->wlr, &backend->wlr,
 			&tp_nested_output_impl, backend->event_loop, &state);
-		wlr_output_state_finish(&state);
+#else
+		tp_hw_output_init(&output->wlr, &backend->wlr, &tp_nested_output_impl, &state);
+#endif
+		tp_hw_output_state_finish(&state);
 	}
-	output->wlr.adaptive_sync_status = WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+	output->wlr.adaptive_sync_status = TP_HW_OUTPUT_ADAPTIVE_SYNC_ENABLED;
 
 	size_t output_num = ++tp_nested_last_output_num;
 	char name[64];
 	snprintf(name, sizeof(name), "WL-%zu", output_num);
-	wlr_output_set_name(&output->wlr, name);
+	tp_hw_output_set_name(&output->wlr, name);
 	char description[128];
 	snprintf(description, sizeof(description), "Wayland output %zu",
 		output_num);
-	wlr_output_set_description(&output->wlr, description);
+	tp_hw_output_set_description(&output->wlr, description);
 
-	wl_list_insert(&backend->outputs, &output->link);
+	tp_list_insert(&backend->outputs, &output->link);
 	tp_nested_wire_flush(backend);
 	tp_nested_setup_host_scale_for_output(output);
 
 	if (backend->started) {
-		wl_signal_emit_mutable(&backend->wlr.events.new_output,
+		tp_signal_emit_mutable(&backend->wlr.events.new_output,
 			&output->wlr);
 		struct tp_nested_seat *seat;
-		wl_list_for_each(seat, &backend->seats, link) {
+		tp_list_for_each(seat, &backend->seats, link) {
 			if (seat->wl_pointer_id != 0u)
 				tp_nested_seat_create_pointer_for_output(seat,
 					output);
@@ -879,7 +887,7 @@ error_no_wlr:
 	return NULL;
 }
 
-struct wlr_output *tp_nested_add_output(struct wlr_backend *backend) {
+struct tp_hw_output *tp_nested_add_output(struct tp_hw_backend *backend) {
 	if (!backend)
 		return NULL;
 	struct tp_nested_backend *tam = tp_nested_from_wlr(backend);
@@ -895,7 +903,7 @@ struct wlr_output *tp_nested_add_output(struct wlr_backend *backend) {
 	return NULL;
 }
 
-static bool backend_start(struct wlr_backend *wlr) {
+static bool backend_start(struct tp_hw_backend *wlr) {
 	struct tp_nested_backend *backend = tp_nested_from_wlr(wlr);
 	if (!backend)
 		return false;
@@ -904,7 +912,7 @@ static bool backend_start(struct wlr_backend *wlr) {
 	backend->started = true;
 
 	struct tp_nested_seat *seat;
-	wl_list_for_each(seat, &backend->seats, link) {
+	tp_list_for_each(seat, &backend->seats, link) {
 		if (seat->wl_keyboard_id != 0u && !seat->keyboard_inited)
 			tp_nested_seat_init_keyboard(seat);
 	}
@@ -916,34 +924,34 @@ static bool backend_start(struct wlr_backend *wlr) {
 	return true;
 }
 
-static void backend_destroy(struct wlr_backend *wlr) {
+static void backend_destroy(struct tp_hw_backend *wlr) {
 	struct tp_nested_backend *backend = tp_nested_from_wlr(wlr);
 	if (!backend || backend->destroying)
 		return;
 	backend->destroying = true;
 
 	struct tp_nested_output *output, *tmp_output;
-	wl_list_for_each_safe(output, tmp_output, &backend->outputs, link)
-		wlr_output_destroy(&output->wlr);
+	tp_list_for_each_safe(output, tmp_output, &backend->outputs, link)
+		tp_hw_output_destroy(&output->wlr);
 
-	while (!wl_list_empty(&backend->buffers)) {
+	while (!tp_list_empty(&backend->buffers)) {
 		struct tp_nested_buffer *buffer =
-			wl_container_of(backend->buffers.next, buffer, link);
+			tp_container_of(backend->buffers.next, buffer, link);
 		tp_nested_destroy_buffer(buffer);
 	}
 
 	struct tp_nested_seat *seat, *tmp_seat;
-	wl_list_for_each_safe(seat, tmp_seat, &backend->seats, link)
+	tp_list_for_each_safe(seat, tmp_seat, &backend->seats, link)
 		tp_nested_seat_destroy(seat);
 
 	if (backend->event_loop_destroy.link.prev) {
-		wl_list_remove(&backend->event_loop_destroy.link);
+		tp_list_remove(&backend->event_loop_destroy.link);
 		backend->event_loop_destroy.link.prev = NULL;
 	}
 	tp_nested_wire_unwatch(backend);
 
-	wlr_backend_finish(wlr);
-	wlr_drm_format_set_finish(&backend->shm_format_set);
+	tp_hw_backend_finish(wlr);
+	tp_hw_drm_format_set_finish(&backend->shm_format_set);
 	tp_nested_wire_clear_deferred(backend);
 
 	if (backend->wire) {
@@ -955,22 +963,26 @@ static void backend_destroy(struct wlr_backend *wlr) {
 		free(backend);
 }
 
-const struct wlr_backend_impl tp_nested_backend_impl = {
+const struct tp_hw_backend_impl tp_nested_backend_impl = {
 	.start = backend_start,
 	.destroy = backend_destroy,
 };
 
-static void handle_event_loop_destroy(struct wl_listener *listener,
+static void handle_event_loop_destroy(struct tp_listener *listener,
 	void *data) {
 	(void)data;
 	struct tp_nested_backend *backend =
-		wl_container_of(listener, backend, event_loop_destroy);
+		tp_container_of(listener, backend, event_loop_destroy);
 	backend_destroy(&backend->wlr);
 }
 
-struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
-	struct wl_event_loop *output_loop) {
+struct tp_hw_backend *tp_nested_backend_create(tam_loop_t *loop,
+	struct tp_hw_event_loop *output_loop) {
+#ifndef TP_NATIVE_PRODUCTION
 	if (!loop || !output_loop)
+#else
+	if (!loop)
+#endif
 		return NULL;
 
 	struct tp_nested_backend *backend = calloc(1, sizeof(*backend));
@@ -979,12 +991,12 @@ struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
 		return NULL;
 	}
 
-	wlr_backend_init(&backend->wlr, &tp_nested_backend_impl);
+	tp_hw_backend_init(&backend->wlr, &tp_nested_backend_impl);
 	backend->event_loop = output_loop;
 	backend->loop = loop;
-	wl_list_init(&backend->outputs);
-	wl_list_init(&backend->seats);
-	wl_list_init(&backend->buffers);
+	tp_list_init(&backend->outputs);
+	tp_list_init(&backend->seats);
+	tp_list_init(&backend->buffers);
 	backend->requested_outputs = parse_wl_outputs_env();
 
 	struct tam_wire_error err;
@@ -992,7 +1004,7 @@ struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
 	if (fd < 0) {
 		tam_log_error("tam nested: could not connect to remote "
 			"display: %s", err.message);
-		wlr_backend_finish(&backend->wlr);
+		tp_hw_backend_finish(&backend->wlr);
 		free(backend);
 		return NULL;
 	}
@@ -1001,7 +1013,7 @@ struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
 		tam_log_error("tam nested: tam_wire_create failed: %s",
 			err.message);
 		close(fd);
-		wlr_backend_finish(&backend->wlr);
+		tp_hw_backend_finish(&backend->wlr);
 		free(backend);
 		return NULL;
 	}
@@ -1030,15 +1042,17 @@ struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
 	}
 	if (!tp_nested_wire_roundtrip(backend, TP_NESTED_PUMP_TIMEOUT_MS))
 		goto error_wire;
-	backend->wlr.buffer_caps = WLR_BUFFER_CAP_SHM;
+	backend->wlr.buffer_caps = TP_HW_BUFFER_CAP_SHM;
 
 	if (!tp_nested_wire_watch(backend)) {
 		tam_log_error("tam nested: failed to add remote display fd");
 		goto error_wire;
 	}
 
+#ifndef TP_NATIVE_PRODUCTION
 	backend->event_loop_destroy.notify = handle_event_loop_destroy;
 	wl_event_loop_add_destroy_listener(output_loop, &backend->event_loop_destroy);
+#endif
 
 	tam_log_info("nested: tam (SHM, %zu outputs pending)",
 		backend->requested_outputs);
@@ -1046,12 +1060,12 @@ struct wlr_backend *tp_nested_backend_create(tam_loop_t *loop,
 
 error_wire: {
 	struct tp_nested_seat *seat, *tmp;
-	wl_list_for_each_safe(seat, tmp, &backend->seats, link)
+	tp_list_for_each_safe(seat, tmp, &backend->seats, link)
 		tp_nested_seat_destroy(seat);
-	wlr_drm_format_set_finish(&backend->shm_format_set);
+	tp_hw_drm_format_set_finish(&backend->shm_format_set);
 	tam_wire_destroy(backend->wire);
 	backend->wire = NULL;
-	wlr_backend_finish(&backend->wlr);
+	tp_hw_backend_finish(&backend->wlr);
 	free(backend);
 	return NULL;
 }

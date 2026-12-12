@@ -11,7 +11,13 @@
 
 struct tp_wire_surface;
 struct tp_wire_buffer;
-struct tp_wire_presentation;
+/* Once sampled the frame owns this record until finish, so it can
+ * link feedback directly without allocating a second list node. */
+struct tp_wire_presentation {
+	struct tp_wire_callback *resources;
+	struct tp_wire_presentation *next;
+	bool direct;
+};
 struct tp_wire_output;
 
 struct tp_wire_dmabuf_format {
@@ -92,6 +98,13 @@ bool tp_wire_buffer_read_shm(struct tp_wire_buffer *,
  * The visitor must leave the surface and its attachment intact. */
 bool tp_wire_surface_consume_shm(struct tp_wire_surface *,
 	bool (*visit)(const void *, uint32_t format, size_t stride, void *), void *);
+
+/* As consume_shm, copying packed rows into owned storage. The caller
+ * discards the destination on failure, including after short reads.
+ * Supply a nonempty box only for a prior snapshot of the given format.
+ * A format change clears the box and copies the full image. */
+bool tp_wire_surface_snapshot_shm(struct tp_wire_surface *, void *, size_t, uint32_t *format,
+	struct tp_box32 *damage);
 
 bool tp_wire_surface_has_feedback(const struct tp_wire_surface *);
 struct tp_wire_presentation *tp_wire_surface_sample(struct tp_wire_surface *);

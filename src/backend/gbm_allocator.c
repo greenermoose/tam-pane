@@ -13,6 +13,7 @@
 #include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
@@ -20,6 +21,9 @@
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/render/wlr_renderer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* ---- Production ops wrapping Mesa libgbm ---- */
 
@@ -153,33 +157,33 @@ static void dev_unref(struct tp_gbm_dev *dev) {
 /* ---- wlr_buffer backed by a gbm_bo ---- */
 
 struct tp_gbm_buffer {
-	struct wlr_buffer base;
+	struct tp_hw_buffer base;
 	struct tp_gbm_dev *dev;
 	struct gbm_bo *bo;
-	struct wlr_dmabuf_attributes attribs;
+	struct tp_hw_dmabuf_attributes attribs;
 	/* Outstanding CPU mapping (at most one; wlroots pairs begin/end). */
 	void *map_ptr;
 	void *map_data;
 	uint32_t map_stride;
 };
 
-static const struct wlr_buffer_impl tp_gbm_buffer_impl;
-static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf);
+static const struct tp_hw_buffer_impl tp_gbm_buffer_impl;
+static void buffer_end_data_ptr_access(struct tp_hw_buffer *wlr_buf);
 
-static struct tp_gbm_buffer *buffer_from_wlr(struct wlr_buffer *wlr_buf) {
+static struct tp_gbm_buffer *buffer_from_wlr(struct tp_hw_buffer *wlr_buf) {
 	if (!wlr_buf || wlr_buf->impl != &tp_gbm_buffer_impl)
 		return NULL;
-	struct tp_gbm_buffer *buf = wl_container_of(wlr_buf, buf, base);
+	struct tp_gbm_buffer *buf = tp_container_of(wlr_buf, buf, base);
 	return buf;
 }
 
-static void buffer_destroy(struct wlr_buffer *wlr_buf) {
+static void buffer_destroy(struct tp_hw_buffer *wlr_buf) {
 	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf)
 		return;
 	buffer_end_data_ptr_access(wlr_buf);
-	wlr_buffer_finish(&buf->base);
-	for (int i = 0; i < buf->attribs.n_planes && i < WLR_DMABUF_MAX_PLANES; ++i) {
+	tp_hw_buffer_finish(&buf->base);
+	for (int i = 0; i < buf->attribs.n_planes && i < TP_HW_DMABUF_MAX_PLANES; ++i) {
 		if (buf->attribs.fd[i] >= 0) {
 			if (buf->dev && buf->dev->ops.close_fd)
 				buf->dev->ops.close_fd(buf->dev->ops_ctx, buf->attribs.fd[i]);
@@ -192,8 +196,8 @@ static void buffer_destroy(struct wlr_buffer *wlr_buf) {
 	free(buf);
 }
 
-static bool buffer_get_dmabuf(struct wlr_buffer *wlr_buf,
-	struct wlr_dmabuf_attributes *attribs) {
+static bool buffer_get_dmabuf(struct tp_hw_buffer *wlr_buf,
+	struct tp_hw_dmabuf_attributes *attribs) {
 	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf || !attribs)
 		return false;
@@ -201,15 +205,15 @@ static bool buffer_get_dmabuf(struct wlr_buffer *wlr_buf,
 	return true;
 }
 
-static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
+static bool buffer_begin_data_ptr_access(struct tp_hw_buffer *wlr_buf,
 	uint32_t flags, void **data, uint32_t *format, size_t *stride) {
 	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf || !data || !format || !stride)
 		return false;
 	if (buf->map_ptr)
 		return false; /* no nested mappings */
-	if (!(flags & (WLR_BUFFER_DATA_PTR_ACCESS_READ |
-			WLR_BUFFER_DATA_PTR_ACCESS_WRITE)))
+	if (!(flags & (TP_HW_BUFFER_DATA_PTR_ACCESS_READ |
+			TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE)))
 		return false;
 	if (!buf->bo || !buf->dev || !buf->dev->ops.bo_map)
 		return false;
@@ -218,9 +222,9 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
 	if (buf->attribs.n_planes != 1)
 		return false;
 	uint32_t transfer = 0;
-	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_READ)
+	if (flags & TP_HW_BUFFER_DATA_PTR_ACCESS_READ)
 		transfer |= GBM_BO_TRANSFER_READ;
-	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE)
+	if (flags & TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE)
 		transfer |= GBM_BO_TRANSFER_WRITE;
 	uint32_t map_stride = 0;
 	void *map_data = NULL;
@@ -242,7 +246,7 @@ static bool buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buf,
 	return true;
 }
 
-static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf) {
+static void buffer_end_data_ptr_access(struct tp_hw_buffer *wlr_buf) {
 	struct tp_gbm_buffer *buf = buffer_from_wlr(wlr_buf);
 	if (!buf || !buf->map_ptr)
 		return;
@@ -254,7 +258,7 @@ static void buffer_end_data_ptr_access(struct wlr_buffer *wlr_buf) {
 	buf->map_stride = 0;
 }
 
-static const struct wlr_buffer_impl tp_gbm_buffer_impl = {
+static const struct tp_hw_buffer_impl tp_gbm_buffer_impl = {
 	.destroy = buffer_destroy,
 	.get_dmabuf = buffer_get_dmabuf,
 	.begin_data_ptr_access = buffer_begin_data_ptr_access,
@@ -264,34 +268,34 @@ static const struct wlr_buffer_impl tp_gbm_buffer_impl = {
 /* ---- wlr_allocator backed by Mesa libgbm ---- */
 
 struct tp_gbm_allocator {
-	struct wlr_allocator base;
+	struct tp_hw_allocator base;
 	struct tp_gbm_dev *dev;
 	uint32_t bo_usage;
 };
 
-static const struct wlr_allocator_interface tp_gbm_allocator_impl;
+static const struct tp_hw_allocator_interface tp_gbm_allocator_impl;
 
 static struct tp_gbm_allocator *allocator_from_wlr(
-	struct wlr_allocator *wlr_alloc) {
+	struct tp_hw_allocator *wlr_alloc) {
 	if (!wlr_alloc || wlr_alloc->impl != &tp_gbm_allocator_impl)
 		return NULL;
-	struct tp_gbm_allocator *alloc = wl_container_of(wlr_alloc, alloc, base);
+	struct tp_gbm_allocator *alloc = tp_container_of(wlr_alloc, alloc, base);
 	return alloc;
 }
 
-bool tp_allocator_is_tam(const struct wlr_allocator *alloc) {
+bool tp_allocator_is_tam(const struct tp_hw_allocator *alloc) {
 	return alloc && alloc->impl == &tp_gbm_allocator_impl;
 }
 
 static bool export_dmabuf(struct tp_gbm_dev *dev, struct gbm_bo *bo,
 	int width, int height, uint32_t format, bool used_explicit_mod,
-	bool used_linear, struct wlr_dmabuf_attributes *out) {
+	bool used_linear, struct tp_hw_dmabuf_attributes *out) {
 	memset(out, 0, sizeof(*out));
-	for (int i = 0; i < WLR_DMABUF_MAX_PLANES; ++i)
+	for (int i = 0; i < TP_HW_DMABUF_MAX_PLANES; ++i)
 		out->fd[i] = -1;
 
 	int n_planes = dev->ops.bo_get_plane_count(dev->ops_ctx, bo);
-	if (n_planes < 1 || n_planes > WLR_DMABUF_MAX_PLANES) {
+	if (n_planes < 1 || n_planes > TP_HW_DMABUF_MAX_PLANES) {
 		tam_log_error("tam gbm allocator: unsupported plane count %d", n_planes);
 		return false;
 	}
@@ -330,9 +334,9 @@ static bool export_dmabuf(struct tp_gbm_dev *dev, struct gbm_bo *bo,
 	return true;
 }
 
-static struct wlr_buffer *allocator_create_buffer(
-	struct wlr_allocator *wlr_alloc, int width, int height,
-	const struct wlr_drm_format *format) {
+static struct tp_hw_buffer *allocator_create_buffer(
+	struct tp_hw_allocator *wlr_alloc, int width, int height,
+	const struct tp_hw_drm_format *format) {
 	struct tp_gbm_allocator *alloc = allocator_from_wlr(wlr_alloc);
 	if (!alloc || !alloc->dev || !format || width <= 0 || height <= 0)
 		return NULL;
@@ -410,14 +414,14 @@ static struct wlr_buffer *allocator_create_buffer(
 		return NULL;
 	}
 
-	wlr_buffer_init(&buf->base, &tp_gbm_buffer_impl, width, height);
+	tp_hw_buffer_init(&buf->base, &tp_gbm_buffer_impl, width, height);
 	buf->dev = dev;
 	dev_ref(dev);
 	buf->bo = bo;
 	return &buf->base;
 }
 
-static void allocator_destroy(struct wlr_allocator *wlr_alloc) {
+static void allocator_destroy(struct tp_hw_allocator *wlr_alloc) {
 	struct tp_gbm_allocator *alloc = allocator_from_wlr(wlr_alloc);
 	if (!alloc)
 		return;
@@ -425,12 +429,12 @@ static void allocator_destroy(struct wlr_allocator *wlr_alloc) {
 	free(alloc);
 }
 
-static const struct wlr_allocator_interface tp_gbm_allocator_impl = {
+static const struct tp_hw_allocator_interface tp_gbm_allocator_impl = {
 	.create_buffer = allocator_create_buffer,
 	.destroy = allocator_destroy,
 };
 
-struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
+struct tp_hw_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
 	uint32_t bo_usage, const struct tp_gbm_ops *ops, void *ops_ctx) {
 	if (drm_fd < 0 || !ops || !ops->dup_fd || !ops->close_fd ||
 		!ops->device_create || !ops->device_destroy || !ops->bo_create ||
@@ -470,14 +474,14 @@ struct wlr_allocator *tp_gbm_allocator_create_with_ops(int drm_fd,
 	dev->ops_ctx = ops_ctx;
 	dev->refcount = 1;
 
-	wlr_allocator_init(&alloc->base, &tp_gbm_allocator_impl,
-		WLR_BUFFER_CAP_DMABUF);
+	tp_hw_allocator_init(&alloc->base, &tp_gbm_allocator_impl,
+		TP_HW_BUFFER_CAP_DMABUF);
 	alloc->dev = dev;
 	alloc->bo_usage = bo_usage;
 	return &alloc->base;
 }
 
-struct wlr_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage) {
+struct tp_hw_allocator *tp_gbm_allocator_create(int drm_fd, uint32_t bo_usage) {
 	if (drm_fd < 0)
 		return NULL;
 	struct drm_get_cap cap = {.capability = DRM_CAP_PRIME};
@@ -512,18 +516,18 @@ bool tp_allocator_env_valid(bool *out_use_tam) {
 	return false;
 }
 
-struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
-	struct wlr_renderer *renderer) {
+struct tp_hw_allocator *tp_allocator_create(struct tp_hw_backend *backend,
+	struct tp_hw_renderer *renderer) {
 	if (!tp_allocator_env_valid(NULL))
 		return NULL;
 	if (!backend || !renderer)
 		return NULL;
 
 	uint32_t caps = backend->buffer_caps & renderer->render_buffer_caps;
-	if (caps & WLR_BUFFER_CAP_DMABUF) {
-		int backend_fd = wlr_backend_get_drm_fd(backend);
+	if (caps & TP_HW_BUFFER_CAP_DMABUF) {
+		int backend_fd = tp_hw_backend_get_drm_fd(backend);
 		if (backend_fd >= 0) {
-			struct wlr_allocator *alloc = tp_gbm_allocator_create(backend_fd,
+			struct tp_hw_allocator *alloc = tp_gbm_allocator_create(backend_fd,
 				GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING);
 			if (alloc) {
 				tam_log_info("allocator: tam gbm (scanout+rendering, backend fd)");
@@ -533,9 +537,9 @@ struct wlr_allocator *tp_allocator_create(struct wlr_backend *backend,
 				backend_fd);
 			return NULL;
 		}
-		int renderer_fd = wlr_renderer_get_drm_fd(renderer);
+		int renderer_fd = tp_hw_renderer_get_drm_fd(renderer);
 		if (renderer_fd >= 0) {
-			struct wlr_allocator *alloc = tp_gbm_allocator_create(renderer_fd,
+			struct tp_hw_allocator *alloc = tp_gbm_allocator_create(renderer_fd,
 				GBM_BO_USE_RENDERING);
 			if (alloc) {
 				tam_log_info("allocator: tam gbm (rendering, renderer fd)");

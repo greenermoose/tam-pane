@@ -6,11 +6,15 @@
 #ifndef TAM_PANE_XDG_OUTPUT_H
 #define TAM_PANE_XDG_OUTPUT_H
 
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_output_layout;
 
 struct tp_xdg_output_manager *tp_xdg_output_manager_create(
-	struct wl_display *display, struct tp_output_layout *layout);
+	struct tp_hw_display *display, struct tp_output_layout *layout);
 
 #endif

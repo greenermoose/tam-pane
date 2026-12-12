@@ -28,89 +28,6 @@ any dependency change.
     since P6 `0.7.55` (see `arch/nested.md`). More of it will be
     used as it grows.
   - **Planned exit:** none; it is the goal.
-- **wlroots 0.20**
-  - **Why:** buffer, output, and protocol implementations behind the
-    transition types (renderer, allocator selection, swapchain, and
-    color transforms are own code since P6 `0.7.54`; scene graph
-    minus the Xcursor lookup, owned by `tam-pane` since P6
-    `0.7.12`). Own headless sole path
-    since P6 `0.7.26`; own nested sole path since P6 `0.7.29`.
-    Its DRM backend was retired in P8 K5 (`0.5.4`); its libinput backend
-    was retired in P6 (`0.6.2`, zero `wlr_libinput_*` symbols); its
-    device session (`wlr_session`) was retired in P6 (`0.7.2`, zero
-    `wlr_session_*` device-session symbols); its DMABUF/DRM allocator
-    path (`TAM_PANE_ALLOCATOR=wlr`) was retired in P6 (`0.7.5`); its
-    explicit DRM renderer path (`TAM_PANE_RENDERER=wlr`) was retired in
-    P6 (`0.7.8`). DRM sessions unconditionally use `libtam-kms`,
-    `tam-pane`'s direct `libinput` backend (`src/backend/input_*.c`),
-    `libtam-session.a`, `tam-pane`'s direct Mesa `libgbm` allocator
-    (`src/backend/gbm_allocator.c`), and explicit Mesa GLES2 renderer
-    selection (`src/backend/gles2_renderer.c`). `tam-pane`'s own
-    libc-only Xcursor theme loader (`src/backend/xcursor.c`, P6
-    `0.7.9`, sole cursor image path since `0.7.12`, per-output scale
-    since `0.7.13`) replaces the retired `wlr_xcursor_manager` lookup
-    with zero new linked libraries. Pointer cursor position, device
-    aggregation, and image attach are unconditional in
-    `src/backend/cursor.c` since P6 `0.7.18` (`wlr_cursor` retired;
-    zero `wlr_cursor_*` symbols excluding `wlr_cursor_shape_*`), still
-    presented through per-output `wlr_output_cursor`. Scene present is
-    unconditional in `src/backend/scene*.c` since P6 `0.7.23`
-    (`TAM_PANE_SCENE=wlr` retired), painting anchored `tp_scene_node`
-    leaves with night-light / client gamma, freeze snapshots
-    (`tp_scene_render_to_swapchain`), and non-normal output transforms
-    (since `0.7.22`). Node construction is sole-path `tp_scene_node`
-    since `0.7.44` (`TAM_PANE_NODES=wlr` rejected; zero `wlr_scene_*`
-    symbols; see `arch/scene.md`). From `0.7.32` leaves get
-    `wl_surface` enter/leave, preferred scale, and frame-done;
-    `0.7.33` damages old unions on disable and stack reorder;
-    default `tam` since `0.7.34`; from `0.7.41` secondary-output
-    presentation copies use the surface-leaf copy op; from `0.7.43`
-    GLES2 visuals paint primary `tp_tree` clients. Own rectangle and
-    output-transform helpers (`include/tam-pane/geom.h`, P6 `0.7.50`)
-    replace the last `wlr_box_*`/`wlr_fbox_*`/`wlr_output_transform_*`
-    symbols (zero gated in `Makefile` `test-retirement`); the own
-    `tp_damage_ring` (`src/backend/scene_damage.c`) is sole-path.
-    A direct Mesa EGL/GLES2 renderer
-    (`src/backend/egl_*.c`, P6 `0.7.51` opt-in, default since
-    `0.7.52` after `bosgame` acceptance, sole path since `0.7.54`
-    with `TAM_PANE_RENDERER=tam` rejected; see `arch/renderer.md`)
-    implements the renderer/texture/pass interfaces without new
-    libraries (Mesa EGL/GLES2 were already direct). The same slice
-    retired `wlr_swapchain`, `wlr_color_transform`, and both
-    autocreate constructors: own embedded `tp_swapchain`
-    (`src/backend/swapchain.c`), own `tp_color_transform` LUTs
-    (`src/color_transform.c`), and deterministic allocator selection
-    ending in the own SHM allocator (`src/backend/shm_allocator.c`)
-    replace them, gated by zero `nm -u` symbols in
-    `Makefile` `test-retirement`. Since P6 `0.7.56` the native
-    `tp_backend` registry (`src/backend/tp_backend.c`, see
-    `arch/backend.md`) replaces `wlr_multi_backend` and
-    `wlr_backend_autocreate` (zero `nm -u` symbols, gated in
-    `test-retirement`); backend selection is explicit (KMS, headless,
-    or nested) with no probing. Wlroots stays linked for buffers,
-    outputs, and protocols until 0.8.x.
-    Own headless
-    test backend (`src/backend/headless.c`, P6 `0.7.24`, default `tam`
-    since `0.7.25`, sole path since `0.7.26` with
-    `TAM_PANE_HEADLESS=wlr` rejected and zero `wlr_headless_*`
-    symbols) is used for all headless sessions. Nested sessions always
-    use the own SHM nested backend (`src/backend/nested*.c`, P6
-    `0.7.27`, default `tam` since `0.7.28`, sole path since `0.7.29`
-    with `TAM_PANE_NESTED=wlr` rejected and zero `wlr_wl_*` symbols).
-    Since P6 `0.7.55` the nested backend is a `libtam-wire.a`
-    client: `build/tam-pane` no longer links `libwayland-client`
-    (`readelf -d`/`nm -u` gated in `test-retirement`); wlroots
-    itself still pulls it in transitively until `0.8.16`.
-  - **Planned exit:** P6, 0.8.x (Mesa EGL/GLES2 renderer/scene + `libtam-wire.a`).
-- **wayland-server**
-  - **Why:** the Wayland wire protocol and the event loop.
-  - **Planned exit:** P6, 0.8.x (`libtam-wire.a`, unlinked together with `wlroots`).
-- **xkbcommon**
-  - **Why:** the legacy keyboard fixture uses it to compile a keymap.
-    Production keyboard state and `XKB_V1` export use `libtam-keymap.a`.
-    `make test-retirement` checks that the compositor has no undefined
-    `xkb_*` symbols. wlroots still uses the library.
-  - **Planned exit:** P6, 0.8.x (unlinked completely when `wlr_keyboard` goes in 0.8.x).
 - **libGLESv2, libEGL, libgbm (Mesa)** (`libGLESv2`/`libEGL` direct since 0.4.0; `libgbm` direct since 0.7.3, sole DMABUF/DRM allocator since 0.7.5)
   - **Why:** Mesa GLES2 shaders for our visuals module (`src/visuals.c`:
     rounded corners, rounded borders, and drop shadows), and direct Mesa
@@ -127,15 +44,39 @@ any dependency change.
   - **Planned exit:** none; permanent dependency alongside Mesa (decided
     by Fred 2026-12-07).
 
+## Retired from production in 0.8.29
+
+`make test-retirement` (`tests/check-retirement.sh`) fails the build
+unless `build/tam-pane` lists exactly libc, libm, libEGL, libGLESv2,
+libgbm and libinput as NEEDED, `build/tam-pane-output` lists only libc
+and libm, and neither binary defines or imports any `wl_`, `wlr_`,
+`pixman_` or `xkb_` symbol or exports a Lua symbol.
+
+- **wlroots 0.20.** Each subsystem was replaced in turn: libinput
+  backend (0.6.2), device session (0.7.2), allocator (0.7.5), renderer
+  (0.7.8), cursor (0.7.18), scene (0.7.44), backend registry, headless
+  and nested backends (0.7.55-0.7.56) and every protocol (0.8.1-0.8.13).
+  0.8.29 replaced the last output, buffer, allocator, seat and renderer
+  object types with the native platform layer
+  ([platform.md](platform.md)).
+- **wayland-server.** The private `wl_display` and event loop are gone.
+  libtam-wire serves every client and `tam_loop` is the only loop.
+- **Pixman.** `tp_region` handles all damage, clips and opaque regions
+  ([region.md](region.md)).
+- **xkbcommon.** libtam-keymap compiles keymaps and tracks modifiers.
+
+The test build still compiles reference adapters (`tests/reference-platform.h`)
+and links wlroots, libwayland, Pixman and xkbcommon to compare behaviour
+and speed. None of these reach the production objects, which build in
+`build/prod/` with `-DTP_NATIVE_PRODUCTION`.
+
 ## Build-time only
 
 - **make, a C17 compiler, pkg-config.** Plain Make; no other build system.
-- **wayland-scanner** (from wayland) generates protocol headers for the
-  still-linked `libwayland-server` / `wlroots` path and reference tables
-  for `make check-protocols`.
-  - **Planned exit:** P6 `0.8.x`, when `tam-pane` cuts protocols over to
-    `libtam-wire.a` stubs from `libtam`'s `tools/gen-wire-protocol`
-    (scanner + core `wayland.xml` tables landed in `libtam 0.28.0`).
+- **wayland-scanner** (from wayland) generates headers for the test
+  fixtures and reference tables for `make check-protocols` only. The
+  production build has not used it since 0.8.28; it uses the checked-in
+  `libtam-wire` tables.
 - **wayland-protocols** supplies the transitional xdg-shell, viewporter,
   and fractional-scale header inputs. Other extension XMLs are pinned
   under `protocols/` as of 0.8.1.
@@ -144,9 +85,10 @@ any dependency change.
   `make check-protocols`. The installed libtam headers and archives
   suffice for normal builds.
 
-## Pulled in through wlroots (not linked by tam-pane)
+## What leaving wlroots removed (historical)
 
-Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
+Up to 0.8.28, Arch's wlroots 0.20 package brought these in at run time
+(seen with `ldd`):
 
 - **Graphics:** libdrm, pixman, libEGL, libGLESv2, libgbm, libvulkan,
   liblcms2, libdisplay-info, libliftoff.
@@ -161,10 +103,11 @@ Arch's wlroots 0.20 package brings these at run time (seen with `ldd`):
 - **Other libraries:** libsystemd, glib and gudev (through libwacom),
   pcre2 (through glib), libffi, libexpat.
 
-`wlroots` and everything it alone pulls in (`pixman`, `libdrm`,
-`libseat`, `libvulkan`, `liblcms2`, `libdisplay-info`, `libliftoff`,
-`libxcb`, `wayland-client`) go when `wlroots` goes (P6, 0.8.x). Mesa's
-`libEGL`, `libGLESv2` and `libgbm`, plus `libinput`, stay permanently.
+Since 0.8.29 tam-pane no longer needs wlroots or anything only it pulls
+in. Mesa's `libEGL`, `libGLESv2` and `libgbm`, plus `libinput`, stay
+permanently. Removing the `wlroots0.20` package from a host is a
+separate, approved package step; Grow (tam-bud 0.80.3) selects the
+compositor's build requirements from the pinned tam-pane revision.
 
 ## Dropped from MangoWM's list
 
@@ -200,9 +143,9 @@ reference server. See [wire-output-control.md](wire-output-control.md).
 
 ## Native regions (0.8.13)
 
-Pixman remains a direct dependency for transitional wlroots surface,
-output and render ABI use. Native wire interop tests link without it.
-See [region.md](region.md).
+Pixman remained a direct dependency for transitional wlroots surface,
+output and render ABI use until 0.8.29. Only the region tests and
+benchmarks link it now, as a reference. See [region.md](region.md).
 
 ## Native text input and input methods (0.8.12)
 

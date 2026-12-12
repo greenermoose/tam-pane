@@ -25,6 +25,7 @@
 #endif
 #include <stdbool.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/render/interface.h>
@@ -32,6 +33,9 @@
 #include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/util/addon.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct gbm_device;
 struct tp_egl_buffer;
@@ -74,8 +78,8 @@ struct tp_egl {
 	PFNEGLQUERYDEVICESEXTPROC eglQueryDevicesEXT;
 	PFNEGLQUERYDISPLAYATTRIBEXTPROC eglQueryDisplayAttribEXT;
 
-	struct wlr_drm_format_set dmabuf_texture_formats;
-	struct wlr_drm_format_set dmabuf_render_formats;
+	struct tp_hw_drm_format_set dmabuf_texture_formats;
+	struct tp_hw_drm_format_set dmabuf_render_formats;
 };
 
 /* All /dev/dri node paths of one DRM device via sysfs (see
@@ -92,7 +96,7 @@ bool tp_egl_make_current(struct tp_egl *egl, struct tp_saved_ctx *save);
 bool tp_egl_restore_context(const struct tp_saved_ctx *save);
 bool tp_egl_unset_current(struct tp_egl *egl);
 EGLImageKHR tp_egl_create_image_from_dmabuf(struct tp_egl *egl,
-	struct wlr_dmabuf_attributes *attribs, bool *external_only);
+	struct tp_hw_dmabuf_attributes *attribs, bool *external_only);
 bool tp_egl_destroy_image(struct tp_egl *egl, EGLImageKHR image);
 int tp_egl_dup_drm_fd(struct tp_egl *egl);
 
@@ -101,10 +105,10 @@ int tp_egl_dup_drm_fd(struct tp_egl *egl);
  * (SHM) buffers own a texture/FBO pair rendered into and read back
  * on pass submit. Released by addon destroy or renderer teardown. */
 struct tp_egl_buffer {
-	struct wlr_buffer *buffer;
+	struct tp_hw_buffer *buffer;
 	struct tp_egl_renderer *renderer;
-	struct wl_list link; /* tp_egl_renderer.buffers */
-	struct wlr_addon addon;
+	struct tp_list link; /* tp_egl_renderer.buffers */
+	struct tp_hw_addon addon;
 	bool external_only;
 	bool is_data_ptr;
 	uint32_t data_ptr_format;
@@ -117,7 +121,7 @@ struct tp_egl_buffer {
 };
 
 struct tp_egl_buffer *tp_buffer_get_or_create(
-	struct tp_egl_renderer *renderer, struct wlr_buffer *buffer);
+	struct tp_egl_renderer *renderer, struct tp_hw_buffer *buffer);
 GLuint tp_buffer_get_fbo(struct tp_egl_buffer *buffer);
 void tp_buffer_destroy(struct tp_egl_buffer *buffer);
 
@@ -136,9 +140,9 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer);
  * refcount is a plain int: compositing is single-main-thread and
  * EGL current is thread-local, so no atomic is needed today. */
 struct tp_egl_texture {
-	struct wlr_texture wlr_texture;
+	struct tp_hw_texture tp_hw_texture;
 	struct tp_egl_renderer *renderer;
-	struct wl_list link; /* tp_egl_renderer.textures */
+	struct tp_list link; /* tp_egl_renderer.textures */
 	GLenum target;
 	GLuint tex;
 	GLuint fbo;
@@ -150,11 +154,11 @@ struct tp_egl_texture {
 	int refcount;
 };
 
-struct tp_egl_texture *tp_get_texture(struct wlr_texture *texture);
-bool tp_texture_is_ours(struct wlr_texture *texture);
+struct tp_egl_texture *tp_get_texture(struct tp_hw_texture *texture);
+bool tp_texture_is_ours(struct tp_hw_texture *texture);
 void tp_texture_free_gl(struct tp_egl_texture *texture);
-struct wlr_texture *tp_texture_from_buffer_impl(
-	struct wlr_renderer *renderer, struct wlr_buffer *buffer);
+struct tp_hw_texture *tp_texture_from_buffer_impl(
+	struct tp_hw_renderer *renderer, struct tp_hw_buffer *buffer);
 
 struct tp_egl_tex_shader {
 	GLuint program;
@@ -166,7 +170,7 @@ struct tp_egl_tex_shader {
 };
 
 struct tp_egl_renderer {
-	struct wlr_renderer wlr_renderer;
+	struct tp_hw_renderer tp_hw_renderer;
 	struct tp_egl *egl;
 	int drm_fd; /* owned dup, or -1 */
 	const char *exts_str;
@@ -194,19 +198,19 @@ struct tp_egl_renderer {
 		struct tp_egl_tex_shader tex_rgbx;
 		struct tp_egl_tex_shader tex_ext;
 	} shaders;
-	struct wlr_drm_format_set shm_texture_formats;
-	struct wl_list buffers; /* tp_egl_buffer.link */
-	struct wl_list textures; /* tp_egl_texture.link */
+	struct tp_hw_drm_format_set shm_texture_formats;
+	struct tp_list buffers; /* tp_egl_buffer.link */
+	struct tp_list textures; /* tp_egl_texture.link */
 };
 
-struct tp_egl_renderer *tp_get_renderer(struct wlr_renderer *renderer);
-const struct wlr_renderer_impl *tp_renderer_impl(void);
-const struct wlr_texture_impl *tp_texture_impl(void);
+struct tp_egl_renderer *tp_get_renderer(struct tp_hw_renderer *renderer);
+const struct tp_hw_renderer_impl *tp_renderer_impl(void);
+const struct tp_hw_texture_impl *tp_texture_impl(void);
 
 /* Render pass entry (src/backend/egl_pass.c). */
-struct wlr_render_pass *tp_egl_begin_legacy_pass(
-	struct wlr_renderer *renderer, struct wlr_buffer *buffer,
-	const struct wlr_buffer_pass_options *options);
+struct tp_hw_render_pass *tp_egl_begin_legacy_pass(
+	struct tp_hw_renderer *renderer, struct tp_hw_buffer *buffer,
+	const struct tp_hw_buffer_pass_options *options);
 bool tp_buffer_readback_current(struct tp_egl_buffer *tb);
 
 /* ---- Pixel formats (src/backend/egl_format.c) ---- */
@@ -226,7 +230,7 @@ const struct tp_gl_format *tp_format_from_gl(GLint gl_format, GLint gl_type,
 bool tp_format_supported(struct tp_egl_renderer *renderer,
 	const struct tp_gl_format *format);
 void tp_fill_shm_formats(struct tp_egl_renderer *renderer,
-	struct wlr_drm_format_set *out);
+	struct tp_hw_drm_format_set *out);
 bool tp_format_check_stride(const struct tp_gl_format *format, size_t stride,
 	uint32_t width);
 

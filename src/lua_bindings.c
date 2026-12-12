@@ -98,34 +98,34 @@ static bool parse_modifier(const char *tok, size_t len, uint32_t *mods) {
 	return false;
 }
 
-static xkb_keysym_t parse_keysym(const char *tok, size_t len) {
+static tp_keysym_t parse_keysym(const char *tok, size_t len) {
 	if (len == 1) {
 		switch (tok[0]) {
 		case ',':
-			return XKB_KEY_comma;
+			return TP_KEYSYM_comma;
 		case '.':
-			return XKB_KEY_period;
+			return TP_KEYSYM_period;
 		case '/':
-			return XKB_KEY_slash;
+			return TP_KEYSYM_slash;
 		case '-':
-			return XKB_KEY_minus;
+			return TP_KEYSYM_minus;
 		case '=':
-			return XKB_KEY_equal;
+			return TP_KEYSYM_equal;
 		case '+':
-			return XKB_KEY_plus;
+			return TP_KEYSYM_plus;
 		default:
 			break;
 		}
 	}
 	if (ascii_ieq_n(tok, len, "enter"))
-		return XKB_KEY_Return;
+		return TP_KEYSYM_Return;
 	if (ascii_ieq_n(tok, len, "esc"))
-		return XKB_KEY_Escape;
+		return TP_KEYSYM_Escape;
 	if (ascii_ieq_n(tok, len, "space"))
-		return XKB_KEY_space;
+		return TP_KEYSYM_space;
 
 	if (len >= 64)
-		return XKB_KEY_NoSymbol;
+		return TP_KEYSYM_NoSymbol;
 	char buf[64];
 	memcpy(buf, tok, len);
 	buf[len] = '\0';
@@ -244,12 +244,12 @@ bool tp_binding_parse_chord(const char *str, struct tp_key_spec *out, char *err,
 			return false;
 		}
 		out->mods = mods;
-		out->sym = XKB_KEY_NoSymbol;
+		out->sym = TP_KEYSYM_NoSymbol;
 		out->keycode = (uint32_t)code;
 		return true;
 	}
-	xkb_keysym_t sym = parse_keysym(key_str, key_len);
-	if (sym == XKB_KEY_NoSymbol) {
+	tp_keysym_t sym = parse_keysym(key_str, key_len);
+	if (sym == TP_KEYSYM_NoSymbol) {
 		if (err && err_size > 0)
 			snprintf(err, err_size, "unknown key '%.*s'", (int)key_len,
 					 key_str);
@@ -419,7 +419,7 @@ static bool bind_list_set(lua_State *L, struct tp_lua_bind_list *list,
 }
 
 static bool bind_list_remove(lua_State *L, struct tp_lua_bind_list *list,
-							 uint32_t mods, xkb_keysym_t sym,
+							 uint32_t mods, tp_keysym_t sym,
 							 uint32_t keycode) {
 	bool any = false;
 	size_t i = 0;
@@ -614,7 +614,7 @@ static int l_dsp_send_key(lua_State *L) {
 	struct tp_key_spec spec;
 	char err[128] = {0};
 	if (!tp_binding_parse_chord(chord, &spec, err, sizeof(err)) ||
-		spec.sym == XKB_KEY_NoSymbol)
+		spec.sym == TP_KEYSYM_NoSymbol)
 		return luaL_error(L, "tp.dsp.send_key: %s",
 						  err[0] ? err : "expected modifier+keysym chord");
 	struct tp_action act = {
@@ -1174,7 +1174,7 @@ void tp_lua_set_action_fn(struct tp_lua *lua, tp_lua_action_fn fn,
 }
 
 size_t tp_lua_find_key_binding(const struct tp_lua *lua, uint32_t mods,
-							   xkb_keysym_t sym, uint32_t keycode,
+							   tp_keysym_t sym, uint32_t keycode,
 							   bool released, bool locked) {
 	if (!lua || !lua->L)
 		return SIZE_MAX;
@@ -1185,20 +1185,20 @@ size_t tp_lua_find_key_binding(const struct tp_lua *lua, uint32_t mods,
 		if (b->on_release != released || b->mods != mods)
 			continue;
 		bool matches = b->keycode ? b->keycode == keycode
-								   : key != XKB_KEY_NoSymbol && b->sym == key;
+								   : key != TP_KEYSYM_NoSymbol && b->sym == key;
 		if (matches)
 			return !locked || b->allow_locked ? i : SIZE_MAX;
 	}
 	return SIZE_MAX;
 }
 
-bool tp_lua_handle_key_ex(struct tp_lua *lua, uint32_t mods, xkb_keysym_t sym,
+bool tp_lua_handle_key_ex(struct tp_lua *lua, uint32_t mods, tp_keysym_t sym,
 						  uint32_t keycode, bool released, bool locked) {
 	size_t idx = tp_lua_find_key_binding(lua, mods, sym, keycode, released, locked);
 	return tp_lua_run_bind_index(lua, idx, locked);
 }
 
-bool tp_lua_handle_key(struct tp_lua *lua, uint32_t mods, xkb_keysym_t sym,
+bool tp_lua_handle_key(struct tp_lua *lua, uint32_t mods, tp_keysym_t sym,
 					   bool locked) {
 	return tp_lua_handle_key_ex(lua, mods, sym, 0, false, locked);
 }

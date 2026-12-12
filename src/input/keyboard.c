@@ -9,26 +9,36 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/shortcuts_inhibit.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include "tam-pane/text_input.h"
+#endif
 #include <linux/input-event-codes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
 #include <tam_keymap.h>
+#ifndef TP_NATIVE_PRODUCTION
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_keyboard_group.h>
 #include <wlr/types/wlr_seat.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
+#else
+#include "tam-pane/platform/input.h"
+#endif
 
-static struct wlr_keyboard_modifiers
-sanitized_mods(struct tp_server *s, struct wlr_keyboard *wlr) {
-	struct wlr_keyboard_modifiers m = wlr->modifiers;
+static struct tp_hw_keyboard_modifiers
+sanitized_mods(struct tp_server *s, struct tp_hw_keyboard *wlr) {
+	struct tp_hw_keyboard_modifiers m = wlr->modifiers;
 	/* When one-handed Caps Lock chord mode is enabled, tam-pane manages
 	 * Regular Caps Lock for A-Z in software so hardware Caps Lock presses
 	 * in Pluripotent/Building mode never leave Lock stuck on clients. */
-	if (s->chord.enabled && s->chord.chord_sym == XKB_KEY_Caps_Lock) {
-		m.locked &= ~(uint32_t)WLR_MODIFIER_CAPS;
+	if (s->chord.enabled && s->chord.chord_sym == TP_KEYSYM_Caps_Lock) {
+		m.locked &= ~(uint32_t)TP_HW_MODIFIER_CAPS;
 	}
 	return m;
 }
@@ -42,23 +52,23 @@ static const char *keyboard_layout_name(const struct tp_server *s,
 
 static const char *primary_keyboard_name(const struct tp_server *s) {
 	struct tp_keyboard *k;
-	wl_list_for_each(k, &s->keyboards, link) {
+	tp_list_for_each(k, &s->keyboards, link) {
 		if (k->wlr && k->wlr->base.name && *k->wlr->base.name)
 			return k->wlr->base.name;
 	}
 	return "seat0";
 }
 
-static uint32_t keyboard_mods(struct tp_server *s, struct wlr_keyboard *wlr) {
+static uint32_t keyboard_mods(struct tp_server *s, struct tp_hw_keyboard *wlr) {
 	return tp_wlr_mods_to_tp(s->native_public ?
 		tam_keymap_state_effective_mods(&s->tam_kb_state) :
-		wlr_keyboard_get_modifiers(wlr));
+		tp_hw_keyboard_get_modifiers(wlr));
 }
 
-static void on_modifiers(struct wl_listener *l, void *data) {
+static void on_modifiers(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_server *s = wl_container_of(l, s, kb_group_modifiers);
-	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
+	struct tp_server *s = tp_container_of(l, s, kb_group_modifiers);
+	struct tp_hw_keyboard *wlr = &s->kb_group->keyboard;
 	struct tam_keymap_state *state = &s->tam_kb_state;
 	if (!s->native_public || state->depressed != wlr->modifiers.depressed ||
 		state->latched != wlr->modifiers.latched ||
@@ -75,50 +85,60 @@ static void on_modifiers(struct wl_listener *l, void *data) {
 			keyboard_layout_name(s, s->kb_last_layout_group),
 			s->kb_last_layout_group);
 	}
-	struct wlr_keyboard_modifiers m = sanitized_mods(s, wlr);
-	if (tp_native_modifiers(s, &m) || tp_text_input_forward_modifiers(s, wlr))
+	struct tp_hw_keyboard_modifiers m = sanitized_mods(s, wlr);
+	if (tp_native_modifiers(s, &m))
+		return;
+#ifndef TP_NATIVE_PRODUCTION
+	if (tp_text_input_forward_modifiers(s, wlr))
 		return;
 	wlr_seat_set_keyboard(s->seat, wlr);
 	wlr_seat_keyboard_notify_modifiers(s->seat, &m);
+#endif
 }
 
 static uint32_t tp_mods_to_wlr(uint32_t tp_mods) {
 	uint32_t wlr = 0;
 	if (tp_mods & TP_MOD_SHIFT)
-		wlr |= WLR_MODIFIER_SHIFT;
+		wlr |= TP_HW_MODIFIER_SHIFT;
 	if (tp_mods & TP_MOD_CTRL)
-		wlr |= WLR_MODIFIER_CTRL;
+		wlr |= TP_HW_MODIFIER_CTRL;
 	if (tp_mods & TP_MOD_ALT)
-		wlr |= WLR_MODIFIER_ALT;
+		wlr |= TP_HW_MODIFIER_ALT;
 	if (tp_mods & TP_MOD_META)
-		wlr |= WLR_MODIFIER_LOGO;
+		wlr |= TP_HW_MODIFIER_LOGO;
 	return wlr;
 }
 
 static void sync_caps_leds(struct tp_server *s) {
 	if (!s->kb_group)
 		return;
-	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	uint32_t leds = tp_chord_is_caps_lock(&s->chord) ? WLR_LED_CAPS_LOCK : 0;
+	struct tp_hw_keyboard *wlr = &s->kb_group->keyboard;
+	uint32_t leds = tp_chord_is_caps_lock(&s->chord) ? TP_HW_LED_CAPS_LOCK : 0;
 	uint32_t cur = 0;
 	if (s->native_public) {
 		cur = s->tam_kb_state.leds;
-		if (s->chord.enabled && s->chord.chord_sym == XKB_KEY_Caps_Lock)
-			cur &= ~(uint32_t)WLR_LED_CAPS_LOCK;
+		if (s->chord.enabled && s->chord.chord_sym == TP_KEYSYM_Caps_Lock)
+			cur &= ~(uint32_t)TP_HW_LED_CAPS_LOCK;
 	}
-	if (wlr->modifiers.locked & WLR_MODIFIER_MOD2)
-		cur |= WLR_LED_NUM_LOCK;
-	wlr_keyboard_led_update(wlr, cur | leds);
+	if (wlr->modifiers.locked & TP_HW_MODIFIER_MOD2)
+		cur |= TP_HW_LED_NUM_LOCK;
+	tp_hw_keyboard_led_update(wlr, cur | leds);
 }
 
 static void deliver_key(struct tp_server *s, uint32_t time, uint32_t key, uint32_t state) {
-	if (!tp_native_key(s, time, key, state == WL_KEYBOARD_KEY_STATE_PRESSED))
-		wlr_seat_keyboard_notify_key(s->seat, time, key, state);
+	if (tp_native_key(s, time, key, state == WL_KEYBOARD_KEY_STATE_PRESSED))
+		return;
+#ifndef TP_NATIVE_PRODUCTION
+	wlr_seat_keyboard_notify_key(s->seat, time, key, state);
+#endif
 }
 
-static void deliver_modifiers(struct tp_server *s, struct wlr_keyboard_modifiers *mods) {
-	if (!tp_native_modifiers(s, mods))
-		wlr_seat_keyboard_notify_modifiers(s->seat, mods);
+static void deliver_modifiers(struct tp_server *s, struct tp_hw_keyboard_modifiers *mods) {
+	if (tp_native_modifiers(s, mods))
+		return;
+#ifndef TP_NATIVE_PRODUCTION
+	wlr_seat_keyboard_notify_modifiers(s->seat, mods);
+#endif
 }
 
 /*
@@ -127,11 +147,13 @@ static void deliver_modifiers(struct tp_server *s, struct wlr_keyboard_modifiers
  * by tam-last's held-key bitmap) AND wl_keyboard.modifiers (needed by XKB
  * clients such as GTK, Qt, Chromium, and Foot).
  */
-static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
+static void synthesize_chord(struct tp_server *s, struct tp_hw_keyboard *wlr,
 							 uint32_t mods, uint32_t keycode,
 							 uint32_t time_msec) {
-	struct wlr_seat *seat = s->seat;
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_seat *seat = s->seat;
 	wlr_seat_set_keyboard(seat, wlr);
+#endif
 
 	static const struct {
 		uint32_t bit;
@@ -149,7 +171,7 @@ static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
 										 WL_KEYBOARD_KEY_STATE_PRESSED);
 	}
 
-	struct wlr_keyboard_modifiers synth = sanitized_mods(s, wlr);
+	struct tp_hw_keyboard_modifiers synth = sanitized_mods(s, wlr);
 	synth.depressed |= tp_mods_to_wlr(mods);
 	deliver_modifiers(s, &synth);
 
@@ -164,7 +186,7 @@ static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
 										 WL_KEYBOARD_KEY_STATE_RELEASED);
 	}
 
-	struct wlr_keyboard_modifiers real = sanitized_mods(s, wlr);
+	struct tp_hw_keyboard_modifiers real = sanitized_mods(s, wlr);
 	deliver_modifiers(s, &real);
 }
 
@@ -174,7 +196,7 @@ static void synthesize_chord(struct tp_server *s, struct wlr_keyboard *wlr,
  * rather than with whatever symbol Shift+1 makes.
  */
 static int level0_syms(const struct tp_server *s, uint32_t keycode,
-					   const xkb_keysym_t **syms, tam_keysym_t *tam_out) {
+					   const tp_keysym_t **syms, tam_keysym_t *tam_out) {
 	if (!s) {
 		*syms = NULL;
 		return 0;
@@ -196,15 +218,15 @@ static int level0_syms(const struct tp_server *s, uint32_t keycode,
  *                             (the keymap turns these into XF86Switch_VT_n);
  *   Ctrl+Alt+Shift+Backspace  emergency quit.
  */
-static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
+static bool run_compositor_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 							   uint32_t keycode) {
 	tam_keysym_t tam_sym =
 		tam_keymap_state_key_sym(&s->tam_kb_state, &s->tam_keymap, keycode);
-	if (tam_sym >= XKB_KEY_XF86Switch_VT_1 &&
-		tam_sym <= XKB_KEY_XF86Switch_VT_12) {
+	if (tam_sym >= TP_KEYSYM_XF86Switch_VT_1 &&
+		tam_sym <= TP_KEYSYM_XF86Switch_VT_12) {
 		if (!s->change_vt)
 			return false; /* nested or headless: an ordinary key */
-		s->change_vt(s, tam_sym - XKB_KEY_XF86Switch_VT_1 + 1);
+		s->change_vt(s, tam_sym - TP_KEYSYM_XF86Switch_VT_1 + 1);
 		return true;
 	}
 
@@ -214,10 +236,10 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 	uint32_t mods = keyboard_mods(s, wlr);
 	if (mods != (TP_MOD_CTRL | TP_MOD_ALT | TP_MOD_SHIFT))
 		return false;
-	const xkb_keysym_t *syms = NULL;
+	const tp_keysym_t *syms = NULL;
 	int n = level0_syms(s, keycode, &syms, &tam_sym);
 	for (int i = 0; i < n; i++) {
-		if (syms[i] == XKB_KEY_BackSpace) {
+		if (syms[i] == TP_KEYSYM_BackSpace) {
 			tam_log_warn("emergency quit (Ctrl+Alt+Shift+Backspace)");
 			tp_server_quit(s);
 			return true;
@@ -226,17 +248,17 @@ static bool run_compositor_key(struct tp_server *s, struct wlr_keyboard *wlr,
 	return false;
 }
 
-static size_t find_binding(struct tp_server *s, struct wlr_keyboard *wlr,
+static size_t find_binding(struct tp_server *s, struct tp_hw_keyboard *wlr,
 						   uint32_t keycode, bool released) {
 	uint32_t mods = keyboard_mods(s, wlr);
 	if (!mods && !tp_lua_has_unmodified_bindings(s->lua))
 		return SIZE_MAX;
 	uint32_t xkb_code = keycode + 8;
-	const xkb_keysym_t *syms = NULL;
+	const tp_keysym_t *syms = NULL;
 	tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
 	int n = level0_syms(s, keycode, &syms, &tam_sym);
 	if (n <= 0)
-		return tp_lua_find_key_binding(s->lua, mods, XKB_KEY_NoSymbol, xkb_code,
+		return tp_lua_find_key_binding(s->lua, mods, TP_KEYSYM_NoSymbol, xkb_code,
 									   released, s->locked);
 	for (int i = 0; i < n; i++) {
 		size_t idx = tp_lua_find_key_binding(s->lua, mods, syms[i], xkb_code,
@@ -251,8 +273,8 @@ void tp_keyboard_cancel_pending_releases(struct tp_server *s) {
 	memset(s->kb_release_bindings, 0, sizeof(s->kb_release_bindings));
 }
 
-static void route_key(struct tp_server *s, struct wlr_keyboard *wlr,
-		struct wlr_keyboard_key_event *ev) {
+static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
+		struct tp_hw_keyboard_key_event *ev) {
 	tp_idle_notify_activity(s);
 	uint32_t word = ev->keycode / 64;
 	uint64_t mask = UINT64_C(1) << (ev->keycode % 64);
@@ -266,7 +288,11 @@ static void route_key(struct tp_server *s, struct wlr_keyboard *wlr,
 		return;
 	}
 
+#ifndef TP_NATIVE_PRODUCTION
 	bool inhibited = tp_shortcuts_inhibited(s) || tp_native_shortcuts_inhibited(s);
+#else
+	bool inhibited = tp_native_shortcuts_inhibited(s);
+#endif
 
 	/* A release binding owns the physical key from the instant it matches.
 	 * The key-up may arrive with different modifiers or layout. */
@@ -283,13 +309,13 @@ static void route_key(struct tp_server *s, struct wlr_keyboard *wlr,
 
 	/* Route through one-handed chord composer when unlocked. */
 	if (!s->locked && s->chord.enabled) {
-		const xkb_keysym_t *syms = NULL;
+		const tp_keysym_t *syms = NULL;
 		tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
 		int n = level0_syms(s, ev->keycode, &syms, &tam_sym);
-		xkb_keysym_t raw_sym = (n > 0) ? syms[0] : XKB_KEY_NoSymbol;
-		xkb_keysym_t sym = (raw_sym != XKB_KEY_NoSymbol)
+		tp_keysym_t raw_sym = (n > 0) ? syms[0] : TP_KEYSYM_NoSymbol;
+		tp_keysym_t sym = (raw_sym != TP_KEYSYM_NoSymbol)
 							   ? tam_keysym_to_lower(raw_sym)
-							   : XKB_KEY_NoSymbol;
+							   : TP_KEYSYM_NoSymbol;
 		uint32_t phys_mods = keyboard_mods(s, wlr);
 		struct tp_chord_result cr = tp_chord_on_key(
 			&s->chord, s->lua, raw_sym, sym, ev->keycode, pressed, phys_mods);
@@ -362,28 +388,32 @@ static void route_key(struct tp_server *s, struct wlr_keyboard *wlr,
 		return;
 	}
 
-	if (tp_native_key(s, ev->time_msec, ev->keycode, pressed) ||
-		tp_text_input_forward_key(s, wlr, ev))
+	if (tp_native_key(s, ev->time_msec, ev->keycode, pressed))
+		return;
+#ifndef TP_NATIVE_PRODUCTION
+	if (tp_text_input_forward_key(s, wlr, ev))
 		return;
 	wlr_seat_set_keyboard(s->seat, wlr);
 	wlr_seat_keyboard_notify_key(s->seat, ev->time_msec, ev->keycode,
 								 ev->state);
+#endif
 }
 
-/* Keep the native seat's masks and LEDs in sync with the host key state.
- * The wlroots keyboard carries device events until its ABI is retired. */
+/* Publish the group key state after key routing. */
+
 static void publish_native_state(struct tp_server *s) {
 	struct tam_keymap_state *state = &s->tam_kb_state;
-	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
-	wlr_keyboard_notify_modifiers(wlr, state->depressed, state->latched,
+	struct tp_hw_keyboard *wlr = &s->kb_group->keyboard;
+	tp_hw_keyboard_notify_modifiers(wlr, state->depressed, state->latched,
 		state->locked, state->group);
 	sync_caps_leds(s);
 }
 
-static void on_key(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, kb_group_key);
-	struct wlr_keyboard_key_event *ev = data;
+static void on_key(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, kb_group_key);
+	struct tp_hw_keyboard_key_event *ev = data;
 	bool pressed = ev->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+#ifndef TP_NATIVE_PRODUCTION
 	const uint64_t *down = s->tam_kb_state.down;
 	/* wlroots emits releases without update_state while removing a keyboard.
 	 * Nested keys also omit update_state, but their modifiers come from the
@@ -393,17 +423,26 @@ static void on_key(struct wl_listener *l, void *data) {
 		(down[ev->keycode / 64] & (UINT64_C(1) << (ev->keycode % 64)));
 	if (local_release && ev->keycode < KEY_CNT)
 		s->kb_release_bindings[ev->keycode] = 0;
+#else
+	const bool local_release = false;
+#endif
 	route_key(s, &s->kb_group->keyboard, ev);
 	if (s->native_public && (ev->update_state || local_release) &&
 		tam_keymap_state_key(&s->tam_kb_state, &s->tam_keymap, ev->keycode, pressed))
 		publish_native_state(s);
 }
 
-static void on_group_leave(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, kb_group_leave);
+static void on_group_leave(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, kb_group_leave);
+#ifndef TP_NATIVE_PRODUCTION
 	const struct wl_array *keys = data;
 	uint32_t *key;
 	wl_array_for_each(key, keys) {
+#else
+	const struct tp_key_list *keys = data;
+	for (size_t i = 0; i < keys->count; ++i) {
+		const uint32_t *key = &keys->codes[i];
+#endif
 		if (*key < KEY_CNT)
 			s->kb_release_bindings[*key] = 0;
 		if (tp_keyboard_key_consumed(s, *key))
@@ -417,21 +456,25 @@ static void on_group_leave(struct wl_listener *l, void *data) {
 
 static void keyboard_free(struct tp_keyboard *k) {
 	if (k->grouped && k->server->kb_group && k->wlr)
-		wlr_keyboard_group_remove_keyboard(k->server->kb_group, k->wlr);
-	wl_list_remove(&k->destroy.link);
-	wl_list_remove(&k->link);
+		tp_hw_keyboard_group_remove_keyboard(k->server->kb_group, k->wlr);
+	tp_list_remove(&k->destroy.link);
+	tp_list_remove(&k->link);
 	free(k);
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
+static void on_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct tp_keyboard *k = wl_container_of(l, k, destroy);
+	struct tp_keyboard *k = tp_container_of(l, k, destroy);
 	struct tp_server *s = k->server;
-	/* wlr_keyboard_group listens on dev->events.destroy and removes k->wlr
-	 * itself when the device is destroyed. */
+	/* Device teardown has already detached this keyboard from the group. */
+
 	k->grouped = false;
 	keyboard_free(k);
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->display)
+#else
+	if (!s->stopping)
+#endif
 		tp_input_update_caps(s);
 }
 
@@ -467,100 +510,108 @@ bool tp_keyboards_init(struct tp_server *s) {
 	}
 	tam_keymap_state_init(&s->tam_kb_state);
 
-	s->kb_group = wlr_keyboard_group_create();
+	s->kb_group = tp_hw_keyboard_group_create();
 	if (!s->kb_group) {
 		tam_log_error("cannot create keyboard group");
 		return false;
 	}
-	struct wlr_keyboard *wlr = &s->kb_group->keyboard;
+	struct tp_hw_keyboard *wlr = &s->kb_group->keyboard;
 	if (!compile_keymap(s))
 		return false;
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->fixture_apply_keymap && !s->fixture_apply_keymap(s))
 		return false;
-	wlr_keyboard_set_repeat_info(wlr, s->settings.repeat_rate,
+#endif
+	tp_hw_keyboard_set_repeat_info(wlr, s->settings.repeat_rate,
 								 s->settings.repeat_delay);
 	if (s->settings.numlock_by_default) {
-		wlr_keyboard_notify_modifiers(
+		tp_hw_keyboard_notify_modifiers(
 			wlr, wlr->modifiers.depressed, wlr->modifiers.latched,
-			wlr->modifiers.locked | WLR_MODIFIER_MOD2, wlr->modifiers.group);
+			wlr->modifiers.locked | TP_HW_MODIFIER_MOD2, wlr->modifiers.group);
 	}
 	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
 							  wlr->modifiers.depressed, wlr->modifiers.latched,
 							  wlr->modifiers.locked, wlr->modifiers.group);
 	s->kb_group_modifiers.notify = on_modifiers;
-	wl_signal_add(&wlr->events.modifiers, &s->kb_group_modifiers);
+	tp_signal_add(&wlr->events.modifiers, &s->kb_group_modifiers);
 	s->kb_group_key.notify = on_key;
-	wl_signal_add(&wlr->events.key, &s->kb_group_key);
+	tp_signal_add(&wlr->events.key, &s->kb_group_key);
 	if (s->native_public) {
 		s->kb_group_leave.notify = on_group_leave;
-		wl_signal_add(&s->kb_group->events.leave, &s->kb_group_leave);
+		tp_signal_add(&s->kb_group->events.leave, &s->kb_group_leave);
 	}
 	return true;
 }
 
-void tp_keyboard_add(struct tp_server *s, struct wlr_input_device *dev) {
+void tp_keyboard_add(struct tp_server *s, struct tp_hw_input_device *dev) {
 	if (!s->kb_group)
 		return;
-	struct wlr_keyboard *wlr = wlr_keyboard_from_input_device(dev);
+	struct tp_hw_keyboard *wlr = tp_hw_keyboard_from_input_device(dev);
 	struct tp_keyboard *k = calloc(1, sizeof(*k));
 	if (!k)
 		return;
 	k->server = s;
 	k->wlr = wlr;
 
-	struct wlr_keyboard *group_kb = &s->kb_group->keyboard;
+	struct tp_hw_keyboard *group_kb = &s->kb_group->keyboard;
+#ifndef TP_NATIVE_PRODUCTION
 	if (group_kb->keymap)
 		wlr_keyboard_set_keymap(wlr, group_kb->keymap);
-	wlr_keyboard_set_repeat_info(wlr, group_kb->repeat_info.rate,
+#endif
+	tp_hw_keyboard_set_repeat_info(wlr, group_kb->repeat_info.rate,
 								 group_kb->repeat_info.delay);
 	if (s->settings.numlock_by_default) {
-		wlr_keyboard_notify_modifiers(
+		tp_hw_keyboard_notify_modifiers(
 			wlr, wlr->modifiers.depressed, wlr->modifiers.latched,
-			wlr->modifiers.locked | WLR_MODIFIER_MOD2, wlr->modifiers.group);
+			wlr->modifiers.locked | TP_HW_MODIFIER_MOD2, wlr->modifiers.group);
 	}
 
-	k->grouped = wlr_keyboard_group_add_keyboard(s->kb_group, wlr);
+	k->grouped = tp_hw_keyboard_group_add_keyboard(s->kb_group, wlr);
 	if (!k->grouped)
 		tam_log_warn("keyboard %s: failed to join keyboard group",
 					 dev->name ? dev->name : "?");
 
 	k->destroy.notify = on_destroy;
-	wl_signal_add(&dev->events.destroy, &k->destroy);
+	tp_signal_add(&dev->events.destroy, &k->destroy);
 
+#ifndef TP_NATIVE_PRODUCTION
 	wlr_seat_set_keyboard(s->seat, group_kb);
-	wl_list_insert(&s->keyboards, &k->link);
+#endif
+	tp_list_insert(&s->keyboards, &k->link);
 	if (s->native_public)
 		sync_caps_leds(s);
 }
 
 void tp_keyboards_finish(struct tp_server *s) {
 	if (s->kb_group_leave.notify) {
-		wl_list_remove(&s->kb_group_leave.link);
+		tp_list_remove(&s->kb_group_leave.link);
 		s->kb_group_leave.notify = NULL;
 	}
 	struct tp_keyboard *k, *tmp;
-	wl_list_for_each_safe(k, tmp, &s->keyboards, link) keyboard_free(k);
+	tp_list_for_each_safe(k, tmp, &s->keyboards, link) keyboard_free(k);
 	if (s->kb_group_modifiers.notify) {
-		wl_list_remove(&s->kb_group_modifiers.link);
+		tp_list_remove(&s->kb_group_modifiers.link);
 		s->kb_group_modifiers.notify = NULL;
 	}
 	if (s->kb_group_key.notify) {
-		wl_list_remove(&s->kb_group_key.link);
+		tp_list_remove(&s->kb_group_key.link);
 		s->kb_group_key.notify = NULL;
 	}
 	if (s->kb_group) {
-		wlr_keyboard_group_destroy(s->kb_group);
+		tp_hw_keyboard_group_destroy(s->kb_group);
 		s->kb_group = NULL;
 	}
 }
 
 void tp_keyboards_apply_settings(struct tp_server *s) {
 	bool compiled = compile_keymap(s);
+#ifndef TP_NATIVE_PRODUCTION
 	if (compiled && s->fixture_apply_keymap)
 		compiled = s->fixture_apply_keymap(s);
+#endif
 	if (s->kb_group) {
-		struct wlr_keyboard *group_kb = &s->kb_group->keyboard;
-		wlr_keyboard_set_repeat_info(group_kb, s->settings.repeat_rate,
+		struct tp_hw_keyboard *group_kb = &s->kb_group->keyboard;
+		tp_hw_keyboard_set_repeat_info(group_kb, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
 		tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
 								  group_kb->modifiers.depressed,
@@ -569,8 +620,8 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 								  group_kb->modifiers.group);
 	}
 	struct tp_keyboard *k;
-	wl_list_for_each(k, &s->keyboards, link) {
-		wlr_keyboard_set_repeat_info(k->wlr, s->settings.repeat_rate,
+	tp_list_for_each(k, &s->keyboards, link) {
+		tp_hw_keyboard_set_repeat_info(k->wlr, s->settings.repeat_rate,
 									 s->settings.repeat_delay);
 	}
 	if (compiled && s->native_public && s->kb_group)
@@ -580,9 +631,13 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 }
 
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
-	if (!s || !s->seat || !s->kb_group || sym == XKB_KEY_NoSymbol)
+#ifndef TP_NATIVE_PRODUCTION
+	if (!s || !s->seat)
 		return false;
-	struct wlr_keyboard *target = &s->kb_group->keyboard;
+#endif
+	if (!s || !s->kb_group || sym == TP_KEYSYM_NoSymbol)
+		return false;
+	struct tp_hw_keyboard *target = &s->kb_group->keyboard;
 	uint32_t evdev_code =
 		tam_keymap_find_keycode(&s->tam_keymap, s->tam_kb_state.group, sym);
 	if (!evdev_code)
@@ -590,9 +645,11 @@ bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
 	/* Explicit dispatch supplies the whole chord, even while its caller's
 	 * shortcut modifiers are physically held. Leave the device's key state
 	 * alone so real modifier releases still reach the client normally. */
+#ifndef TP_NATIVE_PRODUCTION
 	wlr_seat_set_keyboard(s->seat, target);
-	struct wlr_keyboard_modifiers real = sanitized_mods(s, target);
-	struct wlr_keyboard_modifiers chord = real;
+#endif
+	struct tp_hw_keyboard_modifiers real = sanitized_mods(s, target);
+	struct tp_hw_keyboard_modifiers chord = real;
 	chord.depressed = tp_mods_to_wlr(mods);
 	chord.latched = 0;
 	deliver_modifiers(s, &chord);
@@ -610,7 +667,7 @@ bool tp_keyboard_next_layout(struct tp_server *s, const char *name) {
 	if (name && *name) {
 		bool found = false;
 		struct tp_keyboard *k;
-		wl_list_for_each(k, &s->keyboards, link) {
+		tp_list_for_each(k, &s->keyboards, link) {
 			if (k->wlr && k->wlr->base.name &&
 				strcmp(k->wlr->base.name, name) == 0) {
 				found = true;
@@ -619,15 +676,15 @@ bool tp_keyboard_next_layout(struct tp_server *s, const char *name) {
 		}
 		if (!found)
 			return false;
-	} else if (wl_list_empty(&s->keyboards)) {
+	} else if (tp_list_empty(&s->keyboards)) {
 		return false;
 	}
-	struct wlr_keyboard *target = &s->kb_group->keyboard;
+	struct tp_hw_keyboard *target = &s->kb_group->keyboard;
 	uint32_t num = tam_keymap_num_groups(&s->tam_keymap);
 	if (num == 0)
 		return false;
 	uint32_t next = (target->modifiers.group + 1) % num;
-	wlr_keyboard_notify_modifiers(target, target->modifiers.depressed,
+	tp_hw_keyboard_notify_modifiers(target, target->modifiers.depressed,
 								  target->modifiers.latched,
 								  target->modifiers.locked, next);
 	tam_keymap_state_set_mask(&s->tam_kb_state, &s->tam_keymap,
@@ -646,14 +703,15 @@ bool tp_keyboard_key_consumed(const struct tp_server *s, uint32_t code) {
 	return (s->kb_consumed_keys[word] & (UINT64_C(1) << (code % 64))) != 0;
 }
 
-static void keyboard_enter(struct tp_server *s, struct wlr_surface *surface,
+#ifndef TP_NATIVE_PRODUCTION
+static void keyboard_enter(struct tp_server *s, struct tp_hw_surface *surface,
 	bool direct) {
 	if (tp_native_has_keyboard_focus(s))
 		return;
-	void (*enter)(struct wlr_seat *, struct wlr_surface *, const uint32_t *,
-		size_t, const struct wlr_keyboard_modifiers *) = direct ?
+	void (*enter)(struct tp_hw_seat *, struct tp_hw_surface *, const uint32_t *,
+		size_t, const struct tp_hw_keyboard_modifiers *) = direct ?
 		wlr_seat_keyboard_enter : wlr_seat_keyboard_notify_enter;
-	struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+	struct tp_hw_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 	if (!kb) {
 		enter(s->seat, surface, NULL, 0, NULL);
 		return;
@@ -665,15 +723,16 @@ static void keyboard_enter(struct tp_server *s, struct wlr_surface *surface,
 			!tp_native_ime_owns_key(s, kb->keycodes[i]))
 			keys[n++] = kb->keycodes[i];
 	}
-	struct wlr_keyboard_modifiers mods = sanitized_mods(s, kb);
+	struct tp_hw_keyboard_modifiers mods = sanitized_mods(s, kb);
 	enter(s->seat, surface, keys, n, &mods);
 }
 
-void tp_keyboard_enter(struct tp_server *s, struct wlr_surface *surface) {
+void tp_keyboard_enter(struct tp_server *s, struct tp_hw_surface *surface) {
 	keyboard_enter(s, surface, false);
 }
 
-void tp_keyboard_enter_popup(struct tp_server *s, struct wlr_surface *surface) {
+void tp_keyboard_enter_popup(struct tp_server *s, struct tp_hw_surface *surface) {
 	/* The xdg-popup grab suppresses ordinary keyboard notify_enter. */
 	keyboard_enter(s, surface, true);
 }
+#endif

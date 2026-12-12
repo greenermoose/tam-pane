@@ -10,8 +10,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 enum {
 	TP_EVENT_QUEUE_MAX = 256,

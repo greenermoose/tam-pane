@@ -37,6 +37,15 @@ static void test_intersection(void) {
 	CHECK(!tp_rect_intersection(&hit, &a, &touching));
 	CHECK(!tp_rect_intersection(&hit, NULL, &b));
 	CHECK(!tp_rect_intersection(&hit, &a, NULL));
+
+	a = (struct tp_rect){INT32_MIN, INT32_MIN, 2, 2};
+	b = (struct tp_rect){INT32_MAX - 2, INT32_MAX - 2, 2, 2};
+	CHECK(!tp_rect_intersection(&hit, &a, &b));
+	CHECK(rect_eq(hit, 0, 0, 0, 0));
+	a = (struct tp_rect){INT32_MAX - 1, INT32_MAX - 1, 8, 8};
+	b = (struct tp_rect){INT32_MAX, INT32_MAX, 2, 2};
+	CHECK(tp_rect_intersection(&a, &a, &b));
+	CHECK(rect_eq(a, INT32_MAX, INT32_MAX, 2, 2));
 }
 
 static void test_contains_and_closest(void) {
@@ -53,6 +62,10 @@ static void test_contains_and_closest(void) {
 	CHECK(dx == 10 && dy == 20);
 	tp_rect_closest_point(&r, 500, 500, &dx, &dy);
 	CHECK(dx == 110 - 1 / 256.0 && dy == 70 - 1 / 256.0);
+
+	r = (struct tp_rect){INT32_MAX, INT32_MAX, 2, 2};
+	tp_rect_closest_point(&r, INFINITY, INFINITY, &dx, &dy);
+	CHECK(dx == (double)INT32_MAX + 2 - 1 / 256.0 && dy == dx);
 
 	struct tp_rect empty = {0, 0, 0, 0};
 	tp_rect_closest_point(&empty, 1, 1, &dx, &dy);

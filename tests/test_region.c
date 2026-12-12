@@ -102,9 +102,40 @@ static void trial(unsigned iteration) {
 	}
 }
 
+/* Tall and wide stripes force repeated bands, gaps, and growth past
+ * stack scratch while both inputs and the previous result remain live. */
+static void fragmented(unsigned dst) {
+	struct tp_region r[3] = {0};
+	pixman_region32_t p[3];
+	for (int i = 0; i < 3; i++)
+		pixman_region32_init(&p[i]);
+	for (int i = 0; i < 14; i++) {
+		int pos = i * 10 - 70;
+		int w = 1 + (int)random_below(9), h = 1 + (int)random_below(9);
+		int x = (int)random_below(20) - 80, y = (int)random_below(20) - 80;
+		assert(tp_region_union_rect(&r[0], &r[0], pos, y, w, 140));
+		assert(tp_region_union_rect(&r[1], &r[1], x, pos, 140, h));
+		assert(pixman_region32_union_rect(&p[0], &p[0], pos, y, w, 140));
+		assert(pixman_region32_union_rect(&p[1], &p[1], x, pos, 140, h));
+	}
+	fail_alloc = true;
+	assert(!tp_region_intersect(&r[dst], &r[0], &r[1]));
+	fail_alloc = false;
+	equal(&r[dst], &p[dst]);
+	assert(tp_region_intersect(&r[dst], &r[0], &r[1]));
+	assert(pixman_region32_intersect(&p[dst], &p[0], &p[1]));
+	equal(&r[dst], &p[dst]);
+	for (int i = 0; i < 3; i++) {
+		tp_region_fini(&r[i]);
+		pixman_region32_fini(&p[i]);
+	}
+}
+
 int main(void) {
 	for (unsigned i = 0; i < 2000; i++)
 		trial(i);
+	for (unsigned i = 0; i < 300; i++)
+		fragmented(i % 3);
 
 	struct tp_region edge, cut, out = {0};
 	tp_region_init_rect(&edge, INT32_MIN, INT32_MAX - 5, UINT32_MAX, 25);
@@ -135,5 +166,5 @@ int main(void) {
 	fail_alloc = false;
 	tp_region_fini(&a);
 	tp_region_fini(&b);
-	puts("region: 2000 deterministic bitmap and Pixman trials, extremes and allocation failures passed");
+	puts("region: 2000 bitmap and 300 fragmented Pixman trials, extremes and allocation failures passed");
 }

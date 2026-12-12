@@ -141,54 +141,31 @@ static void cross(struct spans *s, int32_t x) {
 
 enum { STACK_BOXES = 32 };
 
-static bool append_box(struct tp_region *out, struct tp_box32 box,
-	struct tp_box32 *scratch) {
-	if (out->boxes == scratch && out->count == out->capacity) {
+static bool grow_output(struct tp_region *out, struct tp_box32 *scratch) {
+	if (out->boxes == scratch) {
 		struct tp_box32 *heap = malloc(2 * STACK_BOXES * sizeof(*heap));
 		if (!heap)
 			return false;
 		memcpy(heap, scratch, sizeof(*heap) * STACK_BOXES);
 		out->boxes = heap;
 		out->capacity = 2 * STACK_BOXES;
+		return true;
 	}
-	if (!reserve(out, out->count + 1))
+	return reserve(out, out->count + 1);
+}
+
+static inline bool append_box(struct tp_region *out, struct tp_box32 box,
+	struct tp_box32 *scratch) {
+	if (out->count == out->capacity && !grow_output(out, scratch))
 		return false;
 	out->boxes[out->count++] = box;
 	return true;
 }
 
-static bool append_band(struct tp_region *out, struct spans a, struct spans b,
-	int32_t y, int32_t bottom, enum operation op, size_t *previous,
-	struct tp_box32 *scratch) {
-	size_t start = out->count;
-	if (op == INTERSECT) {
-		while (a.i < a.end && b.i < b.end) {
-			struct tp_box32 ab = a.boxes[a.i], bb = b.boxes[b.i];
-			int32_t left = max(ab.x1, bb.x1), right = min(ab.x2, bb.x2);
-			if (left < right &&
-					!append_box(out, (struct tp_box32){left, y, right, bottom}, scratch))
-				return false;
-			a.i += ab.x2 <= bb.x2;
-			b.i += bb.x2 <= ab.x2;
-		}
-	} else {
-		int32_t left = 0;
-		bool inside = false;
-		while (a.i < a.end || b.i < b.end) {
-			int32_t x = min(edge(a), edge(b));
-			cross(&a, x);
-			cross(&b, x);
-			bool next = op == UNION ? a.inside || b.inside : a.inside && !b.inside;
-			if (next && !inside)
-				left = x;
-			if (!next && inside &&
-					!append_box(out, (struct tp_box32){left, y, x, bottom}, scratch))
-				return false;
-			inside = next;
-		}
-	}
+static void merge_band(struct tp_region *out, size_t start, int32_t y, int32_t bottom,
+	size_t *previous) {
 	if (start == out->count)
-		return true;
+		return;
 	size_t len = out->count - start;
 	if (start > *previous && start - *previous == len &&
 			out->boxes[*previous].y2 == y) {
@@ -200,10 +177,106 @@ static bool append_band(struct tp_region *out, struct spans a, struct spans b,
 			for (i = *previous; i < start; i++)
 				out->boxes[i].y2 = bottom;
 			out->count = start;
-			return true;
+			return;
 		}
 	}
 	*previous = start;
+}
+
+static bool append_band(struct tp_region *out, struct spans a, struct spans b,
+	int32_t y, int32_t bottom, enum operation op, size_t *previous,
+	struct tp_box32 *scratch) {
+	size_t start = out->count;
+	int32_t left = 0;
+	bool inside = false;
+	while (a.i < a.end || b.i < b.end) {
+		int32_t x = min(edge(a), edge(b));
+		cross(&a, x);
+		cross(&b, x);
+		bool next = op == UNION ? a.inside || b.inside : a.inside && !b.inside;
+		if (next && !inside)
+			left = x;
+		if (!next && inside &&
+				!append_box(out, (struct tp_box32){left, y, x, bottom}, scratch))
+			return false;
+		inside = next;
+	}
+	merge_band(out, start, y, bottom, previous);
+	return true;
+}
+
+static const struct tp_box32 *band_end(const struct tp_box32 *p,
+	const struct tp_box32 *limit) {
+	const struct tp_box32 *end = p + 1;
+	while (end < limit && end->y1 == p->y1)
+		end++;
+	return end;
+}
+
+/* Intersection emits only where both operands have a band. Skip gaps and
+ * reuse the longer band's span range when only the other one advances. */
+static bool intersect_bands(struct tp_region *out, struct tp_box32 *scratch,
+	const struct tp_region *a, const struct tp_region *b) {
+	size_t na, nb, previous = 0;
+	const struct tp_box32 *pa = tp_region_rectangles(a, &na);
+	const struct tp_box32 *pb = tp_region_rectangles(b, &nb);
+	const struct tp_box32 *la = pa + na, *lb = pb + nb;
+	const struct tp_box32 *ea = band_end(pa, la), *eb = band_end(pb, lb);
+	for (;;) {
+		int32_t top = max(pa->y1, pb->y1), bottom = min(pa->y2, pb->y2);
+		if (top < bottom) {
+			size_t start = out->count;
+			const struct tp_box32 *x = pa, *y = pb;
+			while (x < ea && y < eb) {
+				int32_t left = max(x->x1, y->x1), right = min(x->x2, y->x2);
+				if (x->x2 <= y->x2) {
+					if (x->x2 == y->x2)
+						y++;
+					x++;
+				} else {
+					y++;
+				}
+				if (left < right && !append_box(out,
+						(struct tp_box32){left, top, right, bottom}, scratch))
+					return false;
+			}
+			merge_band(out, start, top, bottom, &previous);
+		}
+		if (pa->y2 == bottom) {
+			pa = ea;
+			if (pa == la)
+				break;
+			ea = band_end(pa, la);
+		}
+		if (pb->y2 == bottom) {
+			pb = eb;
+			if (pb == lb)
+				break;
+			eb = band_end(pb, lb);
+		}
+	}
+	return true;
+}
+
+static bool sweep_bands(struct tp_region *out, struct tp_box32 *scratch,
+	const struct tp_region *a, const struct tp_region *b, enum operation op) {
+	if (op == INTERSECT)
+		return intersect_bands(out, scratch, a, b);
+	size_t previous = 0;
+	struct bands ba = {0}, bs = {0};
+	ba.boxes = tp_region_rectangles(a, &ba.count);
+	bs.boxes = tp_region_rectangles(b, &bs.count);
+	for (int32_t y = min(a->bounds.y1, b->bounds.y1); y < INT32_MAX;) {
+		advance(&ba, y);
+		advance(&bs, y);
+		if (ba.first == ba.count && bs.first == bs.count)
+			break;
+		int32_t bottom = min(boundary(ba, y), boundary(bs, y));
+		struct spans sa = spans_at(ba, y), sb = spans_at(bs, y);
+		if (!append_band(out, sa, sb, y, bottom, op, &previous, scratch))
+			return false;
+		y = bottom;
+	}
 	return true;
 }
 
@@ -272,29 +345,11 @@ static bool combine(struct tp_region *dst, const struct tp_region *a,
 			return true;
 		}
 	}
-	struct bands ba = {0}, bs = {0};
-	ba.boxes = tp_region_rectangles(a, &ba.count);
-	bs.boxes = tp_region_rectangles(b, &bs.count);
 	/* Build separately so aliases remain readable and failure is atomic.
 	 * Small intermediates use stack storage even when the result fragments. */
 	struct tp_box32 scratch[STACK_BOXES];
 	struct tp_region out = {.boxes = scratch, .capacity = STACK_BOXES};
-	size_t prev = 0;
-	bool ok = true;
-	for (int32_t y = min(ab.y1, bb.y1); y < INT32_MAX;) {
-		advance(&ba, y);
-		advance(&bs, y);
-		if (ba.first == ba.count && bs.first == bs.count)
-			break;
-		int32_t bottom = min(boundary(ba, y), boundary(bs, y));
-		struct spans sa = spans_at(ba, y), sb = spans_at(bs, y);
-		/* Promote only when the stack buffer is full, in append_band. */
-		if (!append_band(&out, sa, sb, y, bottom, op, &prev, scratch)) {
-			ok = false;
-			break;
-		}
-		y = bottom;
-	}
+	bool ok = sweep_bands(&out, scratch, a, b, op);
 	if (ok && out.count) {
 		out.bounds = out.boxes[0];
 		out.bounds.y2 = out.boxes[out.count - 1].y2;

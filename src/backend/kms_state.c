@@ -8,7 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/util/addon.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static bool modes_equal(const struct tam_kms_mode *a,
 	const struct tam_kms_mode *b) {
@@ -27,8 +31,8 @@ static double mode_hz(const struct tam_kms_mode *m) {
 }
 
 struct tp_kms_cached_fb {
-	struct wlr_addon addon;
-	struct wl_list link; /* tp_kms_backend.fb_cache */
+	struct tp_hw_addon addon;
+	struct tp_list link; /* tp_kms_backend.fb_cache */
 	struct tp_kms_backend *backend;
 	struct tam_kms_fb fb;
 	uint32_t fourcc;
@@ -39,17 +43,17 @@ static void cached_fb_free(struct tp_kms_cached_fb *c) {
 	struct tam_kms_error err = {0};
 	if (c->fb.owned && b->ops.fb_destroy)
 		b->ops.fb_destroy(b->ops_ctx, b->drm_fd, &c->fb, &err);
-	wlr_addon_finish(&c->addon);
-	wl_list_remove(&c->link);
+	tp_hw_addon_finish(&c->addon);
+	tp_list_remove(&c->link);
 	free(c);
 }
 
-static void cached_fb_addon_destroy(struct wlr_addon *addon) {
-	struct tp_kms_cached_fb *c = wl_container_of(addon, c, addon);
+static void cached_fb_addon_destroy(struct tp_hw_addon *addon) {
+	struct tp_kms_cached_fb *c = tp_container_of(addon, c, addon);
 	cached_fb_free(c);
 }
 
-static const struct wlr_addon_interface cached_fb_impl = {
+static const struct tp_hw_addon_interface cached_fb_impl = {
 	.name = "tp_kms_fb",
 	.destroy = cached_fb_addon_destroy,
 };
@@ -57,32 +61,32 @@ static const struct wlr_addon_interface cached_fb_impl = {
 static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer);
 
 struct tp_kms_poison_fb {
-	struct wlr_addon addon;
-	struct wl_list link; /* tp_kms_backend.fb_poison */
+	struct tp_hw_addon addon;
+	struct tp_list link; /* tp_kms_backend.fb_poison */
 };
 
 static void poison_fb_free(struct tp_kms_poison_fb *p) {
-	wl_list_remove(&p->link);
-	wlr_addon_finish(&p->addon);
+	tp_list_remove(&p->link);
+	tp_hw_addon_finish(&p->addon);
 	free(p);
 }
 
-static void poison_fb_addon_destroy(struct wlr_addon *addon) {
-	struct tp_kms_poison_fb *p = wl_container_of(addon, p, addon);
+static void poison_fb_addon_destroy(struct tp_hw_addon *addon) {
+	struct tp_kms_poison_fb *p = tp_container_of(addon, p, addon);
 	poison_fb_free(p);
 }
 
-static const struct wlr_addon_interface poison_fb_impl = {
+static const struct tp_hw_addon_interface poison_fb_impl = {
 	.name = "tp_kms_poison_fb",
 	.destroy = poison_fb_addon_destroy,
 };
 
 void tp_kms_fb_cache_finish(struct tp_kms_backend *b) {
 	struct tp_kms_cached_fb *c, *tmp;
-	wl_list_for_each_safe(c, tmp, &b->fb_cache, link)
+	tp_list_for_each_safe(c, tmp, &b->fb_cache, link)
 		cached_fb_free(c);
 	struct tp_kms_poison_fb *p, *ptmp;
-	wl_list_for_each_safe(p, ptmp, &b->fb_poison, link)
+	tp_list_for_each_safe(p, ptmp, &b->fb_poison, link)
 		poison_fb_free(p);
 }
 
@@ -100,19 +104,19 @@ static uint32_t opaque_fourcc(uint32_t fourcc) {
 
 /* The framebuffer for buf: imported once (PRIME + ADDFB2) and reused on
  * every later flip of the same buffer. *out_fb is a non-owned copy. */
-static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
-	const struct wlr_drm_format_set *primary_formats,
+static bool import_wlr_buffer(struct tp_kms_backend *b, struct tp_hw_buffer *buf,
+	const struct tp_hw_drm_format_set *primary_formats,
 	struct tam_kms_fb *out_fb, uint32_t *out_fourcc,
 	struct tam_kms_error *err) {
-	if (wlr_addon_find(&buf->addons, b, &poison_fb_impl)) {
+	if (tp_hw_addon_find(&buf->addons, b, &poison_fb_impl)) {
 		snprintf(err->message, sizeof(err->message),
 			"buffer previously rejected by KMS");
 		err->code = TAM_KMS_UNSUPPORTED;
 		return false;
 	}
-	struct wlr_addon *addon = wlr_addon_find(&buf->addons, b, &cached_fb_impl);
+	struct tp_hw_addon *addon = tp_hw_addon_find(&buf->addons, b, &cached_fb_impl);
 	struct tp_kms_cached_fb *c =
-		addon ? wl_container_of(addon, c, addon) : NULL;
+		addon ? tp_container_of(addon, c, addon) : NULL;
 	if (!c) {
 		struct tp_buffer view;
 		if (!tp_buffer_resolve(buf, &view) || !view.has_dmabuf) {
@@ -121,13 +125,13 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 			err->code = TAM_KMS_UNSUPPORTED;
 			return false;
 		}
-		struct wlr_dmabuf_attributes *attribs = &view.dmabuf;
+		struct tp_hw_dmabuf_attributes *attribs = &view.dmabuf;
 		uint32_t fmt = attribs->format;
 		if (primary_formats && primary_formats->len > 0 &&
-				!wlr_drm_format_set_has(primary_formats, fmt,
+				!tp_hw_drm_format_set_has(primary_formats, fmt,
 					attribs->modifier)) {
 			uint32_t opq = opaque_fourcc(fmt);
-			if (opq != fmt && wlr_drm_format_set_has(primary_formats,
+			if (opq != fmt && tp_hw_drm_format_set_has(primary_formats,
 					opq, attribs->modifier)) {
 				fmt = opq;
 			}
@@ -162,15 +166,15 @@ static bool import_wlr_buffer(struct tp_kms_backend *b, struct wlr_buffer *buf,
 			 * rejection on repeat direct-scanout probes. */
 			struct tp_kms_poison_fb *p = calloc(1, sizeof(*p));
 			if (p) {
-				wlr_addon_init(&p->addon, &buf->addons, b, &poison_fb_impl);
-				wl_list_insert(&b->fb_poison, &p->link);
+				tp_hw_addon_init(&p->addon, &buf->addons, b, &poison_fb_impl);
+				tp_list_insert(&b->fb_poison, &p->link);
 			}
 			return false;
 		}
 		c->backend = b;
 		c->fourcc = fmt;
-		wlr_addon_init(&c->addon, &buf->addons, b, &cached_fb_impl);
-		wl_list_insert(&b->fb_cache, &c->link);
+		tp_hw_addon_init(&c->addon, &buf->addons, b, &cached_fb_impl);
+		tp_list_insert(&b->fb_cache, &c->link);
 	}
 	*out_fb = c->fb;
 	out_fb->owned = false;
@@ -253,13 +257,13 @@ void tp_kms_rescan_connectors(struct tp_kms_backend *b) {
 
 	/* Destroy outputs whose connector disappeared or became disconnected. */
 	struct tp_kms_output *out, *tmp;
-	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
+	tp_list_for_each_safe(out, tmp, &b->outputs, link) {
 		const struct tam_kms_connector *found =
 			snap_find_connector(b->snap, out->connector_id);
 		if (!found || found->connection != TAM_KMS_CONN_CONNECTED) {
 			tam_log_info("tam_kms: connector %s (id=%u) disconnected",
 				out->name, out->connector_id);
-			wlr_output_destroy(&out->wlr);
+			tp_hw_output_destroy(&out->wlr);
 		} else {
 			tp_kms_output_update_from_snapshot(out, found);
 		}
@@ -276,14 +280,14 @@ void tp_kms_rescan_connectors(struct tp_kms_backend *b) {
 		if (!created)
 			continue;
 		created->announced = true;
-		wl_signal_emit_mutable(&b->wlr.events.new_output, &created->wlr);
+		tp_signal_emit_mutable(&b->wlr.events.new_output, &created->wlr);
 	}
 }
 
 /* Per-output staged commit data for whole-device R2 commits. */
 struct staged_output {
 	struct tp_kms_output *out;
-	const struct wlr_output_state *req_state; /* NULL if unchanged in this call */
+	const struct tp_hw_output_state *req_state; /* NULL if unchanged in this call */
 	bool want_enabled;
 	bool mode_changed;
 	struct tam_kms_mode mode;
@@ -364,11 +368,11 @@ static bool run_modeset_with_ladder(struct tp_kms_backend *b,
 			bool any_switched = false;
 			for (size_t k = 0; k < dcount; ++k) {
 				struct staged_output *st = &staged[desired_idx[k]];
-				struct wlr_output_mode *pref =
-					wlr_output_preferred_mode(&st->out->wlr);
+				struct tp_hw_output_mode *pref =
+					tp_hw_output_preferred_mode(&st->out->wlr);
 				if (!pref)
 					continue;
-				struct tp_kms_mode *km = wl_container_of(pref, km, wlr);
+				struct tp_kms_mode *km = tp_container_of(pref, km, wlr);
 				if (!modes_equal(&st->mode, &km->kms) &&
 						(st->w == 0 || (st->w == km->kms.hdisplay &&
 							st->h == km->kms.vdisplay))) {
@@ -489,18 +493,18 @@ static void on_frame_idle(void *data) {
 		int refresh_ns = 0;
 		if (out->wlr.refresh > 0)
 			refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
-		struct wlr_output_event_present pev = {
+		struct tp_hw_output_event_present pev = {
 			.commit_seq = out->wlr.commit_seq,
 			.presented = true,
 			.when = now,
 			.refresh = refresh_ns,
-			.flags = WLR_OUTPUT_PRESENT_VSYNC |
-				WLR_OUTPUT_PRESENT_HW_COMPLETION |
-				WLR_OUTPUT_PRESENT_ZERO_COPY,
+			.flags = TP_HW_OUTPUT_PRESENT_VSYNC |
+				TP_HW_OUTPUT_PRESENT_HW_COMPLETION |
+				TP_HW_OUTPUT_PRESENT_ZERO_COPY,
 		};
-		wlr_output_send_present(&out->wlr, &pev);
+		tp_hw_output_send_present(&out->wlr, &pev);
 	}
-	wlr_output_send_frame(&out->wlr);
+	tp_hw_output_send_frame(&out->wlr);
 }
 
 /* Answer a commit that gets no kernel page-flip event with a frame on the
@@ -529,16 +533,16 @@ static void supersede_flip(struct tp_kms_output *out, bool presented) {
 	out->flip_pending = false;
 	if (out->cursor_dirty)
 		(void)commit_cursor_plane(out, false);
-	struct wlr_output_event_present pev = {
+	struct tp_hw_output_event_present pev = {
 		.commit_seq = out->pending_commit_seq,
 		.presented = presented,
 	};
 	if (presented) {
 		clock_gettime(CLOCK_MONOTONIC, &pev.when);
-		pev.flags = WLR_OUTPUT_PRESENT_HW_COMPLETION |
-			WLR_OUTPUT_PRESENT_ZERO_COPY;
+		pev.flags = TP_HW_OUTPUT_PRESENT_HW_COMPLETION |
+			TP_HW_OUTPUT_PRESENT_ZERO_COPY;
 	}
-	wlr_output_send_present(&out->wlr, &pev);
+	tp_hw_output_send_present(&out->wlr, &pev);
 }
 
 static bool backend_is_master(struct tp_kms_backend *b) {
@@ -550,7 +554,7 @@ static bool backend_is_master(struct tp_kms_backend *b) {
 static void attempt_resume_restore(struct tp_kms_backend *b);
 
 bool tp_kms_test_or_commit(struct tp_kms_backend *b,
-	const struct wlr_backend_output_state *states, size_t states_len,
+	const struct tp_hw_backend_output_state *states, size_t states_len,
 	bool commit) {
 	if (!b || !b->active) {
 		/* R5: Never touch the device while paused. */
@@ -574,10 +578,10 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	/* Check if this is a single-output non-modeset pageflip (R2 allows per-output). */
 	if (states_len == 1) {
 		struct tp_kms_output *out = tp_kms_output_from_wlr(states[0].output);
-		const struct wlr_output_state *st = &states[0].base;
-		bool enable_changing = (st->committed & WLR_OUTPUT_STATE_ENABLED) &&
+		const struct tp_hw_output_state *st = &states[0].base;
+		bool enable_changing = (st->committed & TP_HW_OUTPUT_STATE_ENABLED) &&
 			(st->enabled != out->desired_enabled);
-		bool mode_changing = (st->committed & WLR_OUTPUT_STATE_MODE) != 0;
+		bool mode_changing = (st->committed & TP_HW_OUTPUT_STATE_MODE) != 0;
 		if (!enable_changing && !mode_changing && out->desired_enabled &&
 			out->crtc_id != 0 && out->primary_plane_id != 0) {
 			/* Pure compositor-side state changes (scale, transform, damage,
@@ -588,7 +592,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			 * forever and its screen freezes (B16). Leave a flip already
 			 * in flight to deliver it. */
 			if (!(st->committed &
-					(WLR_OUTPUT_STATE_BUFFER | WLR_OUTPUT_STATE_COLOR_TRANSFORM)) &&
+					(TP_HW_OUTPUT_STATE_BUFFER | TP_HW_OUTPUT_STATE_COLOR_TRANSFORM)) &&
 					!out->pending_gamma_active) {
 				if (commit && !out->flip_pending)
 					schedule_idle_frame(out, false);
@@ -599,7 +603,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			uint32_t fourcc = out->front_fourcc;
 			uint32_t w = out->front_w, h = out->front_h;
 			uint32_t fb_id = out->front_fb.fb_id;
-			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
+			if (st->committed & TP_HW_OUTPUT_STATE_BUFFER) {
 				if (!st->buffer || !import_wlr_buffer(b, st->buffer,
 						&out->primary_formats, &new_fb, &fourcc, &err)) {
 					/* During test(), wlroots direct-scanout probes client buffers
@@ -622,7 +626,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 
 			struct tam_kms_blob new_gamma = {0};
 			bool gamma_changed = out->pending_gamma_active ||
-				(st->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM) != 0;
+				(st->committed & TP_HW_OUTPUT_STATE_COLOR_TRANSFORM) != 0;
 			if (gamma_changed) {
 				const struct tp_color_transform *gamma_tr =
 					out->pending_gamma_active ? out->pending_gamma : NULL;
@@ -677,17 +681,17 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &new_gamma, &err);
 				return true;
 			}
-			if (st->committed & WLR_OUTPUT_STATE_BUFFER) {
+			if (st->committed & TP_HW_OUTPUT_STATE_BUFFER) {
 				if (out->flip_pending) {
-					struct wlr_output_event_present pev = {
+					struct tp_hw_output_event_present pev = {
 						.commit_seq = out->pending_commit_seq,
 						.presented = false,
 					};
-					wlr_output_send_present(&out->wlr, &pev);
+					tp_hw_output_send_present(&out->wlr, &pev);
 				}
 				tp_kms_output_release_pending(out);
 				out->pending_fb = new_fb;
-				out->pending_buf = wlr_buffer_lock(st->buffer);
+				out->pending_buf = tp_hw_buffer_lock(st->buffer);
 				out->pending_fourcc = fourcc;
 				out->pending_w = w;
 				out->pending_h = h;
@@ -712,7 +716,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 	bool any_bufferless = false;
 
 	struct tp_kms_output *out;
-	wl_list_for_each(out, &b->outputs, link) {
+	tp_list_for_each(out, &b->outputs, link) {
 		if (n >= TAM_KMS_MAX_CONNECTORS)
 			break;
 		struct staged_output *st = &staged[n++];
@@ -725,7 +729,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		}
 
 		st->want_enabled = out->desired_enabled;
-		if (st->req_state && (st->req_state->committed & WLR_OUTPUT_STATE_ENABLED))
+		if (st->req_state && (st->req_state->committed & TP_HW_OUTPUT_STATE_ENABLED))
 			st->want_enabled = st->req_state->enabled;
 
 		if (!st->want_enabled)
@@ -753,7 +757,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 		st->gamma_blob_id = out->gamma_blob.id;
 		if (out->pending_gamma_active ||
 			(st->req_state &&
-			(st->req_state->committed & WLR_OUTPUT_STATE_COLOR_TRANSFORM))) {
+			(st->req_state->committed & TP_HW_OUTPUT_STATE_COLOR_TRANSFORM))) {
 			st->gamma_changed = true;
 			const struct tp_color_transform *gamma_tr =
 				out->pending_gamma_active ? out->pending_gamma : NULL;
@@ -766,7 +770,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			st->gamma_blob_id = st->temp_gamma_blob.id;
 		}
 
-		if (st->req_state && (st->req_state->committed & WLR_OUTPUT_STATE_BUFFER) &&
+		if (st->req_state && (st->req_state->committed & TP_HW_OUTPUT_STATE_BUFFER) &&
 			st->req_state->buffer) {
 			if (!import_wlr_buffer(b, st->req_state->buffer,
 					&out->primary_formats, &st->temp_fb, &st->fourcc, &err)) {
@@ -861,7 +865,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			tp_kms_output_release_front(o);
 			o->front_fb = st->temp_fb;
 			st->temp_fb.owned = false;
-			o->front_buf = wlr_buffer_lock(st->req_state->buffer);
+			o->front_buf = tp_hw_buffer_lock(st->req_state->buffer);
 			o->front_fourcc = st->fourcc;
 			o->front_w = st->w;
 			o->front_h = st->h;
@@ -908,15 +912,15 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	 * R6: Keep wlr_outputs alive across the pause. */
 	b->snapshot_valid = false;
 	struct tp_kms_output *out, *tmp;
-	wl_list_for_each_safe(out, tmp, &b->outputs, link) {
+	tp_list_for_each_safe(out, tmp, &b->outputs, link) {
 		tp_kms_cancel_idle_frame(out);
 		if (out->flip_pending) {
-			struct wlr_output_event_present ev = {
+			struct tp_hw_output_event_present ev = {
 				.commit_seq = out->pending_commit_seq,
 				.presented = false,
 			};
 			tp_kms_output_release_pending(out);
-			wlr_output_send_present(&out->wlr, &ev);
+			tp_hw_output_send_present(&out->wlr, &ev);
 		}
 	}
 }
@@ -999,7 +1003,7 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 	size_t enabled_to_restore = 0;
 
 	struct tp_kms_output *out;
-	wl_list_for_each(out, &b->outputs, link) {
+	tp_list_for_each(out, &b->outputs, link) {
 		if (n >= TAM_KMS_MAX_CONNECTORS)
 			break;
 		const struct tam_kms_connector *conn =
@@ -1073,11 +1077,11 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 			/* R4 step 3 / R6: Fallthrough destroys unrestorable outputs so they
 			 * can be re-announced cleanly on rescan. */
 			struct tp_kms_output *o, *tmp;
-			wl_list_for_each_safe(o, tmp, &b->outputs, link) {
+			tp_list_for_each_safe(o, tmp, &b->outputs, link) {
 				if (o->desired_enabled) {
 					tam_log_warn("tam_kms: resume restore failed for %s; destroying output for re-announce",
 						o->name);
-					wlr_output_destroy(&o->wlr);
+					tp_hw_output_destroy(&o->wlr);
 				}
 			}
 			b->hotplug_pending = true;
@@ -1168,18 +1172,18 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	if (out->wlr.refresh > 0)
 		refresh_ns = (int)(1000000000000LL / out->wlr.refresh);
 
-	struct wlr_output_event_present pev = {
+	struct tp_hw_output_event_present pev = {
 		.commit_seq = out->pending_commit_seq,
 		.presented = true,
 		.when = {.tv_sec = (time_t)ev->tv_sec, .tv_nsec = (long)ev->tv_usec * 1000L},
 		.seq = ev->sequence,
 		.refresh = refresh_ns,
-		.flags = WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_CLOCK |
-			WLR_OUTPUT_PRESENT_HW_COMPLETION | WLR_OUTPUT_PRESENT_ZERO_COPY,
+		.flags = TP_HW_OUTPUT_PRESENT_VSYNC | TP_HW_OUTPUT_PRESENT_HW_CLOCK |
+			TP_HW_OUTPUT_PRESENT_HW_COMPLETION | TP_HW_OUTPUT_PRESENT_ZERO_COPY,
 	};
-	wlr_output_send_present(&out->wlr, &pev);
+	tp_hw_output_send_present(&out->wlr, &pev);
 	if (b->active && out->desired_enabled)
-		wlr_output_send_frame(&out->wlr);
+		tp_hw_output_send_frame(&out->wlr);
 }
 
 /* ---- Atomic hardware cursor plane (P6 0.7.59) ---- */
@@ -1276,7 +1280,7 @@ static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer
 }
 
 bool tp_kms_output_set_cursor(struct tp_kms_output *out,
-	struct wlr_buffer *buffer, int hotspot_x, int hotspot_y) {
+	struct tp_hw_buffer *buffer, int hotspot_x, int hotspot_y) {
 	struct tp_kms_backend *b = out ? out->backend : NULL;
 	if (!b || !b->active || !b->snapshot_valid || !b->snap)
 		return false;
@@ -1285,7 +1289,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 
 	if (!buffer) {
 		if (out->cursor_buf) {
-			wlr_buffer_unlock(out->cursor_buf);
+			tp_hw_buffer_unlock(out->cursor_buf);
 			out->cursor_buf = NULL;
 		}
 		out->cursor_fb = (struct tam_kms_fb){0};
@@ -1308,17 +1312,17 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 	if (!import_wlr_buffer(b, buffer, NULL, &fb, NULL, &err))
 		return false;
 
-	struct wlr_buffer *prev_buf = out->cursor_buf;
+	struct tp_hw_buffer *prev_buf = out->cursor_buf;
 	struct tam_kms_fb prev_fb = out->cursor_fb;
 	int prev_hx = out->cursor_hx, prev_hy = out->cursor_hy;
 
-	out->cursor_buf = wlr_buffer_lock(buffer);
+	out->cursor_buf = tp_hw_buffer_lock(buffer);
 	out->cursor_fb = fb;
 	out->cursor_hx = hotspot_x;
 	out->cursor_hy = hotspot_y;
 
 	if (!commit_cursor_plane(out, false)) {
-		wlr_buffer_unlock(out->cursor_buf);
+		tp_hw_buffer_unlock(out->cursor_buf);
 		out->cursor_buf = prev_buf;
 		out->cursor_fb = prev_fb;
 		out->cursor_hx = prev_hx;
@@ -1326,7 +1330,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 		return false;
 	}
 	if (prev_buf)
-		wlr_buffer_unlock(prev_buf);
+		tp_hw_buffer_unlock(prev_buf);
 	return true;
 }
 

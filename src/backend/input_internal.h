@@ -7,9 +7,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend/interface.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* Fixed bounds, by design until 0.7.56 replaces wlr_input_device with
  * tp_input_device (R2 finding 1): a seat with more than 64 evdev nodes is
@@ -37,13 +41,13 @@ struct tp_input_dev_slot {
 	struct libinput_device *li_dev;
 	char name[128];
 	bool has_kb;
-	struct wlr_keyboard kb;
+	struct tp_hw_keyboard kb;
 	bool has_ptr;
-	struct wlr_pointer ptr;
+	struct tp_hw_pointer ptr;
 };
 
 struct tp_input_backend {
-	struct wlr_backend wlr;
+	struct tp_hw_backend wlr;
 	tam_loop_t *loop;
 	struct tp_session *session;
 	struct tp_input_ops ops;
@@ -53,8 +57,8 @@ struct tp_input_backend {
 	struct libinput *li;
 	int uevent_fd;
 
-	struct wl_listener session_active;
-	struct wl_listener session_destroy;
+	struct tp_listener session_active;
+	struct tp_listener session_destroy;
 
 	bool started;
 	bool active;
@@ -104,7 +108,7 @@ void tp_input_emit_motion_abs(struct tp_input_dev_slot *slot, uint32_t time_msec
 void tp_input_emit_button(struct tp_input_dev_slot *slot, uint32_t time_msec,
 	uint32_t button, bool pressed);
 void tp_input_emit_axis(struct tp_input_dev_slot *slot, uint32_t time_msec,
-	enum wl_pointer_axis_source source, enum wl_pointer_axis orientation,
+	enum tp_hw_pointer_axis_source source, enum tp_hw_pointer_axis orientation,
 	double delta, int32_t delta_discrete);
 void tp_input_emit_frame(struct tp_input_dev_slot *slot);
 

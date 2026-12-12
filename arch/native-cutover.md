@@ -260,15 +260,30 @@ Legacy protocol managers install only for in-process fixtures; the
 production binary links a stub and `TP_NATIVE_PRODUCTION` objects so
 those `create_*` symbols stay out of `nm -u build/tam-pane`.
 
-## Remaining integration
+## Completed integration (0.8.29)
 
 `0.8.24` closed the adapter and fixture-split Develop gate with
 [headless parity against 0.8.13](../perf/PR20-native-adapters.md).
-`0.8.25` fixes dock popup, focus, and redraw regressions from the
-first hardware trial. Full hardware acceptance is `0.8.27`.
-`0.8.28` moved scanner output and the Pixman scene and
-texture adapters into the fixtures. The production binary directly
-links neither Pixman nor libxkbcommon. During modesets wlroots still
-uses the renderer ABI to clear an empty buffer. The remaining output,
-buffer, seat, and renderer objects still require wlroots and
-libwayland-server until the final unlink in `0.8.29`.
+`0.8.25` fixed dock popup, focus, and redraw regressions from the
+first hardware trial, and `0.8.27` prepared hardware acceptance.
+`0.8.28` moved scanner output and the Pixman scene and texture adapters
+into the fixtures.
+
+`0.8.29` replaced the last output, buffer, allocator, seat and renderer
+objects with the [native platform layer](platform.md) and retired the
+private `wl_display`. `tam_loop` is the only event loop and libtam-wire
+the only Wayland server. Modesets clear their first frame with the
+native EGL renderer. The production objects build in `build/prod/`;
+legacy branches remain only under `#ifndef TP_NATIVE_PRODUCTION` for the
+in-process reference fixtures. Measurements are in
+[PR21](../perf/PR21-native-compositor.md), the review in
+[R5](../reviews/R5-compositor-ownership-0.8.29.md).
+
+The same release fixed these lifetime and state contracts:
+
+- A parked subsurface no longer keeps a destroyed parent as its
+  keyboard owner; destroying a surface clears every borrowed owner.
+- A rejected direct-scanout test or commit unlocks the client buffer.
+- Client gamma ramps are tracked as dirty output state, submitted once
+  and acknowledged on a successful commit; clearing a ramp restores the
+  night-light or identity table even when its serial is unchanged.

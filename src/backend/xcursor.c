@@ -15,9 +15,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/allocator.h>
 #include <wlr/render/drm_format_set.h>
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* Xcursor file format (Xcursor(3)): little-endian CARD32 fields. */
 #define TP_XCUR_MAGIC 0x72756358u /* "Xcur" */
@@ -551,7 +555,7 @@ struct tp_xcursor_cache_ent {
 	char name[TP_XCUR_NAME_MAX];
 	uint32_t want_size;
 	float scale;
-	struct wlr_buffer *buf;
+	struct tp_hw_buffer *buf;
 	int32_t hx;
 	int32_t hy;
 };
@@ -567,7 +571,7 @@ static void cache_ent_clear(struct tp_xcursor_cache_ent *e) {
 	if (!e)
 		return;
 	if (e->buf) {
-		wlr_buffer_unlock(e->buf);
+		tp_hw_buffer_unlock(e->buf);
 		e->buf = NULL;
 	}
 	*e = (struct tp_xcursor_cache_ent){0};
@@ -596,11 +600,11 @@ static struct tp_xcursor_cache_ent *cache_find(const char *theme,
 }
 
 static void cache_store(const char *theme, const char *name,
-	uint32_t want_size, float scale, struct wlr_buffer *buf,
+	uint32_t want_size, float scale, struct tp_hw_buffer *buf,
 	int32_t hx, int32_t hy) {
 	if (!buf || !name || !name[0])
 		return;
-	struct wlr_buffer *held = wlr_buffer_lock(buf);
+	struct tp_hw_buffer *held = tp_hw_buffer_lock(buf);
 	if (!held)
 		return;
 	struct tp_xcursor_cache_ent *e = &xcursor_cache[xcursor_cache_next];
@@ -621,20 +625,20 @@ static void cache_store(const char *theme, const char *name,
 /* Create and fill a cursor buffer; on success out_hx and out_hy are the
  * logical hotspots and out_scale is the clamped scale. Caller owns one
  * reference (drop when done); the cursor locks its own. */
-static struct wlr_buffer *upload_image(struct wlr_allocator *alloc,
+static struct tp_hw_buffer *upload_image(struct tp_hw_allocator *alloc,
 	const struct tp_xcursor_image *img, float scale,
 	int32_t *out_hx, int32_t *out_hy, float *out_scale) {
 	if (!alloc || !img || !img->pixels || img->width == 0 ||
 		img->height == 0)
 		return NULL;
 	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
-	struct wlr_drm_format fmt = {
+	struct tp_hw_drm_format fmt = {
 		.format = DRM_FORMAT_ARGB8888,
 		.len = 1,
 		.capacity = 1,
 		.modifiers = &linear,
 	};
-	struct wlr_buffer *buf = wlr_allocator_create_buffer(alloc,
+	struct tp_hw_buffer *buf = tp_hw_allocator_create_buffer(alloc,
 		(int)img->width, (int)img->height, &fmt);
 	if (!buf) {
 		tam_log_error("tam xcursor: cannot allocate %ux%u "
@@ -644,13 +648,13 @@ static struct wlr_buffer *upload_image(struct wlr_allocator *alloc,
 	void *map = NULL;
 	uint32_t map_format = 0;
 	size_t stride = 0;
-	if (!wlr_buffer_begin_data_ptr_access(buf,
-			WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &map, &map_format,
+	if (!tp_hw_buffer_begin_data_ptr_access(buf,
+			TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &map, &map_format,
 			&stride) ||
 		!map || map_format != DRM_FORMAT_ARGB8888) {
 		tam_log_error("tam xcursor: cannot map cursor buffer "
 			"(format 0x%x)", map_format);
-		wlr_buffer_drop(buf);
+		tp_hw_buffer_drop(buf);
 		return NULL;
 	}
 	const uint8_t *src = (const uint8_t *)img->pixels;
@@ -658,7 +662,7 @@ static struct wlr_buffer *upload_image(struct wlr_allocator *alloc,
 	size_t row = (size_t)img->width * 4;
 	for (uint32_t y = 0; y < img->height; y++)
 		memcpy(dst + (size_t)y * stride, src + (size_t)y * row, row);
-	wlr_buffer_end_data_ptr_access(buf);
+	tp_hw_buffer_end_data_ptr_access(buf);
 	/* One buffer for all outputs at the maximum output scale; the
 	 * cursor downscales it on lower-scale outputs. The hotspot is
 	 * logical, so it is divided back down by the same scale. */
@@ -672,7 +676,7 @@ static struct wlr_buffer *upload_image(struct wlr_allocator *alloc,
 	return buf;
 }
 
-int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_scale_ops(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale, const struct tp_xcursor_ops *ops,
 	void *ops_ctx) {
@@ -698,7 +702,7 @@ int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
 	}
 	int32_t hx = 0, hy = 0;
 	float applied = s;
-	struct wlr_buffer *buf = upload_image(alloc, &img, s, &hx, &hy,
+	struct tp_hw_buffer *buf = upload_image(alloc, &img, s, &hx, &hy,
 		&applied);
 	if (!buf) {
 		tp_xcursor_image_finish(&img);
@@ -709,26 +713,26 @@ int tp_xcursor_set_named_with_scale_ops(struct wlr_allocator *alloc,
 	tam_log_debug("tam xcursor: loaded '%s' %ux%u hotspot %u,%u "
 		"at scale %.2f", name, img.width, img.height,
 		img.xhot, img.yhot, (double)applied);
-	wlr_buffer_drop(buf); /* cursor + cache each hold a lock */
+	tp_hw_buffer_drop(buf); /* cursor + cache each hold a lock */
 	tp_xcursor_image_finish(&img);
 	return 0;
 }
 
-int tp_xcursor_set_named_with_scale(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_scale(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, float scale) {
 	return tp_xcursor_set_named_with_scale_ops(alloc, cursor, theme,
 		size, name, scale, NULL, NULL);
 }
 
-int tp_xcursor_set_named_with_ops(struct wlr_allocator *alloc,
+int tp_xcursor_set_named_with_ops(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name, const struct tp_xcursor_ops *ops, void *ops_ctx) {
 	return tp_xcursor_set_named_with_scale_ops(alloc, cursor, theme,
 		size, name, 1.0f, ops, ops_ctx);
 }
 
-int tp_xcursor_set_named(struct wlr_allocator *alloc,
+int tp_xcursor_set_named(struct tp_hw_allocator *alloc,
 	struct tp_cursor *cursor, const char *theme, uint32_t size,
 	const char *name) {
 	return tp_xcursor_set_named_with_scale(alloc, cursor, theme, size,

@@ -284,8 +284,11 @@ input or wire modules:
   carries the same compositor code into the
   [hardware acceptance milestone](../work/W161-0.8.27-hardware-acceptance).
   In `0.8.28`, the production build drops the scanner and direct ELF
-  links to Pixman and libxkbcommon. Finish the unlink and close P6 in
-  `0.8.29` after the remaining hardware checks.
+  links to Pixman and libxkbcommon. `0.8.29` finished the unlink in
+  Develop (2026-12-12): the production binary links only libc, libm,
+  libEGL, libGLESv2, libgbm and libinput, enforced by
+  `make test-retirement`. P6 closes after Fred's hardware acceptance of
+  the installed `0.8.29` build.
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor

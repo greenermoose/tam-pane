@@ -2046,7 +2046,7 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 			if (!pump(&client, host))
 				goto cleanup;
 			window = tp_focused(host);
-			if (window && bars[0].configured && bars[1].configured &&
+			if (window && window->content_shown && bars[0].configured && bars[1].configured &&
 					bars[0].width > 0 && bars[0].width != old_width &&
 					bars[0].width == bars[1].width &&
 					abs((int)bars[0].width - window->content_geom.w) <= 1)
@@ -5664,9 +5664,13 @@ static int test_native_output_control(struct tp_server *server, struct wlr_keybo
 	lseek(fd, 0, SEEK_SET);
 	zwlr_gamma_control_v1_set_gamma(gamma, fd);
 	close(fd);
-	for (unsigned i = 0; i < 20; i++)
-		assert(client_roundtrip(&client, server));
-	CHECK(primary->native_client_gamma != NULL);
+	assert(client_roundtrip(&client, server));
+	/* A worker thread reads the table and wakes the loop through its
+	 * eventfd; the protocol has no success event, so block on the loop
+	 * until the ramp lands. The timeout only bounds a hang on failure. */
+	for (unsigned i = 0; i < 50 && !primary->native_client_gamma && !gst.failed; i++)
+		assert(tp_server_dispatch(server, 100) >= 0);
+	CHECK(primary->native_client_gamma != NULL && !gst.failed);
 	/* Destroy restores the host baseline through set_gamma(NULL). */
 	zwlr_gamma_control_v1_destroy(gamma);
 	for (unsigned i = 0; i < 10; i++)
@@ -6075,6 +6079,35 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	destroy_layer(&layer);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+
+	/* R5 finding 1: a child borrows its parent's keyboard owner. Destroy
+	 * the parent while the child surface survives (the child is parked),
+	 * then drain the deferred sync, which reads every owner. ASan reports
+	 * a use-after-free here if the borrowed owner is not cleared. */
+	struct test_window doomed;
+	configure_window(&native, &doomed, "Native doomed parent");
+	doomed.buffer = blue;
+	for (int i = 0; i < 20 && !doomed.configured; i++)
+		assert(client_roundtrip(&native, server));
+	assert(doomed.configured);
+	struct wl_surface *orphan = wl_compositor_create_surface(native.compositor);
+	struct wl_subsurface *orphan_sub = wl_subcompositor_get_subsurface(subcompositor,
+		orphan, doomed.surface);
+	native_set_buffer(orphan, green);
+	wl_surface_commit(doomed.surface);
+	assert(client_roundtrip(&native, server));
+	xdg_toplevel_destroy(doomed.toplevel);
+	xdg_surface_destroy(doomed.xdg_surface);
+	wl_surface_destroy(doomed.surface);
+	for (int i = 0; i < 5; i++)
+		assert(client_roundtrip(&native, server));
+	native_set_buffer(orphan, blue);
+	for (int i = 0; i < 5; i++)
+		assert(client_roundtrip(&native, server));
+	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
+	wl_subsurface_destroy(orphan_sub);
+	wl_surface_destroy(orphan);
+	assert(client_roundtrip(&native, server));
 
 	wl_buffer_destroy(red);
 	wl_buffer_destroy(green);

@@ -9,10 +9,8 @@ LUAJIT ?= luajit
 #   make uninstall  remove what install put there
 #   make clean      remove build/
 #
-# Today's dependencies include wlroots 0.20 and wayland-server (see
-# arch/dependencies.md for why each is here and when it goes), plus libtam,
-# linked statically from LIBTAM_PREFIX, and Lua 5.5 vendored in
-# third_party/lua/.
+# Production uses the native platform, libtam, vendored Lua and
+# EGL/GLES, GBM and libinput. See arch/dependencies.md for test tools.
 
 PREFIX ?= $(HOME)/.local
 BINDIR ?= $(PREFIX)/bin
@@ -28,13 +26,14 @@ PIXMAN_LIBS = $(shell $(PKG_CONFIG) --libs pixman-1)
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 WAYLAND_SCANNER = $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
-WAYLAND_PROTOCOLS := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
+WAYLAND_PROTOCOLS = $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
+FIXTURE_FLAGS = -include tests/reference-platform.h -DWLR_USE_UNSTABLE -Iinclude/wlroots-compat -Ibuild/protocols
 CFLAGS ?= -O2 -g
 override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
-	-D_POSIX_C_SOURCE=200809L -DWLR_USE_UNSTABLE \
+	-D_POSIX_C_SOURCE=200809L \
 	-DTP_VERSION='"$(VERSION)"' \
-	-Iinclude -Iinclude/wlroots-compat -Ibuild/protocols \
+	-Iinclude \
 	-I$(LIBTAM_PREFIX)/include -Ithird_party/lua \
 	-ffile-prefix-map=$(CURDIR)=. -MMD -MP
 # Vendored Lua 5.5: static object set, hidden visibility, no dlopen (-rdynamic
@@ -54,9 +53,9 @@ override CFLAGS += $(SAN_FLAGS)
 override LDFLAGS += $(SAN_FLAGS)
 LUA_CFLAGS += $(SAN_FLAGS)
 endif
-PKG_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PKGS))
-PROD_LIBS := $(shell $(PKG_CONFIG) --libs $(PKGS))
-PKG_LIBS = $(PROD_LIBS) $(PIXMAN_LIBS)
+PKG_CFLAGS = $(FIXTURE_FLAGS) $(shell $(PKG_CONFIG) --cflags $(PKGS))
+PROD_LIBS = $(shell $(PKG_CONFIG) --libs egl glesv2 gbm libinput)
+PKG_LIBS = $(shell $(PKG_CONFIG) --libs $(PKGS)) $(PIXMAN_LIBS)
 XKB_CFLAGS = $(shell $(PKG_CONFIG) --cflags xkbcommon)
 XKB_LIBS = $(shell $(PKG_CONFIG) --libs xkbcommon)
 LIBTAM := $(LIBTAM_PREFIX)/lib/libtam.a
@@ -89,7 +88,7 @@ CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/colo
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
 # The compositor proper.
-WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c src/security.c src/security_policy.c src/events.c src/ipc.c \
+WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c src/native_capture.c src/security.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
@@ -114,18 +113,13 @@ WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c s
 CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
-# Production links the stub; in-process fixtures link the real installer.
+# Only the in-process fixtures install reference globals.
 FIXTURE_OBJS = build/server_fixture.o build/xdg_output.o build/backend/region_wlr.o
 TEST_WM_OBJS = $(filter-out build/main.o build/server_fixture_stub.o,$(WM_OBJS)) $(FIXTURE_OBJS)
 # Objects that omit fixture setup and legacy rendering callbacks in production.
-PROD_SRCS = src/capture.c src/idle.c src/session_lock.c src/workspace.c \
-	src/security.c src/output_mgmt.c src/output_power.c src/foreign_toplevel.c \
-	src/decoration.c src/xdg_activation.c src/text_input.c src/shortcuts_inhibit.c \
-	src/input/pointer.c src/backend/egl_pass.c src/backend/egl_texture.c \
-	src/backend/scene.c src/backend/scene_node.c
+PROD_SRCS = $(filter-out src/decoration.c src/xdg_activation.c src/foreign_toplevel.c src/text_input.c src/security.c src/shortcuts_inhibit.c src/server_fixture_stub.c,$(WM_SRCS)) $(CORE_SRCS) $(LUA_HOST_SRCS) $(wildcard src/platform/*.c)
 PROD_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_SRCS))
-PROD_WM_OBJS = $(filter-out $(patsubst src/%.c,build/%.o,$(PROD_SRCS)),$(WM_OBJS)) \
-	$(PROD_OBJS)
+PROD_WM_OBJS = $(PROD_OBJS)
 WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
@@ -232,11 +226,11 @@ build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-un
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
 
-build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
-	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
+build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
+	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
-build/main.o build/lua.o build/ipc.o: VERSION
+build/main.o build/lua.o build/ipc.o build/prod/main.o build/prod/lua.o build/prod/ipc.o: VERSION
 
 $(LUA_OBJS): build/lua/%.o: third_party/lua/%.c
 	@mkdir -p $(@D)
@@ -255,8 +249,9 @@ $(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c
 
 $(PROD_OBJS): build/prod/%.o: src/%.c
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput libdrm) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
 
+$(CORE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS): private CFLAGS += $(FIXTURE_FLAGS)
 $(CORE_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -273,27 +268,28 @@ build/protocols/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shel
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/xdg-shell-client-protocol.h: $(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
+.SECONDEXPANSION:
+build/protocols/xdg-shell-client-protocol.h: $$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
+build/protocols/xdg-shell-protocol.c: $$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/viewporter-client-protocol.h: $(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
+build/protocols/viewporter-client-protocol.h: $$(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/viewporter-protocol.c: $(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
+build/protocols/viewporter-protocol.c: $$(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/fractional-scale-v1-client-protocol.h: $(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
+build/protocols/fractional-scale-v1-client-protocol.h: $$(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
+build/protocols/fractional-scale-v1-protocol.c: $$(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
@@ -725,80 +721,34 @@ check-nested-input:
 #   test-retirement  no retired wlr_* or dynamic lua_* symbols in tam-pane
 #   test-headless    headless smoke run and GLES2 visuals pixel proofs
 #   test-input       headless input suites (desktop selector, scales)
-TEST_BINS = $(TESTS) build/tam-pane build/tests/test_input_headless \
+TEST_BINS = $(TESTS) build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
+
+$(TEST_BINS): private CFLAGS += $(FIXTURE_FLAGS)
 
 test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
 	test-headless .WAIT test-input .WAIT test-wire-server
 
-test-unit: check-nested-input $(TESTS)
+test-unit: test-platform check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
-test-retirement: build/tam-pane build/tam-pane-output
-	@if readelf -d build/tam-pane | grep -Eq 'NEEDED.*(libpixman|libxkbcommon)'; then \
-		echo "ERROR: build/tam-pane still links a legacy region or keymap library"; exit 1; \
-	fi
-	@if readelf -d build/tam-pane-output | grep -q "libwayland-client"; then \
-		echo "ERROR: tam-pane-output still links libwayland-client"; exit 1; \
-	fi
-	@if nm -D build/tam-pane | grep -Eq ' luaL?_'; then \
-		echo "ERROR: build/tam-pane exports dynamic lua_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_libinput_'; then \
-		echo "ERROR: build/tam-pane still references wlr_libinput_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' xkb_'; then \
-		echo "ERROR: build/tam-pane still references xkb_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep ' wlr_session_' | grep -qv ' wlr_session_lock_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_session_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_xcursor_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_xcursor_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep ' wlr_cursor_' | grep -qv ' wlr_cursor_shape_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_cursor_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_scene_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_scene_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_headless_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_headless_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_wl_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_wl_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_xwayland_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_xwayland_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_output_layout_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_output_layout_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_output_cursor_| wlr_output_add_software_cursors'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_output_cursor_* symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_damage_ring_| wlr_box_| wlr_fbox_| wlr_output_transform_'; then \
-		echo "ERROR: build/tam-pane still references retired wlr_damage_ring/wlr_box/wlr_fbox/wlr_output_transform symbols"; exit 1; \
-	fi
+PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
+PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
 
-	@if nm -u build/tam-pane | grep -Eq ' wlr_gles2_| wlr_egl_| wlr_renderer_autocreate| wlr_allocator_autocreate| wlr_shm_allocator_create| wlr_swapchain| wlr_color_transform| wlr_renderer_is_gles2| wlr_texture_is_gles2'; then \
-		echo "ERROR: build/tam-pane still references retired P6 0.7.54 renderer-stack symbols"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_renderer_begin_buffer_pass$$| wlr_render_pass_submit$$'; then \
-		echo "ERROR: the compositor must begin and submit passes through the native EGL renderer"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_compositor_create$$| wlr_xdg_shell_create$$| wlr_layer_shell_v1_create$$| wlr_subcompositor_create$$| wlr_viewporter_create$$| wlr_presentation_create$$| wlr_data_device_manager_create$$| wlr_screencopy_manager_v1_create$$| wlr_session_lock_manager_v1_create$$| wlr_foreign_toplevel_manager_v1_create$$| wlr_ext_workspace_manager_v1_create$$'; then \
-		echo "ERROR: production still references legacy fixture protocol managers"; exit 1; \
-	fi
-	@if readelf -d build/tam-pane | grep -q 'libwayland-client.so.0'; then \
-		echo "ERROR: build/tam-pane still links libwayland-client.so.0 (P6 0.7.55)"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wl_display_connect| wl_display_roundtrip| wl_display_dispatch| wl_display_prepare_read| wl_registry_bind'; then \
-		echo "ERROR: build/tam-pane still references libwayland-client symbols (P6 0.7.55)"; exit 1; \
-	fi
-	@if nm -u build/tam-pane | grep -Eq ' wlr_multi_| wlr_backend_autocreate'; then \
-		echo "ERROR: build/tam-pane still references retired P6 0.7.56 backend symbols"; exit 1; \
-	fi
+build/tests/test_platform_output: tests/test_platform_output.c $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS) $(PROD_LIBS) -lm
+
+test-platform: build/tests/test_platform_input build/tests/test_platform_output
+	@build/tests/test_platform_output
+	@build/tests/test_platform_input
+
+build/tests/test_platform_input: tests/test_platform_input.c build/prod/platform/input.o build/prod/platform/events.o
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< build/prod/platform/input.o build/prod/platform/events.o
+
+test-retirement: build/tam-pane build/tam-pane-output
+	@sh tests/check-retirement.sh $(SANITIZE)
 
 test-headless: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)
@@ -828,7 +778,7 @@ build/.sanitize: FORCE
 	@echo '$(SANITIZE)' | cmp -s - $@ || echo '$(SANITIZE)' > $@
 
 $(CORE_OBJS) $(WM_OBJS) $(PROD_OBJS) $(FIXTURE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
-	$(TEST_BINS) build/tam-pane-output: build/.sanitize
+	$(TEST_BINS) build/tam-pane build/tam-pane-output: build/.sanitize
 
 FORCE:
 
@@ -921,17 +871,19 @@ $(WIRE_TEST): tests/test_wire_protocol.c build/wire/interface-pairs.h \
 check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
 	./$(WIRE_TEST)
 
-.PHONY: all test test-unit test-retirement test-headless test-input \
+.PHONY: all test test-platform test-unit test-retirement test-headless test-input \
 	check-protocols check-generated-protocols regen-protocols \
 	install uninstall clean FORCE
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server, wlroots, or Pixman symbols.
 WIRE_NATIVE_OBJS = $(WIRE_SERVER_OBJS) build/region.o
+$(WIRE_SERVER_OBJS): private CFLAGS += -DTP_NATIVE_PRODUCTION
 build/wire/ime.o build/wire/ime_popup.o build/wire/capture.o build/wire/display.o build/wire/registry.o build/wire/security.o build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o build/wire/dmabuf.o build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o build/wire/layer.o build/wire/data.o build/wire/drag.o build/wire/foreign.o build/wire/workspaces.o build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o: build/%.o: src/%.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
+build/tests/test_wire_server: private CFLAGS += -Ibuild/protocols
 build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_NATIVE_OBJS) \
 	build/security_policy.o build/protocols/security-context-v1-client-protocol.h \
 	build/wire/ref/security-context-v1.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)

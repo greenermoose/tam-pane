@@ -28,15 +28,21 @@
 #include <string.h>
 #include <tam.h>
 #include <time.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_output.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 #include "tam-pane/output_layout.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/edges.h>
+#endif
 
 /* P6 0.7.13: cursor images come from tam-pane's own Xcursor loader,
  * sized for the maximum scale across enabled outputs. A failed load
@@ -45,7 +51,7 @@
 static float max_output_scale(struct tp_server *s) {
 	float best = 1.0f;
 	struct tp_monitor *m;
-	wl_list_for_each(m, &s->monitors, link) {
+	tp_list_for_each(m, &s->monitors, link) {
 		if (m->disabled || !m->output)
 			continue;
 		if (m->output->scale > best)
@@ -93,7 +99,7 @@ void tp_pointer_refresh_cursor(struct tp_server *s) {
 }
 
 void tp_pointer_set_shape(struct tp_server *s, uint32_t shape) {
-	const char *name = shape ? wlr_cursor_shape_v1_name(shape) : "default";
+	const char *name = shape ? tp_hw_cursor_shape_v1_name(shape) : "default";
 	if (name) {
 		s->cursor_shape_name = name;
 		(void)set_cursor_named(s, name);
@@ -109,11 +115,11 @@ void tp_pointer_invalidate_named_cursor(struct tp_server *s) {
 }
 
 static const char *resize_cursor_name(uint32_t edges) {
-	if ((edges & WLR_EDGE_TOP) && (edges & WLR_EDGE_LEFT))
+	if ((edges & TP_HW_EDGE_TOP) && (edges & TP_HW_EDGE_LEFT))
 		return "nw-resize";
-	if ((edges & WLR_EDGE_TOP) && (edges & WLR_EDGE_RIGHT))
+	if ((edges & TP_HW_EDGE_TOP) && (edges & TP_HW_EDGE_RIGHT))
 		return "ne-resize";
-	if ((edges & WLR_EDGE_BOTTOM) && (edges & WLR_EDGE_LEFT))
+	if ((edges & TP_HW_EDGE_BOTTOM) && (edges & TP_HW_EDGE_LEFT))
 		return "sw-resize";
 	return "se-resize";
 }
@@ -125,7 +131,8 @@ void tp_pointer_refocus_now(struct tp_server *s) {
 void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
 	if (tp_native_pointer_motion(s, time_msec) || s->grab.mode != TP_GRAB_NONE)
 		return;
-	struct wlr_surface *surface = NULL;
+#ifndef TP_NATIVE_PRODUCTION
+	struct tp_hw_surface *surface = NULL;
 	double sx = 0, sy = 0;
 	tp_client_at(s, s->cursor->x, s->cursor->y, &surface, &sx, &sy);
 	if (!surface) {
@@ -140,6 +147,10 @@ void tp_pointer_refocus(struct tp_server *s, uint32_t time_msec) {
 	}
 	wlr_seat_pointer_notify_enter(s->seat, surface, sx, sy);
 	wlr_seat_pointer_notify_motion(s->seat, time_msec, sx, sy);
+#else
+	s->cursor_shape_name = "default";
+	(void)set_cursor_named(s, "default");
+#endif
 }
 
 static void update_drop_preview(struct tp_server *s);
@@ -158,7 +169,11 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 		s->cursor_shape_name = "default";
 		(void)set_cursor_named(s, "default");
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->stopping || !s->cursor || !s->seat)
+#else
+	if (s->stopping || !s->cursor)
+#endif
 		return;
 	tp_pointer_refocus_now(s);
 }
@@ -230,24 +245,24 @@ static void update_grab(struct tp_server *s) {
 
 	struct tp_rect r = g->start_geom;
 	int32_t ix = (int32_t)dx, iy = (int32_t)dy;
-	if (g->edges & WLR_EDGE_LEFT) {
+	if (g->edges & TP_HW_EDGE_LEFT) {
 		int32_t right = r.x + r.w;
 		r.w -= ix;
 		if (r.w < TP_FLOAT_MIN_W)
 			r.w = TP_FLOAT_MIN_W;
 		r.x = right - r.w;
-	} else if (g->edges & WLR_EDGE_RIGHT) {
+	} else if (g->edges & TP_HW_EDGE_RIGHT) {
 		r.w += ix;
 		if (r.w < TP_FLOAT_MIN_W)
 			r.w = TP_FLOAT_MIN_W;
 	}
-	if (g->edges & WLR_EDGE_TOP) {
+	if (g->edges & TP_HW_EDGE_TOP) {
 		int32_t bottom = r.y + r.h;
 		r.h -= iy;
 		if (r.h < TP_FLOAT_MIN_H)
 			r.h = TP_FLOAT_MIN_H;
 		r.y = bottom - r.h;
-	} else if (g->edges & WLR_EDGE_BOTTOM) {
+	} else if (g->edges & TP_HW_EDGE_BOTTOM) {
 		r.h += iy;
 		if (r.h < TP_FLOAT_MIN_H)
 			r.h = TP_FLOAT_MIN_H;
@@ -265,7 +280,11 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 		return;
 	}
 	if (s->settings.focus_follows_mouse && !s->locked && !tp_native_drag_active(s) &&
+#ifndef TP_NATIVE_PRODUCTION
 		!wlr_seat_pointer_has_grab(s->seat) && s->seat->pointer_state.button_count == 0) {
+#else
+		!tp_native_pointer_busy(s)) {
+#endif
 		struct tp_client *c = tp_client_at(s, s->cursor->x, s->cursor->y,
 										   NULL, NULL, NULL);
 		if (c && !tp_client_visible(c))
@@ -276,19 +295,19 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 	tp_pointer_refocus(s, time_msec);
 }
 
-static void on_motion(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, cursor_motion);
-	struct wlr_pointer_motion_event *ev = data;
+static void on_motion(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, cursor_motion);
+	struct tp_hw_pointer_motion_event *ev = data;
 	tp_idle_notify_activity(s);
 	tp_cursor_move(s->cursor, &ev->pointer->base, ev->delta_x, ev->delta_y);
 	after_motion(s, ev->time_msec);
 }
 
-static void on_motion_absolute(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, cursor_motion_absolute);
-	struct wlr_pointer_motion_absolute_event *ev = data;
+static void on_motion_absolute(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, cursor_motion_absolute);
+	struct tp_hw_pointer_motion_absolute_event *ev = data;
 	tp_idle_notify_activity(s);
-	struct wlr_input_device *device = &ev->pointer->base;
+	struct tp_hw_input_device *device = &ev->pointer->base;
 	double x = ev->x, y = ev->y;
 	if (tp_input_device_is_nested(device)) {
 		struct tp_monitor *m = tp_monitor_by_name(s, ev->pointer->output_name);
@@ -347,7 +366,7 @@ static struct tp_client *tiled_client_at(struct tp_server *s,
 										 double y) {
 	struct tp_layout *layout = tp_monitor_layout(m);
 	struct tp_client *c;
-	wl_list_for_each(c, &s->clients, link) {
+	tp_list_for_each(c, &s->clients, link) {
 		if (c == skip || !tp_client_visible_on(c, m) ||
 			c->floating || c->fullscreen || c->scratchpad)
 			continue;
@@ -459,15 +478,17 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.tiled = !c->floating,
 			.move_outline = c->floating ? NULL : outline_tree(s, c->geom, NULL),
 		};
+#ifndef TP_NATIVE_PRODUCTION
 		wlr_seat_pointer_clear_focus(s->seat);
+#endif
 		return true;
 	}
 
 	if (kind == TP_ACT_MOUSE_RESIZE && c->floating) {
 		double cx = c->float_geom.x + c->float_geom.w / 2.0;
 		double cy = c->float_geom.y + c->float_geom.h / 2.0;
-		uint32_t edges = (s->cursor->x < cx ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT) |
-						 (s->cursor->y < cy ? WLR_EDGE_TOP : WLR_EDGE_BOTTOM);
+		uint32_t edges = (s->cursor->x < cx ? TP_HW_EDGE_LEFT : TP_HW_EDGE_RIGHT) |
+						 (s->cursor->y < cy ? TP_HW_EDGE_TOP : TP_HW_EDGE_BOTTOM);
 		if (!set_cursor_named(s, resize_cursor_name(edges)))
 			return false;
 		s->grab = (struct tp_pointer_grab){
@@ -480,7 +501,9 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.edges = edges,
 			.tiled = false,
 		};
+#ifndef TP_NATIVE_PRODUCTION
 		wlr_seat_pointer_clear_focus(s->seat);
+#endif
 		return true;
 	}
 
@@ -502,16 +525,19 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 			.tiled = true,
 			.drag = drag,
 		};
+#ifndef TP_NATIVE_PRODUCTION
 		wlr_seat_pointer_clear_focus(s->seat);
+#endif
 		return true;
 	}
 
 	return false;
 }
 
-static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface) {
+static void emit_desktop_click(struct tp_server *s, struct tp_hw_surface *surface) {
 	if (s->native_public && !tp_native_desktop_at(s))
 		return;
+#ifndef TP_NATIVE_PRODUCTION
 	if (surface) {
 		struct tp_layer_surface *layer =
 			tp_layer_from_surface(wlr_surface_get_root_surface(surface));
@@ -519,6 +545,7 @@ static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface)
 				ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
 			return;
 	}
+#endif
 	struct tp_monitor *m = tp_monitor_at(s, s->cursor->x, s->cursor->y);
 	if (!m)
 		return;
@@ -530,9 +557,9 @@ static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface)
 	tp_events_emit(s, &ev);
 }
 
-static void on_button(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, cursor_button);
-	struct wlr_pointer_button_event *ev = data;
+static void on_button(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, cursor_button);
+	struct tp_hw_pointer_button_event *ev = data;
 	tp_idle_notify_activity(s);
 
 	if (s->locked) {
@@ -543,14 +570,16 @@ static void on_button(struct wl_listener *l, void *data) {
 		}
 		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED)
 			tp_native_pointer_button(s, ev->time_msec, ev->button, false);
+#ifndef TP_NATIVE_PRODUCTION
 		if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
-			struct wlr_surface *surface = NULL;
+			struct tp_hw_surface *surface = NULL;
 			tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
 			if (surface)
 				tp_session_lock_focus_surface(s, surface);
 		}
 		wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 									   ev->state);
+#endif
 		return;
 	}
 
@@ -560,11 +589,13 @@ static void on_button(struct wl_listener *l, void *data) {
 		return;
 	}
 
+#ifndef TP_NATIVE_PRODUCTION
 	if (s->layer_popup || s->seat->drag) {
 		wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 			ev->state);
 		return;
 	}
+#endif
 
 	if (s->grab.mode != TP_GRAB_NONE) {
 		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED &&
@@ -579,39 +610,48 @@ static void on_button(struct wl_listener *l, void *data) {
 		return;
 	}
 
+#ifndef TP_NATIVE_PRODUCTION
 	if (!s->native_public && ev->state == WL_POINTER_BUTTON_STATE_PRESSED &&
 		tp_native_pointer_motion(s, ev->time_msec)) {
-		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+		struct tp_hw_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		struct tp_action action = {0};
-		uint32_t mods = kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0;
+		uint32_t mods = kb ? tp_wlr_mods_to_tp(tp_hw_keyboard_get_modifiers(kb)) : 0;
 		if (mods && tp_bindings_handle_mouse(s, mods, ev->button, &action))
 			return;
 	}
 	if (!s->native_public && tp_native_pointer_button(s, ev->time_msec, ev->button,
 			ev->state == WL_POINTER_BUTTON_STATE_PRESSED))
 		return;
+#endif
 
 	if (ev->state == WL_POINTER_BUTTON_STATE_PRESSED) {
-		struct wlr_surface *surface = NULL;
+		struct tp_hw_surface *surface = NULL;
 		struct tp_client *c =
 			tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
 		if (c) {
 			if (c != tp_focused(s) || c->mon != s->selmon)
 				tp_focus(s, c);
+#ifndef TP_NATIVE_PRODUCTION
 		} else if (surface) {
 			struct tp_layer_surface *ls = tp_layer_from_surface(surface);
 			if (ls && ls->layer_surface->current.keyboard_interactive ==
 						  ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND)
 				tp_focus_layer(s, ls);
+#endif
 		}
 
-		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+#ifndef TP_NATIVE_PRODUCTION
+		struct tp_hw_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		uint32_t tp_mods = s->native_public ?
 			tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state)) :
-			(kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0);
+			(kb ? tp_wlr_mods_to_tp(tp_hw_keyboard_get_modifiers(kb)) : 0);
 		if (tp_mods == 0 && ev->button == BTN_LEFT && !c &&
 			!wlr_seat_pointer_has_grab(s->seat) &&
 			s->seat->pointer_state.button_count == 0)
+#else
+		uint32_t tp_mods = tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state));
+		if (!tp_mods && ev->button == BTN_LEFT && !c && !tp_native_pointer_busy(s))
+#endif
 			emit_desktop_click(s, surface);
 		if (tp_mods != 0) {
 			struct tp_action grab = {0};
@@ -621,10 +661,14 @@ static void on_button(struct wl_listener *l, void *data) {
 					if (try_begin_grab(s, c, ev->button, grab.kind))
 						return;
 					if (grab.kind == TP_ACT_MOUSE_MOVE && !c && grab.cmd[0]) {
+#ifndef TP_NATIVE_PRODUCTION
 						struct tp_layer_surface *layer =
 							surface ? tp_layer_from_surface(surface) : NULL;
 						if (!surface || (layer && layer->layer_surface->current.layer ==
 							ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)) {
+#else
+					if (tp_native_desktop_at(s)) {
+#endif
 							tp_spawn(grab.cmd);
 							return;
 						}
@@ -638,20 +682,26 @@ static void on_button(struct wl_listener *l, void *data) {
 	if (s->native_public && tp_native_pointer_button(s, ev->time_msec, ev->button,
 			ev->state == WL_POINTER_BUTTON_STATE_PRESSED))
 		return;
+#ifndef TP_NATIVE_PRODUCTION
 	wlr_seat_pointer_notify_button(s->seat, ev->time_msec, ev->button,
 								   ev->state);
+#endif
 }
 
-static void on_axis(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, cursor_axis);
-	struct wlr_pointer_axis_event *ev = data;
+static void on_axis(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, cursor_axis);
+	struct tp_hw_pointer_axis_event *ev = data;
 	tp_idle_notify_activity(s);
 	if (!s->locked && ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
 		ev->delta != 0.0) {
-		struct wlr_keyboard *kb = wlr_seat_get_keyboard(s->seat);
+#ifndef TP_NATIVE_PRODUCTION
+		struct tp_hw_keyboard *kb = wlr_seat_get_keyboard(s->seat);
 		uint32_t tp_mods = s->native_public ?
 			tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state)) :
-			(kb ? tp_wlr_mods_to_tp(wlr_keyboard_get_modifiers(kb)) : 0);
+			(kb ? tp_wlr_mods_to_tp(tp_hw_keyboard_get_modifiers(kb)) : 0);
+#else
+		uint32_t tp_mods = tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state));
+#endif
 		if (tp_mods != 0) {
 			uint32_t btn =
 				ev->delta < 0.0 ? TP_MOUSE_WHEEL_UP : TP_MOUSE_WHEEL_DOWN;
@@ -666,7 +716,7 @@ static void on_axis(struct wl_listener *l, void *data) {
 	double factor = (double)s->settings.scroll_factor;
 	double delta = ev->delta * factor;
 	int32_t discrete = (int32_t)lround((double)ev->delta_discrete * factor);
-	enum wl_pointer_axis_relative_direction dir = ev->relative_direction;
+	enum tp_hw_pointer_axis_relative_direction dir = ev->relative_direction;
 	if (s->settings.natural_scroll) {
 		delta = -delta;
 		discrete = -discrete;
@@ -686,18 +736,23 @@ static void on_axis(struct wl_listener *l, void *data) {
 		if (tp_native_pointer_scroll(s, &scroll))
 			return;
 	}
+#ifndef TP_NATIVE_PRODUCTION
 	wlr_seat_pointer_notify_axis(s->seat, ev->time_msec, ev->orientation,
 								 delta, discrete, ev->source, dir);
+#endif
 }
 
-static void on_frame(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, cursor_frame);
+static void on_frame(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, cursor_frame);
 	tp_native_pointer_frame(s);
+#ifndef TP_NATIVE_PRODUCTION
 	wlr_seat_pointer_notify_frame(s->seat);
+#endif
 }
 
-static void on_request_cursor_shape(struct wl_listener *l, void *data) {
-	struct tp_server *s = wl_container_of(l, s, request_cursor_shape);
+#ifndef TP_NATIVE_PRODUCTION
+static void on_request_cursor_shape(struct tp_listener *l, void *data) {
+	struct tp_server *s = tp_container_of(l, s, request_cursor_shape);
 	struct wlr_cursor_shape_manager_v1_request_set_shape_event *ev = data;
 	if (ev->device_type != WLR_CURSOR_SHAPE_MANAGER_V1_DEVICE_TYPE_POINTER)
 		return;
@@ -705,12 +760,13 @@ static void on_request_cursor_shape(struct wl_listener *l, void *data) {
 		return;
 	if (ev->seat_client != s->seat->pointer_state.focused_client)
 		return;
-	const char *name = wlr_cursor_shape_v1_name(ev->shape);
+	const char *name = tp_hw_cursor_shape_v1_name(ev->shape);
 	if (name) {
 		s->cursor_shape_name = name;
 		(void)set_cursor_named(s, name);
 	}
 }
+#endif
 
 bool tp_pointer_init(struct tp_server *s) {
 	if (!tp_xcursor_env_valid(NULL))
@@ -735,26 +791,26 @@ bool tp_pointer_init(struct tp_server *s) {
 			return false;
 		}
 		s->request_cursor_shape.notify = on_request_cursor_shape;
-		wl_signal_add(&s->cursor_shape_mgr->events.request_set_shape,
+		tp_signal_add(&s->cursor_shape_mgr->events.request_set_shape,
 					  &s->request_cursor_shape);
 	}
 #endif
 
 	s->cursor_motion.notify = on_motion;
-	wl_signal_add(&s->cursor->events.motion, &s->cursor_motion);
+	tp_signal_add(&s->cursor->events.motion, &s->cursor_motion);
 	s->cursor_motion_absolute.notify = on_motion_absolute;
-	wl_signal_add(&s->cursor->events.motion_absolute,
+	tp_signal_add(&s->cursor->events.motion_absolute,
 				  &s->cursor_motion_absolute);
 	s->cursor_button.notify = on_button;
-	wl_signal_add(&s->cursor->events.button, &s->cursor_button);
+	tp_signal_add(&s->cursor->events.button, &s->cursor_button);
 	s->cursor_axis.notify = on_axis;
-	wl_signal_add(&s->cursor->events.axis, &s->cursor_axis);
+	tp_signal_add(&s->cursor->events.axis, &s->cursor_axis);
 	s->cursor_frame.notify = on_frame;
-	wl_signal_add(&s->cursor->events.frame, &s->cursor_frame);
+	tp_signal_add(&s->cursor->events.frame, &s->cursor_frame);
 	return true;
 }
 
-void tp_pointer_add(struct tp_server *s, struct wlr_input_device *dev) {
+void tp_pointer_add(struct tp_server *s, struct tp_hw_input_device *dev) {
 	tp_cursor_attach_input_device(s->cursor, dev);
 }
 
@@ -774,12 +830,16 @@ void tp_pointer_apply_settings(struct tp_server *s) {
 }
 
 void tp_pointer_finish(struct tp_server *s) {
-	struct wl_listener *ls[] = {&s->request_cursor_shape, &s->cursor_motion,
+	struct tp_listener *ls[] = {
+#ifndef TP_NATIVE_PRODUCTION
+		&s->request_cursor_shape,
+#endif
+		&s->cursor_motion,
 								&s->cursor_motion_absolute, &s->cursor_button,
 								&s->cursor_axis, &s->cursor_frame};
 	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
 		if (ls[i]->notify)
-			wl_list_remove(&ls[i]->link);
+			tp_list_remove(&ls[i]->link);
 		ls[i]->notify = NULL;
 	}
 	if (s->cursor)

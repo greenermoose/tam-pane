@@ -17,7 +17,7 @@ void tp_scene_scale_box(struct tp_rect *box, float scale) {
 }
 
 void tp_scene_trans_size(int buf_width, int buf_height,
-	enum wl_output_transform transform, int *trans_width, int *trans_height) {
+	enum tp_hw_output_transform transform, int *trans_width, int *trans_height) {
 	int tw = buf_width;
 	int th = buf_height;
 	tp_transform_coords(transform, &tw, &th);
@@ -29,7 +29,7 @@ void tp_scene_trans_size(int buf_width, int buf_height,
 
 void tp_scene_logical_viewport(struct tp_rect *out, int so_x, int so_y,
 	int buf_width, int buf_height, float scale,
-	enum wl_output_transform transform) {
+	enum tp_hw_output_transform transform) {
 	if (!out)
 		return;
 	int tw = 0, th = 0;
@@ -43,16 +43,16 @@ void tp_scene_logical_viewport(struct tp_rect *out, int so_x, int so_y,
 }
 
 void tp_scene_output_local_to_buffer(struct tp_rect *box, float scale,
-	enum wl_output_transform transform, int trans_width, int trans_height) {
+	enum tp_hw_output_transform transform, int trans_width, int trans_height) {
 	if (!box)
 		return;
-	enum wl_output_transform inv = tp_transform_invert(transform);
+	enum tp_hw_output_transform inv = tp_transform_invert(transform);
 	tp_scene_scale_box(box, scale);
 	tp_rect_transform(box, box, inv, trans_width, trans_height);
 }
 
 void tp_scene_layout_to_buffer_box(struct tp_rect *box, int so_x, int so_y,
-	float scale, enum wl_output_transform transform, int trans_width,
+	float scale, enum tp_hw_output_transform transform, int trans_width,
 	int trans_height) {
 	if (!box)
 		return;

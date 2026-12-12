@@ -11,7 +11,7 @@
 
 struct tp_server;
 struct tp_client;
-struct wlr_output;
+struct tp_hw_output;
 
 bool tp_foreign_toplevel_init(struct tp_server *s);
 void tp_foreign_toplevel_finish(struct tp_server *s);
@@ -23,6 +23,6 @@ void tp_foreign_toplevel_update_info(struct tp_client *c);
 void tp_foreign_toplevel_set_activated(struct tp_client *c, bool activated);
 void tp_foreign_toplevel_set_fullscreen(struct tp_client *c, bool fullscreen);
 void tp_foreign_toplevel_set_output(struct tp_client *c,
-									struct wlr_output *output);
+									struct tp_hw_output *output);
 
 #endif

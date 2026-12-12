@@ -11,22 +11,26 @@
 #include "tam-pane/tags.h"
 #include <stdbool.h>
 #include <time.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-core.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 struct tp_server;
 struct tp_monitor;
 struct tp_decoration;
 struct tp_foreign_toplevel;
 struct tp_scene_node;
-struct wlr_surface;
-struct wlr_xdg_surface;
-struct wlr_xdg_toplevel;
+struct tp_hw_surface;
+struct tp_hw_xdg_surface;
+struct tp_hw_xdg_toplevel;
 struct tp_wire_window;
 
 struct tp_client {
-	struct wl_list link;  /* tp_server.clients */
-	struct wl_list flink; /* tp_server.focus_stack */
-	struct wl_list presentations; /* Secondary output scenes. */
+	struct tp_list link;  /* tp_server.clients */
+	struct tp_list flink; /* tp_server.focus_stack */
+	struct tp_list presentations; /* Secondary output scenes. */
 	uint64_t id;
 	struct tp_server *server;
 	struct tp_monitor *mon;
@@ -34,7 +38,7 @@ struct tp_client {
 	/* float_geom when it left home_output, relative to that output's
 	 * origin; valid while home_output is set. */
 	struct tp_rect home_float_geom;
-	struct wlr_xdg_toplevel *toplevel;
+	struct tp_hw_xdg_toplevel *toplevel;
 	struct tp_wire_window *wire_window;
 	struct tp_scene_node *wire_buffer;
 	bool wire_active;
@@ -60,14 +64,14 @@ struct tp_client {
 	bool scratchpad_visible;
 	struct tp_rect geom;	   /* current placement */
 	struct tp_rect float_geom; /* remembered floating placement */
-	struct wl_listener map;
-	struct wl_listener unmap;
-	struct wl_listener commit;
-	struct wl_listener destroy;
-	struct wl_listener request_fullscreen;
-	struct wl_listener request_maximize;
-	struct wl_listener set_title;
-	struct wl_listener set_app_id;
+	struct tp_listener map;
+	struct tp_listener unmap;
+	struct tp_listener commit;
+	struct tp_listener destroy;
+	struct tp_listener request_fullscreen;
+	struct tp_listener request_maximize;
+	struct tp_listener set_title;
+	struct tp_listener set_app_id;
 	struct tp_foreign_toplevel *foreign;
 	struct tp_decoration *decoration;
 };
@@ -76,10 +80,10 @@ void tp_clients_init(struct tp_server *s);
 void tp_clients_finish(struct tp_server *s);
 
 /* Resolve a mapped/created client from xdg_surface->data (wlr or tam). */
-struct tp_client *tp_client_from_xdg_surface(struct wlr_xdg_surface *xs);
+struct tp_client *tp_client_from_xdg_surface(struct tp_hw_xdg_surface *xs);
 
 /* Accessors for the managed xdg toplevel. */
-struct wlr_surface *tp_client_surface(const struct tp_client *c);
+struct tp_hw_surface *tp_client_surface(const struct tp_client *c);
 const char *tp_client_app_id(const struct tp_client *c);
 const char *tp_client_title(const struct tp_client *c);
 int tp_client_pid(const struct tp_client *c);
@@ -102,7 +106,7 @@ bool tp_client_visible_on(const struct tp_client *c, const struct tp_monitor *m)
 void tp_client_present_on(struct tp_client *c, struct tp_monitor *m);
 
 /* Move and resize the window. */
-bool tp_client_create_scene(struct tp_client *c, struct wlr_surface *surface);
+bool tp_client_create_scene(struct tp_client *c, struct tp_hw_surface *surface);
 void tp_client_destroy_scene(struct tp_client *c);
 void tp_client_place(struct tp_client *c, struct tp_rect box);
 bool tp_client_has_scene(const struct tp_client *c);
@@ -167,7 +171,7 @@ void tp_client_clear_home(struct tp_client *c);
 /* The window and surface under a layout point, with surface-local
  * coordinates. Any output pointer may be NULL. */
 struct tp_client *tp_client_at(struct tp_server *s, double x, double y,
-							   struct wlr_surface **surface, double *sx,
+							   struct tp_hw_surface **surface, double *sx,
 							   double *sy);
 
 #endif

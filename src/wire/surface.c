@@ -804,14 +804,32 @@ void tp_wire_buffer_size(const struct tp_wire_buffer *buffer, int32_t *width,
 	*height = buffer->height;
 }
 
+static void release_shm(struct tp_wire_surface *s, struct tp_wire_buffer *buffer) {
+	tp_wire_buffer_ref(buffer);
+	s->current.committed_buffer = false;
+	tp_wire_buffer_unlock(buffer);
+}
+
+bool tp_wire_surface_snapshot_shm(struct tp_wire_surface *s, void *pixels, size_t size,
+	uint32_t *format, struct tp_box32 *damage) {
+	struct tp_wire_buffer *buffer = s->current.state.buffer;
+	if (!s->current.committed_buffer || !buffer)
+		return false;
+	if (*format != buffer->format)
+		*damage = (struct tp_box32){0};
+	if (!tp_wire_shm_snapshot(buffer, pixels, size, damage))
+		return false;
+	*format = buffer->format;
+	release_shm(s, buffer);
+	return true;
+}
+
 bool tp_wire_surface_consume_shm(struct tp_wire_surface *s,
 	bool (*visit)(const void *, uint32_t, size_t, void *), void *data) {
 	struct tp_wire_buffer *buffer = s->current.state.buffer;
 	if (!s->current.committed_buffer || !tp_wire_buffer_read_shm(buffer, visit, data))
 		return false;
-	tp_wire_buffer_ref(buffer);
-	s->current.committed_buffer = false;
-	tp_wire_buffer_unlock(buffer);
+	release_shm(s, buffer);
 	return true;
 }
 

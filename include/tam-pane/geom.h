@@ -5,7 +5,11 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wayland-server-protocol.h>
+#else
+#include "tam-pane/platform/events.h"
+#endif
 
 /*
  * Rectangle and output-transform helpers (P6 0.7.50).
@@ -81,14 +85,16 @@ static inline bool tp_rect_intersection(struct tp_rect *dest,
 	}
 	int32_t x1 = a->x > b->x ? a->x : b->x;
 	int32_t y1 = a->y > b->y ? a->y : b->y;
-	int32_t x2 = a->x + a->w < b->x + b->w ? a->x + a->w : b->x + b->w;
-	int32_t y2 = a->y + a->h < b->y + b->h ? a->y + a->h : b->y + b->h;
-	struct tp_rect hit = {x1, y1, x2 - x1, y2 - y1};
-	if (tp_rect_empty(&hit)) {
+	/* Endpoints can lie beyond INT32_MAX and disjoint inputs can be
+	 * more than INT32_MAX apart. A positive overlap fits either size. */
+	int64_t ax = (int64_t)a->x + a->w, bx = (int64_t)b->x + b->w;
+	int64_t ay = (int64_t)a->y + a->h, by = (int64_t)b->y + b->h;
+	int64_t x2 = ax < bx ? ax : bx, y2 = ay < by ? ay : by;
+	if (x2 <= x1 || y2 <= y1) {
 		*dest = (struct tp_rect){0};
 		return false;
 	}
-	*dest = hit;
+	*dest = (struct tp_rect){x1, y1, (int32_t)(x2 - x1), (int32_t)(y2 - y1)};
 	return true;
 }
 
@@ -105,23 +111,23 @@ static inline void tp_rect_closest_point(const struct tp_rect *r, double x,
 	}
 	if (x < r->x) {
 		*dest_x = r->x;
-	} else if (x > r->x + r->w - 1 / 256.0) {
-		*dest_x = r->x + r->w - 1 / 256.0;
+	} else if (x > (double)r->x + r->w - 1 / 256.0) {
+		*dest_x = (double)r->x + r->w - 1 / 256.0;
 	} else {
 		*dest_x = x;
 	}
 	if (y < r->y) {
 		*dest_y = r->y;
-	} else if (y > r->y + r->h - 1 / 256.0) {
-		*dest_y = r->y + r->h - 1 / 256.0;
+	} else if (y > (double)r->y + r->h - 1 / 256.0) {
+		*dest_y = (double)r->y + r->h - 1 / 256.0;
 	} else {
 		*dest_y = y;
 	}
 }
 
 /* Transform that undoes tr. */
-static inline enum wl_output_transform
-tp_transform_invert(enum wl_output_transform tr) {
+static inline enum tp_hw_output_transform
+tp_transform_invert(enum tp_hw_output_transform tr) {
 	if ((tr & WL_OUTPUT_TRANSFORM_90) &&
 			!(tr & WL_OUTPUT_TRANSFORM_FLIPPED)) {
 		tr ^= WL_OUTPUT_TRANSFORM_180;
@@ -130,8 +136,8 @@ tp_transform_invert(enum wl_output_transform tr) {
 }
 
 /* Transform equivalent to applying tr_a then tr_b. */
-static inline enum wl_output_transform tp_transform_compose(
-	enum wl_output_transform tr_a, enum wl_output_transform tr_b) {
+static inline enum tp_hw_output_transform tp_transform_compose(
+	enum tp_hw_output_transform tr_a, enum tp_hw_output_transform tr_b) {
 	uint32_t flipped = (tr_a ^ tr_b) & WL_OUTPUT_TRANSFORM_FLIPPED;
 	uint32_t rotation_mask =
 		WL_OUTPUT_TRANSFORM_90 | WL_OUTPUT_TRANSFORM_180;
@@ -146,7 +152,7 @@ static inline enum wl_output_transform tp_transform_compose(
 }
 
 /* Swap coordinates under quarter turns (90/270 and flipped forms). */
-static inline void tp_transform_coords(enum wl_output_transform tr, int *x,
+static inline void tp_transform_coords(enum tp_hw_output_transform tr, int *x,
 	int *y) {
 	if (tr & WL_OUTPUT_TRANSFORM_90) {
 		int tmp = *x;
@@ -157,7 +163,7 @@ static inline void tp_transform_coords(enum wl_output_transform tr, int *x,
 
 /* Size of a w by h buffer after transform tr. */
 static inline void tp_transformed_size(int width, int height,
-	enum wl_output_transform tr, int *out_w, int *out_h) {
+	enum tp_hw_output_transform tr, int *out_w, int *out_h) {
 	if (tr % 2 == 0) {
 		*out_w = width;
 		*out_h = height;
@@ -169,7 +175,7 @@ static inline void tp_transformed_size(int width, int height,
 
 /* Transform a box inside a (0,0,width,height) area. NULL box is empty. */
 static inline void tp_rect_transform(struct tp_rect *dest,
-	const struct tp_rect *box, enum wl_output_transform transform,
+	const struct tp_rect *box, enum tp_hw_output_transform transform,
 	int width, int height) {
 	struct tp_rect src = {0};
 	if (box != NULL) {
@@ -222,7 +228,7 @@ static inline void tp_rect_transform(struct tp_rect *dest,
 
 /* Floating-point form of tp_rect_transform. */
 static inline void tp_frect_transform(struct tp_frect *dest,
-	const struct tp_frect *box, enum wl_output_transform transform,
+	const struct tp_frect *box, enum tp_hw_output_transform transform,
 	double width, double height) {
 	struct tp_frect src = {0};
 	if (box != NULL) {

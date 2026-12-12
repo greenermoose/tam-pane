@@ -6,8 +6,8 @@
 #include <string.h>
 #include <tam.h>
 
-static void kb_led_update(struct wlr_keyboard *wlr_kb, uint32_t wlr_leds) {
-	struct tp_input_dev_slot *slot = wl_container_of(wlr_kb, slot, kb);
+static void kb_led_update(struct tp_hw_keyboard *wlr_kb, uint32_t wlr_leds) {
+	struct tp_input_dev_slot *slot = tp_container_of(wlr_kb, slot, kb);
 	if (!slot || !slot->used || !slot->backend)
 		return;
 	if (slot->backend->ops.led_update)
@@ -15,12 +15,12 @@ static void kb_led_update(struct wlr_keyboard *wlr_kb, uint32_t wlr_leds) {
 			slot->li_dev, wlr_leds);
 }
 
-static const struct wlr_keyboard_impl tp_kb_impl = {
+static const struct tp_hw_keyboard_impl tp_kb_impl = {
 	.name = "tam-libinput-keyboard",
 	.led_update = kb_led_update,
 };
 
-static const struct wlr_pointer_impl tp_ptr_impl = {
+static const struct tp_hw_pointer_impl tp_ptr_impl = {
 	.name = "tam-libinput-pointer",
 };
 
@@ -63,13 +63,13 @@ struct tp_input_dev_slot *tp_input_slot_register(struct tp_input_backend *b,
 
 	if (has_kb) {
 		slot->has_kb = true;
-		wlr_keyboard_init(&slot->kb, &tp_kb_impl, slot->name);
-		wl_signal_emit_mutable(&b->wlr.events.new_input, &slot->kb.base);
+		tp_hw_keyboard_init(&slot->kb, &tp_kb_impl, slot->name);
+		tp_signal_emit_mutable(&b->wlr.events.new_input, &slot->kb.base);
 	}
 	if (has_ptr) {
 		slot->has_ptr = true;
-		wlr_pointer_init(&slot->ptr, &tp_ptr_impl, slot->name);
-		wl_signal_emit_mutable(&b->wlr.events.new_input, &slot->ptr.base);
+		tp_hw_pointer_init(&slot->ptr, &tp_ptr_impl, slot->name);
+		tp_signal_emit_mutable(&b->wlr.events.new_input, &slot->ptr.base);
 	}
 	return slot;
 }
@@ -78,11 +78,11 @@ void tp_input_slot_destroy(struct tp_input_dev_slot *slot) {
 	if (!slot || !slot->used)
 		return;
 	if (slot->has_kb) {
-		wlr_keyboard_finish(&slot->kb);
+		tp_hw_keyboard_finish(&slot->kb);
 		slot->has_kb = false;
 	}
 	if (slot->has_ptr) {
-		wlr_pointer_finish(&slot->ptr);
+		tp_hw_pointer_finish(&slot->ptr);
 		slot->has_ptr = false;
 	}
 	slot->li_dev = NULL;
@@ -94,21 +94,21 @@ void tp_input_emit_key(struct tp_input_dev_slot *slot, uint32_t time_msec,
 	uint32_t keycode, bool pressed) {
 	if (!slot || !slot->used || !slot->has_kb)
 		return;
-	struct wlr_keyboard_key_event kev = {
+	struct tp_hw_keyboard_key_event kev = {
 		.time_msec = time_msec,
 		.keycode = keycode,
 		.update_state = true,
 		.state = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED
 						 : WL_KEYBOARD_KEY_STATE_RELEASED,
 	};
-	wlr_keyboard_notify_key(&slot->kb, &kev);
+	tp_hw_keyboard_notify_key(&slot->kb, &kev);
 }
 
 void tp_input_emit_motion(struct tp_input_dev_slot *slot, uint32_t time_msec,
 	double dx, double dy, double unaccel_dx, double unaccel_dy) {
 	if (!slot || !slot->used || !slot->has_ptr)
 		return;
-	struct wlr_pointer_motion_event mev = {
+	struct tp_hw_pointer_motion_event mev = {
 		.pointer = &slot->ptr,
 		.time_msec = time_msec,
 		.delta_x = dx,
@@ -116,45 +116,45 @@ void tp_input_emit_motion(struct tp_input_dev_slot *slot, uint32_t time_msec,
 		.unaccel_dx = unaccel_dx,
 		.unaccel_dy = unaccel_dy,
 	};
-	wl_signal_emit_mutable(&slot->ptr.events.motion, &mev);
-	wl_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
+	tp_signal_emit_mutable(&slot->ptr.events.motion, &mev);
+	tp_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
 }
 
 void tp_input_emit_motion_abs(struct tp_input_dev_slot *slot, uint32_t time_msec,
 	double x, double y) {
 	if (!slot || !slot->used || !slot->has_ptr)
 		return;
-	struct wlr_pointer_motion_absolute_event mev = {
+	struct tp_hw_pointer_motion_absolute_event mev = {
 		.pointer = &slot->ptr,
 		.time_msec = time_msec,
 		.x = x,
 		.y = y,
 	};
-	wl_signal_emit_mutable(&slot->ptr.events.motion_absolute, &mev);
-	wl_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
+	tp_signal_emit_mutable(&slot->ptr.events.motion_absolute, &mev);
+	tp_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
 }
 
 void tp_input_emit_button(struct tp_input_dev_slot *slot, uint32_t time_msec,
 	uint32_t button, bool pressed) {
 	if (!slot || !slot->used || !slot->has_ptr)
 		return;
-	struct wlr_pointer_button_event bev = {
+	struct tp_hw_pointer_button_event bev = {
 		.pointer = &slot->ptr,
 		.time_msec = time_msec,
 		.button = button,
 		.state = pressed ? WL_POINTER_BUTTON_STATE_PRESSED
 						 : WL_POINTER_BUTTON_STATE_RELEASED,
 	};
-	wlr_pointer_notify_button(&slot->ptr, &bev);
-	wl_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
+	tp_hw_pointer_notify_button(&slot->ptr, &bev);
+	tp_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
 }
 
 void tp_input_emit_axis(struct tp_input_dev_slot *slot, uint32_t time_msec,
-	enum wl_pointer_axis_source source, enum wl_pointer_axis orientation,
+	enum tp_hw_pointer_axis_source source, enum tp_hw_pointer_axis orientation,
 	double delta, int32_t delta_discrete) {
 	if (!slot || !slot->used || !slot->has_ptr)
 		return;
-	struct wlr_pointer_axis_event aev = {
+	struct tp_hw_pointer_axis_event aev = {
 		.pointer = &slot->ptr,
 		.time_msec = time_msec,
 		.source = source,
@@ -163,21 +163,21 @@ void tp_input_emit_axis(struct tp_input_dev_slot *slot, uint32_t time_msec,
 		.delta = delta,
 		.delta_discrete = delta_discrete,
 	};
-	wl_signal_emit_mutable(&slot->ptr.events.axis, &aev);
+	tp_signal_emit_mutable(&slot->ptr.events.axis, &aev);
 }
 
 void tp_input_emit_frame(struct tp_input_dev_slot *slot) {
 	if (!slot || !slot->used || !slot->has_ptr)
 		return;
-	wl_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
+	tp_signal_emit_mutable(&slot->ptr.events.frame, &slot->ptr);
 }
 
 static void handle_pointer_scroll(struct tp_input_dev_slot *slot,
-	struct libinput_event_pointer *pev, enum wl_pointer_axis_source source,
+	struct libinput_event_pointer *pev, enum tp_hw_pointer_axis_source source,
 	bool is_wheel) {
 	static const struct {
 		enum libinput_pointer_axis li_axis;
-		enum wl_pointer_axis wl_axis;
+		enum tp_hw_pointer_axis wl_axis;
 	} axes[2] = {
 		{LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL,
 		 WL_POINTER_AXIS_VERTICAL_SCROLL},

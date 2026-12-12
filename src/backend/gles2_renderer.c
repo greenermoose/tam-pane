@@ -8,19 +8,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/backend.h>
 #include <wlr/render/wlr_renderer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 /* ---- Production ops wrapping the backend DRM fd lookup ---- */
 
-static int prod_get_drm_fd(void *ctx, struct wlr_backend *backend) {
+static int prod_get_drm_fd(void *ctx, struct tp_hw_backend *backend) {
 	(void)ctx;
 	if (!backend)
 		return -1;
-	return wlr_backend_get_drm_fd(backend);
+	return tp_hw_backend_get_drm_fd(backend);
 }
 
-static struct wlr_renderer *prod_egl_create_with_drm_fd(void *ctx,
+static struct tp_hw_renderer *prod_egl_create_with_drm_fd(void *ctx,
 	int drm_fd) {
 	(void)ctx;
 	return tp_egl_renderer_create(drm_fd);
@@ -63,7 +67,7 @@ bool tp_renderer_env_valid(bool *out_use_tam) {
 	return false;
 }
 
-struct wlr_renderer *tp_renderer_create_with_ops(struct wlr_backend *backend,
+struct tp_hw_renderer *tp_renderer_create_with_ops(struct tp_hw_backend *backend,
 	const struct tp_egl_ops *ops, void *ops_ctx) {
 	if (!backend || !ops || !ops->get_drm_fd ||
 			!ops->egl_create_with_drm_fd)
@@ -71,7 +75,7 @@ struct wlr_renderer *tp_renderer_create_with_ops(struct wlr_backend *backend,
 	if (!tp_renderer_env_valid(NULL))
 		return NULL;
 	int drm_fd = ops->get_drm_fd(ops_ctx, backend);
-	struct wlr_renderer *r = ops->egl_create_with_drm_fd(ops_ctx, drm_fd);
+	struct tp_hw_renderer *r = ops->egl_create_with_drm_fd(ops_ctx, drm_fd);
 	if (!r) {
 		tam_log_error("tam egl renderer: failed on DRM fd %d", drm_fd);
 		return NULL;
@@ -80,6 +84,6 @@ struct wlr_renderer *tp_renderer_create_with_ops(struct wlr_backend *backend,
 	return r;
 }
 
-struct wlr_renderer *tp_renderer_create(struct wlr_backend *backend) {
+struct tp_hw_renderer *tp_renderer_create(struct tp_hw_backend *backend) {
 	return tp_renderer_create_with_ops(backend, &tp_egl_prod_ops, NULL);
 }

@@ -17,8 +17,12 @@
 #include <string.h>
 #include <tam.h>
 #include <unistd.h>
+#ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/pass.h>
 #include <wlr/types/wlr_buffer.h>
+#else
+#include "tam-pane/platform/native.h"
+#endif
 
 static const char *const vert_src =
 	"uniform mat3 proj;\n"
@@ -182,8 +186,8 @@ static bool load_tex_shader(struct tp_egl_tex_shader *shader,
 static void buffer_destroy_impl(struct tp_egl_buffer *buffer,
 		bool caller_has_current) {
 	struct tp_egl_renderer *renderer = buffer->renderer;
-	wl_list_remove(&buffer->link);
-	wlr_addon_finish(&buffer->addon);
+	tp_list_remove(&buffer->link);
+	tp_hw_addon_finish(&buffer->addon);
 	if (buffer->cached_texture) {
 		/* For DMABUF borrowed wrappers, the GL texture dies with this
 		 * buffer below; zero it so an orphaned wrapper never binds a
@@ -218,33 +222,33 @@ void tp_buffer_destroy(struct tp_egl_buffer *buffer) {
 	buffer_destroy_impl(buffer, false);
 }
 
-static void handle_buffer_destroy(struct wlr_addon *addon) {
-	struct tp_egl_buffer *buffer = wl_container_of(addon, buffer, addon);
+static void handle_buffer_destroy(struct tp_hw_addon *addon) {
+	struct tp_egl_buffer *buffer = tp_container_of(addon, buffer, addon);
 	tp_buffer_destroy(buffer);
 }
 
-static const struct wlr_addon_interface buffer_addon_impl = {
+static const struct tp_hw_addon_interface buffer_addon_impl = {
 	.name = "tp_egl_buffer",
 	.destroy = handle_buffer_destroy,
 };
 
 struct tp_egl_buffer *tp_buffer_get_or_create(
-		struct tp_egl_renderer *renderer, struct wlr_buffer *wlr_buffer) {
-	struct wlr_addon *addon = wlr_addon_find(&wlr_buffer->addons,
-		&renderer->wlr_renderer, &buffer_addon_impl);
+		struct tp_egl_renderer *renderer, struct tp_hw_buffer *tp_hw_buffer) {
+	struct tp_hw_addon *addon = tp_hw_addon_find(&tp_hw_buffer->addons,
+		&renderer->tp_hw_renderer, &buffer_addon_impl);
 	if (addon) {
-		return wl_container_of(addon, (struct tp_egl_buffer *)NULL, addon);
+		return tp_container_of(addon, (struct tp_egl_buffer *)NULL, addon);
 	}
 	struct tp_egl_buffer *buffer = calloc(1, sizeof(*buffer));
 	if (!buffer) {
 		tam_log_error("tam egl: allocation failed");
 		return NULL;
 	}
-	buffer->buffer = wlr_buffer;
+	buffer->buffer = tp_hw_buffer;
 	buffer->renderer = renderer;
 	/* Resolve once (P6 0.7.56): DMABUF attributes are immutable. */
 	struct tp_buffer view;
-	tp_buffer_resolve(wlr_buffer, &view);
+	tp_buffer_resolve(tp_hw_buffer, &view);
 	if (view.has_dmabuf) {
 		buffer->image = tp_egl_create_image_from_dmabuf(renderer->egl,
 			&view.dmabuf, &buffer->external_only);
@@ -257,21 +261,21 @@ struct tp_egl_buffer *tp_buffer_get_or_create(
 		void *data = NULL;
 		uint32_t format = 0;
 		size_t stride = 0;
-		if (!wlr_buffer_begin_data_ptr_access(wlr_buffer,
-				WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format,
+		if (!tp_hw_buffer_begin_data_ptr_access(tp_hw_buffer,
+				TP_HW_BUFFER_DATA_PTR_ACCESS_READ, &data, &format,
 				&stride)) {
 			free(buffer);
 			return NULL;
 		}
-		wlr_buffer_end_data_ptr_access(wlr_buffer);
+		tp_hw_buffer_end_data_ptr_access(tp_hw_buffer);
 		buffer->is_data_ptr = true;
 		buffer->data_ptr_format = format;
 		buffer->data_ptr_stride = stride;
 		buffer->external_only = false;
 	}
-	wlr_addon_init(&buffer->addon, &wlr_buffer->addons,
-		&renderer->wlr_renderer, &buffer_addon_impl);
-	wl_list_insert(&renderer->buffers, &buffer->link);
+	tp_hw_addon_init(&buffer->addon, &tp_hw_buffer->addons,
+		&renderer->tp_hw_renderer, &buffer_addon_impl);
+	tp_list_insert(&renderer->buffers, &buffer->link);
 	return buffer;
 }
 
@@ -342,45 +346,45 @@ GLuint tp_buffer_get_fbo(struct tp_egl_buffer *buffer) {
 
 /* ---- Renderer ops ---- */
 
-static const struct wlr_renderer_impl tp_renderer_impl_obj;
+static const struct tp_hw_renderer_impl tp_renderer_impl_obj;
 
-bool tp_renderer_is_ours(struct wlr_renderer *renderer) {
+bool tp_renderer_is_ours(struct tp_hw_renderer *renderer) {
 	return renderer && renderer->impl == &tp_renderer_impl_obj;
 }
 
-struct tp_egl_renderer *tp_get_renderer(struct wlr_renderer *renderer) {
+struct tp_egl_renderer *tp_get_renderer(struct tp_hw_renderer *renderer) {
 	if (!tp_renderer_is_ours(renderer)) {
 		return NULL;
 	}
-	return wl_container_of(renderer, (struct tp_egl_renderer *)NULL, wlr_renderer);
+	return tp_container_of(renderer, (struct tp_egl_renderer *)NULL, tp_hw_renderer);
 }
 
-const struct wlr_renderer_impl *tp_renderer_impl(void) {
+const struct tp_hw_renderer_impl *tp_renderer_impl(void) {
 	return &tp_renderer_impl_obj;
 }
 
-static const struct wlr_drm_format_set *tp_get_texture_formats(
-		struct wlr_renderer *wlr_renderer, uint32_t buffer_caps) {
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+static const struct tp_hw_drm_format_set *tp_get_texture_formats(
+		struct tp_hw_renderer *tp_hw_renderer, uint32_t buffer_caps) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	if (!renderer) {
 		return NULL;
 	}
-	if (buffer_caps & WLR_BUFFER_CAP_DMABUF) {
+	if (buffer_caps & TP_HW_BUFFER_CAP_DMABUF) {
 		return &renderer->egl->dmabuf_texture_formats;
-	} else if (buffer_caps & WLR_BUFFER_CAP_DATA_PTR) {
+	} else if (buffer_caps & TP_HW_BUFFER_CAP_DATA_PTR) {
 		return &renderer->shm_texture_formats;
 	}
 	return NULL;
 }
 
-static const struct wlr_drm_format_set *tp_get_render_formats(
-		struct wlr_renderer *wlr_renderer) {
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+static const struct tp_hw_drm_format_set *tp_get_render_formats(
+		struct tp_hw_renderer *tp_hw_renderer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	return renderer ? &renderer->egl->dmabuf_render_formats : NULL;
 }
 
-static int tp_get_drm_fd(struct wlr_renderer *wlr_renderer) {
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+static int tp_get_drm_fd(struct tp_hw_renderer *tp_hw_renderer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	if (!renderer) {
 		return -1;
 	}
@@ -390,18 +394,18 @@ static int tp_get_drm_fd(struct wlr_renderer *wlr_renderer) {
 	return renderer->drm_fd;
 }
 
-static struct wlr_render_timer *tp_render_timer_create(
-		struct wlr_renderer *renderer) {
+static struct tp_hw_render_timer *tp_render_timer_create(
+		struct tp_hw_renderer *renderer) {
 	(void)renderer;
 	/* No GL timer query in 0.7.51; callers handle NULL (presentation
 	 * timing falls back to CPU). See arch/renderer.md. */
 	return NULL;
 }
 
-static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
-	struct tp_egl_renderer *renderer = tp_get_renderer(wlr_renderer);
+static void tp_renderer_destroy(struct tp_hw_renderer *tp_hw_renderer) {
+	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	if (!renderer) {
-		free(wlr_renderer);
+		free(tp_hw_renderer);
 		return;
 	}
 	/* One make-current for the whole teardown, as in wlroots. GL
@@ -414,8 +418,8 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 	bool restore_prev = prev.display != EGL_NO_DISPLAY &&
 		prev.context != renderer->egl->context;
 	struct tp_egl_texture *tex, *tex_tmp;
-	wl_list_for_each_safe(tex, tex_tmp, &renderer->textures, link) {
-		wl_list_remove(&tex->link);
+	tp_list_for_each_safe(tex, tex_tmp, &renderer->textures, link) {
+		tp_list_remove(&tex->link);
 		/* Detach from the buffer cache before freeing: the buffer
 		 * teardown below dereferences cached_texture. */
 		if (tex->buffer && tex->buffer->cached_texture == tex) {
@@ -428,11 +432,11 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 			 * one buffer lock per outstanding reference, as
 			 * wlroots texture destroy does per wrapper. */
 			if (tex->buffer) {
-				struct wlr_buffer *buf = tex->buffer->buffer;
+				struct tp_hw_buffer *buf = tex->buffer->buffer;
 				int refs = tex->refcount;
 				tex->buffer = NULL;
 				for (int i = 0; i < refs; i++) {
-					wlr_buffer_unlock(buf);
+					tp_hw_buffer_unlock(buf);
 				}
 			}
 		} else {
@@ -447,7 +451,7 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 		free(tex);
 	}
 	struct tp_egl_buffer *buffer, *buffer_tmp;
-	wl_list_for_each_safe(buffer, buffer_tmp, &renderer->buffers, link) {
+	tp_list_for_each_safe(buffer, buffer_tmp, &renderer->buffers, link) {
 		buffer_destroy_impl(buffer, current);
 	}
 	if (current) {
@@ -464,21 +468,23 @@ static void tp_renderer_destroy(struct wlr_renderer *wlr_renderer) {
 	if (restore_prev) {
 		tp_egl_restore_context(&prev);
 	}
-	wlr_drm_format_set_finish(&renderer->shm_texture_formats);
+	tp_hw_drm_format_set_finish(&renderer->shm_texture_formats);
 	if (renderer->drm_fd >= 0) {
 		close(renderer->drm_fd);
 	}
 	free(renderer);
 }
 
-static const struct wlr_renderer_impl tp_renderer_impl_obj = {
+static const struct tp_hw_renderer_impl tp_renderer_impl_obj = {
 	.destroy = tp_renderer_destroy,
 	.get_texture_formats = tp_get_texture_formats,
 	.get_render_formats = tp_get_render_formats,
 	.get_drm_fd = tp_get_drm_fd,
 	.texture_from_buffer = tp_texture_from_buffer_impl,
+#ifndef TP_NATIVE_PRODUCTION
 	.begin_buffer_pass = tp_egl_begin_legacy_pass,
 	.render_timer_create = tp_render_timer_create,
+#endif
 };
 
 /* ---- Creation ---- */
@@ -492,7 +498,7 @@ static void load_gl_proc_tolerant(void *slot, const char *name) {
 	memcpy(slot, &fn, sizeof(fn));
 }
 
-struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
+struct tp_hw_renderer *tp_egl_renderer_create(int drm_fd) {
 	struct tp_egl *egl = tp_egl_create_with_drm_fd(drm_fd);
 	if (!egl) {
 		tam_log_error("tam egl: could not initialize EGL");
@@ -521,14 +527,16 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 	 * wlroots refuses outputs whose allocator and renderer caps do
 	 * not intersect, which broke SHM-only nested outputs once this
 	 * renderer became the default (0.7.52). */
-	wlr_renderer_init(&renderer->wlr_renderer, &tp_renderer_impl_obj,
-		WLR_BUFFER_CAP_DMABUF | WLR_BUFFER_CAP_DATA_PTR |
-			WLR_BUFFER_CAP_SHM);
-	renderer->wlr_renderer.features.output_color_transform = false;
-	renderer->wlr_renderer.features.input_color_transform = false;
-	renderer->wlr_renderer.features.timeline = false;
-	wl_list_init(&renderer->buffers);
-	wl_list_init(&renderer->textures);
+	tp_hw_renderer_init(&renderer->tp_hw_renderer, &tp_renderer_impl_obj,
+		TP_HW_BUFFER_CAP_DMABUF | TP_HW_BUFFER_CAP_DATA_PTR |
+			TP_HW_BUFFER_CAP_SHM);
+#ifndef TP_NATIVE_PRODUCTION
+	renderer->tp_hw_renderer.features.output_color_transform = false;
+	renderer->tp_hw_renderer.features.input_color_transform = false;
+	renderer->tp_hw_renderer.features.timeline = false;
+#endif
+	tp_list_init(&renderer->buffers);
+	tp_list_init(&renderer->textures);
 	renderer->egl = egl;
 	renderer->exts_str = exts_str;
 	renderer->drm_fd = -1;
@@ -629,7 +637,7 @@ struct wlr_renderer *tp_egl_renderer_create(int drm_fd) {
 	tam_log_info("tam egl: GLES2 renderer (%s)",
 		gl_rend ? gl_rend : "unknown");
 	tp_egl_restore_context(&prev);
-	return &renderer->wlr_renderer;
+	return &renderer->tp_hw_renderer;
 
 fail_programs:
 	glDeleteProgram(renderer->shaders.quad.program);
@@ -645,36 +653,36 @@ fail_no_gl:
 
 /* ---- Shared accessors (our renderer only; wlroots fallback retired in 0.7.54) ---- */
 
-bool tp_renderer_is_gl2(struct wlr_renderer *renderer) {
+bool tp_renderer_is_gl2(struct tp_hw_renderer *renderer) {
 	return tp_renderer_is_ours(renderer);
 }
 
-bool tp_texture_is_gl2(struct wlr_texture *texture) {
+bool tp_texture_is_gl2(struct tp_hw_texture *texture) {
 	return tp_texture_is_ours(texture);
 }
 
-EGLDisplay tp_renderer_egl_display(struct wlr_renderer *renderer) {
+EGLDisplay tp_renderer_egl_display(struct tp_hw_renderer *renderer) {
 	if (!tp_renderer_is_ours(renderer))
 		return EGL_NO_DISPLAY;
 	struct tp_egl_renderer *r = tp_get_renderer(renderer);
 	return r ? r->egl->display : EGL_NO_DISPLAY;
 }
 
-EGLContext tp_renderer_egl_context(struct wlr_renderer *renderer) {
+EGLContext tp_renderer_egl_context(struct tp_hw_renderer *renderer) {
 	if (!tp_renderer_is_ours(renderer))
 		return EGL_NO_CONTEXT;
 	struct tp_egl_renderer *r = tp_get_renderer(renderer);
 	return r ? r->egl->context : EGL_NO_CONTEXT;
 }
 
-bool tp_renderer_check_ext(struct wlr_renderer *renderer, const char *ext) {
+bool tp_renderer_check_ext(struct tp_hw_renderer *renderer, const char *ext) {
 	if (!tp_renderer_is_ours(renderer))
 		return false;
 	struct tp_egl_renderer *r = tp_get_renderer(renderer);
 	return r && check_gl_ext(r->exts_str, ext);
 }
 
-bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
+bool tp_texture_get_attribs(struct tp_hw_texture *texture, GLenum *target,
 		GLuint *tex, bool *has_alpha) {
 	if (!tp_texture_is_ours(texture))
 		return false;
@@ -694,8 +702,8 @@ bool tp_texture_get_attribs(struct wlr_texture *texture, GLenum *target,
 	return true;
 }
 
-GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
-		struct wlr_buffer *buffer) {
+GLuint tp_renderer_get_buffer_fbo(struct tp_hw_renderer *renderer,
+		struct tp_hw_buffer *buffer) {
 	if (!renderer || !buffer || !tp_renderer_is_ours(renderer))
 		return 0;
 	struct tp_egl_renderer *r = tp_get_renderer(renderer);
@@ -709,8 +717,8 @@ GLuint tp_renderer_get_buffer_fbo(struct wlr_renderer *renderer,
 }
 
 
-bool tp_renderer_readback_buffer(struct wlr_renderer *renderer,
-		struct wlr_buffer *buffer) {
+bool tp_renderer_readback_buffer(struct tp_hw_renderer *renderer,
+		struct tp_hw_buffer *buffer) {
 	if (!renderer || !buffer || !tp_renderer_is_ours(renderer)) {
 		return true;
 	}

@@ -33,21 +33,21 @@ struct tp_session_impl {
 static struct tp_session_impl *impl_from_pub(struct tp_session *pub) {
 	if (!pub)
 		return NULL;
-	return wl_container_of(pub, (struct tp_session_impl *)NULL, pub);
+	return tp_container_of(pub, (struct tp_session_impl *)NULL, pub);
 }
 
 static const struct tp_session_impl *impl_from_const_pub(
 	const struct tp_session *pub) {
 	if (!pub)
 		return NULL;
-	return wl_container_of(pub, (const struct tp_session_impl *)NULL, pub);
+	return tp_container_of(pub, (const struct tp_session_impl *)NULL, pub);
 }
 
 static void emit_active(struct tp_session_impl *impl, bool active) {
 	if (impl->pub.active == active)
 		return;
 	impl->pub.active = active;
-	wl_signal_emit_mutable(&impl->pub.events.active, NULL);
+	tp_signal_emit_mutable(&impl->pub.events.active, NULL);
 }
 
 /* ---- libtam-session glue ---- */
@@ -60,7 +60,7 @@ static void session_emit_disconnect(struct tp_session_impl *impl) {
 		tam_loop_unwatch(impl->loop, tam_session_fd(impl->tam));
 		impl->tam_watched = false;
 	}
-	wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+	tp_signal_emit_mutable(&impl->pub.events.destroy, NULL);
 }
 
 static void on_tam_session_readable(int fd, unsigned mask, void *data) {
@@ -210,8 +210,8 @@ struct tp_session *tp_session_create_with_transport(tam_loop_t *loop,
 		return NULL;
 	impl->loop = loop;
 	impl->kind = TP_SESSION_KIND_TAM;
-	wl_signal_init(&impl->pub.events.active);
-	wl_signal_init(&impl->pub.events.destroy);
+	tp_signal_init(&impl->pub.events.active);
+	tp_signal_init(&impl->pub.events.destroy);
 
 	struct tam_session_error err;
 	enum tam_session_result rc = transport ?
@@ -254,8 +254,8 @@ struct tp_session *tp_session_create_with_ops(tam_loop_t *loop,
 	impl->pub.active = initial_active;
 	impl->ops = *ops;
 	impl->ops_ctx = ops_ctx;
-	wl_signal_init(&impl->pub.events.active);
-	wl_signal_init(&impl->pub.events.destroy);
+	tp_signal_init(&impl->pub.events.active);
+	tp_signal_init(&impl->pub.events.destroy);
 	return &impl->pub;
 }
 
@@ -267,7 +267,7 @@ void tp_session_destroy(struct tp_session *session) {
 
 	if (!impl->disconnected) {
 		impl->disconnected = true;
-		wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+		tp_signal_emit_mutable(&impl->pub.events.destroy, NULL);
 	}
 
 	if (impl->kind == TP_SESSION_KIND_TAM) {
@@ -376,5 +376,5 @@ void tp_session_test_disconnect(struct tp_session *session) {
 	struct tp_session_impl *impl = impl_from_pub(session);
 	if (!impl || impl->kind != TP_SESSION_KIND_OPS || impl->destroying)
 		return;
-	wl_signal_emit_mutable(&impl->pub.events.destroy, NULL);
+	tp_signal_emit_mutable(&impl->pub.events.destroy, NULL);
 }
