@@ -110,8 +110,8 @@ static void on_frame(struct tp_listener *l, void *data) {
 	tp_scene_nodes_send_frame_done(m->output, &now);
 	if (s)
 		tp_cursor_send_frame_done(s->cursor, m->output, &now);
-	tp_client_frame_done_pending(m, &now);
 #endif
+	tp_client_frame_done_pending(m, &now);
 	tp_native_frame_done(m, (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000));
 	double took = now_ms() - started;
 	if (took >= TP_SLOW_FRAME_MS)

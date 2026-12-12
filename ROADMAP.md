@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.29` (branch `dev`)
+- **Current version:** `0.8.30` (branch `dev`)
 - **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.29` mapped to `wlroots` exit).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -238,6 +238,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.27** | Hardware acceptance of the native cutover (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | In Develop (2026-12-12). [Live checks on the same compositor code](work/W161-0.8.27-hardware-acceptance). |
 | **0.8.28** | Build the production binaries without `wayland-scanner` and drop direct ELF dependencies on `xkbcommon` and `pixman-1`. Keep the fixture and reference-client checks. | Done in Develop (2026-12-12). [Production link split](work/W162-production-link-split). |
 | **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Done in Develop (2026-12-12) except hardware acceptance: production links exactly the six libraries ([PR21](perf/PR21-native-compositor.md), [R5](reviews/R5-compositor-ownership-0.8.29.md), [W163](work/W163-native-compositor)). Removing `wlroots0.20` from Northern Torch hosts and closing P6 wait for Fred's hardware acceptance. |
+| **0.8.30** | Fix Cursor and other Electron windows opening empty on 0.8.29: deferred first-show content got no frame callbacks in the native production build. Add a production-binary headless check for frame-paced clients. | Done in Develop (2026-12-12). [B50](bugs/B50-electron-blank-on-native-frame-gap.md) |
 
 ## How a milestone is done
 

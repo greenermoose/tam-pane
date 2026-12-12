@@ -251,7 +251,10 @@ static void send_frame_done_iter(struct tp_hw_surface *surface, int sx, int sy,
 	(void)sy;
 	wlr_surface_send_frame_done(surface, data);
 }
+#endif
 
+/* Native windows need this in production too: tp_native_frame_done answers
+ * only surfaces on the scene, and deferred content is off it (B50). */
 void tp_client_frame_done_pending(struct tp_monitor *m,
 	const struct timespec *when) {
 	if (!m || !m->server || !when)
@@ -263,13 +266,14 @@ void tp_client_frame_done_pending(struct tp_monitor *m,
 		if (c->wire_window)
 			tp_wire_surface_frame_done(tp_client_wire_surface(c),
 				(uint32_t)(when->tv_sec * 1000ull + when->tv_nsec / 1000000));
+#ifndef TP_NATIVE_PRODUCTION
 		else if (c->toplevel)
 			wlr_xdg_surface_for_each_surface(c->toplevel->base,
 			send_frame_done_iter, (void *)when);
+#endif
 	}
 }
 
-#endif
 void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 	if (!c)
 		return;

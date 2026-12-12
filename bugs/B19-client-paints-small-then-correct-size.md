@@ -72,3 +72,11 @@ None yet. Track here; do not block remaining P6 node work. To close:
 reproduce the 0.8.14 sequence, name which of the causes above applies, fix
 it, and verify first show of Chromium and Cursor at scale 1.00 and 1.25 with
 no small-then-expand paint and no size-mismatch warning.
+
+### 2026-12-12: separate regression on 0.8.29 (B50)
+
+On 0.8.29, Cursor stayed on the empty fill instead of painting small and
+then large. That was a different defect: the 0.8.29 build stopped sending
+the 0.7.40 frame callbacks to deferred content. It is tracked and fixed as
+[B50](B50-electron-blank-on-native-frame-gap.md) in 0.8.30. B19 itself
+is unchanged.

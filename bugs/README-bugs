@@ -237,3 +237,6 @@ IN THIS REPOSITORY
     B49-vt-switch-pause-stranded-until-return.md
                                       tam-pane keeps drawing after it
                                       switches away from its VT
+    B50-electron-blank-on-native-frame-gap.md
+                                      Cursor opens as an empty window:
+                                      deferred content gets no frames

@@ -8,6 +8,9 @@
 #   1. start, open the Wayland socket, exit 0 on SIGTERM;
 #   2. windows: map two in-process xdg clients (no PTY) and assert two
 #      "window mapped" lines, then exit 0 on SIGTERM;
+#   2a. paced: a Chromium/Electron-paced client (draws and acks only in
+#       frame callbacks after mapping at its own size) must get the tiled
+#       size on screen; a starved one leaves an empty window (B50);
 #   2b. tam-last: same two-window check via tam-last when /dev/ptmx works;
 #       otherwise skip (agent sandboxes often lack a PTY);
 #   3. tam-pane msg queries (version, monitors) and live reload (valid + broken);
@@ -51,6 +54,11 @@ two_mapped() {
 	[ "$(grep -c "window mapped: $mapped_app" "$dir/log" 2>/dev/null || echo 0)" -ge 2 ]
 }
 
+# paced_done: the paced client drew the configured size, or gave up.
+paced_done() {
+	grep -Eq 'smoke-xdg-client: paced (ok|starved)' "$dir/log" 2>/dev/null
+}
+
 have_ptmx() {
 	(exec 3<>/dev/ptmx) 2>/dev/null
 }
@@ -71,6 +79,10 @@ run() {
 	if [ "$mode" = windows ]; then
 		# Poll the log for two mapped lines (both clients hold equally long).
 		wait_for 100 two_mapped || true
+	elif [ "$mode" = paced ]; then
+		wait_for 140 paced_done || true
+		# Let the matching buffer reach the scene before stopping.
+		sleep 0.2
 	fi
 	socket=no
 	has_socket && socket=yes
@@ -131,6 +143,22 @@ if [ -x "$xdg_client" ]; then
 	else report bad "windows mapped: $mapped of 2, exit status: $status"; fi
 else
 	name=windows
+	report bad "smoke-xdg-client missing at $xdg_client (build with make)"
+fi
+
+# 2a. paced: Electron-like client must not be starved of frame callbacks
+#     while its content waits for the size configure (B50).
+name=paced
+if [ -x "$xdg_client" ]; then
+	run paced paced -d -s "$xdg_client --paced $client_hold_s"
+	if printf '%s\n' "$log" | grep -q 'smoke-xdg-client: paced ok' &&
+		printf '%s\n' "$log" | grep -q 'content visible.*app=tam-pane-smoke-paced' &&
+		[ "$status" -eq 0 ]; then report ok
+	else
+		why=$(printf '%s\n' "$log" | grep -E 'smoke-xdg-client: paced|app=tam-pane-smoke-paced' | tail -3)
+		report bad "paced client content never shown (exit status $status): $why"
+	fi
+else
 	report bad "smoke-xdg-client missing at $xdg_client (build with make)"
 fi
 
