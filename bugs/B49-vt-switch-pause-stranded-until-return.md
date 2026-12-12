@@ -1,6 +1,6 @@
 # B49: tam-pane keeps drawing after switching away from its VT
 
-- **Status:** Fix available
+- **Status:** Fixed
 - **Severity:** medium
 - **Affected versions:** 0.8.24 and 0.8.25 observed; any build where
   tam-pane requests the VT switch through libtam-session
@@ -57,8 +57,9 @@ cancelled when the session is destroyed.
 socketpair. The fake sends `PauseDevice` and `Active=false` before it
 answers `SwitchTo`. Without the fix the session is still active after
 the loop pass; with it the session is inactive and one active-change
-event fires. Physical verification is pending: switch VTs and check
-that no frame commit failures are logged while away.
+event fires. Fred confirmed VT switching on the local `0.8.26` build
+on 2026-12-12. The compositor journal had no frame commit failures
+between session start at 00:09:24 and the check at 00:14:35 EST.
 
 libtam's header promises queued signals are returned by
 `tam_session_dispatch` but does not say the fd will not become

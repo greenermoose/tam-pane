@@ -279,9 +279,12 @@ input or wire modules:
   production binary. [Headless presentation passes against 0.8.13](../perf/PR20-native-adapters.md).
   Type-level output, buffer, seat, and renderer shells remain linked
   until unlink. The `0.8.25` build fixes dock popup, focus, and redraw
-  regressions found on hardware. Complete full `bosgame` hardware
-  acceptance in `0.8.27`. Unlink the retired dependencies and close P6
-  in `0.8.28`.
+  regressions found on hardware. Fred reported that VT switching,
+  lock, and suspend work on `0.8.26`. The `0.8.27` Develop build
+  carries the same compositor code into the
+  [hardware acceptance milestone](../work/W161-0.8.27-hardware-acceptance).
+  Unlink the retired dependencies and close P6 in `0.8.28` after
+  the remaining hardware checks.
 
 Decision (Fred, 2026-11-25): libtam's shared Wayland wire module and
 evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor

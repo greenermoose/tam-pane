@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W160 (dock hover crash and Go menu)
+Updated: 2026-12-12, with W161 (0.8.27 hardware acceptance)
 
 
 STATE
+
+  0.8.27 in Develop (W161): Fred reported that VT switching, lock, and
+  suspend work on 0.8.26 and gave the go-ahead for 0.8.27. The same
+  compositor code continues into the hardware acceptance milestone.
+  The full test suite passes after correcting the capture sample point.
+  The local 0.8.27 build is installed for the next graphical login.
 
   0.8.26 in Develop (W160): accept a popup reposition before map, which
   crashed the dock on bar hover in 0.8.25 (B47), and report a desktop
@@ -14,8 +20,7 @@ STATE
   background layer, which closed the Go menu (B48). Deliver logind
   events read during blocking libtam calls on the next loop pass, so a
   compositor-initiated VT switch pauses tam-pane at once instead of on
-  return (B49). Installed as Fred's local development build. Physical
-  verification remains pending.
+  return (B49). The live VT check passed.
 
   0.8.25 in Develop (W159): fix the dock disconnect on a layer popup
   grab, complete visible native frame callbacks, and correct focus
@@ -914,9 +919,7 @@ NEXT
 
 WAITING FOR FRED
 
-  - Fred will try the local 0.8.26 fixes (hover the bar, open Go >
-    System, switch VTs and check for frame commit failures). Full hardware acceptance
-    is scheduled for 0.8.27.
+  - Finish the 0.8.27 daily-driver hardware checks listed in ROADMAP.md.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

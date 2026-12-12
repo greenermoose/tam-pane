@@ -1,0 +1,38 @@
+W161 0.8.27 HARDWARE ACCEPTANCE
+
+Date: 2026-12-12
+AI harness: Codex 0.177.3
+AI model: gpt-6.2-sol
+Commits: This commit.
+Continues: W160
+
+GUIDANCE
+
+  Fred: "VT session switching works."
+  Fred: "Lock and suspend work."
+  Fred: "Do tam-pane 0.8.27. Everything checks out on my end."
+
+DONE
+
+  - Recorded Fred's live checks on 0.8.26. All three outputs were on,
+    and the journal showed a deep suspend and resume from 00:15:04 to
+    00:15:10 EST with no frame commit failures through 00:15:30.
+  - Bumped to 0.8.27 with the same compositor code, and updated the
+    roadmap, P6 plan, and B49 verification.
+  - The output capture test sampled the tiling gap. Moved the sample
+    inside the mapped client buffer. The capture test passed all 11
+    checks, and the full make test suite passed.
+  - Installed and verified the local 0.8.27 development build. Kept
+    copies of the two 0.8.26 binaries for rollback. The live session
+    still reported 0.8.26 after installation.
+
+FAILED
+
+  The first make test run reproduced the existing capture pixel
+  failure. The corrected fixture passed on rerun.
+
+HANDOFF
+
+  The next graphical login loads 0.8.27. Finish the remaining physical
+  daily-driver checks before the planned 0.8.28 dependency unlink.
+  The Chromium first-paint size warning remains tracked in B19.

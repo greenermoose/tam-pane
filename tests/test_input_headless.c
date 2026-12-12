@@ -5458,7 +5458,12 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 	 * renderer can read back through DRM. SHM-only headless sessions
 	 * still exercise the capture grant and frame path above. */
 	{
-		uint32_t got = native_capture_pixel(server, &capture, 4, 4);
+		assert(wl_list_length(&server->clients) == 1);
+		struct tp_client *mapped = wl_container_of(server->clients.next, mapped, link);
+		/* Sample inside the client buffer, after the tiling gaps. */
+		unsigned x = (unsigned)(mapped->content_geom.x - server->selmon->area.x + 4);
+		unsigned y = (unsigned)(mapped->content_geom.y - server->selmon->area.y + 4);
+		uint32_t got = native_capture_pixel(server, &capture, x, y);
 		if (have_dmabuf)
 			CHECK(got == 0xff0000);
 		else if (got != 0xff0000)
