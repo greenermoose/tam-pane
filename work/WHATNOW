@@ -3,10 +3,18 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W159 (native input fixes)
+Updated: 2026-12-11, with W160 (dock hover crash and Go menu)
 
 
 STATE
+
+  0.8.26 in Develop (W160): accept a popup reposition before map, which
+  crashed the dock on bar hover in 0.8.25 (B47), and report a desktop
+  click only for presses that miss every native surface above the
+  background layer, which closed the Go menu (B48). Installed as Fred's
+  local development build. Physical verification remains pending.
+  Open: on 0.8.25 every output logged about 6 failed frame commits per
+  second without a cause, on and off tty1. Not yet diagnosed.
 
   0.8.25 in Develop (W159): fix the dock disconnect on a layer popup
   grab, complete visible native frame callbacks, and correct focus
@@ -18,7 +26,7 @@ STATE
   and submits EGL passes natively, paints wire surfaces with tp_region,
   and keeps legacy protocol managers out of the production binary.
   Develop checks and headless parity pass (PR20). Type-level
-  output/buffer/seat/renderer shells remain until 0.8.27.
+  output/buffer/seat/renderer shells remain until 0.8.28.
 
   0.8.23 in Develop (W156): the public socket uses the native server.
   Native windows take part in layout, tags, focus, and IPC. The locker
@@ -890,9 +898,12 @@ STATE
 
 NEXT
 
-  1. 0.8.26: bosgame hardware acceptance of the integrated native cutover
+  0. Diagnose the steady frame commit failures seen on 0.8.25 (about
+     6 per second per output; the KMS path returns false without a
+     logged cause). Capture debug logging on the next session.
+  1. 0.8.27: bosgame hardware acceptance of the integrated native cutover
      (see ROADMAP.md). Replace the remaining type-level wlroots output,
-     buffer, seat, and renderer shells afterward for 0.8.27 unlink.
+     buffer, seat, and renderer shells afterward for 0.8.28 unlink.
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
@@ -905,8 +916,9 @@ NEXT
 
 WAITING FOR FRED
 
-  - Fred will try the local 0.8.25 fixes. Full hardware acceptance
-    is scheduled for 0.8.26.
+  - Fred will try the local 0.8.26 fixes (hover the bar, open Go >
+    System). Full hardware acceptance
+    is scheduled for 0.8.27.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.

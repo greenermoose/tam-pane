@@ -1,0 +1,56 @@
+W160 DOCK HOVER CRASH AND GO MENU
+
+Date: 2026-12-11
+AI harness: Claude Code 2.1.346
+AI model: claude-opus-5-5
+Commits: this commit
+Continues: W159
+
+GUIDANCE
+
+  Fred: "The terminal keypresses work, but I just killed the top bar by
+  hovering over it. Find and fix the root cause of that bug."
+
+  Fred: "Also, when I left-click on an empty desktop I get the Go menu.
+  But when I click on System from that menu which used to show a
+  sub-menu with Logout, the menu just closes, not showing the sub-menu."
+
+  Fred: "When you fix bugs, bump the version. When you have a new
+  version of tam-pane that's ready for me to use, install it to
+  ~/.local/bin/ so I can logout of the graphical session and start a
+  new one with tam-desktop that will pick up the updated tam-pane."
+
+DONE
+
+  - B47: the dock exited with `popup is not mapped` at 23:47:39. tam-atom
+    repositions a hover panel while fitting it, before the popup maps.
+    tam-pane rejected that as fatal; xdg-shell defines no such error and
+    wlroots does not check it. The B43 fix exposed it by letting dock
+    popups live. tam-pane now accepts the reposition in any live state;
+    the existing configure path already carries stored rules and the
+    token into the initial configure.
+  - B48: tam-twig closes any open menu on `desktop.click`, and tam-pane
+    emitted that event for every left click that missed a window,
+    including clicks inside the Go menu. tp_native_desktop_at now
+    hit-tests the native scene above the background layer and skips
+    presses taken by a popup grab.
+  - Both regressions fail on 0.8.25 and pass on 0.8.26. Renumbered P6:
+    0.8.26 is this fix, hardware acceptance is 0.8.27, unlink is 0.8.28.
+
+FAILED
+
+  - make test stops at the native capture pixel check
+    (test_input_headless.c:5463), as W159 recorded for 0.8.24 and 0.8.25.
+    Every other input variant and the wire suite pass.
+
+OPEN
+
+  - On 0.8.25 every output logged about 6 failed frame commits per
+    second ("scene commit step failed: commit output state"), whether
+    or not tty1 was active. on_frame already skips paused sessions
+    (B41), and no KMS cause is logged. Not yet diagnosed.
+
+HANDOFF
+
+  Fred tests 0.8.26: hover bar widgets, open Go > System > Logout.
+  Then diagnose the commit failures with debug logging.

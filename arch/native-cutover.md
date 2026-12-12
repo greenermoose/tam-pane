@@ -265,6 +265,6 @@ those `create_*` symbols stay out of `nm -u build/tam-pane`.
 `0.8.24` closed the adapter and fixture-split Develop gate with
 [headless parity against 0.8.13](../perf/PR20-native-adapters.md).
 `0.8.25` fixes dock popup, focus, and redraw regressions from the
-first hardware trial. Full hardware acceptance is `0.8.26`.
-`0.8.27` unlinks the remaining type-level wlroots shells and retired
+first hardware trial. Full hardware acceptance is `0.8.27`.
+`0.8.28` unlinks the remaining type-level wlroots shells and retired
 shared libraries.

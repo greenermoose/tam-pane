@@ -510,6 +510,8 @@ static bool try_begin_grab(struct tp_server *s, struct tp_client *c,
 }
 
 static void emit_desktop_click(struct tp_server *s, struct wlr_surface *surface) {
+	if (s->native_public && !tp_native_desktop_at(s))
+		return;
 	if (surface) {
 		struct tp_layer_surface *layer =
 			tp_layer_from_surface(wlr_surface_get_root_surface(surface));

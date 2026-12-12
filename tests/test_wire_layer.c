@@ -298,6 +298,33 @@ static void lifecycle(void) {
 	assert(!f.grab && !f.keyboard_focus && hover.done == 1);
 	popup_destroy(&hover);
 
+	/* The dock fits a hover panel before its first commit and again
+	 * before it maps. Neither is a protocol error (B47). */
+	struct popup early = {0};
+	struct xdg_positioner *epos = positioner(&c);
+	shell_window_make(&c.shell, &early.window);
+	early.role = xdg_surface_get_popup(early.window.xdg, NULL, epos);
+	xdg_popup_add_listener(early.role, &popup_events, &early);
+	xdg_popup_grab(early.role, c.shell.peer.seat, pointer_events.serial);
+	zwlr_layer_surface_v1_get_popup(bar.role, early.role);
+	xdg_popup_reposition(early.role, epos, 7);
+	wl_surface_commit(early.window.surface);
+	roundtrip(&f, &c);
+	assert(early.window.count == 1 && !early.done && early.reposition == 7);
+	xdg_popup_reposition(early.role, epos, 8);
+	roundtrip(&f, &c);
+	assert(early.window.count == 2 && early.reposition == 8);
+	xdg_positioner_destroy(epos);
+	xdg_surface_ack_configure(early.window.xdg, early.window.serial);
+	wl_surface_attach(early.window.surface, buffer, 0, 0);
+	wl_surface_commit(early.window.surface);
+	roundtrip(&f, &c);
+	assert(f.grab && f.keyboard_focus == early.window.surface);
+	tp_wire_popup_dismiss(f.grab);
+	roundtrip(&f, &c);
+	assert(!f.grab && early.done == 1);
+	popup_destroy(&early);
+
 	uint32_t serial = tp_wire_seat_button(f.seat, 3, BTN_LEFT, true);
 	tp_wire_seat_button(f.seat, 4, BTN_LEFT, false);
 	struct popup menu = {0}, child = {0};

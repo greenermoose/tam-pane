@@ -228,3 +228,9 @@ IN THIS REPOSITORY
     B46-focus-follows-mouse-keeps-focus-on-exit.md
                                       pointer motion off a window
                                       leaves keyboard focus there
+    B47-popup-reposition-before-map-disconnects-dock.md
+                                      hovering the bar disconnects the
+                                      dock on an early popup reposition
+    B48-layer-clicks-reported-as-desktop-clicks.md
+                                      clicks on layer surfaces count as
+                                      desktop clicks and close the Go menu

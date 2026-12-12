@@ -6289,6 +6289,34 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 		assert(client_roundtrip(&client, server));
 	CHECK(primary->usable.y == primary->area.y + 30);
 	CHECK(secondary->usable.y == secondary->area.y);
+	/* A click on a layer surface is not a desktop click; the dock closes
+	 * its Go menu on desktop.click. Empty space still is one (B48). */
+	char hook_cfg[PATH_MAX];
+	snprintf(hook_cfg, sizeof(hook_cfg), "%s/desktop-click.lua", getenv("XDG_RUNTIME_DIR"));
+	FILE *hf = fopen(hook_cfg, "wb");
+	assert(hf);
+	fputs("tp.on('desktop.click', function() tp.spawn('desktop-click') end)\n", hf);
+	fclose(hf);
+	CHECK(tp_lua_load_file(server->lua, hook_cfg, true, &server->settings,
+		&server->settings));
+	unlink(hook_cfg);
+	tp_lua_set_spawn_fn(server->lua, record_hook_spawn);
+	hook_event_count = 0;
+	/* The panel centers its 2x2 buffer in the top strip. */
+	assert(tp_cursor_warp(server->cursor, &pointer->base,
+		primary->area.x + (primary->area.w - 2) / 2 + 1, primary->area.y + 1));
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 20);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 21);
+	for (int i = 0; i < 4; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(!has_hook_event("desktop-click"));
+	assert(tp_cursor_warp(server->cursor, &pointer->base,
+		secondary->area.x + 20, secondary->area.y + 20));
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 22);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 23);
+	for (int i = 0; i < 4; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(has_hook_event("desktop-click"));
 	destroy_layer(&panel);
 	assert(client_roundtrip(&client, server));
 	assert(client_roundtrip(&client, server));

@@ -1515,6 +1515,26 @@ static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double
 	return NULL;
 }
 
+/* A press at the cursor lands on the desktop when no native surface above
+ * the background layer is under it and no popup grab would take the press.
+ * Legacy tp_client_at cannot see native layer surfaces or popups (B48). */
+bool tp_native_desktop_at(struct tp_server *s) {
+	struct tp_native_scene *scene = s->native_scene;
+	if (!scene || scene->finishing || scene->grab || scene->dragging)
+		return false;
+	for (int layer = TP_LAYER_LOCK; layer > TP_LAYER_BACKGROUND; --layer) {
+		if (!s->layer_enabled[layer])
+			continue;
+		struct tp_scene_hit hit;
+		if ((tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_AFTER, s->cursor->x,
+				s->cursor->y, &hit) && hit.wire_surface) ||
+			(tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_BEFORE, s->cursor->x,
+				s->cursor->y, &hit) && hit.wire_surface))
+			return false;
+	}
+	return true;
+}
+
 bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	struct tp_native_scene *scene = s->native_scene;
 	if (!scene || scene->finishing)

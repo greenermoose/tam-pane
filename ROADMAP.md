@@ -4,7 +4,7 @@
 written in C17 on top of `libtam`.
 
 - **Current version:** `0.8.14` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.27` mapped to `wlroots` exit).
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.28` mapped to `wlroots` exit).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -41,7 +41,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 - Drop legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` in
   `0.8.3` unless a real client requires explicit sync (2026-12-08).
 - End this roadmap when wlroots is retired and Northern Torch closes
-  (2026-12-08). The endpoint is now `0.8.27` after adding a
+  (2026-12-08). The endpoint is now `0.8.28` after adding a
   milestone for the regressions found during the first hardware trial.
 
 ## Phases and milestones
@@ -211,8 +211,9 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 
 Earlier design notes use `0.8.14` for the whole cutover. The table below
 gives the current schedule. The first hardware trial on `0.8.24`
-found input and redraw regressions. The fixes are in `0.8.25`,
-with full hardware acceptance scheduled for `0.8.26`.
+found input and redraw regressions. The fixes are in `0.8.25`;
+the 0.8.25 trial found a dock crash and Go menu fault fixed in
+`0.8.26`. Full hardware acceptance is scheduled for `0.8.27`.
 
 Keep the existing public socket through `0.8.22` and verify the native
 integrations on a private connection. At `0.8.23` and `0.8.24`, compare
@@ -232,15 +233,16 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.21** | Connect native output and window capture to the renderer. Verify SHM and DMA-BUF targets. | Done in Develop (2026-12-11) |
 | **0.8.22** | Connect native text input and input methods, including popups and keyboard grabs. [Design](arch/native-cutover.md#native-text-input-and-input-methods). | Done in Develop (2026-12-11) |
 | **0.8.23** | Switch `WAYLAND_DISPLAY` to the native server. Preserve global filtering and role grants. Gate the switch on headless parity with `0.8.13`. | Done in Develop (2026-12-11). [Measurements](perf/PR18-milestone-0.8.23.md) |
-| **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Done in Develop (2026-12-11). [Measurements](perf/PR20-native-adapters.md). Type-level output/buffer/seat/renderer shells remain until 0.8.27 unlink. |
+| **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Done in Develop (2026-12-11). [Measurements](perf/PR20-native-adapters.md). Type-level output/buffer/seat/renderer shells remain until 0.8.28 unlink. |
 | **0.8.25** | Fix dock popup grabs, input focus, and native frame callbacks found in the 0.8.24 trial. | Done in Develop. [B43–B46](bugs/README-bugs) |
-| **0.8.26** | Hardware acceptance on `bosgame` (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | Planned |
-| **0.8.27** | Final unlink and P6 closure. Remove `wlroots-0.20`, `wayland-server`, `xkbcommon`, `pixman-1`, and `wayland-scanner` from the production build. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Retire `wlroots0.20` from Tamlinux Northern Torch. | Planned |
+| **0.8.26** | Fix the dock crash on a popup reposition before map and the false desktop clicks that close the Go menu, found in the 0.8.25 trial. | Done in Develop. [B47–B48](bugs/README-bugs) |
+| **0.8.27** | Hardware acceptance on `bosgame` (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | Planned |
+| **0.8.28** | Final unlink and P6 closure. Remove `wlroots-0.20`, `wayland-server`, `xkbcommon`, `pixman-1`, and `wayland-scanner` from the production build. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Retire `wlroots0.20` from Tamlinux Northern Torch. | Planned |
 
 ## How a milestone is done
 
 A milestone is done when its acceptance checks in the phase plan pass and
 Fred has tried the build. The native cutover has a full physical
-acceptance milestone at `0.8.26`. The earlier Develop milestones record
+acceptance milestone at `0.8.27`. The earlier Develop milestones record
 their own verification. When a milestone lands, bump `VERSION` and update its
 status in the phase plan and this roadmap in the same change.

@@ -326,10 +326,11 @@ static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, 
 	if (w->dismissed)
 		return;
 	if (r->opcode == 2) {
-		if (!w->state.mapped) {
-			tp_wire_error(c, w->base->id, TP_XDG_SURFACE_STATE, "popup is not mapped");
-			return;
-		}
+		/* xdg-shell defines no error for repositioning an unmapped popup,
+		 * and mapping is compositor state the client cannot observe
+		 * race-free. Before the initial commit the stored rules and
+		 * token ride on the initial configure; afterwards they configure
+		 * as usual (B47). */
 		if (tp_wire_popup_rules(w, r->args[0].o)) {
 			w->reposition_pending = true;
 			w->reposition = r->args[1].u;
