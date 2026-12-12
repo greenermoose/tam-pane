@@ -234,3 +234,6 @@ IN THIS REPOSITORY
     B48-layer-clicks-reported-as-desktop-clicks.md
                                       clicks on layer surfaces count as
                                       desktop clicks and close the Go menu
+    B49-vt-switch-pause-stranded-until-return.md
+                                      tam-pane keeps drawing after it
+                                      switches away from its VT

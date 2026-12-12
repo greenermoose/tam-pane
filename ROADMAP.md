@@ -212,8 +212,8 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 Earlier design notes use `0.8.14` for the whole cutover. The table below
 gives the current schedule. The first hardware trial on `0.8.24`
 found input and redraw regressions. The fixes are in `0.8.25`;
-the 0.8.25 trial found a dock crash and Go menu fault fixed in
-`0.8.26`. Full hardware acceptance is scheduled for `0.8.27`.
+the 0.8.25 trial found a dock crash, a Go menu fault and a missed
+VT-switch pause, fixed in `0.8.26`. Full hardware acceptance is scheduled for `0.8.27`.
 
 Keep the existing public socket through `0.8.22` and verify the native
 integrations on a private connection. At `0.8.23` and `0.8.24`, compare
@@ -235,7 +235,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.23** | Switch `WAYLAND_DISPLAY` to the native server. Preserve global filtering and role grants. Gate the switch on headless parity with `0.8.13`. | Done in Develop (2026-12-11). [Measurements](perf/PR18-milestone-0.8.23.md) |
 | **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Done in Develop (2026-12-11). [Measurements](perf/PR20-native-adapters.md). Type-level output/buffer/seat/renderer shells remain until 0.8.28 unlink. |
 | **0.8.25** | Fix dock popup grabs, input focus, and native frame callbacks found in the 0.8.24 trial. | Done in Develop. [B43–B46](bugs/README-bugs) |
-| **0.8.26** | Fix the dock crash on a popup reposition before map and the false desktop clicks that close the Go menu, found in the 0.8.25 trial. | Done in Develop. [B47–B48](bugs/README-bugs) |
+| **0.8.26** | Fix the dock crash on a popup reposition before map, the false desktop clicks that close the Go menu, and the stranded logind pause that kept tam-pane drawing after a VT switch, found in the 0.8.25 trial. | Done in Develop. [B47–B49](bugs/README-bugs) |
 | **0.8.27** | Hardware acceptance on `bosgame` (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | Planned |
 | **0.8.28** | Final unlink and P6 closure. Remove `wlroots-0.20`, `wayland-server`, `xkbcommon`, `pixman-1`, and `wayland-scanner` from the production build. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Retire `wlroots0.20` from Tamlinux Northern Torch. | Planned |
 

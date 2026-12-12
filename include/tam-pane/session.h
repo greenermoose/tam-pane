@@ -33,6 +33,12 @@ bool tp_session_env_valid(bool *out_use_tam);
 /* Create a DRM session backed by libtam-session.a. */
 struct tp_session *tp_session_create(tam_loop_t *loop);
 
+/* Create a libtam-session over a test transport (a fake logind). NULL
+ * transport uses the system bus, as tp_session_create does. */
+struct tam_session_transport_ops;
+struct tp_session *tp_session_create_with_transport(tam_loop_t *loop,
+	const struct tam_session_transport_ops *transport, void *transport_ctx);
+
 /* Create a test session backed by injectable ops (no hardware or logind). */
 struct tp_session *tp_session_create_with_ops(tam_loop_t *loop,
 	bool initial_active, const struct tp_session_ops *ops, void *ops_ctx);

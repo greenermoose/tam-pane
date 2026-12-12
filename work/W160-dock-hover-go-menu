@@ -15,6 +15,9 @@ GUIDANCE
   But when I click on System from that menu which used to show a
   sub-menu with Logout, the menu just closes, not showing the sub-menu."
 
+  Fred: "find the root cause of the frame commit failures, fix it, and
+  include it in tam-pane 0.8.26"
+
   Fred: "When you fix bugs, bump the version. When you have a new
   version of tam-pane that's ready for me to use, install it to
   ~/.local/bin/ so I can logout of the graphical session and start a
@@ -36,6 +39,14 @@ DONE
     presses taken by a popup grab.
   - Both regressions fail on 0.8.25 and pass on 0.8.26. Renumbered P6:
     0.8.26 is this fix, hardware acceptance is 0.8.27, unlink is 0.8.28.
+  - B49: logind showed tty1 inactive while tam-pane kept committing.
+    on_frame is the only caller and skips paused sessions, so tam-pane
+    had not seen the pause. SwitchTo blocks in libtam's reply wait,
+    which reads and queues logind's PauseDevice and Active=false; the
+    glue only dispatched on fd readability, so the pause waited for the
+    return to tty1. The glue now defers a dispatch after each blocking
+    libtam call. test_session_adapter drives a libdbus fake logind; the
+    check fails without the fix and passes with it.
 
 FAILED
 
@@ -43,14 +54,7 @@ FAILED
     (test_input_headless.c:5463), as W159 recorded for 0.8.24 and 0.8.25.
     Every other input variant and the wire suite pass.
 
-OPEN
-
-  - On 0.8.25 every output logged about 6 failed frame commits per
-    second ("scene commit step failed: commit output state"), whether
-    or not tty1 was active. on_frame already skips paused sessions
-    (B41), and no KMS cause is logged. Not yet diagnosed.
-
 HANDOFF
 
-  Fred tests 0.8.26: hover bar widgets, open Go > System > Logout.
-  Then diagnose the commit failures with debug logging.
+  Fred tests 0.8.26: hover bar widgets, open Go > System > Logout,
+  switch VTs and confirm no frame commit failures while away.

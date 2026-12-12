@@ -106,6 +106,24 @@ done:
 		free(impl);
 }
 
+static void on_tam_session_deferred(void *data) {
+	on_tam_session_readable(-1, 0, data);
+}
+
+/* A blocking libtam call (SwitchTo, TakeDevice, ReleaseDevice) reads the
+ * bus while it waits for its reply and queues the logind signals it reads
+ * there, such as the PauseDevice and Active=false that SwitchTo itself
+ * causes. The socket is then empty, so the fd watch stays quiet until
+ * logind's next message, which is the return to this VT: tam-pane kept
+ * drawing on a VT it no longer owned (B49). Deliver the queue on the next
+ * loop pass instead. */
+static void after_blocking_call(struct tp_session_impl *impl) {
+	if (impl->destroying || !impl->tam_watched)
+		return;
+	if (tam_loop_defer(impl->loop, on_tam_session_deferred, impl) < 0)
+		tam_log_error("tam session: cannot queue logind event dispatch");
+}
+
 static int tam_open_file_impl(struct tp_session_impl *impl, const char *path) {
 	if (!impl->tam || !path)
 		return -1;
@@ -113,6 +131,7 @@ static int tam_open_file_impl(struct tp_session_impl *impl, const char *path) {
 	struct tam_session_error err;
 	enum tam_session_result rc = tam_session_open_device(impl->tam, path,
 		&fd, &err);
+	after_blocking_call(impl);
 	if (rc != TAM_SESSION_OK) {
 		errno = err.system_errno ? err.system_errno : EACCES;
 		return -1;
@@ -125,6 +144,7 @@ static void tam_close_file_impl(struct tp_session_impl *impl, int fd) {
 		return;
 	struct tam_session_error err;
 	(void)tam_session_close_device(impl->tam, fd, &err);
+	after_blocking_call(impl);
 }
 
 static int tam_find_gpu_impl(struct tp_session_impl *impl, int *out_fd) {
@@ -146,6 +166,7 @@ static int tam_find_gpu_impl(struct tp_session_impl *impl, int *out_fd) {
 	}
 	int fd = -1;
 	rc = tam_session_open_device(impl->tam, gpus[0].path, &fd, &err);
+	after_blocking_call(impl);
 	if (rc != TAM_SESSION_OK || fd < 0) {
 		tam_log_error("tam session: cannot take GPU '%s': %s (errno=%d)",
 			gpus[0].path, err.message, err.system_errno);
@@ -174,9 +195,14 @@ bool tp_session_env_valid(bool *out_use_tam) {
 }
 
 struct tp_session *tp_session_create(tam_loop_t *loop) {
-	if (!loop)
+	if (!loop || !tp_session_env_valid(NULL))
 		return NULL;
-	if (!tp_session_env_valid(NULL))
+	return tp_session_create_with_transport(loop, NULL, NULL);
+}
+
+struct tp_session *tp_session_create_with_transport(tam_loop_t *loop,
+	const struct tam_session_transport_ops *transport, void *transport_ctx) {
+	if (!loop)
 		return NULL;
 
 	struct tp_session_impl *impl = calloc(1, sizeof(*impl));
@@ -188,7 +214,9 @@ struct tp_session *tp_session_create(tam_loop_t *loop) {
 	wl_signal_init(&impl->pub.events.destroy);
 
 	struct tam_session_error err;
-	enum tam_session_result rc = tam_session_open(NULL, &impl->tam, &err);
+	enum tam_session_result rc = transport ?
+		tam_session_open_with(NULL, transport, transport_ctx, &impl->tam, &err) :
+		tam_session_open(NULL, &impl->tam, &err);
 	if (rc != TAM_SESSION_OK || !impl->tam) {
 		tam_log_error("tam session: cannot open logind session: %s (errno=%d)",
 			err.message, err.system_errno);
@@ -243,6 +271,7 @@ void tp_session_destroy(struct tp_session *session) {
 	}
 
 	if (impl->kind == TP_SESSION_KIND_TAM) {
+		tam_loop_defer_cancel(impl->loop, on_tam_session_deferred, impl);
 		if (impl->tam_watched) {
 			tam_loop_unwatch(impl->loop, tam_session_fd(impl->tam));
 			impl->tam_watched = false;
@@ -321,6 +350,7 @@ bool tp_session_change_vt(struct tp_session *session, unsigned int vt) {
 			return false;
 		struct tam_session_error err;
 		enum tam_session_result rc = tam_session_switch_vt(impl->tam, vt, &err);
+		after_blocking_call(impl);
 		if (rc != TAM_SESSION_OK) {
 			tam_log_warn("tam session: SwitchTo(%u) failed: %s (errno=%d)",
 				vt, err.message, err.system_errno);

@@ -550,11 +550,13 @@ build/tests/test_input_backend: tests/test_input_backend.c \
 		build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
 		$(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
 
+# libdbus marshals the fake logind's messages; a test-only dependency (B49).
 build/tests/test_session_adapter: tests/test_session_adapter.c \
 	build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(shell $(PKG_CONFIG) --cflags dbus-1) -o $@ $< \
+		build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) \
+		$(shell $(PKG_CONFIG) --libs dbus-1) -lm -pthread
 
 build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
 	build/backend/gbm_allocator.o build/backend/shm_allocator.o $(LIBTAM)
