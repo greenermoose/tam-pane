@@ -3,23 +3,26 @@ W162 PRODUCTION LINK SPLIT
 Date: 2026-12-12
 AI harness: Codex 0.177.3
 AI model: gpt-6.2-sol
-Commits: This commit.
+Commits: 7494dfb, this commit.
 Continues: W161
 
 GUIDANCE
 
   Fred: "Do tam-pane 0.8.28"
+  Fred: "Add a 0.8.29 milestone to ROADMAP that will complete the P6
+  closure. Bump this version to 0.8.28."
 
 DONE
 
   - Moved scanner output and Pixman region adapters to the fixtures.
     A clean production build passes with WAYLAND_SCANNER=false.
   - The ELF retirement check rejects direct Pixman and libxkbcommon
-    dependencies. wlroots and libwayland-server are still direct
-    dependencies, so the version remains 0.8.27.
+    dependencies. Fred assigned the verified split to 0.8.28 and the
+    remaining wlroots and libwayland-server unlink to 0.8.29.
   - Made the XKB reference libraries and the cursor fixture objects
     explicit in the test build. A fresh source copy passed make test
     and make check-output-client.
+  - The 0.8.28 version bump passes the production retirement check.
 
 FAILED
 
@@ -28,7 +31,8 @@ FAILED
 
 HANDOFF
 
-  Port output state, including the empty buffer for modeset. Then
-  retire the remaining wlroots buffer, seat and renderer objects.
+  For 0.8.29, port output state, including the empty buffer for
+  modeset. Then retire the remaining wlroots buffer, seat and renderer
+  objects.
   The 0.8.27 physical acceptance and final production dependency
   gate are still open.

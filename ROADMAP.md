@@ -3,8 +3,8 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.14` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.28` mapped to `wlroots` exit).
+- **Current version:** `0.8.28` (branch `dev`)
+- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.29` mapped to `wlroots` exit).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -41,8 +41,7 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 - Drop legacy `wl_drm` and omit `wp_linux_drm_syncobj_manager_v1` in
   `0.8.3` unless a real client requires explicit sync (2026-12-08).
 - End this roadmap when wlroots is retired and Northern Torch closes
-  (2026-12-08). The endpoint is now `0.8.28` after adding a
-  milestone for the regressions found during the first hardware trial.
+  (2026-12-08). The endpoint is `0.8.29` (2026-12-12).
 
 ## Phases and milestones
 
@@ -233,11 +232,12 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.21** | Connect native output and window capture to the renderer. Verify SHM and DMA-BUF targets. | Done in Develop (2026-12-11) |
 | **0.8.22** | Connect native text input and input methods, including popups and keyboard grabs. [Design](arch/native-cutover.md#native-text-input-and-input-methods). | Done in Develop (2026-12-11) |
 | **0.8.23** | Switch `WAYLAND_DISPLAY` to the native server. Preserve global filtering and role grants. Gate the switch on headless parity with `0.8.13`. | Done in Develop (2026-12-11). [Measurements](perf/PR18-milestone-0.8.23.md) |
-| **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Done in Develop (2026-12-11). [Measurements](perf/PR20-native-adapters.md). Type-level output/buffer/seat/renderer shells remain until 0.8.28 unlink. |
+| **0.8.24** | Remove the legacy event-loop watch, remaining wlroots ABI adapters, Pixman boundary, and XKB bridge. Check production symbols and repeat headless parity. | Done in Develop (2026-12-11). [Measurements](perf/PR20-native-adapters.md). Type-level output/buffer/seat/renderer shells remain until 0.8.29 unlink. |
 | **0.8.25** | Fix dock popup grabs, input focus, and native frame callbacks found in the 0.8.24 trial. | Done in Develop. [B43–B46](bugs/README-bugs) |
 | **0.8.26** | Fix the dock crash on a popup reposition before map, the false desktop clicks that close the Go menu, and the stranded logind pause that kept tam-pane drawing after a VT switch, found in the 0.8.25 trial. | Done in Develop. [B47–B49](bugs/README-bugs) |
 | **0.8.27** | Hardware acceptance of the native cutover (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | In Develop (2026-12-12). [Live checks on the same compositor code](work/W161-0.8.27-hardware-acceptance). |
-| **0.8.28** | Final unlink and P6 closure. Remove `wlroots-0.20`, `wayland-server`, `xkbcommon`, `pixman-1`, and `wayland-scanner` from the production build. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Retire `wlroots0.20` from Tamlinux Northern Torch. | In Develop. [Production link split](work/W162-production-link-split). |
+| **0.8.28** | Build the production binaries without `wayland-scanner` and drop direct ELF dependencies on `xkbcommon` and `pixman-1`. Keep the fixture and reference-client checks. | Done in Develop (2026-12-12). [Production link split](work/W162-production-link-split). |
+| **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Planned |
 
 ## How a milestone is done
 

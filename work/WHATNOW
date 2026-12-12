@@ -8,10 +8,9 @@ Updated: 2026-12-12, with W162 (production link split)
 
 STATE
 
-  0.8.28 development started (W162). The production build runs without
+  0.8.28 in Develop (W162). The production build runs without
   wayland-scanner and drops direct links to Pixman and libxkbcommon.
-  The source version stays at 0.8.27 while the wlroots and Wayland
-  server dependencies are still present.
+  The final wlroots and Wayland server unlink moves to 0.8.29.
 
   0.8.27 in Develop (W161): Fred reported that VT switching, lock, and
   suspend work on 0.8.26 and gave the go-ahead for 0.8.27. The same
@@ -37,7 +36,7 @@ STATE
   and submits EGL passes natively, paints wire surfaces with tp_region,
   and keeps legacy protocol managers out of the production binary.
   Develop checks and headless parity pass (PR20). Type-level
-  output/buffer/seat/renderer shells remain until 0.8.28.
+  output/buffer/seat/renderer shells remain until 0.8.29.
 
   0.8.23 in Develop (W156): the public socket uses the native server.
   Native windows take part in layout, tags, focus, and IPC. The locker
@@ -909,7 +908,7 @@ STATE
 
 NEXT
 
-  1. 0.8.28: replace the remaining wlroots output, buffer, seat, and
+  1. 0.8.29: replace the remaining wlroots output, buffer, seat, and
      renderer objects. Start with output state and its wlroots modeset
      clear. Keep the fixture and native tests passing. Check the final
      ELF dependency list against ROADMAP.md before bumping VERSION.

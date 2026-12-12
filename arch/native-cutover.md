@@ -266,9 +266,9 @@ those `create_*` symbols stay out of `nm -u build/tam-pane`.
 [headless parity against 0.8.13](../perf/PR20-native-adapters.md).
 `0.8.25` fixes dock popup, focus, and redraw regressions from the
 first hardware trial. Full hardware acceptance is `0.8.27`.
-`0.8.28` development moved scanner output and the Pixman scene and
+`0.8.28` moved scanner output and the Pixman scene and
 texture adapters into the fixtures. The production binary directly
 links neither Pixman nor libxkbcommon. During modesets wlroots still
 uses the renderer ABI to clear an empty buffer. The remaining output,
 buffer, seat, and renderer objects still require wlroots and
-libwayland-server.
+libwayland-server until the final unlink in `0.8.29`.
