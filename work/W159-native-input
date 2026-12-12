@@ -23,6 +23,10 @@ GUIDANCE
   Fred: "Moving mouse out of window should make window lose keyboard
   focus."
 
+  Fred: "Bump the version. Renumber the milestones in the tam-pane
+  ROADMAP. Install the corrected 0.8.25 binary so I can run it from
+  [redacted: local path]."
+
 DONE
 
   - Filed B43 and B44. Reproduced the dock disconnect and the empty
@@ -42,6 +46,9 @@ DONE
     exit to the desktop. Entering a window gives it keyboard focus.
   - The native protocol suite and public input regression pass. The
     same public test reproduces the focus and frame defects on 0.8.24.
+  - Installed the verified 0.8.25 development build and saved the
+    previous binary as tam-pane-0.8.24. Full hardware acceptance is
+    now 0.8.26 and final unlink is 0.8.27.
 
 FAILED
 
@@ -53,6 +60,5 @@ FAILED
 
 HANDOFF
 
-  Verify the fixes on hardware in a new session. tty1 continued to run
-  0.8.24. Check the original terminal symptom and the transient delay
-  during the next physical input verification.
+  Verify the installed 0.8.25 fixes on hardware in a new session.
+  Check the original terminal symptom during physical input testing.

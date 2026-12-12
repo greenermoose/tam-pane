@@ -11,13 +11,14 @@ STATE
   0.8.25 in Develop (W159): fix the dock disconnect on a layer popup
   grab, complete visible native frame callbacks, and correct focus
   for both click-to-focus and focus-follows-mouse (B43–B46).
-  Physical input and redraw verification remain pending.
+  Installed as Fred's local development build. Physical input and
+  redraw verification remain pending.
 
   0.8.24 in Develop (W158): production pumps the native loop, begins
   and submits EGL passes natively, paints wire surfaces with tp_region,
   and keeps legacy protocol managers out of the production binary.
   Develop checks and headless parity pass (PR20). Type-level
-  output/buffer/seat/renderer shells remain until 0.8.26.
+  output/buffer/seat/renderer shells remain until 0.8.27.
 
   0.8.23 in Develop (W156): the public socket uses the native server.
   Native windows take part in layout, tags, focus, and IPC. The locker
@@ -889,9 +890,9 @@ STATE
 
 NEXT
 
-  1. 0.8.25: bosgame hardware acceptance of the integrated native cutover
+  1. 0.8.26: bosgame hardware acceptance of the integrated native cutover
      (see ROADMAP.md). Replace the remaining type-level wlroots output,
-     buffer, seat, and renderer shells afterward for 0.8.26 unlink.
+     buffer, seat, and renderer shells afterward for 0.8.27 unlink.
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
@@ -904,7 +905,8 @@ NEXT
 
 WAITING FOR FRED
 
-  - Fred will trial the integrated cutover at 0.8.25.
+  - Fred will try the local 0.8.25 fixes. Full hardware acceptance
+    is scheduled for 0.8.26.
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.
