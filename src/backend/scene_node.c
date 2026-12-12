@@ -1208,6 +1208,7 @@ enum wl_output_transform tp_scene_node_transform(const struct tp_scene_node *nod
 	return node ? node->transform : WL_OUTPUT_TRANSFORM_NORMAL;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static bool point_accepts_surface(struct wlr_surface *surface, double sx,
 	double sy) {
 	if (!surface)
@@ -1215,6 +1216,7 @@ static bool point_accepts_surface(struct wlr_surface *surface, double sx,
 	return tp_wlr_region_point(&surface->input_region, (int)sx,
 		(int)sy);
 }
+#endif
 
 void tp_scene_node_set_input_enabled(struct tp_scene_node *node, bool enabled) {
 	if (node)
@@ -1255,9 +1257,11 @@ static bool at_node(struct tp_scene_node *node, double x, double y, int lx,
 		if (node->point_accepts) {
 			if (!node->point_accepts(node, &sx, &sy))
 				return false;
+#ifndef TP_NATIVE_PRODUCTION
 		} else if (node->surface &&
 			!point_accepts_surface(node->surface, sx, sy)) {
 			return false;
+#endif
 		} else if (node->wire_surface) {
 			const struct tp_region *input =
 				tp_wire_surface_current(node->wire_surface)->input;
@@ -1438,6 +1442,7 @@ static void match_surface_tree(struct interior_match *m,
 	}
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static void damage_surface_region(struct tp_scene_node *node,
 	struct wlr_surface *surface) {
 	if (!damager || !chain_enabled(node))
@@ -1456,6 +1461,7 @@ static void damage_surface_region(struct tp_scene_node *node,
 			r[i].y2 - r[i].y1);
 	tp_region_fini(&damage);
 }
+#endif
 
 static bool surface_bind_update(struct tp_surface_bind *bind,
 	struct wlr_surface *committed) {
@@ -1494,14 +1500,16 @@ static bool surface_bind_update(struct tp_surface_bind *bind,
 		wlr_surface_get_buffer_source_box(committed, &wb);
 		struct tp_frect src_box = {.x = wb.x, .y = wb.y,
 			.w = wb.width, .h = wb.height};
-		if (memcmp(&node->src_box, &src_box, sizeof(src_box)) != 0) {
-			node->src_box = src_box;
-			struct tp_scene_box bounds;
-			if (tp_scene_node_bounds(node, &bounds))
-				damage_box(node, &bounds);
-		} else {
+#ifndef TP_NATIVE_PRODUCTION
+		if (memcmp(&node->src_box, &src_box, sizeof(src_box)) == 0) {
 			damage_surface_region(node, committed);
+			continue;
 		}
+#endif
+		node->src_box = src_box;
+		struct tp_scene_box bounds;
+		if (tp_scene_node_bounds(node, &bounds))
+			damage_box(node, &bounds);
 	}
 	return true;
 }

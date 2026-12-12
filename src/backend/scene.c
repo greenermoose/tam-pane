@@ -53,7 +53,9 @@ struct tp_scene_output_state {
 	size_t entry_cap;
 	struct tp_scene_paint_item *items;
 	size_t items_cap;
+#ifndef TP_NATIVE_PRODUCTION
 	struct wl_listener damage_listener;
+#endif
 	struct wl_listener needs_frame;
 	struct wl_listener commit;
 	struct wl_listener destroy;
@@ -89,7 +91,10 @@ static void log_commit_step_fail(const char *step,
 static void free_output_state(struct tp_scene_output_state *st) {
 	wl_list_remove(&st->link);
 	struct wl_listener *ls[] = {
-		&st->damage_listener, &st->needs_frame, &st->commit, &st->destroy,
+#ifndef TP_NATIVE_PRODUCTION
+		&st->damage_listener,
+#endif
+		&st->needs_frame, &st->commit, &st->destroy,
 	};
 	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
 		if (ls[i]->notify) {
@@ -119,6 +124,7 @@ static bool damage_transformed_box(struct tp_scene_output_state *st,
 	return true;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static void on_output_damage(struct wl_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
 		wl_container_of(listener, st, damage_listener);
@@ -137,6 +143,7 @@ static void on_output_damage(struct wl_listener *listener, void *data) {
 	if (damaged)
 		tp_monitor_schedule_frame(st->monitor);
 }
+#endif
 
 static void on_output_needs_frame(struct wl_listener *listener, void *data) {
 	(void)data;
@@ -197,8 +204,10 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	st->monitor = monitor;
 	tp_damage_ring_init(&st->damage);
 	tp_damage_ring_add_whole(&st->damage);
+#ifndef TP_NATIVE_PRODUCTION
 	st->damage_listener.notify = on_output_damage;
 	wl_signal_add(&monitor->output->events.damage, &st->damage_listener);
+#endif
 	st->needs_frame.notify = on_output_needs_frame;
 	wl_signal_add(&monitor->output->events.needs_frame, &st->needs_frame);
 	st->commit.notify = on_output_commit;
@@ -357,6 +366,7 @@ static bool wire_opaque_cull(const struct tp_region *opaque,
 }
 
 /* Legacy fixture surfaces still carry Pixman opaque regions. */
+#ifndef TP_NATIVE_PRODUCTION
 static bool surface_opaque_cull(struct wlr_surface *surf,
 	const struct tp_scene_entry *e, const struct tp_scene_paint_ctx *ctx,
 	const struct tp_region *clip, struct tp_region *remaining) {
@@ -367,6 +377,7 @@ static bool surface_opaque_cull(struct wlr_surface *surf,
 	return opaque_rects_cull((const struct tp_box32 *)view.boxes, view.count,
 		e, ctx, clip, remaining);
 }
+#endif
 
 static bool entry_opaque_cull(const struct tp_scene_entry *e,
 	const struct tp_scene_paint_ctx *ctx, const struct tp_region *clip,
@@ -376,8 +387,12 @@ static bool entry_opaque_cull(const struct tp_scene_entry *e,
 		wire ? tp_wire_surface_current(wire) : NULL;
 	if (state && state->opaque)
 		return wire_opaque_cull(state->opaque, e, ctx, clip, remaining);
+#ifdef TP_NATIVE_PRODUCTION
+	return false;
+#else
 	return surface_opaque_cull(tp_scene_node_surface(e->tp), e, ctx, clip,
 		remaining);
+#endif
 }
 
 /* Lazy frame-time front-to-back opaque occlusion culling + bottom-to-top paint

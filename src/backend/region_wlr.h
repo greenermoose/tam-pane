@@ -3,6 +3,7 @@
 #define TP_REGION_WLR_H
 
 #include "tam-pane/region.h"
+#ifndef TP_NATIVE_PRODUCTION
 #include <pixman.h>
 
 struct wlr_surface;
@@ -22,12 +23,15 @@ bool tp_wlr_region_point(const pixman_region32_t *src, int32_t x, int32_t y);
 bool tp_wlr_region_covers(const pixman_region32_t *src, struct tp_box32 box);
 
 bool tp_wlr_region_surface_damage(struct tp_region *dst, struct wlr_surface *surface);
+#endif
 
 /* Render callbacks can read either a native or a borrowed ABI clip.
  * Preserve the distinction between no clip and an explicit empty clip. */
 struct tp_render_clip {
 	const struct tp_box32 *boxes;
+#ifndef TP_NATIVE_PRODUCTION
 	struct tp_wlr_region_view legacy;
+#endif
 	size_t count;
 	bool enabled;
 };
@@ -39,6 +43,7 @@ static inline struct tp_render_clip tp_render_clip_native(const struct tp_region
 	return clip;
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static inline struct tp_render_clip tp_render_clip_wlr(const pixman_region32_t *r) {
 	struct tp_render_clip clip = {.enabled = r != NULL};
 	if (r) {
@@ -47,9 +52,14 @@ static inline struct tp_render_clip tp_render_clip_wlr(const pixman_region32_t *
 	}
 	return clip;
 }
+#endif
 
 static inline struct tp_box32 tp_render_clip_box(struct tp_render_clip clip, size_t i) {
+#ifdef TP_NATIVE_PRODUCTION
+	return clip.boxes[i];
+#else
 	return clip.boxes ? clip.boxes[i] : tp_wlr_region_box(clip.legacy, i);
+#endif
 }
 
 static inline bool tp_clip_box(struct tp_box32 *box, struct tp_box32 bounds) {

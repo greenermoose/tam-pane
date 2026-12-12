@@ -29,6 +29,7 @@ struct tp_egl_render_pass {
 	GLuint active_tex;
 	bool logged_foreign;
 	bool logged_timeline;
+	bool invalid;
 	float verts[TP_MAX_QUADS * 6 * 2];
 };
 
@@ -325,12 +326,26 @@ static void add_rect(struct tp_egl_render_pass *pass,
 
 static void pass_add_texture(struct wlr_render_pass *pass,
 	const struct wlr_render_texture_options *options) {
+#ifdef TP_NATIVE_PRODUCTION
+	/* wlroots reaches this bridge only to clear a buffer before modeset. */
+	get_pass(pass)->invalid = true;
+#else
 	add_texture(get_pass(pass), options, tp_render_clip_wlr(options->clip));
+#endif
 }
 
 static void pass_add_rect_options(struct wlr_render_pass *pass,
 	const struct wlr_render_rect_options *options) {
+#ifdef TP_NATIVE_PRODUCTION
+	struct tp_egl_render_pass *egl_pass = get_pass(pass);
+	if (options->clip) {
+		egl_pass->invalid = true;
+		return;
+	}
+	tp_egl_add_rect(egl_pass, options, NULL);
+#else
 	add_rect(get_pass(pass), options, tp_render_clip_wlr(options->clip));
+#endif
 }
 
 void tp_egl_add_texture(struct tp_egl_render_pass *pass,
@@ -436,6 +451,7 @@ static bool submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	tp_egl_restore_context(&pass->prev_ctx);
 	wlr_buffer_unlock(pass->buffer->buffer);
+	ok = ok && !pass->invalid;
 	free(pass);
 	return ok;
 }

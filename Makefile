@@ -9,7 +9,7 @@ LUAJIT ?= luajit
 #   make uninstall  remove what install put there
 #   make clean      remove build/
 #
-# Today's dependencies are wlroots 0.20, wayland-server and xkbcommon (see
+# Today's dependencies include wlroots 0.20 and wayland-server (see
 # arch/dependencies.md for why each is here and when it goes), plus libtam,
 # linked statically from LIBTAM_PREFIX, and Lua 5.5 vendored in
 # third_party/lua/.
@@ -20,21 +20,22 @@ LIBTAM_PREFIX ?= $(HOME)/.local
 LIBTAM_SRC ?= ../libtam
 
 PKG_CONFIG ?= pkg-config
-PKGS = wlroots-0.20 wayland-server xkbcommon glesv2 egl gbm pixman-1 libinput
+PKGS = wlroots-0.20 wayland-server glesv2 egl gbm libinput
 # Used only by the test client, never linked into the compositor.
 CLIENT_PKGS = wayland-client
-PIXMAN_CFLAGS := $(shell $(PKG_CONFIG) --cflags pixman-1)
-PIXMAN_LIBS := $(shell $(PKG_CONFIG) --libs pixman-1)
+PIXMAN_CFLAGS = $(shell $(PKG_CONFIG) --cflags pixman-1)
+PIXMAN_LIBS = $(shell $(PKG_CONFIG) --libs pixman-1)
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
-WAYLAND_SCANNER := $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
+WAYLAND_SCANNER = $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
 WAYLAND_PROTOCOLS := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 CFLAGS ?= -O2 -g
 override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
 	-D_POSIX_C_SOURCE=200809L -DWLR_USE_UNSTABLE \
 	-DTP_VERSION='"$(VERSION)"' \
-	-Iinclude -Ibuild/protocols -I$(LIBTAM_PREFIX)/include -Ithird_party/lua \
+	-Iinclude -Iinclude/wlroots-compat -Ibuild/protocols \
+	-I$(LIBTAM_PREFIX)/include -Ithird_party/lua \
 	-ffile-prefix-map=$(CURDIR)=. -MMD -MP
 # Vendored Lua 5.5: static object set, hidden visibility, no dlopen (-rdynamic
 # is never used), so lua_* symbols never collide with libinput's liblua 5.4.
@@ -54,9 +55,10 @@ override LDFLAGS += $(SAN_FLAGS)
 LUA_CFLAGS += $(SAN_FLAGS)
 endif
 PKG_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PKGS))
-PKG_LIBS := $(shell $(PKG_CONFIG) --libs $(PKGS))
-XKB_CFLAGS := $(shell $(PKG_CONFIG) --cflags xkbcommon)
-XKB_LIBS := $(shell $(PKG_CONFIG) --libs xkbcommon)
+PROD_LIBS := $(shell $(PKG_CONFIG) --libs $(PKGS))
+PKG_LIBS = $(PROD_LIBS) $(PIXMAN_LIBS)
+XKB_CFLAGS = $(shell $(PKG_CONFIG) --cflags xkbcommon)
+XKB_LIBS = $(shell $(PKG_CONFIG) --libs xkbcommon)
 LIBTAM := $(LIBTAM_PREFIX)/lib/libtam.a
 LIBTAM_KMS := $(LIBTAM_PREFIX)/lib/libtam-kms.a
 LIBTAM_KEYMAP := $(LIBTAM_PREFIX)/lib/libtam-keymap.a
@@ -92,7 +94,7 @@ WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c s
 	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
 	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
 	src/output_power.c \
-	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/xdg_output.c src/text_input.c \
+	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
 	src/xdg_activation.c src/decoration.c src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
@@ -100,7 +102,7 @@ WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c s
 	src/backend/egl_pass.c src/backend/egl_format.c src/backend/capture_egl.c \
 	src/backend/cursor.c src/backend/output_layout.c src/backend/swapchain.c \
 	src/backend/shm_allocator.c \
-	src/backend/scene.c src/backend/region_wlr.c src/backend/scene_damage.c \
+	src/backend/scene.c src/backend/scene_damage.c \
 	src/backend/scene_list.c src/backend/scene_transform.c \
 	src/backend/scene_env.c src/backend/scene_node.c \
 	src/backend/kms_backend.c src/backend/kms_output.c src/backend/kms_state.c \
@@ -113,16 +115,17 @@ CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
 # Production links the stub; in-process fixtures link the real installer.
-FIXTURE_OBJS = build/server_fixture.o
+FIXTURE_OBJS = build/server_fixture.o build/xdg_output.o build/backend/region_wlr.o
 TEST_WM_OBJS = $(filter-out build/main.o build/server_fixture_stub.o,$(WM_OBJS)) $(FIXTURE_OBJS)
-# Compositor objects compiled without legacy protocol-manager creates.
-PROD_PROTOCOL_SRCS = src/capture.c src/idle.c src/session_lock.c src/workspace.c \
+# Objects that omit fixture setup and legacy rendering callbacks in production.
+PROD_SRCS = src/capture.c src/idle.c src/session_lock.c src/workspace.c \
 	src/security.c src/output_mgmt.c src/output_power.c src/foreign_toplevel.c \
 	src/decoration.c src/xdg_activation.c src/text_input.c src/shortcuts_inhibit.c \
-	src/input/pointer.c
-PROD_PROTOCOL_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_PROTOCOL_SRCS))
-PROD_WM_OBJS = $(filter-out $(patsubst src/%.c,build/%.o,$(PROD_PROTOCOL_SRCS)),$(WM_OBJS)) \
-	$(PROD_PROTOCOL_OBJS)
+	src/input/pointer.c src/backend/egl_pass.c src/backend/egl_texture.c \
+	src/backend/scene.c src/backend/scene_node.c
+PROD_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_SRCS))
+PROD_WM_OBJS = $(filter-out $(patsubst src/%.c,build/%.o,$(PROD_SRCS)),$(WM_OBJS)) \
+	$(PROD_OBJS)
 WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
@@ -159,21 +162,16 @@ TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma bui
 	build/tests/test_tp_backend \
 	build/tests/test_swapchain
 
-PROTO_HEADERS = build/protocols/xdg-shell-protocol.h \
-	build/protocols/xdg-shell-client-protocol.h \
-	build/protocols/wlr-layer-shell-unstable-v1-protocol.h \
-	build/protocols/wlr-output-power-management-unstable-v1-protocol.h \
-	build/protocols/viewporter-client-protocol.h \
-	build/protocols/fractional-scale-v1-client-protocol.h \
-	build/protocols/xdg-output-unstable-v1-protocol.h
-PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
+# Scanner output is used by the fixtures and reference clients only.
+TEST_PROTO_SRCS = build/protocols/xdg-shell-protocol.c \
 	build/protocols/viewporter-protocol.c \
 	build/protocols/fractional-scale-v1-protocol.c \
 	build/protocols/xdg-output-unstable-v1-protocol.c
-PROTO_OBJS = $(PROTO_SRCS:.c=.o)
+TEST_PROTO_OBJS = $(TEST_PROTO_SRCS:.c=.o)
 CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/presentation-time-client-protocol.h \
 	build/protocols/viewporter-client-protocol.h \
+	build/protocols/fractional-scale-v1-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
 	build/protocols/security-context-v1-client-protocol.h \
 	build/protocols/wlr-foreign-toplevel-management-unstable-v1-client-protocol.h \
@@ -198,8 +196,7 @@ CLIENT_PROTO_HEADERS = build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-data-control-unstable-v1-client-protocol.h \
 	build/protocols/ext-data-control-v1-client-protocol.h \
 	build/protocols/xdg-decoration-unstable-v1-client-protocol.h
-# xdg-shell-protocol.c lives in PROTO_SRCS (needed by test_input_headless;
-# the nested backend speaks libtam-wire since 0.7.55).
+# xdg-shell-protocol.c comes from TEST_PROTO_SRCS.
 CLIENT_PROTO_SRCS = \
 	build/protocols/presentation-time-protocol.c \
 	build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
@@ -235,8 +232,8 @@ build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-un
 check-output-client: build/tam-pane build/tam-pane-output
 	sh tests/output-client-headless.sh
 
-build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
-	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm
+build/tam-pane: $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
+	$(CC) $(LDFLAGS) -o $@ $(CORE_OBJS) $(LUA_HOST_OBJS) $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o: VERSION
@@ -245,16 +242,18 @@ $(LUA_OBJS): build/lua/%.o: third_party/lua/%.c
 	@mkdir -p $(@D)
 	$(CC) $(LUA_CFLAGS) -c -o $@ $<
 
-$(PROTO_OBJS): %.o: %.c | $(PROTO_HEADERS)
+$(TEST_PROTO_OBJS): %.o: %.c
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
 
 build/main.o build/ipc.o build/lua.o: VERSION
 
-$(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c | $(PROTO_HEADERS)
+build/xdg_output.o: build/protocols/xdg-output-unstable-v1-protocol.h
+
+$(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
 
-$(PROD_PROTOCOL_OBJS): build/prod/%.o: src/%.c | $(PROTO_HEADERS)
+$(PROD_OBJS): build/prod/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
 
@@ -265,14 +264,6 @@ $(CORE_OBJS): build/%.o: src/%.c
 $(LUA_HOST_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(XKB_CFLAGS) -c -o $@ $<
-
-build/protocols/xdg-shell-protocol.h: $(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
-	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) server-header $< $@
-
-build/protocols/wlr-layer-shell-unstable-v1-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml
-	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) server-header $< $@
 
 build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml
 	@mkdir -p $(@D)
@@ -381,10 +372,6 @@ build/protocols/keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h: protoc
 build/protocols/keyboard-shortcuts-inhibit-unstable-v1-protocol.c: protocols/keyboard-shortcuts-inhibit-unstable-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
-
-build/protocols/wlr-output-power-management-unstable-v1-protocol.h: protocols/wlr-output-power-management-unstable-v1.xml
-	@mkdir -p $(@D)
-	$(WAYLAND_SCANNER) server-header $< $@
 
 build/protocols/wlr-output-power-management-unstable-v1-client-protocol.h: protocols/wlr-output-power-management-unstable-v1.xml
 	@mkdir -p $(@D)
@@ -545,10 +532,10 @@ build/tests/test_input_backend: tests/test_input_backend.c \
 	build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
 	$(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(XKB_CFLAGS) -o $@ $< \
 		build/backend/session.o \
 		build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
-		$(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
+		$(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) $(XKB_LIBS) -lm
 
 # libdbus marshals the fake logind's messages; a test-only dependency (B49).
 build/tests/test_session_adapter: tests/test_session_adapter.c \
@@ -588,6 +575,11 @@ build/tests/test_egl_format: tests/test_egl_format.c \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Isrc/backend -o $@ $< \
 		build/backend/egl_format.o $(LIBTAM) $(PKG_LIBS) -lm
 
+CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
+	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
+	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
+	build/backend/shm_allocator.o
+
 build/tests/test_xcursor: tests/test_xcursor.c \
 	build/backend/xcursor.o build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o \
 	build/backend/output_layout.o $(LIBTAM)
@@ -621,11 +613,6 @@ build/tests/test_scene_env: tests/test_scene_env.c \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
 		build/backend/scene_env.o \
 		$(LIBTAM) $(PKG_LIBS) -lm
-
-CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
-	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
-	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
-	build/backend/shm_allocator.o
 
 SCENE_NODE_OBJS = build/backend/scene_node.o $(CAPTURE_EGL_OBJS) \
 	build/backend/output_layout.o build/region.o $(WIRE_SERVER_OBJS) \
@@ -686,18 +673,18 @@ build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
 	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS) \
 	build/wire/client/linux-dmabuf-v1-client-protocol.h build/wire/client/linux-dmabuf-v1.o
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -Ibuild/wire/client -o $@ $< \
+	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(XKB_CFLAGS) -Ibuild/protocols -Ibuild/wire/client -o $@ $< \
 		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
-		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+		$(XKB_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) \
+	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) \
 	build/protocols/xdg-shell-client-protocol.h \
 	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
@@ -706,7 +693,7 @@ build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
 		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
 		$(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
@@ -748,9 +735,8 @@ test-unit: check-nested-input $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
 test-retirement: build/tam-pane build/tam-pane-output
-	@if nm -u $(filter-out build/backend/region_wlr.o,$(WM_OBJS)) $(CORE_OBJS) $(WIRE_SERVER_OBJS) | \
-		grep -Eq ' U pixman_region32_'; then \
-		echo "region algebra must use tp_region outside the wlroots adapter"; exit 1; \
+	@if readelf -d build/tam-pane | grep -Eq 'NEEDED.*(libpixman|libxkbcommon)'; then \
+		echo "ERROR: build/tam-pane still links a legacy region or keymap library"; exit 1; \
 	fi
 	@if readelf -d build/tam-pane-output | grep -q "libwayland-client"; then \
 		echo "ERROR: tam-pane-output still links libwayland-client"; exit 1; \
@@ -841,7 +827,7 @@ build/.sanitize: FORCE
 	@mkdir -p build
 	@echo '$(SANITIZE)' | cmp -s - $@ || echo '$(SANITIZE)' > $@
 
-$(CORE_OBJS) $(WM_OBJS) $(LUA_HOST_OBJS) $(PROTO_OBJS) $(LUA_OBJS) \
+$(CORE_OBJS) $(WM_OBJS) $(PROD_OBJS) $(FIXTURE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
 	$(TEST_BINS) build/tam-pane-output: build/.sanitize
 
 FORCE:

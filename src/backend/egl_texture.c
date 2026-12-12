@@ -162,6 +162,7 @@ bool tp_egl_texture_upload(struct wlr_texture *wlr_texture,
 	return texture && upload_damage(texture, buffer, tp_render_clip_native(damage));
 }
 
+#ifndef TP_NATIVE_PRODUCTION
 static bool texture_update_from_buffer(struct wlr_texture *wlr_texture,
 		struct wlr_buffer *buffer, const pixman_region32_t *damage) {
 	struct tp_egl_texture *texture = tp_get_texture(wlr_texture);
@@ -170,6 +171,7 @@ static bool texture_update_from_buffer(struct wlr_texture *wlr_texture,
 	}
 	return upload_damage(texture, buffer, tp_render_clip_wlr(damage));
 }
+#endif
 
 static bool texture_bind_fbo(struct tp_egl_texture *texture) {
 	if (texture->dmabuf_borrowed) {
@@ -282,7 +284,9 @@ static uint32_t texture_preferred_read_format(
 }
 
 static const struct wlr_texture_impl tp_texture_impl_obj = {
+#ifndef TP_NATIVE_PRODUCTION
 	.update_from_buffer = texture_update_from_buffer,
+#endif
 	.read_pixels = texture_read_pixels,
 	.preferred_read_format = texture_preferred_read_format,
 	.destroy = texture_handle_destroy,

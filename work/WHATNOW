@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-12, with W161 (0.8.27 hardware acceptance)
+Updated: 2026-12-12, with W162 (production link split)
 
 
 STATE
+
+  0.8.28 development started (W162). The production build runs without
+  wayland-scanner and drops direct links to Pixman and libxkbcommon.
+  The source version stays at 0.8.27 while the wlroots and Wayland
+  server dependencies are still present.
 
   0.8.27 in Develop (W161): Fred reported that VT switching, lock, and
   suspend work on 0.8.26 and gave the go-ahead for 0.8.27. The same
@@ -904,9 +909,10 @@ STATE
 
 NEXT
 
-  1. 0.8.27: bosgame hardware acceptance of the integrated native cutover
-     (see ROADMAP.md). Replace the remaining type-level wlroots output,
-     buffer, seat, and renderer shells afterward for 0.8.28 unlink.
+  1. 0.8.28: replace the remaining wlroots output, buffer, seat, and
+     renderer objects. Start with output state and its wlroots modeset
+     clear. Keep the fixture and native tests passing. Check the final
+     ELF dependency list against ROADMAP.md before bumping VERSION.
    1b. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):

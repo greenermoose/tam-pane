@@ -1,0 +1,34 @@
+W162 PRODUCTION LINK SPLIT
+
+Date: 2026-12-12
+AI harness: Codex 0.177.3
+AI model: gpt-6.2-sol
+Commits: This commit.
+Continues: W161
+
+GUIDANCE
+
+  Fred: "Do tam-pane 0.8.28"
+
+DONE
+
+  - Moved scanner output and Pixman region adapters to the fixtures.
+    A clean production build passes with WAYLAND_SCANNER=false.
+  - The ELF retirement check rejects direct Pixman and libxkbcommon
+    dependencies. wlroots and libwayland-server are still direct
+    dependencies, so the version remains 0.8.27.
+  - Made the XKB reference libraries and the cursor fixture objects
+    explicit in the test build. A fresh source copy passed make test
+    and make check-output-client.
+
+FAILED
+
+  A trial without the private wl_display crashed at seat creation.
+  The display is still required by the wlroots seat.
+
+HANDOFF
+
+  Port output state, including the empty buffer for modeset. Then
+  retire the remaining wlroots buffer, seat and renderer objects.
+  The 0.8.27 physical acceptance and final production dependency
+  gate are still open.

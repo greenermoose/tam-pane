@@ -65,9 +65,11 @@ HOW IT IS BUILT
 
 BUILDING
 
-  Needs: a C17 compiler, make, pkg-config, wlroots 0.20, wayland,
-  wayland-protocols, libxkbcommon, and libtam installed under
-  LIBTAM_PREFIX (default $HOME/.local).
+  Needs a C17 compiler, make, pkg-config, wlroots 0.20 development
+  headers, Wayland server, Mesa EGL/GLES2/GBM, libinput, and libtam
+  installed under LIBTAM_PREFIX (default $HOME/.local). The reference
+  clients and fixture tests also use wayland-scanner, wayland-protocols,
+  libwayland-client, Pixman, and libxkbcommon.
 
     make              build build/tam-pane
     make test         unit, headless, and native server interop checks
@@ -84,9 +86,8 @@ BUILDING
   against wayland-scanner. Use make test-wire-server for the native
   display, registry, and security-context interop with libwayland-client
   1.26 or later.
-  The normal compositor session uses the established server while the
-  native protocol ports are in progress. See arch/protocols.md and
-  arch/wire-server.md.
+  Compositor sessions use the native Wayland server. See
+  arch/protocols.md and arch/wire-server.md.
 
   The headless checks never touch the running desktop. Running tam-pane
   for real (nested in a window, or as a session) starts with 0.0.2; see
