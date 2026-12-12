@@ -41,7 +41,7 @@ struct tp_wire_input_stamp {
 	struct tp_wire_surface *focus;
 	uint64_t when;
 	uint32_t serial, code;
-	bool pointer, pressed;
+	bool pointer, pressed, was_press;
 };
 
 struct tp_wire_shell {
@@ -78,6 +78,7 @@ struct tp_wire_window {
 	uint32_t id, role_id, version, decoration_id, decoration_epoch;
 	uint64_t popup_order;
 	uint32_t requested_mode, sent_mode, reposition, decoration_version;
+	uint32_t pending_grab_seat, pending_grab_serial;
 	bool initialized, configured, ack_pending, dismissed, has_bounds;
 	bool geometry_dirty, has_geometry, reposition_pending, force;
 	bool decoration_reset, decoration_sent, grabbed, announced;
@@ -90,6 +91,7 @@ void tp_wire_shell_forget_input(struct tp_wire_surface *, bool pointer);
 const struct tp_wire_input_stamp *tp_wire_shell_serial(struct tp_wire_client *,
 	uint32_t seat, uint32_t serial, struct tp_wire_surface *, bool require_press);
 bool tp_wire_seat_has_resource(struct tp_wire_client *, uint32_t);
+struct tp_wire_surface *tp_wire_seat_pointer_serial(struct tp_wire_client *, uint32_t);
 void tp_wire_shell_schedule(struct tp_wire_window *, bool force);
 void tp_wire_shell_parent(struct tp_wire_window *, struct tp_wire_window *);
 void tp_wire_shell_changed(struct tp_wire_window *);

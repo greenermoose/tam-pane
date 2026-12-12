@@ -173,14 +173,18 @@ static struct xdg_positioner *positioner(struct layer_client *c) {
 }
 
 static void make_popup(struct fixture *f, struct layer_client *c, struct panel *panel,
-	struct popup *p, struct popup *parent, struct wl_buffer *buffer, uint32_t serial) {
+	struct popup *p, struct popup *parent, struct wl_buffer *buffer, uint32_t serial,
+	bool grab_first) {
 	struct xdg_positioner *pos = positioner(c);
 	shell_window_make(&c->shell, &p->window);
 	p->role = xdg_surface_get_popup(p->window.xdg, parent ? parent->window.xdg : NULL, pos);
 	xdg_popup_add_listener(p->role, &popup_events, p);
+	if (grab_first)
+		xdg_popup_grab(p->role, c->shell.peer.seat, serial);
 	if (!parent)
 		zwlr_layer_surface_v1_get_popup(panel->role, p->role);
-	xdg_popup_grab(p->role, c->shell.peer.seat, serial);
+	if (!grab_first)
+		xdg_popup_grab(p->role, c->shell.peer.seat, serial);
 	xdg_positioner_destroy(pos);
 	wl_surface_commit(p->window.surface);
 	roundtrip(f, c);
@@ -276,13 +280,31 @@ static void lifecycle(void) {
 	roundtrip(&f, &c);
 	assert(f.keyboard_focus == bar.surface);
 
+	zwlr_layer_surface_v1_set_keyboard_interactivity(bar.role, 0);
+	wl_surface_commit(bar.surface);
+	roundtrip(&f, &c);
+	assert(!f.keyboard_focus);
 	tp_wire_seat_pointer_focus(f.seat, native_bar, 0, 0);
+	roundtrip(&f, &c);
+	struct popup hover = {0};
+	make_popup(&f, &c, &bar, &hover, NULL, buffer, pointer_events.serial, true);
+	unsigned keys_before_hover = f.keys;
+	tp_wire_seat_key(f.seat, 3, KEY_A, true);
+	tp_wire_seat_key(f.seat, 4, KEY_A, false);
+	roundtrip(&f, &c);
+	assert(f.keys == keys_before_hover + 2 && f.keyboard_focus == hover.window.surface);
+	tp_wire_popup_dismiss(f.grab);
+	roundtrip(&f, &c);
+	assert(!f.grab && !f.keyboard_focus && hover.done == 1);
+	popup_destroy(&hover);
+
 	uint32_t serial = tp_wire_seat_button(f.seat, 3, BTN_LEFT, true);
+	tp_wire_seat_button(f.seat, 4, BTN_LEFT, false);
 	struct popup menu = {0}, child = {0};
-	make_popup(&f, &c, &bar, &menu, NULL, buffer, serial);
+	make_popup(&f, &c, &bar, &menu, NULL, buffer, serial, true);
 	tp_wire_seat_pointer_focus(f.seat, tp_wire_window_surface(f.grab), 0, 0);
-	serial = tp_wire_seat_button(f.seat, 4, BTN_LEFT, true);
-	make_popup(&f, &c, &bar, &child, &menu, buffer, serial);
+	serial = tp_wire_seat_button(f.seat, 5, BTN_LEFT, true);
+	make_popup(&f, &c, &bar, &child, &menu, buffer, serial, false);
 	struct xdg_positioner *pos = positioner(&c);
 	xdg_popup_reposition(child.role, pos, 42);
 	xdg_positioner_destroy(pos);

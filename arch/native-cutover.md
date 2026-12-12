@@ -160,6 +160,10 @@ loader. A client cursor receives frame callbacks while visible.
 
 ## Native presentation, lock, and idle
 
+Frame callbacks on visible native surfaces are paced by the highest
+refresh output showing the surface. A callback-only commit schedules a
+frame even when the surface has no damage.
+
 Visible native content is sampled by the on-screen render paths. Each
 output retains its samples until the backend completes the matching
 buffer commit. A dropped frame discards its feedback. Captures do not

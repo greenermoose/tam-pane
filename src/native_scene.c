@@ -61,6 +61,7 @@ struct frame_sample {
 
 struct native_output {
 	struct wl_list link;
+	struct wl_list frame_waiters;
 	struct tp_monitor *monitor;
 	struct tp_wire_output *wire;
 	struct tp_wire_capture *capture;
@@ -95,6 +96,7 @@ struct tp_native_scene {
 
 struct surface_tree {
 	struct wl_list link;
+	struct wl_list frame_link;
 	struct tp_wire_surface *surface;
 	struct tp_wire_surface *keyboard_owner;
 	struct tp_wire_window *window;
@@ -402,6 +404,7 @@ static void surface_destroyed(struct tp_wire_surface *surface, void *data) {
 		tp_scene_node_reparent(tree->outer, scene->parking);
 		tp_client_destroy_native(tree->client);
 	}
+	wl_list_remove(&tree->frame_link);
 	wl_list_remove(&tree->link);
 	tp_wire_surface_set_data(surface, NULL);
 	tp_scene_node_destroy(tree->outer);
@@ -428,6 +431,7 @@ static struct surface_tree *surface_tree(struct tp_native_scene *scene,
 	}
 	tp_scene_node_set_enabled(tree->outer, false);
 	tree->surface = surface;
+	wl_list_init(&tree->frame_link);
 	wl_list_insert(scene->surfaces.prev, &tree->link);
 	tp_wire_surface_set_data(surface, tree);
 	return tree;
@@ -831,6 +835,11 @@ static void remove_output(struct tp_native_scene *scene, struct native_output *e
 	if (scene->placement == entry)
 		scene->placement = NULL;
 	finish_frame(entry, NULL);
+	struct surface_tree *tree, *next;
+	wl_list_for_each_safe(tree, next, &entry->frame_waiters, frame_link) {
+		wl_list_remove(&tree->frame_link);
+		wl_list_init(&tree->frame_link);
+	}
 	tp_wire_output_remove(entry->wire);
 	wl_list_remove(&entry->link);
 	free(entry);
@@ -1291,6 +1300,7 @@ static bool sync_outputs(struct tp_native_scene *scene) {
 			continue;
 		}
 		entry->monitor = m;
+		wl_list_init(&entry->frame_waiters);
 		tp_wire_lock_output_quiescent(entry->wire, !o->enabled);
 		entry->usable = (struct tp_wire_shell_box){area.x, area.y, area.w, area.h};
 		wl_list_insert(scene->outputs.prev, &entry->link);
@@ -1333,7 +1343,7 @@ static void sync_membership(struct tp_native_scene *scene, struct surface_tree *
 	tp_scene_node_wh(tree->buffer, &box.w, &box.h);
 	struct surface_tree *owner = tp_wire_surface_data(tree->keyboard_owner);
 	bool feedback = tp_wire_surface_has_feedback(tree->surface);
-	struct native_output *entry, *best = NULL;
+	struct native_output *entry, *best = NULL, *pacing = NULL;
 	wl_list_for_each(entry, &scene->outputs, link) {
 		struct tp_rect hit;
 		bool entered = visible && tp_rect_intersection(&hit, &box, &entry->monitor->area);
@@ -1348,11 +1358,20 @@ static void sync_membership(struct tp_native_scene *scene, struct surface_tree *
 		if (entered && entry->monitor->output->enabled &&
 			scene->cursor_surface != tree->surface) {
 			idle_visible = true;
+			if (!pacing || entry->monitor->output->refresh >
+				pacing->monitor->output->refresh)
+				pacing = entry;
 			if (feedback)
 				tp_scene_damage_layout_box(scene->server, hit.x, hit.y, hit.w, hit.h);
 		}
 		if (entered && (!best || entry->monitor->output->scale > best->monitor->output->scale))
 			best = entry;
+	}
+	wl_list_remove(&tree->frame_link);
+	wl_list_init(&tree->frame_link);
+	if (pacing && tp_wire_surface_has_frame(tree->surface)) {
+		wl_list_insert(pacing->frame_waiters.prev, &tree->frame_link);
+		tp_monitor_schedule_frame(pacing->monitor);
 	}
 	output_hint(tree->surface, best);
 	tp_wire_idle_surface_visible(tree->surface, idle_visible);
@@ -1410,6 +1429,8 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 	struct tp_wire_surface *target = scene->grab ? tp_wire_window_surface(scene->grab) :
 		scene->keyboard;
 	int x, y;
+	if (scene->grab && !surface_visible(target, &x, &y))
+		target = scene->keyboard;
 	if (!surface_visible(target, &x, &y))
 		target = NULL;
 	if (!scene->server->locked && !scene->finishing)
@@ -1546,7 +1567,8 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 		return false;
 	bool native = tp_native_pointer_motion(s, time);
 	bool dragging = scene->dragging;
-	if (!dragging && pressed && !native && !s->locked && scene->grab) {
+	if (!dragging && pressed && !s->locked && scene->grab &&
+		!tp_wire_popup_has_client(scene->grab, native ? scene->pointer : NULL)) {
 		tp_wire_popup_dismiss(scene->grab);
 		return true;
 	}
@@ -1558,7 +1580,7 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 	if (!dragging && pressed && !s->locked) {
 		struct surface_tree *tree = native ? tp_wire_surface_data(scene->pointer) : NULL;
 		struct tp_wire_surface *requested = tree ? tree->keyboard_owner : NULL;
-		if (!native || (!hits_ime_popup(scene, tree) &&
+		if ((!native && !s->native_public) || (requested && !hits_ime_popup(scene, tree) &&
 			tp_wire_layer_keyboard_focus(scene->display, requested)))
 			scene->keyboard = requested;
 		struct surface_tree *owner = tp_wire_surface_data(requested);
@@ -1700,7 +1722,18 @@ static void update_cursor(const struct tp_wire_cursor_request *request, void *da
 	schedule_sync(scene);
 }
 
-void tp_native_cursor_frame(struct tp_monitor *monitor, uint32_t time) {
+void tp_native_frame_done(struct tp_monitor *monitor, uint32_t time) {
+	struct native_output *output = monitor_output(monitor);
+	struct surface_tree *tree, *next;
+	if (output) {
+		wl_list_for_each_safe(tree, next, &output->frame_waiters, frame_link) {
+			wl_list_remove(&tree->frame_link);
+			wl_list_init(&tree->frame_link);
+			int x, y;
+			if (surface_visible(tree->surface, &x, &y))
+				tp_wire_surface_frame_done(tree->surface, time);
+		}
+	}
 	struct tp_native_scene *scene = monitor->server->native_scene;
 	struct tp_rect box;
 	if (scene && scene->cursor_surface &&

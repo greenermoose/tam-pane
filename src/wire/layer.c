@@ -317,7 +317,8 @@ struct tp_wire_surface *tp_wire_layer_keyboard_focus(struct tp_wire_display *d,
 			return layer == winner ? requested : winner->surface;
 	}
 	if (layer && (!layer->group || layer->group->disabled || !layer->current.mapped ||
-		layer->current.keyboard == NONE ||
+		(layer->current.keyboard == NONE &&
+			(!requested->window || !requested->window->grabbed)) ||
 		(layer->current.layer == OVERLAY && layer->current.keyboard == EXCLUSIVE)))
 		return NULL;
 	return requested;

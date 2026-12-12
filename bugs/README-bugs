@@ -216,3 +216,15 @@ IN THIS REPOSITORY
     B42-switch-back-resume-retry-delay.md
                                       switch-back sits black waiting
                                       to retry deferred resume
+    B43-layer-popup-grab-disconnects-dock.md
+                                      opening a dock popup disconnects
+                                      the bar
+    B44-empty-desktop-click-clears-keyboard-focus.md
+                                      clicking empty desktop space
+                                      clears active keyboard focus
+    B45-native-windows-stop-redrawing.md
+                                      visible native windows wait on
+                                      frame callbacks that never arrive
+    B46-focus-follows-mouse-keeps-focus-on-exit.md
+                                      pointer motion off a window
+                                      leaves keyboard focus there

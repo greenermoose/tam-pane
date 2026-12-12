@@ -6216,6 +6216,17 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	}
 	assert(a && b && a->mon && b->mon);
 	CHECK(a->id != b->id && tp_client_by_id(server, a->id) == a);
+	assert(b->content_shown);
+	int before_frames = surface_frame_done_count;
+	/* A visible surface still gets a frame for a commit without damage. */
+	wl_callback_add_listener(wl_surface_frame(second.surface),
+		&surface_frame_done_listener, NULL);
+	wl_surface_commit(second.surface);
+	for (int i = 0; i < 50 && surface_frame_done_count == before_frames; i++) {
+		assert(client_roundtrip(&client, server));
+		usleep(2000);
+	}
+	CHECK(surface_frame_done_count == before_frames + 1);
 	struct tp_rect overlap;
 	CHECK(!tp_rect_intersection(&overlap, &a->geom, &b->geom));
 	tp_focus(server, a);
@@ -6243,6 +6254,30 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
 	struct tp_monitor *secondary = extra ? extra->data : NULL;
 	assert(secondary);
+	tp_focus(server, b);
+	assert(client_roundtrip(&client, server));
+	CHECK(client.keyboard_focus == second.surface);
+	/* Clicking empty output space leaves the active window able to type. */
+	assert(tp_cursor_warp(server->cursor, &pointer->base,
+		secondary->area.x + 20, secondary->area.y + 20));
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 10);
+	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 11);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 12);
+	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 13);
+	assert(client_roundtrip(&client, server));
+	CHECK(tp_focused(server) == b && client.keyboard_focus == second.surface);
+	CHECK(client.key_events == 2 && client.keys[0] == KEY_A);
+	server->settings.focus_follows_mouse = true;
+	emit_motion(server, pointer, 0, 0, 14);
+	CHECK(!tp_focused(server));
+	for (int i = 0; i < 8 && client.keyboard_focus; i++)
+		assert(client_roundtrip(&client, server));
+	CHECK(!client.keyboard_focus);
+	assert(tp_cursor_warp(server->cursor, &pointer->base, b->geom.x + 10, b->geom.y + 10));
+	emit_motion(server, pointer, 0, 0, 15);
+	assert(client_roundtrip(&client, server));
+	CHECK(tp_focused(server) == b && client.keyboard_focus == second.surface);
+	server->settings.focus_follows_mouse = false;
 	server->selmon = primary;
 	CHECK(create_shm_buffer(&client) == 0);
 	struct test_layer panel;

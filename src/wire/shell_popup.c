@@ -254,6 +254,10 @@ void tp_wire_popup_dismiss(struct tp_wire_window *w) {
 	tp_wire_shell_changed(w);
 }
 
+bool tp_wire_popup_has_client(const struct tp_wire_window *w, const struct tp_wire_surface *surface) {
+	return surface && w->base->client == surface->client;
+}
+
 static bool newer_popup(const struct tp_wire_window *root, uint64_t order) {
 	for (const struct tp_wire_window *child = root->child; child; child = child->sibling)
 		if (child->state.role == TP_WIRE_POPUP &&
@@ -274,10 +278,43 @@ static bool popup_is_topmost(const struct tp_wire_window *w) {
 	return true;
 }
 
+static void popup_grab(struct tp_wire_window *w, uint32_t seat, uint32_t serial) {
+	struct tp_wire_client *c = w->base->client;
+	struct tp_wire_shell *s = c->display->shell;
+	struct tp_wire_window *parent = w->state.parent;
+	if (!popup_is_topmost(w)) {
+		tp_wire_error(c, w->base->id, TP_XDG_TOPMOST, "popup is not topmost");
+		return;
+	}
+	if (parent && parent->state.role == TP_WIRE_POPUP && !parent->grabbed) {
+		tp_wire_error(c, w->base->id, TP_XDG_POPUP_PARENT, "popup parent has no grab");
+		return;
+	}
+	const struct tp_wire_input_stamp *input =
+		tp_wire_shell_serial(c, seat, serial, NULL, false);
+	struct tp_wire_surface *origin = input && input->was_press ? input->focus : NULL;
+	/* Dock popups can open on hover using the current pointer enter. */
+	if (!origin && w->state.layer_parent && !s->locked && tp_wire_seat_has_resource(c, seat))
+		origin = tp_wire_seat_pointer_serial(c, serial);
+	for (; origin; origin = tp_wire_surface_parent(origin)) {
+		if ((parent && parent->surface == origin) ||
+			(w->state.layer_parent && w->state.layer_parent->surface == origin)) {
+			if (!s->grab || s->grab == parent) {
+				w->grabbed = true;
+				w->older_grab = s->grab;
+				s->grab = w;
+				grab_notify(s);
+				return;
+			}
+			break;
+		}
+	}
+	tp_wire_popup_dismiss(w);
+}
+
 static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
 	struct tp_wire_window *w = data;
 	struct tp_wire_shell *s = c->display->shell;
-	struct tp_wire_window *parent = w->state.parent;
 	if (r->opcode == 0) {
 		if (w->child || (w->grabbed && s->grab != w) ||
 			!popup_is_topmost(w))
@@ -300,34 +337,17 @@ static void popup_request(struct tp_wire_client *c, struct tam_wire_closure *r, 
 		}
 		return;
 	}
-	if (w->state.mapped || w->grabbed) {
+	if (w->state.mapped || w->grabbed || w->pending_grab_seat) {
 		tp_wire_error(c, w->role_id, 0, "popup is already mapped or grabbing");
 		return;
 	}
-	if (!popup_is_topmost(w)) {
-		tp_wire_error(c, w->base->id, TP_XDG_TOPMOST, "popup is not topmost");
+	/* A layer client may request the grab before assigning the parent. */
+	if (!w->state.parent && !w->state.layer_parent) {
+		w->pending_grab_seat = r->args[0].o;
+		w->pending_grab_serial = r->args[1].u;
 		return;
 	}
-	if (parent && parent->state.role == TP_WIRE_POPUP && !parent->grabbed) {
-		tp_wire_error(c, w->base->id, TP_XDG_POPUP_PARENT, "popup parent has no grab");
-		return;
-	}
-	const struct tp_wire_input_stamp *input =
-		tp_wire_shell_serial(c, r->args[0].o, r->args[1].u, NULL, true);
-	bool related = false;
-	for (struct tp_wire_surface *origin = input ? input->focus : NULL; origin;
-		 origin = tp_wire_surface_parent(origin))
-		if ((parent && parent->surface == origin) ||
-			(w->state.layer_parent && w->state.layer_parent->surface == origin))
-			related = true;
-	if (!related || (s->grab && s->grab != parent)) {
-		tp_wire_popup_dismiss(w);
-		return;
-	}
-	w->grabbed = true;
-	w->older_grab = s->grab;
-	s->grab = w;
-	grab_notify(s);
+	popup_grab(w, r->args[0].o, r->args[1].u);
 }
 
 const struct tp_wire_handlers tp_wire_popup_handlers = {
@@ -337,7 +357,9 @@ const struct tp_wire_handlers tp_wire_popup_handlers = {
 bool tp_wire_popup_layer_parent(struct tp_wire_client *c, uint32_t id,
 	struct tp_wire_layer *layer) {
 	struct tp_wire_window *w = tp_wire_resource_data(c, id, &tp_wire_popup_handlers);
-	if (!w || w->initialized || w->dismissed || !w->surface ||
+	if (w && w->dismissed)
+		return true;
+	if (!w || w->initialized || !w->surface ||
 		w->state.parent || w->state.layer_parent)
 		return false;
 	w->state.layer_parent = layer;
@@ -347,5 +369,10 @@ bool tp_wire_popup_layer_parent(struct tp_wire_client *c, uint32_t id,
 		w->sibling->child_prev = &w->sibling;
 	layer->popup = w;
 	tp_wire_popup_layer_bounds(w);
+	if (w->pending_grab_seat) {
+		uint32_t seat = w->pending_grab_seat;
+		w->pending_grab_seat = 0;
+		popup_grab(w, seat, w->pending_grab_serial);
+	}
 	return true;
 }

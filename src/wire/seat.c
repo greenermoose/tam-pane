@@ -940,6 +940,15 @@ bool tp_wire_seat_has_resource(struct tp_wire_client *c, uint32_t id) {
 	return tp_wire_resource_data(c, id, &seat_handlers) != NULL;
 }
 
+struct tp_wire_surface *tp_wire_seat_pointer_serial(struct tp_wire_client *c,
+	uint32_t serial) {
+	struct tp_wire_seat *s = c->display->seat;
+	if (!s || !serial || serial != s->pointer_serial ||
+		!s->pointer_focus || s->pointer_focus->client != c)
+		return NULL;
+	return s->pointer_focus;
+}
+
 void tp_wire_seat_shell_unmap(struct tp_wire_surface *surface) {
 	struct tp_wire_seat *s = surface->client->display->seat;
 	if (!s)

@@ -252,6 +252,7 @@ bool tp_wire_window_ping(struct tp_wire_window *w) {
 }
 
 static void reset_window(struct tp_wire_window *w) {
+	w->pending_grab_seat = 0;
 	dequeue(w);
 	w->initialized = w->configured = w->ack_pending = w->force = false;
 	w->reposition_pending = w->decoration_sent = w->decoration_reset = false;

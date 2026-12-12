@@ -268,7 +268,9 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 		!wlr_seat_pointer_has_grab(s->seat) && s->seat->pointer_state.button_count == 0) {
 		struct tp_client *c = tp_client_at(s, s->cursor->x, s->cursor->y,
 										   NULL, NULL, NULL);
-		if (c && c != tp_focused(s) && tp_client_visible(c))
+		if (c && !tp_client_visible(c))
+			c = NULL;
+		if (c != tp_focused(s))
 			tp_focus(s, c);
 	}
 	tp_pointer_refocus(s, time_msec);

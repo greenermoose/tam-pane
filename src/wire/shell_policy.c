@@ -31,7 +31,7 @@ void tp_wire_shell_input(struct tp_wire_surface *focus, uint32_t serial, uint32_
 	}
 	s->input[s->input_next++ % TP_INPUT_HISTORY] = (struct tp_wire_input_stamp){
 		.focus = focus, .serial = serial, .code = code, .pointer = pointer,
-		.pressed = pressed, .when = millis(),
+		.pressed = pressed, .was_press = pressed, .when = millis(),
 	};
 }
 

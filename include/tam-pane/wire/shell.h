@@ -75,6 +75,7 @@ bool tp_wire_window_ping(struct tp_wire_window *);
 /* Bounds are relative to the parent's window geometry. NULL clears them. */
 void tp_wire_popup_bounds(struct tp_wire_window *, const struct tp_wire_shell_box *);
 void tp_wire_popup_dismiss(struct tp_wire_window *);
+bool tp_wire_popup_has_client(const struct tp_wire_window *, const struct tp_wire_surface *);
 void tp_wire_shell_locked(struct tp_wire_display *, bool);
 
 #endif

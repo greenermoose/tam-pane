@@ -1,0 +1,58 @@
+W159 NATIVE INPUT REGRESSIONS
+
+Date: 2026-12-11
+AI harness: Codex 0.177.3
+AI model: gpt-6.2-sol
+Commits: this commit
+Continues: W158
+
+GUIDANCE
+
+  Fred: "I'm running tam-pane 0.8.24 on tty1. Keypresses and mouse
+  clicks are not working consistently. Find and fix the root cause.
+  I can't logout of the graphical session so I'm on tty2 in a kernel
+  VT for this session with you."
+
+  Fred: "File this bug report in tam-pane. Make sure to record what
+  you're learning in the tam-pane and libtam repos, according to where
+  the bugs are located."
+
+  Fred: "Moving mouse over window should give that window keyboard
+  focus."
+
+  Fred: "Moving mouse out of window should make window lose keyboard
+  focus."
+
+DONE
+
+  - Filed B43 and B44. Reproduced the dock disconnect and the empty
+    desktop keyboard-focus loss on 0.8.24. Both patches act on native
+    shell or scene policy. The real tam-last received key events from
+    the same wire stack in isolation after simulated device reattachment.
+  - Incorporated Claude's review of popup dismissal. Fred confirmed
+    that hover-opened and press-opened dock panels take keyboard focus
+    once visible.
+  - Filed B45 after the live terminal traced a key press and queued
+    its PTY byte while the screen stayed unchanged. Added completion
+    for frame callbacks on already-visible native Wayland surfaces.
+    Checked callback-only scheduling against wlroots 42c5c04d.
+    Real tam-last updated three times in the fixed headless build
+    and stopped after the second update on 0.8.24.
+  - Filed B46 and made focus-follows-mouse clear focus on pointer
+    exit to the desktop. Entering a window gives it keyboard focus.
+  - The native protocol suite and public input regression pass. The
+    same public test reproduces the focus and frame defects on 0.8.24.
+
+FAILED
+
+  - Refocusing the live terminal through IPC did not restore visible
+    typing. The diagnostic terminal confirmed delivery of the key,
+    narrowing the failure to updates after input delivery.
+  - The full suite stops at the native public screencopy pixel check.
+    The same check fails in a clean 0.8.24 source build.
+
+HANDOFF
+
+  Verify the fixes on hardware in a new session. tty1 continued to run
+  0.8.24. Check the original terminal symptom and the transient delay
+  during the next physical input verification.

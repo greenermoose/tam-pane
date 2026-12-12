@@ -50,6 +50,6 @@ bool tp_native_pointer_motion(struct tp_server *, uint32_t time);
 bool tp_native_pointer_button(struct tp_server *, uint32_t time, uint32_t button, bool pressed);
 bool tp_native_pointer_scroll(struct tp_server *, const struct tp_wire_scroll *);
 void tp_native_pointer_frame(struct tp_server *);
-void tp_native_cursor_frame(struct tp_monitor *, uint32_t time);
+void tp_native_frame_done(struct tp_monitor *, uint32_t time);
 
 #endif

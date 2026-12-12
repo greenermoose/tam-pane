@@ -69,6 +69,7 @@ struct tp_wire_surface *tp_wire_surface_parent(const struct tp_wire_surface *);
 void tp_wire_surface_for_each_child(struct tp_wire_surface *,
 	void (*visit)(struct tp_wire_surface *, int32_t x, int32_t y, bool above,
 				  void *), void *);
+bool tp_wire_surface_has_frame(const struct tp_wire_surface *);
 void tp_wire_surface_frame_done(struct tp_wire_surface *, uint32_t msec);
 void tp_wire_surface_preferred(struct tp_wire_surface *, int32_t scale,
 							   uint32_t transform, uint32_t fractional_scale);

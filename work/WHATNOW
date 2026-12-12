@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-11, with W158 (0.8.24 adapters closed)
+Updated: 2026-12-11, with W159 (native input fixes)
 
 
 STATE
+
+  0.8.25 in Develop (W159): fix the dock disconnect on a layer popup
+  grab, complete visible native frame callbacks, and correct focus
+  for both click-to-focus and focus-follows-mouse (B43–B46).
+  Physical input and redraw verification remain pending.
 
   0.8.24 in Develop (W158): production pumps the native loop, begins
   and submits EGL passes natively, paints wire surfaces with tp_region,

@@ -833,6 +833,10 @@ void tp_wire_surface_for_each_child(struct tp_wire_surface *s,
 		visit(r->child, r->x, r->y, r->above, data);
 }
 
+bool tp_wire_surface_has_frame(const struct tp_wire_surface *s) {
+	return s->frames != NULL;
+}
+
 void tp_wire_surface_frame_done(struct tp_wire_surface *s, uint32_t msec) {
 	tp_wire_frames_finish(&s->frames, true, msec);
 }
