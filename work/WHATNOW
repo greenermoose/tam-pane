@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-12, with W163 (native compositor)
+Updated: 2026-12-13, with Bear Swamp 0.8.0 prep
 
 
 STATE
+
+  Northern Torch is closing at Tamlinux 0.7.27 and Bear Swamp (0.8.0)
+  preparation has started. Upcoming Bear Swamp hardware trials will test
+  tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
+  and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
+  Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
 
   0.8.29 in Develop (W163), installed in ~/.local/bin for the next
   tam-desktop session; Fred's undo script restores 0.8.27. Production
