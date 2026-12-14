@@ -43,6 +43,24 @@ Fred decided these on 2026-12-07 and 2026-12-08:
 - End this roadmap when wlroots is retired and Northern Torch closes
   (2026-12-08). The endpoint is `0.8.29` (2026-12-12).
 
+Fred decided this on 2026-12-14 (D308):
+
+- wlroots is no longer a basis for comparison. Performance work compares
+  each new version against the current `tam-pane`, `tam-atom` and other
+  graphical-stack components. After Fred accepts `0.8.29` on hardware:
+  1. Rebuild the tests that compile production code against
+     `tests/reference-platform.h` on `build/prod/` objects.
+  2. Do the same for `test_input_headless` and `test_visuals_gles2`.
+  3. Replace the pixman and xkbcommon reference answers in `test_region`
+     and `test_keymap_bridge` with saved expected results.
+  4. Make `bench_wire_*` and `bench_region` native-only.
+  5. Delete the in-process wlroots test servers, the wlroots
+     compatibility headers and the `#ifndef TP_NATIVE_PRODUCTION`
+     branches.
+
+  The build then stops asking for `wlroots-0.20`, `pixman-1` and
+  `wayland-server`.
+
 ## Phases and milestones
 
 ### Phase P1: Foundation (0.0.x) — Retired (in Git)
