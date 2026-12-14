@@ -26,7 +26,6 @@ PIXMAN_LIBS = $(shell $(PKG_CONFIG) --libs pixman-1)
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 WAYLAND_SCANNER = $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
-WAYLAND_PROTOCOLS = $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 FIXTURE_FLAGS = -include tests/reference-platform.h -DWLR_USE_UNSTABLE -Iinclude/wlroots-compat -Ibuild/protocols
 CFLAGS ?= -O2 -g
@@ -269,27 +268,27 @@ build/protocols/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shel
 	$(WAYLAND_SCANNER) private-code $< $@
 
 .SECONDEXPANSION:
-build/protocols/xdg-shell-client-protocol.h: $$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
+build/protocols/xdg-shell-client-protocol.h: protocols/xdg-shell.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/xdg-shell-protocol.c: $$(WAYLAND_PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
+build/protocols/xdg-shell-protocol.c: protocols/xdg-shell.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/viewporter-client-protocol.h: $$(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
+build/protocols/viewporter-client-protocol.h: protocols/viewporter.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/viewporter-protocol.c: $$(WAYLAND_PROTOCOLS)/stable/viewporter/viewporter.xml
+build/protocols/viewporter-protocol.c: protocols/viewporter.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/protocols/fractional-scale-v1-client-protocol.h: $$(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
+build/protocols/fractional-scale-v1-client-protocol.h: protocols/fractional-scale-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) client-header $< $@
 
-build/protocols/fractional-scale-v1-protocol.c: $$(WAYLAND_PROTOCOLS)/staging/fractional-scale/fractional-scale-v1.xml
+build/protocols/fractional-scale-v1-protocol.c: protocols/fractional-scale-v1.xml
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
