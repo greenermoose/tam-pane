@@ -33,7 +33,7 @@
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/workspace.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <limits.h>
 #include <linux/input-event-codes.h>
 #include <math.h>

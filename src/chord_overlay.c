@@ -5,7 +5,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

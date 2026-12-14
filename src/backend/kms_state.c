@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "kms_internal.h"
 #include "tam-pane/buffer.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>

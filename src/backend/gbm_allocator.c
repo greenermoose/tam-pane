@@ -3,7 +3,7 @@
  * (P6 0.7.3–0.7.5; sole DMABUF/DRM allocator since 0.7.5). */
 #include "tam-pane/allocator.h"
 #include <drm/drm.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gbm.h>

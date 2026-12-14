@@ -3,7 +3,7 @@
 #include "tam-pane/wire/surface.h"
 
 #include <assert.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>

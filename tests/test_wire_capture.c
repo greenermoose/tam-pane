@@ -16,7 +16,7 @@
 #include <poll.h>
 #include <string.h>
 #include <fcntl.h>
-#include <libdrm/drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdio.h>
 #include <sys/mman.h>
 #include <sys/socket.h>

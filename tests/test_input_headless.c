@@ -21,7 +21,7 @@
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
 #include "tam-pane/session_lock.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/stat.h>

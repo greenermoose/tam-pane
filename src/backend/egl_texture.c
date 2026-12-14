@@ -11,7 +11,7 @@
 
 #include "tam-pane/buffer.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>

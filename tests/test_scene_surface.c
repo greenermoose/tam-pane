@@ -11,7 +11,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include <wayland-server-core.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_shm.h>
 #include <wlr/types/wlr_subcompositor.h>

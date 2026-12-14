@@ -8,7 +8,7 @@
 #include "tam-pane/input.h"
 #include "tam-pane/tp_backend.h"
 #include "tam-pane/tp_output.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wayland-server-core.h>

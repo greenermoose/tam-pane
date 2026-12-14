@@ -249,7 +249,7 @@ $(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c
 
 $(PROD_OBJS): build/prod/%.o: src/%.c
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput libdrm) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
 
 $(CORE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS): private CFLAGS += $(FIXTURE_FLAGS)
 $(CORE_OBJS): build/%.o: src/%.c

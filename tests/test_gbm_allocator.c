@@ -2,7 +2,7 @@
 /* Hardware-free unit tests for src/backend/gbm_allocator.c via tp_gbm_ops. */
 #include "check.h"
 #include "tam-pane/allocator.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <gbm.h>
 #include <stdint.h>
 #include <stdlib.h>

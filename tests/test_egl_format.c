@@ -3,7 +3,7 @@
 #include "check.h"
 #include "egl_internal.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <string.h>
 
 static void test_from_drm(void) {

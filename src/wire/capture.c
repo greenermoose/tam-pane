@@ -7,7 +7,7 @@
 #include "tam-pane/wire/ext-image-capture-source-v1.h"
 #include "tam-pane/wire/ext-image-copy-capture-v1.h"
 #include "tam-pane/wire/wlr-screencopy-unstable-v1.h"
-#include <libdrm/drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <linux/sync_file.h>
 #include <poll.h>

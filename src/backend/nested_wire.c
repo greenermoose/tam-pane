@@ -4,7 +4,7 @@
  * configure pumps. See arch/nested.md. */
 #include "nested_internal.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>

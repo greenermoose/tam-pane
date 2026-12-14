@@ -11,7 +11,7 @@
 #define _GNU_SOURCE
 #include "tam-pane/allocator.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>

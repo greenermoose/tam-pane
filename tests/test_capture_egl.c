@@ -3,7 +3,7 @@
 #include "tam-pane/renderer.h"
 #include "tam-pane/wire/capture_egl.h"
 #include <assert.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <fcntl.h>
 #include <gbm.h>
 #include <glob.h>

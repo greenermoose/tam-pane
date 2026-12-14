@@ -2,7 +2,7 @@
 #include "tam-pane/renderer.h"
 #include "egl_internal.h"
 #include "tam-pane/wire/capture_egl.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #ifndef TP_NATIVE_PRODUCTION
 #include <wlr/interfaces/wlr_buffer.h>

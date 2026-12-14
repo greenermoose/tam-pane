@@ -6,7 +6,7 @@
 #include "check.h"
 #include "tam-pane/allocator.h"
 #include "tam-pane/nested.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>

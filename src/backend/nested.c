@@ -7,7 +7,7 @@
 #include "tam-pane/nested.h"
 #include "nested_internal.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <limits.h>
 #include "tam-pane/region.h"
 #include <stdio.h>

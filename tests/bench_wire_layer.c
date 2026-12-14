@@ -4,7 +4,7 @@
 #include "tam-pane/wire/output.h"
 #include "tam-pane/wire/surface.h"
 #include "wire_layer_client.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>

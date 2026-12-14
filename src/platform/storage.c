@@ -2,7 +2,7 @@
 #include "tam-pane/platform/storage.h"
 #include <assert.h>
 #include <stdlib.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 void tp_hw_addon_init(struct tp_hw_addon *a, struct tp_list *list,
 		const void *owner, const struct tp_hw_addon_interface *impl) {
 	a->owner = owner;

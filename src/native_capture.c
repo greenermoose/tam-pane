@@ -9,7 +9,7 @@
 #include "tam-pane/swapchain.h"
 #include "tam-pane/wire/capture_egl.h"
 #include "tam-pane/wire/surface.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <time.h>
 #ifndef TP_NATIVE_PRODUCTION
 #include <wlr/render/wlr_renderer.h>

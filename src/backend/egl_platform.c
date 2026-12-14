@@ -10,7 +10,7 @@
 #include "egl_internal.h"
 
 #include <dirent.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <gbm.h>

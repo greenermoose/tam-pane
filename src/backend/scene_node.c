@@ -5,7 +5,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/server.h"
 #include "tam-pane/wire/surface.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <math.h>
 #ifndef TP_NATIVE_PRODUCTION
 #include "region_wlr.h"

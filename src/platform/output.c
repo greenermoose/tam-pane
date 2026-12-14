@@ -2,7 +2,7 @@
 #include "tam-pane/platform/output.h"
 #include "tam-pane/swapchain.h"
 #include "tam-pane/renderer.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>

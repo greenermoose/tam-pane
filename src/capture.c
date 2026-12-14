@@ -9,7 +9,7 @@
 #include "tam-pane/security.h"
 #include "tam-pane/server.h"
 #include "tam-pane/spawn.h"
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>

@@ -8,7 +8,7 @@
  */
 #include "egl_internal.h"
 
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 
 static const struct tp_gl_format tp_formats[] = {
 	{

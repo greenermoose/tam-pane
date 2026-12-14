@@ -4,7 +4,7 @@
 #include "tam-pane/wire/surface.h"
 #include "wire_shell_client.h"
 #include <stdio.h>
-#include <drm_fourcc.h>
+#include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <wayland-server-core.h>
