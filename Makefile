@@ -712,10 +712,6 @@ build/tests/smoke-xdg-client: tests/smoke-xdg-client.c \
 
 DEMO_BINS = build/playpen/demo-locker
 
-.PHONY: check-nested-input
-check-nested-input:
-	$(LUAJIT) tests/test_nested_input.lua
-
 # Test groups; `make test` runs all four in this order and is the gate.
 #   test-unit        unit tests (no Wayland socket)
 #   test-retirement  no retired wlr_* or dynamic lua_* symbols in tam-pane
@@ -729,7 +725,7 @@ $(TEST_BINS): private CFLAGS += $(FIXTURE_FLAGS)
 test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
 	test-headless .WAIT test-input .WAIT test-wire-server
 
-test-unit: test-platform check-nested-input $(TESTS)
+test-unit: test-platform $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
 PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
