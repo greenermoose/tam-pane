@@ -1,0 +1,51 @@
+W164 0.8.30 HARDWARE ACCEPTANCE
+
+Date: 2026-12-14
+AI harness: Claude Code 2.1.347
+AI model: claude-opus-5-5
+Commits: this commit.
+Continues: W163
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "tam-pane 0.8.30 passes hardware acceptance"
+
+  0.8.30 carries the 0.8.29 native compositor plus the B50 fix for
+  Electron windows opening empty. It stands in for 0.8.29 as the build
+  that closes P6.
+
+DONE
+
+  - Recorded Fred's acceptance. The build is the session compositor on
+    bosgame:
+      boot d881cd60-9245-4ff5-910c-e8ff8ea84dee, tty1, running since
+      2026-12-12 17:34:48 EST
+      binary in the installed Tamlinux version tree, SHA-256
+      f8809d12f190407eeac3389c32e391455cd91dcd62172fa0e87022baf887a0b5
+      renderer: tam egl (direct Mesa EGL/GLES2)
+      outputs HDMI-A-1 1920x1080@60, DP-1 2560x1440@59.95,
+      DP-2 1920x1080@60 at scale 1.25
+      NEEDED: libEGL, libGLESv2, libgbm, libinput, libm, libc
+  - The journal for that window shows 14 resumes from
+    suspend-then-hibernate. tam-pane logged no errors of its own. It
+    logged 24 libinput "event processing lagging behind" lines. The two
+    long ones (19 s on 2026-12-13 15:35, 11 s on 2026-12-14 14:18) fall
+    in the second the system resumed. The short ones (23-259 ms) are
+    not explained. Neither kind is in the benign-messages register, and
+    neither is investigated.
+  - Closed P6 in ROADMAP.md and the P6 plan. D308 (Fred, 2026-12-14)
+    now applies: port the wlroots comparison tests to production
+    objects, then delete the in-process wlroots test servers.
+
+FAILED
+
+  Nothing failed. Fred's word does not list the individual checks he
+  made, so this record does not claim them one by one.
+
+HANDOFF
+
+  Start D308 step 1 (unit tests on the reference platform; list in
+  ROADMAP.md, Decided). wlroots0.20 is not installed on bosgame; check
+  slowhp and toughbook before removing it there, one approved step at a
+  time.

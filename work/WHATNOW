@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-13, with Bear Swamp 0.8.0 prep
+Updated: 2026-12-14, with 0.8.30 hardware acceptance (W164)
 
 
 STATE
@@ -13,6 +13,13 @@ STATE
   tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
+
+  0.8.30 accepted on hardware (W164, 2026-12-14): Fred: "tam-pane
+  0.8.30 passes hardware acceptance". P6 is closed. Next is D308:
+  port the tests built on the wlroots reference platform to production
+  objects, then delete the in-process wlroots test servers (order in
+  ROADMAP.md, Decided). wlroots is no longer a basis for comparison;
+  benchmarks compare against the current version.
 
   0.8.29 in Develop (W163), installed in ~/.local/bin for the next
   tam-desktop session; Fred's undo script restores 0.8.27. Production

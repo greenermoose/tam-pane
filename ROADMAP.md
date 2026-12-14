@@ -4,7 +4,7 @@
 written in C17 on top of `libtam`.
 
 - **Current version:** `0.8.30` (branch `dev`)
-- **Progress:** 7 of 8 phases retired (P1–P5, P7, P8). P6 active (`0.7.48`–`0.8.29` mapped to `wlroots` exit).
+- **Progress:** All 8 phases retired (P1–P8). P6 closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -17,7 +17,7 @@ written in C17 on top of `libtam`.
 | **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
 | **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
 | **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | In progress (`0.8.14` accepted in Develop) |
+| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | Done (2026-12-14; `0.8.30` hardware-accepted) |
 | **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 | **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 
@@ -255,7 +255,7 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.26** | Fix the dock crash on a popup reposition before map, the false desktop clicks that close the Go menu, and the stranded logind pause that kept tam-pane drawing after a VT switch, found in the 0.8.25 trial. | Done in Develop. [B47–B49](bugs/README-bugs) |
 | **0.8.27** | Hardware acceptance of the native cutover (full daily-driver proof: 3 displays, `tam-dock`, `tam-last`, `tam-hide`, `tam-keys`, `tam-shot`/portal capture, Chromium/Electron, GTK/Qt, night light, VT switch, S3 suspend/resume, clipboard, chords, visuals) | In Develop (2026-12-12). [Live checks on the same compositor code](work/W161-0.8.27-hardware-acceptance). |
 | **0.8.28** | Build the production binaries without `wayland-scanner` and drop direct ELF dependencies on `xkbcommon` and `pixman-1`. Keep the fixture and reference-client checks. | Done in Develop (2026-12-12). [Production link split](work/W162-production-link-split). |
-| **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Done in Develop (2026-12-12) except hardware acceptance: production links exactly the six libraries ([PR21](perf/PR21-native-compositor.md), [R5](reviews/R5-compositor-ownership-0.8.29.md), [W163](work/W163-native-compositor)). Removing `wlroots0.20` from Northern Torch hosts and closing P6 wait for Fred's hardware acceptance. |
+| **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Done in Develop (2026-12-12) except hardware acceptance: production links exactly the six libraries ([PR21](perf/PR21-native-compositor.md), [R5](reviews/R5-compositor-ownership-0.8.29.md), [W163](work/W163-native-compositor)). Fred accepted `0.8.30`, which carries this compositor, on hardware on 2026-12-14 ([W164](work/W164-0.8.30-hardware-acceptance)); P6 is closed. Removing `wlroots0.20` from other hosts is a separate approved step. |
 | **0.8.30** | Fix Cursor and other Electron windows opening empty on 0.8.29: deferred first-show content got no frame callbacks in the native production build. Add a production-binary headless check for frame-paced clients. | Done in Develop (2026-12-12). [B50](bugs/B50-electron-blank-on-native-frame-gap.md) |
 
 ## How a milestone is done
