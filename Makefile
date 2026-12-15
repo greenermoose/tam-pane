@@ -510,9 +510,9 @@ build/tests/test_chord: tests/test_chord.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJ
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
-build/tests/test_keymap_bridge: tests/test_keymap_bridge.c $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+build/tests/test_keymap_bridge: tests/test_keymap_bridge.c tests/test_keymap_bridge_expected.h $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(XKB_CFLAGS) -o $@ $< $(LIBTAM_KEYMAP) $(LIBTAM) $(XKB_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
 build/tests/test_visuals: tests/test_visuals.c $(PROD_CORE_OBJS) build/prod/settings.o tests/check.h
 	@mkdir -p $(@D)
@@ -1157,7 +1157,7 @@ build/tests/bench_wire_ime: tests/bench_wire_ime.c tests/test_wire_ime.c tests/w
 
 build/tests/test_region: tests/test_region.c build/prod/region.o
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION $(PIXMAN_CFLAGS) -o $@ $< build/prod/region.o $(PIXMAN_LIBS) \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< build/prod/region.o \
 		-Wl,--wrap=realloc -Wl,--wrap=malloc
 
 .PHONY: bench-region

@@ -143,3 +143,36 @@ HANDOFF
   step 5 (delete the wlroots test servers still compiled for the
   remaining tests, the wlroots-compat headers and the
   #ifndef TP_NATIVE_PRODUCTION branches).
+
+STEP 3 (0.8.36)
+
+  test_region and test_keymap_bridge no longer link pixman-1 or
+  xkbcommon; their Makefile rules drop both packages.
+
+  test_region: the pixman cross-check is replaced by (a) the bitmap
+  model it already maintained (rectangles must cover exactly the
+  model cells, in canonical sorted non-overlapping order, with
+  consistent extents; contains_rectangle expectations derived from
+  the model), and (b) a golden FNV-1a hash over every rectangle
+  list (0xbc483707b2835be2), captured from the pixman-validated
+  run before the switch and verified identical on the tp_region
+  side. Fragmented-stripe expectations are computed from tracked
+  stripe spans.
+
+  test_keymap_bridge: libxkbcommon is replaced by saved expected
+  results in tests/test_keymap_bridge_expected.h, captured from
+  xkbcommon before the switch (zero mismatches at capture): the
+  full keysym table (config x group x 9 states x 81 probe keys),
+  group names, and FNV-1a hashes of the exported XKB_V1 text for
+  all 13 layout/option configurations.
+
+  Gates on bosgame: make test-unit, ASAN_OPTIONS=detect_leaks=0
+  make SANITIZE=1 test-unit, make test-retirement, make
+  test-headless and make test-input all pass.
+
+HANDOFF
+
+  D308 step 4: make bench_wire_* and bench_region native-only
+  (bench_wire_capture already links prod CAPTURE_EGL_OBJS).
+  Benchmarks compare against the current tam-pane, not wlroots.
+  Then step 5 deletes the wlroots test servers and compat headers.

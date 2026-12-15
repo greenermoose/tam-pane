@@ -73,9 +73,13 @@ objects too: their libwayland clients live in separate test TUs
 (`test_input_headless_client.c`, `test_visuals_gles2_client.c`) and
 no longer use the in-process fixture server. `make test-unit`,
 `test-headless` and `test-input` all pass on bosgame with no wlroots
-installed. Still on the reference platform: the Pixman
-answers in `test_region` and the xkbcommon answers in
-`test_keymap_bridge` (step 3), the `bench_wire_*` and `bench_region`
+installed. Step 3 (`0.8.36`, W165) replaced the Pixman answers in
+`test_region` (bitmap model plus a golden rectangle hash) and the
+xkbcommon answers in `test_keymap_bridge` (captured keysym tables
+and exporter text hashes in
+`tests/test_keymap_bridge_expected.h`) with saved expected results;
+neither test links `pixman-1` or `xkbcommon` now. Still on the
+reference platform: the `bench_wire_*` and `bench_region`
 comparisons (step 4), and the in-process wlroots test servers with
 their compatibility headers (step 5). None of these reach the
 production objects, which build in `build/prod/` with

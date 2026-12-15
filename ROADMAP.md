@@ -58,6 +58,9 @@ Fred decided this on 2026-12-14 (D308):
      by these tests.)
   3. Replace the pixman and xkbcommon reference answers in `test_region`
      and `test_keymap_bridge` with saved expected results.
+     (Done in `0.8.36`, W165: golden rectangle hash plus bitmap model
+     for regions; captured keysym tables and exporter hashes for
+     keymaps. Neither test links pixman or xkbcommon now.)
   4. Make `bench_wire_*` and `bench_region` native-only.
   5. Delete the in-process wlroots test servers, the wlroots
      compatibility headers and the `#ifndef TP_NATIVE_PRODUCTION`
