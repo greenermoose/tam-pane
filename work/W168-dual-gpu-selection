@@ -1,0 +1,40 @@
+W168 DUAL-GPU SELECTION FOR BEAR SWAMP 0.8.5
+
+Date: 2026-12-15
+AI harness: Antigravity 1.5.31
+AI model: gemini-4-neon
+Commits: this commit.
+Continues: W167
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "/plan Do Tamlinux 0.8.5" (and approved implementation_plan.md).
+
+DONE (0.8.41)
+
+  - Replaced the hard >1 GPU refusal in src/backend/session.c with
+    tp_session_select_gpu_at() (declared in include/tam-pane/session.h).
+  - Raised the candidate GPU buffer from 2 to 16 cards and inspected
+    /sys/class/drm/cardN-*/status to pick the GPU with connected
+    display(s) (fixes MacBookPro11,3 where discrete card0 has eDP-1
+    connected and integrated card1 has no connected outputs).
+  - When multiple GPUs have connected displays, selects the first
+    connected GPU in boot_vga/lowest-cardN order and logs a warning for
+    the skipped secondary GPU(s). When no GPU has a connected display at
+    startup, falls back to the first card with a warning.
+  - Added optional TAM_PANE_DRM_DEVICE=/dev/dri/cardN (or cardN)
+    explicit override.
+  - Added hardware-free unit tests in tests/test_session_adapter.c
+    covering single GPU, dual-GPU connected-display selection, secondary
+    GPU winning over boot_vga, dual-connected tie-break, zero-connected
+    fallback, and TAM_PANE_DRM_DEVICE override/rejection.
+
+VERIFIED
+
+  make test-unit and full make test pass on 0.8.41.
+
+NEXT
+
+  Verify on physical MacBookPro11,3 hardware without
+  modprobe.blacklist=i915 when Tamlinux 0.8.5 is packaged and tested.

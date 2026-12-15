@@ -51,10 +51,20 @@ bool tp_session_is_tam(const struct tp_session *session);
 int tp_session_open_file(struct tp_session *session, const char *path);
 void tp_session_close_file(struct tp_session *session, int fd);
 
-/* Find and open the single primary DRM GPU fd.
- * Returns 1 on success (with *out_fd set), 0 if none found, -1 on error
- * (including >1 GPU refusal). */
+/* Find and open the primary DRM GPU fd. On multi-GPU hosts, selects the GPU
+ * with connected display(s) (or TAM_PANE_DRM_DEVICE when explicitly set).
+ * Returns 1 on success (with *out_fd set), 0 if none found, -1 on error. */
 int tp_session_find_gpu(struct tp_session *session, int *out_fd);
+
+/* Pure GPU selection helper over a DRM sysfs directory (testable without
+ * hardware). Returns true and sets *out_index (and optionally *out_connected)
+ * when a GPU is chosen; returns false if count == 0 or preferred_device does
+ * not match any candidate. */
+struct tam_session_gpu_info;
+bool tp_session_select_gpu_at(const char *sys_drm_dir,
+	const struct tam_session_gpu_info *gpus, size_t count,
+	const char *preferred_device,
+	size_t *out_index, unsigned int *out_connected);
 
 bool tp_session_change_vt(struct tp_session *session, unsigned int vt);
 

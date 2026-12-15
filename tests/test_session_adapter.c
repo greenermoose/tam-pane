@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <tam_session.h>
 #include <unistd.h>
 
@@ -419,10 +420,89 @@ static void test_switch_vt_delivers_pause(void) {
 	tam_loop_free(loop);
 }
 
+static void write_connector_status(const char *sys_dir, const char *connector,
+	const char *status) {
+	char dir[512];
+	char path[528];
+	snprintf(dir, sizeof(dir), "%s/%s", sys_dir, connector);
+	assert(mkdir(dir, 0755) == 0);
+	snprintf(path, sizeof(path), "%s/status", dir);
+	FILE *f = fopen(path, "w");
+	assert(f != NULL);
+	fputs(status, f);
+	fclose(f);
+}
+
+static void test_gpu_selection(void) {
+	char tmpl[] = "/tmp/tp-gpu-select-XXXXXX";
+	char *sys = mkdtemp(tmpl);
+	assert(sys != NULL);
+
+	struct tam_session_gpu_info two[2] = {
+		{ .path = "/dev/dri/card0", .major = 226, .minor = 0, .boot_vga = true },
+		{ .path = "/dev/dri/card1", .major = 226, .minor = 1, .boot_vga = false },
+	};
+	size_t idx = 99;
+	unsigned int conn = 99;
+
+	/* 0 GPUs fails cleanly. */
+	assert(!tp_session_select_gpu_at(sys, two, 0, NULL, &idx, &conn));
+
+	/* Single GPU always picks index 0. */
+	assert(tp_session_select_gpu_at(sys, two, 1, NULL, &idx, &conn));
+	assert(idx == 0 && conn == 0);
+
+	/* Dual GPU with neither connected falls back to index 0 (boot_vga). */
+	write_connector_status(sys, "card0-eDP-1", "disconnected\n");
+	write_connector_status(sys, "card1-eDP-2", "disconnected\n");
+	assert(tp_session_select_gpu_at(sys, two, 2, NULL, &idx, &conn));
+	assert(idx == 0 && conn == 0);
+
+	/* Secondary GPU connected wins over boot_vga disconnected GPU. */
+	char p[512];
+	snprintf(p, sizeof(p), "%s/card1-eDP-2/status", sys);
+	FILE *f = fopen(p, "w");
+	assert(f != NULL);
+	fputs("connected\n", f);
+	fclose(f);
+	assert(tp_session_select_gpu_at(sys, two, 2, NULL, &idx, &conn));
+	assert(idx == 1 && conn == 1);
+
+	/* Both connected: picks first (boot_vga) GPU. */
+	snprintf(p, sizeof(p), "%s/card0-eDP-1/status", sys);
+	f = fopen(p, "w");
+	assert(f != NULL);
+	fputs("connected\n", f);
+	fclose(f);
+	assert(tp_session_select_gpu_at(sys, two, 2, NULL, &idx, &conn));
+	assert(idx == 0 && conn == 1);
+
+	/* MacBookPro11,3 layout: card0 connected, card1 disconnected -> card0. */
+	snprintf(p, sizeof(p), "%s/card1-eDP-2/status", sys);
+	f = fopen(p, "w");
+	assert(f != NULL);
+	fputs("disconnected\n", f);
+	fclose(f);
+	assert(tp_session_select_gpu_at(sys, two, 2, NULL, &idx, &conn));
+	assert(idx == 0 && conn == 1);
+
+	/* Explicit TAM_PANE_DRM_DEVICE override matches full path or basename. */
+	assert(tp_session_select_gpu_at(sys, two, 2, "/dev/dri/card1", &idx, &conn));
+	assert(idx == 1 && conn == 0);
+	assert(tp_session_select_gpu_at(sys, two, 2, "card0", &idx, &conn));
+	assert(idx == 0 && conn == 1);
+	assert(!tp_session_select_gpu_at(sys, two, 2, "/dev/dri/card9", &idx, &conn));
+
+	char rm_cmd[512];
+	snprintf(rm_cmd, sizeof(rm_cmd), "rm -rf '%s'", sys);
+	assert(system(rm_cmd) == 0);
+}
+
 int main(void) {
 	test_env_validation();
 	test_ops_adapter();
 	test_switch_vt_delivers_pause();
+	test_gpu_selection();
 	printf("test_session_adapter: ok\n");
 	return 0;
 }
