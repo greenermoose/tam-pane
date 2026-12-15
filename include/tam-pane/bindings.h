@@ -13,11 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <xkbcommon/xkbcommon.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_server;
 

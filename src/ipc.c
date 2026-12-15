@@ -39,15 +39,7 @@
 #include <tam.h>
 #include <tam_keymap.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_keyboard_group.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_ipc_client {
 	struct tp_list link;
@@ -456,12 +448,7 @@ static tam_str_t build_binds(const struct tp_server *s) {
 
 static tam_str_t build_keyboards(const struct tp_server *s) {
 	tam_str_t out = tam_str_new("OK\n");
-#ifndef TP_NATIVE_PRODUCTION
-	struct tp_hw_keyboard *seat_kb =
-		s->seat ? wlr_seat_get_keyboard(s->seat) : NULL;
-#else
 	struct tp_hw_keyboard *seat_kb = s->kb_group ? &s->kb_group->keyboard : NULL;
-#endif
 	struct tp_hw_keyboard *group_kb = s->kb_group ? &s->kb_group->keyboard : NULL;
 	struct tp_keyboard *k;
 	bool first = true;
@@ -539,10 +526,6 @@ static tam_str_t build_chord(const struct tp_server *s) {
 }
 
 static bool locker_running(struct tp_server *s) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->locker_client)
-		return true;
-#endif
 	return tp_native_locker_running(s);
 }
 
@@ -555,9 +538,6 @@ static tam_str_t build_lock_state(struct tp_server *s) {
 	}
 	size_t surfaces = tp_session_lock_mapped_surface_count(s);
 	bool active = tp_native_lock_has_owner(s);
-#ifndef TP_NATIVE_PRODUCTION
-	active |= s->active_lock != NULL;
-#endif
 	tam_str_t out = tam_str_new("OK\n");
 	if (!out)
 		return NULL;

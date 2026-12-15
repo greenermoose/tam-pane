@@ -20,14 +20,7 @@
 #include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Bytes per pixel for supported packed formats, 0 when unsupported. */
 static int format_bpp(uint32_t format) {

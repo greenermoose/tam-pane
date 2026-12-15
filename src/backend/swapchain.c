@@ -11,21 +11,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/allocator.h>
-#include <wlr/render/wlr_renderer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Exported by libwlroots but declared only in its internal headers
  * (same situation as wlr_shm_allocator_create in gbm_allocator.c). */
 const struct tp_hw_drm_format_set *tp_hw_renderer_get_render_formats(
 	struct tp_hw_renderer *renderer);
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_output.h>
-#endif
 
 void tp_swapchain_init(struct tp_swapchain *sc) {
 	if (sc)

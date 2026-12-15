@@ -8,24 +8,16 @@
  */
 #include "egl_internal.h"
 
-#include "region_wlr.h"
+#include "render_clip.h"
 #include "tam-pane/renderer.h"
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-protocol.h>
-#include <wlr/util/box.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 #define TP_MAX_QUADS 32
 
 struct tp_egl_render_pass {
-#ifndef TP_NATIVE_PRODUCTION
-	struct tp_hw_render_pass base;
-#endif
 	struct tp_egl_buffer *buffer;
 	float projection[9];
 	struct tp_saved_ctx prev_ctx;
@@ -229,16 +221,6 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 	glDisableVertexAttribArray((GLuint)attrib);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static const struct wlr_render_pass_impl tp_pass_impl;
-
-static struct tp_egl_render_pass *get_pass(struct tp_hw_render_pass *wlr_pass) {
-	if (!wlr_pass || wlr_pass->impl != &tp_pass_impl) {
-		return NULL;
-	}
-	return tp_container_of(wlr_pass, (struct tp_egl_render_pass *)NULL, base);
-}
-#endif
 
 static void add_texture(struct tp_egl_render_pass *pass,
 		const struct tp_hw_render_texture_options *options, struct tp_render_clip clip) {
@@ -254,12 +236,6 @@ static void add_texture(struct tp_egl_render_pass *pass,
 		}
 		return;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	if (options->wait_timeline && !pass->logged_timeline) {
-		pass->logged_timeline = true;
-		tam_log_debug("tam egl: wait timeline ignored (no syncobj)");
-	}
-#endif
 	const struct tp_egl_tex_shader *shader = NULL;
 	switch (texture->target) {
 	case GL_TEXTURE_2D:
@@ -334,31 +310,6 @@ static void add_rect(struct tp_egl_render_pass *pass,
 		renderer->shaders.quad.pos_attrib);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static void pass_add_texture(struct tp_hw_render_pass *pass,
-	const struct tp_hw_render_texture_options *options) {
-#ifdef TP_NATIVE_PRODUCTION
-	/* wlroots reaches this bridge only to clear a buffer before modeset. */
-	get_pass(pass)->invalid = true;
-#else
-	add_texture(get_pass(pass), options, tp_render_clip_wlr(options->clip));
-#endif
-}
-
-static void pass_add_rect_options(struct tp_hw_render_pass *pass,
-	const struct tp_hw_render_rect_options *options) {
-#ifdef TP_NATIVE_PRODUCTION
-	struct tp_egl_render_pass *egl_pass = get_pass(pass);
-	if (options->clip) {
-		egl_pass->invalid = true;
-		return;
-	}
-	tp_egl_add_rect(egl_pass, options, NULL);
-#else
-	add_rect(get_pass(pass), options, tp_render_clip_wlr(options->clip));
-#endif
-}
-#endif
 
 void tp_egl_add_texture(struct tp_egl_render_pass *pass,
 	const struct tp_hw_render_texture_options *options, const struct tp_region *clip) {
@@ -472,23 +423,11 @@ bool tp_egl_submit_pass(struct tp_egl_render_pass *pass) {
 	return submit(pass, NULL);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static bool pass_submit(struct tp_hw_render_pass *pass) {
-	return tp_egl_submit_pass(get_pass(pass));
-}
-#endif
 
 bool tp_egl_capture_submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 	return submit(pass, fence_fd);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static const struct wlr_render_pass_impl tp_pass_impl = {
-	.submit = pass_submit,
-	.add_texture = pass_add_texture,
-	.add_rect = pass_add_rect_options,
-};
-#endif
 
 struct tp_egl_render_pass *tp_egl_begin_pass(
 		struct tp_hw_renderer *tp_hw_renderer, struct tp_hw_buffer *tp_hw_buffer) {
@@ -538,14 +477,3 @@ struct tp_egl_render_pass *tp_egl_begin_pass(
 	return pass;
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-struct tp_hw_render_pass *tp_egl_begin_legacy_pass(
-		struct tp_hw_renderer *renderer, struct tp_hw_buffer *buffer,
-		const struct tp_hw_buffer_pass_options *options) {
-	struct tp_egl_render_pass *pass = tp_egl_begin_pass(renderer, buffer);
-	if (!pass)
-		return NULL;
-	wlr_render_pass_init(&pass->base, &tp_pass_impl);
-	return &pass->base;
-}
-#endif

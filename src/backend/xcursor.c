@@ -15,13 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Xcursor file format (Xcursor(3)): little-endian CARD32 fields. */
 #define TP_XCUR_MAGIC 0x72756358u /* "Xcur" */

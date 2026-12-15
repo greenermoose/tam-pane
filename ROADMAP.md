@@ -68,9 +68,16 @@ Fred decided this on 2026-12-14 (D308):
   5. Delete the in-process wlroots test servers, the wlroots
      compatibility headers and the `#ifndef TP_NATIVE_PRODUCTION`
      branches.
+     (Done in `0.8.38`, W165: fixture servers and the wlroots-era
+     subsystem implementations deleted, all production branches
+     resolved to the native side, `include/wlroots-compat/` and
+     `tests/reference-platform.h` gone. `bench_wire_capture` also
+     converted to native-only here.)
 
   The build then stops asking for `wlroots-0.20`, `pixman-1` and
-  `wayland-server`.
+  `wayland-server`. (Done: `PKGS` is `glesv2 egl gbm libinput`;
+  no Makefile rule requests the three packages, and the full
+  battery builds and passes on bosgame with wlroots absent.)
 
 ## Phases and milestones
 

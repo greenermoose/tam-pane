@@ -16,17 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <tam_loop.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_pointer.h>
-#include <wlr/util/addon.h>
-#include <wlr/render/drm_format_set.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include <tam_wire.h>
 
 #define TP_NESTED_DEFAULT_WIDTH 1280

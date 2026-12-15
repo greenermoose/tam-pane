@@ -1,7 +1,29 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#define _GNU_SOURCE
+#include "tam-pane/platform/render.h"
+#include "tam-pane/platform/storage.h"
+/* platform/events.h and wayland-client-protocol.h both define
+ * WL_OUTPUT_TRANSFORM_* enumerators; rename the wayland ones in
+ * this TU (unused here) so both headers can coexist. */
+#define WL_OUTPUT_TRANSFORM_NORMAL WL_OUTPUT_TRANSFORM_NORMAL_WL
+#define WL_OUTPUT_TRANSFORM_90 WL_OUTPUT_TRANSFORM_90_WL
+#define WL_OUTPUT_TRANSFORM_180 WL_OUTPUT_TRANSFORM_180_WL
+#define WL_OUTPUT_TRANSFORM_270 WL_OUTPUT_TRANSFORM_270_WL
+#define WL_OUTPUT_TRANSFORM_FLIPPED WL_OUTPUT_TRANSFORM_FLIPPED_WL
+#define WL_OUTPUT_TRANSFORM_FLIPPED_90 WL_OUTPUT_TRANSFORM_FLIPPED_90_WL
+#define WL_OUTPUT_TRANSFORM_FLIPPED_180 WL_OUTPUT_TRANSFORM_FLIPPED_180_WL
+#define WL_OUTPUT_TRANSFORM_FLIPPED_270 WL_OUTPUT_TRANSFORM_FLIPPED_270_WL
 #define main wire_capture_test_main
 #include "test_wire_capture.c"
 #undef main
+#undef WL_OUTPUT_TRANSFORM_NORMAL
+#undef WL_OUTPUT_TRANSFORM_90
+#undef WL_OUTPUT_TRANSFORM_180
+#undef WL_OUTPUT_TRANSFORM_270
+#undef WL_OUTPUT_TRANSFORM_FLIPPED
+#undef WL_OUTPUT_TRANSFORM_FLIPPED_90
+#undef WL_OUTPUT_TRANSFORM_FLIPPED_180
+#undef WL_OUTPUT_TRANSFORM_FLIPPED_270
 
 #include "tam-pane/allocator.h"
 #include "tam-pane/renderer.h"
@@ -11,17 +33,6 @@
 #include <linux/dma-buf.h>
 #include <stdlib.h>
 #include <sys/ioctl.h>
-#include <wayland-server-core.h>
-#include <wlr/backend/headless.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/pixman.h>
-#include <wlr/render/gles2.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_ext_image_capture_source_v1.h>
-#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
-#include <wlr/types/wlr_shm.h>
-#include <wlr/types/wlr_linux_dmabuf_v1.h>
 
 enum { WIDTH = 1280, HEIGHT = 720, STRIDE = WIDTH * 4, BYTES = STRIDE * HEIGHT,
 	CLIENTS = 8, WARMUP = 12, SAMPLES = 80, ROUNDS = 4 };
@@ -32,49 +43,29 @@ struct bench_client {
 	struct ext_image_copy_capture_session_v1 *session;
 	struct wl_buffer *buffer;
 	void *pixels;
-	struct wlr_buffer *gpu;
+	struct tp_hw_buffer *gpu;
 	size_t map_size, stride;
 	int fd;
 };
 
 struct bench {
 	struct fixture native;
-	struct wl_display *reference;
-	struct wlr_backend *backend;
-	struct wlr_renderer *renderer;
-	struct wlr_allocator *allocator, *client_allocator;
-	struct wlr_output *output;
-	struct wlr_buffer source;
+	struct tp_hw_renderer *renderer;
+	struct tp_hw_allocator *shm_allocator, *client_allocator;
+	struct tp_hw_buffer *source;
 	struct bench_client clients[CLIENTS];
 	uint32_t *pixels;
 	size_t count;
 	bool dma;
 };
 
-static void mock_destroy(struct wlr_buffer *buffer) {}
-static bool mock_access(struct wlr_buffer *buffer, uint32_t flags,
-	void **pixels, uint32_t *format, size_t *stride) {
-	struct bench *b = wl_container_of(buffer, b, source);
-	*pixels = b->pixels;
-	*format = DRM_FORMAT_XRGB8888;
-	*stride = STRIDE;
-	return true;
-}
-static void mock_end(struct wlr_buffer *buffer) {}
-static const struct wlr_buffer_impl mock_buffer = {
-	.destroy = mock_destroy, .begin_data_ptr_access = mock_access, .end_data_ptr_access = mock_end,
-};
 static const void *bench_pixels(void *data, size_t *stride) {
 	*stride = STRIDE;
 	return ((struct bench *)data)->pixels;
 }
 
 static void bench_dispatch(struct bench *b) {
-	if (b->reference) {
-		assert(wl_event_loop_dispatch(wl_display_get_event_loop(b->reference), 0) == 0);
-		wl_display_flush_clients(b->reference);
-	} else
-		assert(tam_loop_iterate(b->native.loop, 0) == 0);
+	assert(tam_loop_iterate(b->native.loop, 0) == 0);
 }
 
 static void bench_roundtrip(struct bench *b, struct peer *p) {
@@ -113,13 +104,13 @@ static const struct ext_image_copy_capture_session_v1_listener bench_session_lis
 
 static struct wl_buffer *bench_gpu_buffer(struct bench *b, struct bench_client *c) {
 	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
-	const struct wlr_drm_format format = {
+	const struct tp_hw_drm_format format = {
 		.format = DRM_FORMAT_XRGB8888, .len = 1, .capacity = 1, .modifiers = &linear,
 	};
-	c->gpu = wlr_allocator_create_buffer(b->client_allocator, WIDTH, HEIGHT, &format);
+	c->gpu = tp_hw_allocator_create_buffer(b->client_allocator, WIDTH, HEIGHT, &format);
 	assert(c->gpu);
-	struct wlr_dmabuf_attributes attrs;
-	assert(wlr_buffer_get_dmabuf(c->gpu, &attrs));
+	struct tp_hw_dmabuf_attributes attrs;
+	assert(tp_hw_buffer_get_dmabuf(c->gpu, &attrs));
 	assert(attrs.n_planes == 1 && attrs.modifier == linear && attrs.offset[0] == 0);
 	c->stride = attrs.stride[0];
 	assert(c->stride >= STRIDE);
@@ -144,67 +135,42 @@ static void sync_pixels(struct bench_client *c, uint64_t phase) {
 	assert(rc == 0);
 }
 
-static void setup(struct bench *b, bool reference, size_t count, int drm) {
+static void setup(struct bench *b, size_t count, int drm) {
 	b->count = count;
 	b->dma = drm >= 0;
 	if (b->dma) {
 		b->client_allocator = tp_gbm_allocator_create(drm, GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
 		assert(b->client_allocator);
+		b->renderer = tp_egl_renderer_create(drm);
+		assert(b->renderer);
 	}
-	wlr_buffer_init(&b->source, &mock_buffer, WIDTH, HEIGHT);
-	b->pixels = calloc(HEIGHT, STRIDE);
-	assert(b->pixels);
+	b->shm_allocator = tp_shm_allocator_create();
+	assert(b->shm_allocator);
+	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
+	const struct tp_hw_drm_format format = {
+		.format = DRM_FORMAT_XRGB8888, .len = 1, .capacity = 1, .modifiers = &linear,
+	};
+	b->source = tp_hw_allocator_create_buffer(b->shm_allocator, WIDTH, HEIGHT, &format);
+	assert(b->source);
+	uint32_t fmt;
+	size_t stride;
+	assert(tp_hw_buffer_begin_data_ptr_access(b->source,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_READ | TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE,
+		(void **)&b->pixels, &fmt, &stride));
+	assert(stride == STRIDE);
 	for (unsigned i = 0; i < WIDTH * HEIGHT; i++)
 		b->pixels[i] = 0xff000000u | i;
 
-	if (reference) {
-		b->reference = wl_display_create();
-		assert(b->reference);
-		b->backend = wlr_headless_backend_create(wl_display_get_event_loop(b->reference));
-		b->renderer = b->dma ? wlr_gles2_renderer_create_with_drm_fd(drm) : wlr_pixman_renderer_create();
-		assert(b->backend && b->renderer);
-		b->allocator = wlr_allocator_autocreate(b->backend, b->renderer);
-		b->output = wlr_headless_add_output(b->backend, WIDTH, HEIGHT);
-		assert(b->allocator && b->output);
-		assert(wlr_output_init_render(b->output, b->allocator, b->renderer));
-		assert(wlr_backend_start(b->backend));
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		wlr_output_state_set_enabled(&state, true);
-		assert(wlr_output_commit_state(b->output, &state));
-		wlr_output_state_finish(&state);
-		wlr_output_create_global(b->output, b->reference);
-		assert(wlr_shm_create_with_renderer(b->reference, 1, b->renderer));
-		assert(wlr_ext_output_image_capture_source_manager_v1_create(b->reference, 1));
-		assert(wlr_ext_image_copy_capture_manager_v1_create(b->reference, 1));
-		if (b->dma)
-			assert(wlr_linux_dmabuf_v1_create_with_renderer(b->reference, 4, b->renderer));
-	} else {
-		if (b->dma) {
-			b->renderer = tp_egl_renderer_create(drm);
-			assert(b->renderer);
-		}
-		init(&b->native);
-		assert(tp_wire_output_update(b->native.output, &(struct tp_wire_output_state){
-			.name = "capture-test", .description = "", .make = "", .model = "",
-			.width = WIDTH, .height = HEIGHT, .logical_width = WIDTH, .logical_height = HEIGHT,
-			.scale = 1, .refresh_mhz = 60000}));
-		assert(tp_wire_capture_configure(b->native.target, TP_WIRE_CAPTURE_CONTENT,
-			WIDTH, HEIGHT, 0, b->dma));
-	}
+	init(&b->native);
+	assert(tp_wire_output_update(b->native.output, &(struct tp_wire_output_state){
+		.name = "capture-test", .description = "", .make = "", .model = "",
+		.width = WIDTH, .height = HEIGHT, .logical_width = WIDTH, .logical_height = HEIGHT,
+		.scale = 1, .refresh_mhz = 60000}));
+	assert(tp_wire_capture_configure(b->native.target, TP_WIRE_CAPTURE_CONTENT,
+		WIDTH, HEIGHT, 0, b->dma));
 	for (size_t i = 0; i < count; i++) {
 		struct bench_client *c = &b->clients[i];
-		if (reference) {
-			int fd[2];
-			assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd) == 0);
-			assert(wl_client_create(b->reference, fd[0]));
-			c->peer.display = wl_display_connect_to_fd(fd[1]);
-			assert(c->peer.display);
-			c->peer.registry = wl_display_get_registry(c->peer.display);
-			wl_registry_add_listener(c->peer.registry, &registry_listener, &c->peer);
-			bench_roundtrip(b, &c->peer);
-		} else
-			connect_peer(&b->native, &c->peer, TP_WIRE_ROLE_CAPTURE);
+		connect_peer(&b->native, &c->peer, TP_WIRE_ROLE_CAPTURE);
 		struct ext_image_capture_source_v1 *src =
 			ext_output_image_capture_source_manager_v1_create_source(c->peer.source, c->peer.output);
 		c->session = ext_image_copy_capture_manager_v1_create_session(c->peer.copy, src, 0);
@@ -243,56 +209,38 @@ static void teardown(struct bench *b) {
 		disconnect_peer(&c->peer);
 		munmap(c->pixels, c->map_size);
 		if (c->gpu)
-			wlr_buffer_drop(c->gpu);
+			tp_hw_buffer_drop(c->gpu);
 		else
 			close(c->fd);
 	}
-	if (b->reference) {
-		wl_display_destroy_clients(b->reference);
-		wlr_backend_destroy(b->backend);
-		wlr_allocator_destroy(b->allocator);
-		wl_display_destroy(b->reference);
-	} else {
-		tp_wire_output_remove(b->native.output);
-		tp_wire_display_destroy(b->native.display);
-		tam_loop_free(b->native.loop);
-	}
-	wlr_buffer_drop(&b->source);
+	tp_wire_output_remove(b->native.output);
+	tp_wire_display_destroy(b->native.display);
+	tam_loop_free(b->native.loop);
+	tp_hw_buffer_end_data_ptr_access(b->source);
+	tp_hw_buffer_drop(b->source);
+	tp_hw_allocator_destroy(b->shm_allocator);
 	if (b->renderer)
-		wlr_renderer_destroy(b->renderer);
+		tp_hw_renderer_destroy(b->renderer);
 	if (b->client_allocator)
-		wlr_allocator_destroy(b->client_allocator);
-	free(b->pixels);
+		tp_hw_allocator_destroy(b->client_allocator);
 }
 
 static void publish(struct bench *b, struct tp_wire_capture_box diff) {
-	if (b->reference) {
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		pixman_region32_t damage;
-		pixman_region32_init_rect(&damage, diff.x, diff.y, diff.width, diff.height);
-		wlr_output_state_set_buffer(&state, &b->source);
-		wlr_output_state_set_damage(&state, &damage);
-		assert(wlr_output_commit_state(b->output, &state));
-		pixman_region32_fini(&damage);
-		wlr_output_state_finish(&state);
+	tp_wire_capture_damage(b->native.target, TP_WIRE_CAPTURE_CONTENT, &diff);
+	if (b->dma) {
+		struct tp_capture_egl_sample context;
+		struct tp_wire_capture_sample sample = tp_capture_egl_sample_init(&context,
+			b->renderer, b->source, TP_WIRE_CAPTURE_CONTENT, (struct timespec){17, 313});
+		tp_wire_capture_sample(b->native.target, TP_WIRE_CAPTURE_CONTENT, &sample);
+		tp_capture_egl_sample_finish(&context);
 	} else {
-		tp_wire_capture_damage(b->native.target, TP_WIRE_CAPTURE_CONTENT, &diff);
-		if (b->dma) {
-			struct tp_capture_egl_sample context;
-			struct tp_wire_capture_sample sample = tp_capture_egl_sample_init(&context,
-				b->renderer, &b->source, TP_WIRE_CAPTURE_CONTENT, (struct timespec){17, 313});
-			tp_wire_capture_sample(b->native.target, TP_WIRE_CAPTURE_CONTENT, &sample);
-			tp_capture_egl_sample_finish(&context);
-		} else {
-			tp_wire_capture_sample(b->native.target, TP_WIRE_CAPTURE_CONTENT,
-				&(struct tp_wire_capture_sample){.width = WIDTH, .height = HEIGHT,
-					.timestamp = {17, 313}, .data = b, .read_shm = bench_pixels});
-		}
+		tp_wire_capture_sample(b->native.target, TP_WIRE_CAPTURE_CONTENT,
+			&(struct tp_wire_capture_sample){.width = WIDTH, .height = HEIGHT,
+				.timestamp = {17, 313}, .data = b, .read_shm = bench_pixels});
 	}
 }
 
-/* Presentation time belongs to the reference output's own clock. */
+/* Presentation time belongs to the output's own clock. */
 static void bench_time(void *data, struct ext_image_copy_capture_frame_v1 *proxy,
 	uint32_t hi, uint32_t lo, uint32_t nsec) {
 	assert(nsec < 1000000000);
@@ -307,10 +255,10 @@ static uint64_t ns(clockid_t clock) {
 	return (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
-static void run(bool reference, size_t count, bool small, int drm,
+static void run(size_t count, bool small, int drm,
 	uint64_t *cpu, uint64_t *latency) {
 	struct bench b = {0};
-	setup(&b, reference, count, drm);
+	setup(&b, count, drm);
 	for (unsigned i = 0; i < WARMUP + SAMPLES; i++) {
 		struct tp_wire_capture_box diff = small && i ?
 			(struct tp_wire_capture_box){16, 16, 16, 16} :
@@ -377,26 +325,19 @@ int main(int argc, char **argv) {
 		drm = open(argv[1], O_RDWR | O_CLOEXEC);
 		assert(drm >= 0);
 	}
-	printf("1280x720 %s, microseconds (tam-pane / wlroots)\n", drm >= 0 ? "linear DMA-BUF" : "sealed SHM");
+	printf("1280x720 %s, microseconds (tam-pane)\n", drm >= 0 ? "linear DMA-BUF" : "sealed SHM");
 	puts("clients damage median-server-CPU p95-read-safe-latency");
 	for (size_t clients = 1; clients <= CLIENTS; clients *= CLIENTS) {
 		for (unsigned small = 0; small < 2; small++) {
-			uint64_t cpu[2][ROUNDS * SAMPLES], latency[2][ROUNDS * SAMPLES];
-			for (unsigned round = 0; round < ROUNDS; round++) {
-				for (unsigned i = 0; i < 2; i++) {
-					unsigned ref = (i + round) % 2;
-					run(ref, clients, small, drm, cpu[ref] + round * SAMPLES,
-						latency[ref] + round * SAMPLES);
-				}
-			}
-			for (unsigned i = 0; i < 2; i++) {
-				qsort(cpu[i], ROUNDS * SAMPLES, sizeof(uint64_t), compare);
-				qsort(latency[i], ROUNDS * SAMPLES, sizeof(uint64_t), compare);
-			}
+			uint64_t cpu[ROUNDS * SAMPLES], latency[ROUNDS * SAMPLES];
+			for (unsigned round = 0; round < ROUNDS; round++)
+				run(clients, small, drm, cpu + round * SAMPLES,
+					latency + round * SAMPLES);
+			qsort(cpu, ROUNDS * SAMPLES, sizeof(uint64_t), compare);
+			qsort(latency, ROUNDS * SAMPLES, sizeof(uint64_t), compare);
 			size_t median = ROUNDS * SAMPLES / 2, p95 = ROUNDS * SAMPLES * 95 / 100;
-			printf("%zu %s %.2f / %.2f %.2f / %.2f\n", clients, small ? "16x16" : "full",
-				cpu[0][median] / 1000., cpu[1][median] / 1000.,
-				latency[0][p95] / 1000., latency[1][p95] / 1000.);
+			printf("%zu %s %.2f %.2f\n", clients, small ? "16x16" : "full",
+				cpu[median] / 1000., latency[p95] / 1000.);
 		}
 	}
 	if (drm >= 0)

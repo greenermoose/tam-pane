@@ -7,11 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <tam_loop.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_session {
 	bool active;

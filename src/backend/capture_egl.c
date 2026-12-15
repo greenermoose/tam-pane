@@ -4,11 +4,7 @@
 #include "tam-pane/wire/capture_egl.h"
 #include <drm/drm_fourcc.h>
 #include <stdlib.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/interfaces/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct capture_destination {
 	struct tp_hw_buffer base;

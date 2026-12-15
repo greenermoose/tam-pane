@@ -22,11 +22,7 @@
 #include <tam.h>
 #include <unistd.h>
 
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/dmabuf.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static bool check_ext(const char *exts, const char *ext) {
 	if (!exts) {

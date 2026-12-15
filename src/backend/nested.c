@@ -21,17 +21,7 @@
 #include <tam_wire_xdg_protocol.h>
 #include <tam_wire_viewporter_protocol.h>
 #include <tam_wire_fractional_protocol.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_output.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_pointer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static const uint32_t TP_NESTED_SUPPORTED_STATE =
 	TP_HW_OUTPUT_STATE_BACKEND_OPTIONAL |
@@ -835,12 +825,7 @@ static struct tp_nested_output *add_output(
 		tp_hw_output_state_init(&state);
 		tp_hw_output_state_set_custom_mode(&state,
 			TP_NESTED_DEFAULT_WIDTH, TP_NESTED_DEFAULT_HEIGHT, 0);
-#ifndef TP_NATIVE_PRODUCTION
-		tp_hw_output_init(&output->wlr, &backend->wlr,
-			&tp_nested_output_impl, backend->event_loop, &state);
-#else
 		tp_hw_output_init(&output->wlr, &backend->wlr, &tp_nested_output_impl, &state);
-#endif
 		tp_hw_output_state_finish(&state);
 	}
 	output->wlr.adaptive_sync_status = TP_HW_OUTPUT_ADAPTIVE_SYNC_ENABLED;
@@ -978,11 +963,7 @@ static void handle_event_loop_destroy(struct tp_listener *listener,
 
 struct tp_hw_backend *tp_nested_backend_create(tam_loop_t *loop,
 	struct tp_hw_event_loop *output_loop) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!loop || !output_loop)
-#else
 	if (!loop)
-#endif
 		return NULL;
 
 	struct tp_nested_backend *backend = calloc(1, sizeof(*backend));
@@ -1049,10 +1030,6 @@ struct tp_hw_backend *tp_nested_backend_create(tam_loop_t *loop,
 		goto error_wire;
 	}
 
-#ifndef TP_NATIVE_PRODUCTION
-	backend->event_loop_destroy.notify = handle_event_loop_destroy;
-	wl_event_loop_add_destroy_listener(output_loop, &backend->event_loop_destroy);
-#endif
 
 	tam_log_info("nested: tam (SHM, %zu outputs pending)",
 		backend->requested_outputs);

@@ -17,58 +17,16 @@
 #include <sys/socket.h>
 #include <tam.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_ext_image_capture_source_v1.h>
-#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/output_layout.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_screencopy_v1.h>
-#endif
 
 bool tp_capture_init(struct tp_server *s) {
-#ifdef TP_NATIVE_PRODUCTION
 	(void)s;
 	return true;
-#else
-	s->screencopy_mgr = wlr_screencopy_manager_v1_create(s->display);
-	if (!s->screencopy_mgr) {
-		tam_log_error("cannot create zwlr_screencopy_manager_v1");
-		return false;
-	}
-	s->image_copy_capture_mgr =
-		wlr_ext_image_copy_capture_manager_v1_create(s->display, 1);
-	if (!s->image_copy_capture_mgr) {
-		tam_log_error("cannot create ext_image_copy_capture_manager_v1");
-		return false;
-	}
-	s->output_capture_source_mgr =
-		wlr_ext_output_image_capture_source_manager_v1_create(s->display, 1);
-	if (!s->output_capture_source_mgr) {
-		tam_log_error("cannot create ext_output_image_capture_source_manager_v1");
-		return false;
-	}
-	/* B36: ext_foreign_toplevel_image_capture_source_manager_v1 is not
-	 * offered until a window capture source exists (roadmap 0.8.11);
-	 * advertising it made window capture fail silently. */
-	return true;
-#endif
 }
 
 void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!s || !s->display || !argv || !argv[0] || !*argv[0])
-#else
 	if (!s || !s->native_scene || !argv || !argv[0] || !*argv[0])
-#endif
 		return;
 	int sv[2] = {-1, -1};
 	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0) {
@@ -82,22 +40,6 @@ void tp_capture_launch_argv(struct tp_server *s, const char *const argv[]) {
 			close(sv[1]);
 		return;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	struct tp_hw_client *cl = wl_client_create(s->display, sv[0]);
-	if (!cl) {
-		tam_log_error("capture: wl_client_create failed");
-		close(sv[0]);
-		close(sv[1]);
-		return;
-	}
-	if (!tp_security_add_capture_client(s, cl)) {
-		tam_log_error("capture: cannot register authorized client");
-		wl_client_destroy(cl);
-		close(sv[1]);
-		return;
-	}
-	tp_spawn_with_fd_argv(argv, sv[1]);
-#endif
 }
 
 void tp_capture_launch(struct tp_server *s, const char *cmd) {

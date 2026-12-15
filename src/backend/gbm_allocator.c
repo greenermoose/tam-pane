@@ -13,17 +13,7 @@
 #include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/dmabuf.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/render/wlr_renderer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* ---- Production ops wrapping Mesa libgbm ---- */
 

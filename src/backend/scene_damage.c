@@ -2,11 +2,7 @@
 #include "tam-pane/scene.h"
 #include <stdint.h>
 #include <string.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static void slot_release(struct tp_damage_slot *slot);
 

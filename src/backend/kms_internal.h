@@ -7,17 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <tam_kms.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/color_transform.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/drm_format_set.h>
-#endif
 
 struct tp_kms_backend;
 

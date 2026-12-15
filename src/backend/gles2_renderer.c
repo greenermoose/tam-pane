@@ -8,12 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend.h>
-#include <wlr/render/wlr_renderer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* ---- Production ops wrapping the backend DRM fd lookup ---- */
 

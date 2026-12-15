@@ -8,12 +8,7 @@
 #include <tam_loop.h>
 #include <math.h>
 #include <stdlib.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Secondary outputs use slotted trees that mirror the primary tree's rects
  * and buffers (surface-leaf copies). */
@@ -409,39 +404,6 @@ void tp_presentations_schedule(struct tp_server *s) {
 		s->presentations_idle = tam_loop_defer(s->event_loop, sync_idle, s) == 0;
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static void surface_commit(struct tp_listener *listener, void *data) {
-	(void)data;
-	struct surface_watch *watch = tp_container_of(listener, watch, commit);
-	tp_presentations_schedule(watch->server);
-}
-
-static void surface_destroy(struct tp_listener *listener, void *data) {
-	(void)data;
-	struct surface_watch *watch = tp_container_of(listener, watch, destroy);
-	tp_list_remove(&watch->commit.link);
-	tp_list_remove(&watch->destroy.link);
-	free(watch);
-}
-
-static void new_surface(struct tp_listener *listener, void *data) {
-	struct tp_server *s = tp_container_of(listener, s, presentation_surface);
-	struct tp_hw_surface *surface = data;
-	struct surface_watch *watch = calloc(1, sizeof(*watch));
-	if (watch) {
-		watch->server = s;
-		watch->commit.notify = surface_commit;
-		watch->destroy.notify = surface_destroy;
-		tp_signal_add(&surface->events.commit, &watch->commit);
-		tp_signal_add(&surface->events.destroy, &watch->destroy);
-	}
-}
-
-void tp_presentations_init(struct tp_server *s) {
-	s->presentation_surface.notify = new_surface;
-	tp_signal_add(&s->compositor->events.new_surface, &s->presentation_surface);
-}
-#endif
 
 void tp_presentations_finish(struct tp_server *s) {
 	if (s->presentation_surface.notify)

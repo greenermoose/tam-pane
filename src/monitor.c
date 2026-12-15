@@ -31,13 +31,7 @@
 #include <string.h>
 #include <tam.h>
 #include <time.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend.h>
-#include <wlr/interfaces/wlr_output.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/output_layout.h"
 
 static void update_area(struct tp_monitor *m) {
@@ -106,11 +100,6 @@ static void on_frame(struct tp_listener *l, void *data) {
 		tp_visuals_note_plain_frame(s);
 	}
 	clock_gettime(CLOCK_MONOTONIC, &now);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_scene_nodes_send_frame_done(m->output, &now);
-	if (s)
-		tp_cursor_send_frame_done(s->cursor, m->output, &now);
-#endif
 	tp_client_frame_done_pending(m, &now);
 	tp_native_frame_done(m, (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000));
 	double took = now_ms() - started;
@@ -129,12 +118,6 @@ void tp_monitor_schedule_frame(struct tp_monitor *m) {
 	if (!m || !m->output || m->server->stopping)
 		return;
 	struct tp_hw_output *output = m->output;
-#ifndef TP_NATIVE_PRODUCTION
-	if (!m->server->native_public) {
-		wlr_output_schedule_frame(output);
-		return;
-	}
-#endif
 	/* A pending backend frame will satisfy this request. Otherwise
 	 * coalesce requests in the compositor's deferred queue. */
 	output->needs_frame = true;
@@ -440,9 +423,6 @@ static void on_destroy(struct tp_listener *l, void *data) {
 	tp_visuals_notify_monitor_destroy(s, m);
 	tp_workspace_monitor_finish(m);
 	tp_presentations_monitor_finish(m);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_layers_monitor_destroy(m);
-#endif
 	tp_session_lock_monitor_destroy(s, m);
 
 	finish_nested_scale(m);

@@ -6,12 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wayland-server-protocol.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_monitor;
 struct tp_scene_node;

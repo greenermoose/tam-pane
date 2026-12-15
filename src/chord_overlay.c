@@ -9,11 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/interfaces/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_chord_overlay {
 	struct tp_scene_node *scene_buf;

@@ -4,11 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /*
  * Native buffer view (P6 0.7.56). A tp_buffer is a stack value, never a

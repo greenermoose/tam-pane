@@ -5,11 +5,7 @@
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-protocol.h>
-#else
 #include "tam-pane/platform/events.h"
-#endif
 
 /*
  * Rectangle and output-transform helpers (P6 0.7.50).

@@ -9,11 +9,7 @@
 #define TAM_PANE_OUTPUT_LAYOUT_H
 
 #include <stdbool.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 #include "tam-pane/geom.h"
 

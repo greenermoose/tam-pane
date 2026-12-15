@@ -283,11 +283,7 @@ struct tp_hw_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
 	struct tp_hw_event_loop *output_loop,
 	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!loop || !output_loop || !ops || !ops->snapshot_read || !ops->apply)
-#else
 	if (!loop || !ops || !ops->snapshot_read || !ops->apply)
-#endif
 		return NULL;
 
 	struct tp_kms_backend *b = calloc(1, sizeof(*b));
@@ -313,10 +309,6 @@ struct tp_hw_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
 		return NULL;
 	}
 
-#ifndef TP_NATIVE_PRODUCTION
-	b->loop_destroy.notify = on_loop_destroy;
-	wl_event_loop_add_destroy_listener(output_loop, &b->loop_destroy);
-#endif
 
 	if (session) {
 		b->session_active.notify = on_session_active;

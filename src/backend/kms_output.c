@@ -166,11 +166,7 @@ struct tp_kms_output *tp_kms_output_create(struct tp_kms_backend *b,
 
 	struct tp_hw_output_state init_state;
 	tp_hw_output_state_init(&init_state);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_hw_output_init(&out->wlr, &b->wlr, &tp_kms_output_impl, b->output_loop, &init_state);
-#else
 	tp_hw_output_init(&out->wlr, &b->wlr, &tp_kms_output_impl, &init_state);
-#endif
 	tp_hw_output_state_finish(&init_state);
 
 	tp_hw_output_set_name(&out->wlr, out->name);

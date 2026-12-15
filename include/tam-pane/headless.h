@@ -4,13 +4,7 @@
 
 #include <stdbool.h>
 #include <tam_loop.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* P6 0.7.26: own headless test backend. TAM_PANE_HEADLESS=wlr is rejected.
  * Matches the wlroots 0.20 headless contract over the own SHM

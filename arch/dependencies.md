@@ -83,10 +83,17 @@ neither test links `pixman-1` or `xkbcommon` now. Step 4
 native-only: the wlroots/pixman reference servers are deleted from
 the benches and their rules link no wlroots, wayland-server,
 pixman or xkbcommon. Still on the
-reference platform: the in-process wlroots test servers with
-their compatibility headers (step 5). None of these reach the
-production objects, which build in `build/prod/` with
-`-DTP_NATIVE_PRODUCTION`.
+reference platform. Step 5 (`0.8.38`, W165) deleted the in-process
+wlroots test servers (`server_fixture`, `xdg_output`, the wlroots
+subsystem implementations in `src/decoration.c`,
+`src/xdg_activation.c`, `src/foreign_toplevel.c`, `src/text_input.c`,
+`src/security.c`, `src/shortcuts_inhibit.c`), `include/wlroots-compat/`,
+`tests/reference-platform.h`, and resolved every
+`TP_NATIVE_PRODUCTION` branch to its native side. The Makefile no
+longer asks pkg-config for `wlroots-0.20`, `pixman-1` or
+`wayland-server` (`PKGS` is `glesv2 egl gbm libinput`); the full
+test battery and every benchmark build and pass on bosgame with
+wlroots absent.
 
 ## Build-time only
 

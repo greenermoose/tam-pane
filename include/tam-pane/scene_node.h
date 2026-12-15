@@ -16,12 +16,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <time.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-protocol.h>
-#include <wayland-util.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/geom.h"
 
 struct tp_scene_node;

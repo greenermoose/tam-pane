@@ -207,3 +207,40 @@ HANDOFF
   #ifndef TP_NATIVE_PRODUCTION branches. The Makefile must stop
   requesting wlroots-0.20, pixman-1 and wayland-server from
   pkg-config; prove it by grep and by building with them absent.
+
+STEP 5 (0.8.38)
+
+  Deleted the in-process wlroots test servers and everything only
+  they used: src/server_fixture.c, src/server_fixture_stub.c,
+  src/xdg_output.c, src/backend/region_wlr.c, and the wlroots-era
+  subsystem implementations src/decoration.c, src/xdg_activation.c,
+  src/foreign_toplevel.c, src/text_input.c, src/security.c,
+  src/shortcuts_inhibit.c (prod uses the wire implementations;
+  these were filtered out of PROD_SRCS and linked only by the dead
+  TEST_WM_OBJS). Their headers (decoration.h, xdg_activation.h,
+  foreign_toplevel.h, text_input.h, xdg_output.h) are gone too;
+  security.h stays (tp_security_classify_global lives in
+  security_policy.c). src/backend/region_wlr.h kept only its
+  native render-clip part, renamed to src/backend/render_clip.h.
+
+  include/wlroots-compat/ and tests/reference-platform.h deleted.
+  Every TP_NATIVE_PRODUCTION conditional in src/, include/ and
+  tests/ resolved to the native branch (51 files first pass, then
+  through include guards); no references remain in code (the
+  -DTP_NATIVE_PRODUCTION define stays in the Makefile, now a
+  no-op). bench_wire_capture, still on a wlroots headless/pixman
+  reference server, converted to native-only here (tp_hw_buffer
+  source via the SHM allocator, tp_capture_egl_sample for DMA).
+
+  Makefile: PKGS is now `glesv2 egl gbm libinput`; the pixman-1
+  pkg-config queries and FIXTURE_FLAGS/FIXTURE_OBJS/TEST_WM_OBJS
+  machinery are gone. Grep proves no rule requests wlroots-0.20,
+  pixman-1 or wayland-server (only the retirement check names
+  them), and the full battery builds and passes on bosgame with
+  wlroots absent (no wlroots-0.20 pc, no /usr/include/wlr).
+
+  Gates: make test-unit, ASAN_OPTIONS=detect_leaks=0 make
+  SANITIZE=1 test-unit, make test-retirement, make test-headless,
+  make test-input, make test-wire-server, plus all bench_wire_*
+  and bench_region build+run. D308 complete (steps 1-5,
+  0.8.33-0.8.38).

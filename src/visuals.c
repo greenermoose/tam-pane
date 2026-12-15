@@ -13,12 +13,7 @@
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/gamma.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/color.h>
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/client.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
@@ -33,16 +28,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/pass.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_gamma_control_v1.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#endif
 
 struct tp_clip_box {
 	bool enabled;
@@ -583,23 +568,11 @@ static bool tp_surface_has_transparent_buffer(struct tp_scene_node *surface) {
 			continue;
 		if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 			continue;
-#ifndef TP_NATIVE_PRODUCTION
-		struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
-		if (surf && wlr_xdg_popup_try_from_wlr_surface(surf))
-			continue;
-#endif
 		int dw = 0, dh = 0;
 		tp_scene_node_wh(leaf, &dw, &dh);
 		if (dw <= 0 || dh <= 0) {
 			struct tp_hw_buffer *buf = tp_scene_node_buffer(leaf);
-#ifndef TP_NATIVE_PRODUCTION
-			if (surf) {
-				dw = surf->current.width;
-				dh = surf->current.height;
-			} else if (buf) {
-#else
 			if (buf) {
-#endif
 				dw = buf->width;
 				dh = buf->height;
 			}
@@ -620,11 +593,6 @@ static bool tp_leaf_is_border(struct tp_client *c, struct tp_scene_node *leaf) {
 	return false;
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static bool tp_surface_is_popup(struct tp_hw_surface *surf) {
-	return surf && wlr_xdg_popup_try_from_wlr_surface(surf) != NULL;
-}
-#endif
 
 static void run_blur_pass(const struct tp_blur_prog *prog, GLuint dst_fbo,
 						  int dst_w, int dst_h, GLuint src_tex, int src_w,
@@ -996,27 +964,13 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 	const struct tp_node_xform *xf, bool blur_backdrop, bool popup_context) {
 	if (!leaf || tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 		return;
-#ifndef TP_NATIVE_PRODUCTION
-	struct tp_hw_surface *surf = tp_scene_node_surface(leaf);
-#endif
 	struct tp_hw_buffer *buffer = tp_scene_node_buffer(leaf);
-#ifndef TP_NATIVE_PRODUCTION
-	bool is_popup = popup_context || tp_surface_is_popup(surf);
-#else
 	bool is_popup = popup_context;
-#endif
 
 	int dw = 0, dh = 0;
 	tp_scene_node_wh(leaf, &dw, &dh);
 	if (dw <= 0 || dh <= 0) {
-#ifndef TP_NATIVE_PRODUCTION
-		if (surf) {
-			dw = surf->current.width;
-			dh = surf->current.height;
-		} else if (buffer) {
-#else
 		if (buffer) {
-#endif
 			dw = buffer->width;
 			dh = buffer->height;
 		}
@@ -1041,18 +995,8 @@ static void draw_tp_buffer(const struct tp_frame_ctx *fc,
 
 	struct tp_hw_texture *tex = NULL;
 	bool owned_tex = false;
-#ifndef TP_NATIVE_PRODUCTION
-	if (surf)
-		tex = wlr_surface_get_texture(surf);
-	if (!tex && buffer) {
-		struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
-		if (client && client->texture)
-			tex = client->texture;
-		else {
-#else
 	if (buffer) {
 		{
-#endif
 			tex = tp_hw_texture_from_buffer(fc->s->renderer, buffer);
 			owned_tex = tex != NULL;
 			if (owned_tex)

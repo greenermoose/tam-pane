@@ -18,16 +18,13 @@ LIBTAM_PREFIX ?= $(HOME)/.local
 LIBTAM_SRC ?= ../libtam
 
 PKG_CONFIG ?= pkg-config
-PKGS = wlroots-0.20 wayland-server glesv2 egl gbm libinput
+PKGS = glesv2 egl gbm libinput
 # Used only by the test client, never linked into the compositor.
 CLIENT_PKGS = wayland-client
-PIXMAN_CFLAGS = $(shell $(PKG_CONFIG) --cflags pixman-1)
-PIXMAN_LIBS = $(shell $(PKG_CONFIG) --libs pixman-1)
 
 VERSION := $(shell tr -d '[:space:]' < VERSION)
 WAYLAND_SCANNER = $(shell $(PKG_CONFIG) --variable=wayland_scanner wayland-scanner)
 
-FIXTURE_FLAGS = -include tests/reference-platform.h -DWLR_USE_UNSTABLE -Iinclude/wlroots-compat -Ibuild/protocols
 CFLAGS ?= -O2 -g
 override CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Wno-unused-parameter \
 	-D_POSIX_C_SOURCE=200809L \
@@ -52,12 +49,11 @@ override CFLAGS += $(SAN_FLAGS)
 override LDFLAGS += $(SAN_FLAGS)
 LUA_CFLAGS += $(SAN_FLAGS)
 endif
-PKG_CFLAGS = $(FIXTURE_FLAGS) $(shell $(PKG_CONFIG) --cflags $(PKGS))
+PKG_CFLAGS = $(shell $(PKG_CONFIG) --cflags $(PKGS))
 PROD_LIBS = $(shell $(PKG_CONFIG) --libs egl glesv2 gbm libinput)
 # D308 step 1: unit tests link build/prod objects and compile against the
 # native platform headers, never tests/reference-platform.h.
 PROD_TEST_CFLAGS = $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput) -DTP_NATIVE_PRODUCTION
-PKG_LIBS = $(shell $(PKG_CONFIG) --libs $(PKGS)) $(PIXMAN_LIBS)
 XKB_CFLAGS = $(shell $(PKG_CONFIG) --cflags xkbcommon)
 XKB_LIBS = $(shell $(PKG_CONFIG) --libs xkbcommon)
 LIBTAM := $(LIBTAM_PREFIX)/lib/libtam.a
@@ -90,13 +86,13 @@ CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/colo
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
 # The compositor proper.
-WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c src/native_capture.c src/security.c src/security_policy.c src/events.c src/ipc.c \
+WM_SRCS = src/main.c src/server.c src/native_scene.c src/native_capture.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
-	src/chord_overlay.c src/layout/arrange.c src/foreign_toplevel.c \
-	src/workspace.c src/presentation.c src/session_lock.c src/idle.c src/shortcuts_inhibit.c \
+	src/chord_overlay.c src/layout/arrange.c \
+	src/workspace.c src/presentation.c src/session_lock.c src/idle.c \
 	src/output_power.c \
-	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c src/text_input.c \
-	src/xdg_activation.c src/decoration.c src/input/input.c \
+	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c \
+	src/input/input.c \
 	src/input/keyboard.c src/input/pointer.c \
 	src/backend/session.c src/backend/gbm_allocator.c src/backend/gles2_renderer.c src/backend/xcursor.c \
 	src/backend/egl_platform.c src/backend/egl_renderer.c src/backend/egl_texture.c \
@@ -115,11 +111,7 @@ WM_SRCS = src/main.c src/server.c src/server_fixture_stub.c src/native_scene.c s
 CORE_OBJS = $(patsubst src/%.c,build/%.o,$(CORE_SRCS))
 LUA_HOST_OBJS = $(patsubst src/%.c,build/%.o,$(LUA_HOST_SRCS))
 WM_OBJS = $(patsubst src/%.c,build/%.o,$(WM_SRCS))
-# Only the in-process fixtures install reference globals.
-FIXTURE_OBJS = build/server_fixture.o build/xdg_output.o build/backend/region_wlr.o
-TEST_WM_OBJS = $(filter-out build/main.o build/server_fixture_stub.o,$(WM_OBJS)) $(FIXTURE_OBJS)
-# Objects that omit fixture setup and legacy rendering callbacks in production.
-PROD_SRCS = $(filter-out src/decoration.c src/xdg_activation.c src/foreign_toplevel.c src/text_input.c src/security.c src/shortcuts_inhibit.c src/server_fixture_stub.c,$(WM_SRCS)) $(CORE_SRCS) $(LUA_HOST_SRCS) $(wildcard src/platform/*.c)
+PROD_SRCS = $(WM_SRCS) $(CORE_SRCS) $(LUA_HOST_SRCS) $(wildcard src/platform/*.c)
 PROD_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_SRCS))
 PROD_WM_OBJS = $(PROD_OBJS)
 PROD_CORE_OBJS = $(patsubst src/%.c,build/prod/%.o,$(CORE_SRCS))
@@ -246,9 +238,7 @@ $(TEST_PROTO_OBJS): %.o: %.c
 
 build/main.o build/ipc.o build/lua.o: VERSION
 
-build/xdg_output.o: build/protocols/xdg-output-unstable-v1-protocol.h
-
-$(WM_OBJS) $(FIXTURE_OBJS): build/%.o: src/%.c
+$(WM_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PKG_CFLAGS) -c -o $@ $<
 
@@ -256,7 +246,6 @@ $(PROD_OBJS): build/prod/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput) -DTP_NATIVE_PRODUCTION -Wno-unused-function -c -o $@ $<
 
-$(CORE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS): private CFLAGS += $(FIXTURE_FLAGS)
 $(CORE_OBJS): build/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
@@ -798,7 +787,7 @@ build/.sanitize: FORCE
 	@mkdir -p build
 	@echo '$(SANITIZE)' | cmp -s - $@ || echo '$(SANITIZE)' > $@
 
-$(CORE_OBJS) $(WM_OBJS) $(PROD_OBJS) $(FIXTURE_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
+$(CORE_OBJS) $(WM_OBJS) $(PROD_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
 	$(TEST_BINS) build/tam-pane build/tam-pane-output: build/.sanitize
 
 FORCE:
@@ -1124,9 +1113,9 @@ build/tests/test_wire_scene: tests/test_wire_scene.c build/tests/test_wire_scene
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -Ibuild/wire/client -o $@ $< build/tests/test_wire_scene_client.o \
 		$(WIRE_SURFACE_REFS) $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
-build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS)
+build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS) $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(CAPTURE_EGL_OBJS) $(WIRE_SURFACE_LINK) $(PKG_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(CAPTURE_EGL_OBJS) $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(WIRE_SURFACE_LINK) $(PROD_LIBS)
 
 .PHONY: test-capture-egl
 test-capture-egl: build/tests/test_capture_egl

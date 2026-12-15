@@ -4,12 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/render/drm_format_set.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_hw_allocator;
 struct tp_hw_buffer;

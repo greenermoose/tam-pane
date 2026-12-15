@@ -5,14 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_output.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 #define TP_HEADLESS_DEFAULT_REFRESH (60 * 1000) /* 60 Hz, mHz */
 #define TP_HEADLESS_DEFAULT_WIDTH 1280
@@ -245,12 +238,7 @@ static struct tp_hw_output *add_output(struct tp_headless_backend *backend,
 	tp_hw_output_state_init(&state);
 	tp_hw_output_state_set_custom_mode(&state, (int32_t)width, (int32_t)height, 0);
 
-#ifndef TP_NATIVE_PRODUCTION
-	tp_hw_output_init(&output->wlr, &backend->wlr, &tp_headless_output_impl,
-		backend->event_loop, &state);
-#else
 	tp_hw_output_init(&output->wlr, &backend->wlr, &tp_headless_output_impl, &state);
-#endif
 	tp_hw_output_state_finish(&state);
 
 	output->frame_delay = frame_delay_ms(0);
@@ -338,11 +326,7 @@ static void handle_event_loop_destroy(struct tp_listener *listener, void *data) 
 
 struct tp_hw_backend *tp_headless_backend_create(tam_loop_t *loop,
 	struct tp_hw_event_loop *output_loop) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!loop || !output_loop)
-#else
 	if (!loop)
-#endif
 		return NULL;
 
 	struct tp_headless_backend *backend = calloc(1, sizeof(*backend));
@@ -354,17 +338,10 @@ struct tp_hw_backend *tp_headless_backend_create(tam_loop_t *loop,
 	tp_hw_backend_init(&backend->wlr, &tp_headless_backend_impl);
 	backend->wlr.buffer_caps = TP_HW_BUFFER_CAP_DATA_PTR |
 		TP_HW_BUFFER_CAP_DMABUF | TP_HW_BUFFER_CAP_SHM;
-#ifndef TP_NATIVE_PRODUCTION
-	backend->wlr.features.timeline = true;
-#endif
 	backend->event_loop = output_loop;
 	backend->loop = loop;
 	tp_list_init(&backend->outputs);
 
-#ifndef TP_NATIVE_PRODUCTION
-	backend->event_loop_destroy.notify = handle_event_loop_destroy;
-	wl_event_loop_add_destroy_listener(output_loop, &backend->event_loop_destroy);
-#endif
 
 	size_t outputs = parse_headless_outputs_env();
 	backend->initial_outputs = outputs;

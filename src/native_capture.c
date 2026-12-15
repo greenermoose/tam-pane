@@ -11,12 +11,6 @@
 #include "tam-pane/wire/surface.h"
 #include <drm/drm_fourcc.h>
 #include <time.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_output.h>
-#endif
 
 static bool capture_dma(const struct tp_native_scene *scene) {
 	return scene->format_count > 0 && scene->device != 0;

@@ -7,13 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <tam_kms.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/types/wlr_pointer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Injectable KMS operations for testing the adapter state machine against
  * a fake tam_kms without hardware or DRM file descriptors. */

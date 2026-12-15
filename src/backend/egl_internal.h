@@ -25,17 +25,7 @@
 #endif
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/render/interface.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/util/addon.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct gbm_device;
 struct tp_egl_buffer;

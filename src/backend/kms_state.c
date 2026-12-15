@@ -8,11 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/util/addon.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static bool modes_equal(const struct tam_kms_mode *a,
 	const struct tam_kms_mode *b) {

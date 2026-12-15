@@ -15,12 +15,7 @@
 #include "tam-pane/server_events.h"
 #include <stdlib.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_gamma_control_v1.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static void schedule_all_outputs(struct tp_server *s) {
 	if (!s || s->stopping)
@@ -115,17 +110,6 @@ struct tp_color_transform *tp_gamma_transform_for_output(
 
 /* Client gamma ramps live in the public wlr_gamma_control_v1 table
  * (3 * ramp_size entries). NULL when the client set no ramp yet. */
-#ifndef TP_NATIVE_PRODUCTION
-static struct tp_color_transform *transform_from_client(
-	struct wlr_gamma_control_v1 *control) {
-	if (!control || !control->table || control->ramp_size < 2)
-		return NULL;
-	const uint16_t *r = control->table;
-	const uint16_t *g = r + control->ramp_size;
-	const uint16_t *b = g + control->ramp_size;
-	return tp_color_transform_new(control->ramp_size, r, g, b);
-}
-#endif
 
 bool tp_gamma_set_native_client(struct tp_monitor *m, const uint16_t *table,
 	uint32_t size) {
@@ -162,13 +146,7 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	if (!s || !m || !m->output || !state)
 		return false;
 	struct tp_hw_output *output = m->output;
-#ifndef TP_NATIVE_PRODUCTION
-	struct wlr_gamma_control_v1 *client_gamma =
-		s->gamma_mgr ? wlr_gamma_control_manager_v1_get_control(s->gamma_mgr,
-			output) : NULL;
-#else
 	bool client_gamma = false;
-#endif
 	bool native_client = m->native_client_gamma != NULL;
 	bool applying_gamma = !native_client && !client_gamma &&
 		(m->gamma_dirty || m->gamma_serial != s->gamma_serial);
@@ -177,12 +155,6 @@ bool tp_gamma_commit_output(struct tp_server *s, struct tp_monitor *m,
 	if (native_client && m->gamma_dirty) {
 		gamma_tr = tp_color_transform_ref(m->native_client_gamma);
 		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
-#ifndef TP_NATIVE_PRODUCTION
-	} else if (client_gamma) {
-		gamma_tr = transform_from_client(client_gamma);
-		/* NULL clears the LUT, as wlr_gamma_control_v1_apply did. */
-		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);
-#endif
 	} else if (applying_gamma) {
 		gamma_tr = tp_gamma_transform_for_output(s, output);
 		gamma_pushed = tp_backend_set_pending_gamma(output, gamma_tr);

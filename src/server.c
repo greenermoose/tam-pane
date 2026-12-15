@@ -5,9 +5,7 @@
 #include "tam-pane/capture.h"
 #include "tam-pane/chord_overlay.h"
 #include "tam-pane/client.h"
-#include "tam-pane/decoration.h"
 #include "tam-pane/focus.h"
-#include "tam-pane/foreign_toplevel.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/headless.h"
 #include "tam-pane/nested.h"
@@ -24,7 +22,6 @@
 #include "tam-pane/native_scene.h"
 #include "tam-pane/session_lock.h"
 #include "tam-pane/shortcuts_inhibit.h"
-#include "tam-pane/text_input.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/workspace.h"
 #include "tam-pane/presentation.h"
@@ -32,7 +29,6 @@
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/xcursor.h"
-#include "tam-pane/xdg_activation.h"
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -40,42 +36,16 @@
 #include <string.h>
 #include <time.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/session.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/allocator.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_data_control_v1.h>
-#include <wlr/types/wlr_data_device.h>
-#include <wlr/types/wlr_ext_data_control_v1.h>
-#include <wlr/types/wlr_fractional_scale_v1.h>
-#include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_output.h>
-#endif
 #include "tam-pane/output_layout.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_presentation_time.h>
-#include <wlr/types/wlr_primary_selection_v1.h>
-#include <wlr/types/wlr_subcompositor.h>
-#include <wlr/types/wlr_viewporter.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#endif
 
 static void on_renderer_lost(struct tp_listener *l, void *data);
 
 /* The backend renderer/allocator/presentation creation sees: first
  * backend with a DRM fd (KMS on DRM sessions), else the first. */
 static struct tp_hw_event_loop *fixture_loop(struct tp_server *s) {
-#ifdef TP_NATIVE_PRODUCTION
 	return NULL;
-#else
-	return s->loop;
-#endif
 }
 
 static struct tp_hw_backend *primary_backend(struct tp_server *s) {
@@ -121,10 +91,6 @@ static void on_renderer_lost_idle(void *data) {
 	s->renderer_lost.notify = on_renderer_lost;
 	tp_signal_add(&s->renderer->events.lost, &s->renderer_lost);
 
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->compositor)
-		wlr_compositor_set_renderer(s->compositor, s->renderer);
-#endif
 
 	tp_capture_unfreeze(s);
 
@@ -189,15 +155,6 @@ bool tp_server_watch_signals(struct tp_server *s) {
 	return false;
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-/* Dispatch legacy I/O in the fd phase so jobs queued by surface requests
- * run in the same turn, before their replies are flushed. */
-static void legacy_loop_ready(int fd, unsigned events, void *data) {
-	struct tp_server *s = data;
-	if (wl_event_loop_dispatch(s->loop, 0) < 0)
-		s->legacy_dispatch_error = errno ? errno : EIO;
-}
-#endif
 
 static void on_reload_idle(void *data) {
 	struct tp_server *s = data;
@@ -393,11 +350,6 @@ static bool create_backend(struct tp_server *s) {
 
 static bool server_init(struct tp_server *s, bool legacy_fixture) {
 	s->native_public = !legacy_fixture;
-#ifndef TP_NATIVE_PRODUCTION
-	tp_list_init(&s->capture_clients);
-	tp_list_init(&s->lock_surfaces);
-	tp_list_init(&s->shortcut_inhibitors);
-#endif
 	tp_backend_registry_init(&s->backends);
 	tp_list_init(&s->monitors);
 	tp_list_init(&s->parked_monitors);
@@ -432,29 +384,11 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		tp_lua_set_focused_fn(s->lua, server_focused_window, s);
 	}
 
-#ifndef TP_NATIVE_PRODUCTION
-	s->display = wl_display_create();
-	if (!s->display) {
-		tam_log_error("cannot create the Wayland display");
-		return false;
-	}
-	s->loop = wl_display_get_event_loop(s->display);
-#endif
 	s->event_loop = tam_loop_new();
 	if (!s->event_loop) {
 		tam_log_error("cannot initialize the compositor event loop: %s", strerror(errno));
 		return false;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	if (legacy_fixture) {
-		if (tam_loop_watch(s->event_loop, wl_event_loop_get_fd(s->loop),
-				TAM_FD_READ, legacy_loop_ready, s) < 0) {
-			tam_log_error("cannot watch the fixture event loop: %s", strerror(errno));
-			return false;
-		}
-		s->legacy_loop_watched = true;
-	}
-#endif
 
 	if (!create_backend(s)) {
 		tam_log_error("cannot create a backend");
@@ -483,25 +417,15 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 	tam_log_info("scene: tam (render list)");
 	tam_log_info("nodes: tam (freeze, lock, chrome, live clients)");
 	s->output_layout = tp_output_layout_create(
-#ifndef TP_NATIVE_PRODUCTION
-		legacy_fixture ? s->display :
-#endif
 		NULL);
 	if (!s->output_layout) {
 		tam_log_error("cannot create output layout");
 		return false;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	if ((legacy_fixture && !tp_fixture_install_protocols(s)) || !tp_idle_init(s))
-#else
 	if (!tp_idle_init(s))
-#endif
 		return false;
 	tp_monitors_init(s);
 	if (!tp_input_init(s) || !tp_pointer_init(s) ||
-#ifndef TP_NATIVE_PRODUCTION
-		(legacy_fixture && (!tp_shortcuts_inhibit_init(s) || !tp_text_input_init(s))) ||
-#endif
 		!tp_chord_overlay_init(s))
 		return false;
 	return true;
@@ -511,23 +435,13 @@ bool tp_server_init(struct tp_server *s) {
 	return server_init(s, false);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-bool tp_server_init_legacy_fixture(struct tp_server *s) {
-	return server_init(s, true);
-}
-#endif
 
 bool tp_server_start(struct tp_server *s) {
 	if (!tp_backend_registry_start(&s->backends)) {
 		tam_log_error("cannot start the backend");
 		return false;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	s->socket = s->native_public ?
-		tp_server_listen_native(s) : wl_display_add_socket_auto(s->display);
-#else
 	s->socket = tp_server_listen_native(s);
-#endif
 	if (!s->socket) {
 		tam_log_error("cannot open a Wayland socket");
 		return false;
@@ -545,36 +459,15 @@ bool tp_server_start(struct tp_server *s) {
 }
 
 int tp_server_dispatch(struct tp_server *s, int timeout_ms) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->legacy_loop_watched) {
-		wl_event_loop_dispatch_idle(s->loop);
-		wl_display_flush_clients(s->display);
-	}
-#endif
 	if (s->quit_requested)
 		return 0;
-#ifndef TP_NATIVE_PRODUCTION
-	s->legacy_dispatch_error = 0;
-#endif
 	if (tam_loop_iterate(s->event_loop, timeout_ms) < 0)
 		return -1;
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->legacy_dispatch_error) {
-		errno = s->legacy_dispatch_error;
-		return -1;
-	}
-	if (s->legacy_loop_watched && !s->quit_requested)
-		wl_event_loop_dispatch_idle(s->loop);
-#endif
 	uint64_t now = tam_loop_now_ms(NULL);
 	uint64_t dispatched = tam_loop_now_ms(s->event_loop);
 	if (now >= dispatched && now - dispatched >= 250)
 		tam_log_warn("main loop: one pass took %llu ms",
 					 (unsigned long long)(now - dispatched));
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->legacy_loop_watched)
-		wl_display_flush_clients(s->display);
-#endif
 	return 0;
 }
 
@@ -695,11 +588,7 @@ void tp_server_request_reload(struct tp_server *s) {
  * order of creation.
  */
 void tp_server_finish(struct tp_server *s) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!s->display) {
-#else
 	if (!s->event_loop) {
-#endif
 		tp_chord_finish(&s->chord);
 		tp_visuals_finish(s);
 		tp_lua_destroy(s->lua);
@@ -720,42 +609,17 @@ void tp_server_finish(struct tp_server *s) {
 	}
 	tp_ipc_finish(s);
 	tp_events_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	wl_display_destroy_clients(s->display);
-#endif
 
 	tp_chord_overlay_finish(s);
 	tp_chord_finish(&s->chord);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_text_input_finish(s);
-#endif
 	tp_pointer_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_shortcuts_inhibit_finish(s);
-#endif
 	tp_input_finish(s);
 	tp_clients_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_layers_finish(s);
-#endif
 	tp_monitors_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_decoration_finish(s);
-	tp_xdg_activation_finish(s);
-	tp_output_mgmt_finish(s);
-#endif
 	tp_capture_unfreeze(s);
 	tp_gamma_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_output_power_finish(s);
-#endif
 	tp_idle_finish(s);
 	tp_session_lock_finish(s);
-#ifndef TP_NATIVE_PRODUCTION
-	tp_workspace_finish(s);
-	tp_foreign_toplevel_finish(s);
-	tp_security_finish(s);
-#endif
 
 	tp_backend_registry_destroy(&s->backends); /* outputs and devices go here */
 	tp_keyboards_finish(s);
@@ -763,17 +627,8 @@ void tp_server_finish(struct tp_server *s) {
 
 	/* Globals (shell, seat, layout, compositor) go with the display; the
 	 * allocator and renderer outlive everything that used them. */
-#ifndef TP_NATIVE_PRODUCTION
-	if (s->legacy_loop_watched)
-		tam_loop_unwatch(s->event_loop, wl_event_loop_get_fd(s->loop));
-#endif
 	if (s->native_public)
 		tp_output_layout_destroy(s->output_layout);
-#ifndef TP_NATIVE_PRODUCTION
-	wl_display_destroy(s->display);
-	s->display = NULL;
-	s->loop = NULL;
-#endif
 	if (s->renderer_lost.notify) {
 		tp_list_remove(&s->renderer_lost.link);
 		s->renderer_lost.notify = NULL;

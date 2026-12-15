@@ -5,14 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /*
  * Native backend registry (P6 0.7.56), replacing wlr_multi_backend and

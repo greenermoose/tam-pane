@@ -6,12 +6,7 @@
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_power_management_v1.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static bool set_power(struct tp_server *s, struct tp_hw_output *output,
 					  bool enable, bool idle) {
@@ -69,41 +64,3 @@ bool tp_output_power_set_idle(struct tp_server *s, struct tp_hw_output *output,
 	return !tp_output_is_nested(output) && set_power(s, output, enable, true);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static void on_set_mode(struct tp_listener *l, void *data) {
-	struct tp_server *s = tp_container_of(l, s, output_power_set_mode);
-	struct wlr_output_power_v1_set_mode_event *ev = data;
-	if (!ev || !ev->output || s->stopping)
-		return;
-
-	bool enable = ev->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON;
-	tp_output_power_set(s, ev->output, enable);
-}
-
-bool tp_output_power_init(struct tp_server *s) {
-#ifdef TP_NATIVE_PRODUCTION
-	(void)s;
-	return true;
-#else
-	s->output_power_mgr = wlr_output_power_manager_v1_create(s->display);
-	if (!s->output_power_mgr) {
-		tam_log_error("cannot create zwlr_output_power_manager_v1");
-		return false;
-	}
-	s->output_power_set_mode.notify = on_set_mode;
-	tp_signal_add(&s->output_power_mgr->events.set_mode,
-				  &s->output_power_set_mode);
-	return true;
-
-#endif
-}
-
-void tp_output_power_finish(struct tp_server *s) {
-	if (!s)
-		return;
-	if (s->output_power_set_mode.notify) {
-		tp_list_remove(&s->output_power_set_mode.link);
-		s->output_power_set_mode.notify = NULL;
-	}
-}
-#endif

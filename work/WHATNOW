@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-14, with D308 step 4 (W165)
+Updated: 2026-12-14, with D308 step 5 (W165) — D308 complete
 
 
 STATE
@@ -13,6 +13,14 @@ STATE
   tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
+
+  0.8.38 in Develop (W165): D308 step 5 complete; D308 is done.
+  The wlroots test servers, compat headers and reference platform
+  are deleted, every TP_NATIVE_PRODUCTION branch is resolved to
+  the native side, and the Makefile no longer requests
+  wlroots-0.20, pixman-1 or wayland-server from pkg-config. All
+  tests and benchmarks build and pass on bosgame with wlroots
+  absent.
 
   0.8.37 in Develop (W165): D308 step 4 complete. Every
   bench_wire_* and bench_region is native-only (no wlroots,

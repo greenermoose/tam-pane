@@ -5,14 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <tam_loop.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* P6 0.7.29: own nested Wayland test backend (sole path; TAM_PANE_NESTED=wlr
  * retired). Since 0.7.55 it speaks to the parent compositor over

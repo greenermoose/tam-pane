@@ -13,12 +13,7 @@
 #include <tam.h>
 #include <tam_wire.h>
 #include <tam_wire_protocol.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/interfaces/wlr_keyboard.h>
-#include <wlr/interfaces/wlr_pointer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 const struct tp_hw_pointer_impl tp_nested_pointer_impl = {
 	.name = "tp-nested-pointer",

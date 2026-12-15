@@ -12,12 +12,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_output.h>
-#include <wlr/util/addon.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static const struct tp_hw_addon_interface tp_layout_addon_impl;
 
@@ -56,20 +51,11 @@ struct tp_output_layout *tp_output_layout_create(struct tp_hw_display *display) 
 	tp_signal_init(&layout->events.change);
 	tp_signal_init(&layout->events.destroy);
 
-#ifndef TP_NATIVE_PRODUCTION
-	if (display) {
-		layout->display_destroy.notify = tp_layout_handle_display_destroy;
-		wl_display_add_destroy_listener(display, &layout->display_destroy);
-	}
-#endif
 	return layout;
 }
 
 static void layout_entry_destroy(struct tp_layout_entry *e) {
 	tp_signal_emit_mutable(&e->pub.events.destroy, NULL);
-#ifndef TP_NATIVE_PRODUCTION
-	wlr_output_destroy_global(e->pub.output);
-#endif
 	tp_list_remove(&e->commit.link);
 	tp_list_remove(&e->pub.link);
 	tp_hw_addon_finish(&e->addon);
@@ -135,15 +121,6 @@ static void layout_reconfigure(struct tp_output_layout *layout) {
 
 static void layout_update_global(struct tp_output_layout *layout,
 		struct tp_hw_output *output) {
-#ifndef TP_NATIVE_PRODUCTION
-	if (!layout->display)
-		return;
-	/* No current mode: keep the output hidden from clients. */
-	if (output->width > 0 && output->height > 0)
-		wlr_output_create_global(output, layout->display);
-	else
-		wlr_output_destroy_global(output);
-#endif
 }
 
 static void handle_output_commit(struct tp_listener *listener, void *data) {

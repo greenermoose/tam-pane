@@ -4,11 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_client;
 struct tp_server;

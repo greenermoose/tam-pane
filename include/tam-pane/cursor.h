@@ -5,11 +5,7 @@
 #include "tam-pane/region.h"
 #include <stdbool.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 #include "tam-pane/geom.h"
 

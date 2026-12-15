@@ -17,11 +17,7 @@
 #endif
 #include <time.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/util/log.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static double monotonic_ms(void) {
 	struct timespec ts;
@@ -84,9 +80,6 @@ int main(int argc, char *argv[]) {
 	}
 
 	tam_log_set_level(debug ? TAM_LOG_DEBUG : TAM_LOG_INFO);
-#ifndef TP_NATIVE_PRODUCTION
-	wlr_log_init(debug ? WLR_DEBUG : WLR_ERROR, NULL);
-#endif
 
 	double t0 = monotonic_ms();
 	struct tp_server server = {0};

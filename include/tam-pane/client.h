@@ -11,11 +11,7 @@
 #include "tam-pane/tags.h"
 #include <stdbool.h>
 #include <time.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_server;
 struct tp_monitor;

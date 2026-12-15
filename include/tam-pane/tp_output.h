@@ -5,11 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /*
  * Native output view (P6 0.7.56). tp_output_snapshot() walks the

@@ -7,13 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_keyboard.h>
-#include <wlr/interfaces/wlr_pointer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 /* Fixed bounds, by design until 0.7.56 replaces wlr_input_device with
  * tp_input_device (R2 finding 1): a seat with more than 64 evdev nodes is

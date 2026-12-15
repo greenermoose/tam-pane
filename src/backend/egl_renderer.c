@@ -17,12 +17,7 @@
 #include <string.h>
 #include <tam.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/pass.h>
-#include <wlr/types/wlr_buffer.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static const char *const vert_src =
 	"uniform mat3 proj;\n"
@@ -481,10 +476,6 @@ static const struct tp_hw_renderer_impl tp_renderer_impl_obj = {
 	.get_render_formats = tp_get_render_formats,
 	.get_drm_fd = tp_get_drm_fd,
 	.texture_from_buffer = tp_texture_from_buffer_impl,
-#ifndef TP_NATIVE_PRODUCTION
-	.begin_buffer_pass = tp_egl_begin_legacy_pass,
-	.render_timer_create = tp_render_timer_create,
-#endif
 };
 
 /* ---- Creation ---- */
@@ -530,11 +521,6 @@ struct tp_hw_renderer *tp_egl_renderer_create(int drm_fd) {
 	tp_hw_renderer_init(&renderer->tp_hw_renderer, &tp_renderer_impl_obj,
 		TP_HW_BUFFER_CAP_DMABUF | TP_HW_BUFFER_CAP_DATA_PTR |
 			TP_HW_BUFFER_CAP_SHM);
-#ifndef TP_NATIVE_PRODUCTION
-	renderer->tp_hw_renderer.features.output_color_transform = false;
-	renderer->tp_hw_renderer.features.input_color_transform = false;
-	renderer->tp_hw_renderer.features.timeline = false;
-#endif
 	tp_list_init(&renderer->buffers);
 	tp_list_init(&renderer->textures);
 	renderer->egl = egl;

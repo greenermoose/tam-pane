@@ -18,11 +18,7 @@
 #include <limits.h>
 #include <stdbool.h>
 #include <tam_keymap.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wayland-server-core.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 struct tp_color_transform;
 struct tp_hw_allocator;
@@ -33,7 +29,6 @@ struct tp_output_layout;
 struct tp_hw_renderer;
 struct tp_hw_seat;
 struct tp_session;
-struct tp_xdg_output_manager;
 struct tp_hw_xdg_popup;
 struct tp_chord_overlay;
 struct tp_client;
@@ -42,7 +37,6 @@ struct tp_layer_surface;
 struct tp_lua;
 struct tp_monitor;
 struct tp_scene_node;
-struct tp_text_input_relay;
 struct tp_visuals;
 
 /* Interactive pointer drag state (explicit in tp_server, no globals). */
@@ -179,86 +173,6 @@ struct tp_server {
 	bool native_public;
 	struct tp_ipc_server *ipc;
 
-#ifndef TP_NATIVE_PRODUCTION
-	/* Reference hosts alone own a second display and its protocol managers. */
-	struct tp_hw_display *display;
-	struct tp_hw_event_loop *loop; /* temporary wlroots display/backend loop */
-	int legacy_dispatch_error;
-	bool legacy_loop_watched;
-	struct wlr_compositor *compositor;
-	struct wlr_xdg_shell *xdg_shell;
-	struct tp_listener new_toplevel;
-	struct tp_listener new_popup;
-
-	struct wlr_layer_shell_v1 *layer_shell;
-	struct tp_listener new_layer_surface;
-	struct tp_hw_xdg_popup *layer_popup;
-
-	struct wlr_security_context_manager_v1 *security_context_mgr;
-	struct tp_hw_client *locker_client; /* granted ext_session_lock_manager_v1 */
-	struct tp_listener locker_client_destroy;
-	struct tp_list capture_clients; /* tp_capture_client.link */
-
-	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_mgr;
-	struct wlr_ext_foreign_toplevel_list_v1 *ext_foreign_toplevel_list;
-
-	struct wlr_ext_workspace_manager_v1 *workspace_mgr;
-	struct tp_listener workspace_commit;
-
-	struct wlr_session_lock_manager_v1 *session_lock_mgr;
-	struct tp_listener new_session_lock;
-	struct wlr_session_lock_v1 *active_lock;
-	struct tp_listener lock_new_surface;
-	struct tp_listener lock_unlock;
-	struct tp_listener lock_destroy;
-	struct tp_list lock_surfaces; /* tp_lock_surface.link */
-	struct wlr_idle_notifier_v1 *idle_notifier;
-	struct wlr_idle_inhibit_manager_v1 *idle_inhibit_mgr;
-	struct tp_listener new_idle_inhibitor;
-	struct tp_list idle_inhibitors; /* tp_idle_inhibitor.link */
-
-	struct wlr_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit_mgr;
-	struct wlr_keyboard_shortcuts_inhibitor_v1 *active_shortcut_inhibitor;
-	struct tp_listener new_shortcut_inhibitor;
-	struct tp_listener kb_focus_change;
-	struct tp_list shortcut_inhibitors; /* tp_shortcut_inhibitor.link */
-
-	struct wlr_output_power_manager_v1 *output_power_mgr;
-	struct tp_listener output_power_set_mode;
-
-	struct wlr_screencopy_manager_v1 *screencopy_mgr;
-	struct wlr_ext_image_copy_capture_manager_v1 *image_copy_capture_mgr;
-	struct wlr_ext_output_image_capture_source_manager_v1 *output_capture_source_mgr;
-
-	struct tp_xdg_output_manager *xdg_output_mgr;
-	struct wlr_output_manager_v1 *output_mgr;
-	struct tp_listener output_mgr_apply;
-	struct tp_listener output_mgr_test;
-	struct wlr_gamma_control_manager_v1 *gamma_mgr;
-	struct tp_listener gamma_set;
-	struct wlr_text_input_manager_v3 *text_input_mgr;
-	struct wlr_input_method_manager_v2 *input_method_mgr;
-	struct tp_text_input_relay *im_relay;
-
-	struct wlr_xdg_activation_v1 *xdg_activation;
-	struct tp_listener request_activate;
-
-	struct wlr_primary_selection_v1_device_manager *primary_selection_mgr;
-	struct wlr_data_control_manager_v1 *data_control_mgr;
-	struct wlr_ext_data_control_manager_v1 *ext_data_control_mgr;
-
-	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_mgr;
-	struct tp_listener new_xdg_decoration;
-
-	struct tp_hw_seat *seat;
-	bool (*fixture_apply_keymap)(struct tp_server *);
-	struct tp_listener request_cursor;
-	struct tp_listener request_set_selection;
-	struct tp_listener request_set_primary_selection;
-	struct tp_listener request_start_drag;
-	struct wlr_cursor_shape_manager_v1 *cursor_shape_mgr;
-	struct tp_listener request_cursor_shape;
-#endif
 };
 
 /* Create every global and module. Returns false (after logging) when the
@@ -267,10 +181,6 @@ bool tp_server_init(struct tp_server *s);
 
 /* Open the Wayland socket, start the backend and export WAYLAND_DISPLAY. */
 bool tp_server_start(struct tp_server *s);
-#ifndef TP_NATIVE_PRODUCTION
-bool tp_server_init_legacy_fixture(struct tp_server *s);
-bool tp_fixture_install_protocols(struct tp_server *s);
-#endif
 
 /* After starting a single-output headless server. Consumes fd on failure too. */
 bool tp_server_adopt_native_scene(struct tp_server *s, int fd);

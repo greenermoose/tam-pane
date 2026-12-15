@@ -7,7 +7,7 @@
  * destroying a texture object per frame. See arch/renderer.md.
  */
 #include "egl_internal.h"
-#include "region_wlr.h"
+#include "render_clip.h"
 
 #include "tam-pane/buffer.h"
 
@@ -15,11 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/render/dmabuf.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 static const struct tp_hw_texture_impl tp_texture_impl_obj;
 
@@ -166,16 +162,6 @@ bool tp_egl_texture_upload(struct tp_hw_texture *tp_hw_texture,
 	return texture && upload_damage(texture, buffer, tp_render_clip_native(damage));
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-static bool texture_update_from_buffer(struct tp_hw_texture *tp_hw_texture,
-		struct tp_hw_buffer *buffer, const pixman_region32_t *damage) {
-	struct tp_egl_texture *texture = tp_get_texture(tp_hw_texture);
-	if (!texture) {
-		return false;
-	}
-	return upload_damage(texture, buffer, tp_render_clip_wlr(damage));
-}
-#endif
 
 static bool texture_bind_fbo(struct tp_egl_texture *texture) {
 	if (texture->dmabuf_borrowed) {
@@ -232,14 +218,8 @@ static bool texture_read_pixels(struct tp_hw_texture *tp_hw_texture,
 	if (texture_bind_fbo(texture)) {
 		glFinish();
 		glGetError();
-#ifndef TP_NATIVE_PRODUCTION
-		unsigned char *p =
-			(unsigned char *)wlr_texture_read_pixel_options_get_data(
-				options);
-#else
 		unsigned char *p = (unsigned char *)options->data +
 			(size_t)options->stride * options->dst_y + (size_t)options->dst_x * fmt->bpp;
-#endif
 		size_t min_stride = (size_t)src.width * (size_t)fmt->bpp;
 		glPixelStorei(GL_PACK_ALIGNMENT, 1);
 		if (min_stride == options->stride && options->dst_x == 0) {
@@ -296,9 +276,6 @@ static uint32_t texture_preferred_read_format(
 }
 
 static const struct tp_hw_texture_impl tp_texture_impl_obj = {
-#ifndef TP_NATIVE_PRODUCTION
-	.update_from_buffer = texture_update_from_buffer,
-#endif
 	.read_pixels = texture_read_pixels,
 	.preferred_read_format = texture_preferred_read_format,
 	.destroy = texture_handle_destroy,

@@ -11,23 +11,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/interfaces/wlr_output.h>
-#include <wlr/render/pass.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_fractional_scale_v1.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_output.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 #include "tam-pane/output_layout.h"
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/types/wlr_pointer.h>
-#endif
 
 /* Fixed bounds (R2 finding 1): pointer devices are capped below the 64
  * input devices, and outputs by the CRTCs one GPU drives (at most 6-8
@@ -132,14 +117,6 @@ static struct tp_hw_texture *prod_texture_from_buffer(void *ctx,
 		*out_owned = true;
 	if (!output || !output->renderer || !buffer)
 		return NULL;
-#ifndef TP_NATIVE_PRODUCTION
-	struct wlr_client_buffer *client = wlr_client_buffer_get(buffer);
-	if (client && client->texture) {
-		if (out_owned)
-			*out_owned = false;
-		return client->texture;
-	}
-#endif
 	return tp_hw_texture_from_buffer(output->renderer, buffer);
 }
 
@@ -200,51 +177,6 @@ static void signal_init_all(struct tp_cursor *cur) {
 
 /* B28: a client cursor surface enters the outputs showing it and leaves
  * the rest, as in wlroots' wlr_cursor, and receives preferred/fractional scale. */
-#ifndef TP_NATIVE_PRODUCTION
-static void update_surface_preferred_scale(struct tp_cursor_state *st) {
-	if (!st->surface)
-		return;
-	float max_scale = 1.0f;
-	bool any = false;
-	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
-		struct tp_cursor_output *o = &st->outputs[i];
-		if (!o->active || !o->surface_entered || !o->output)
-			continue;
-		if (!any || o->output->scale > max_scale)
-			max_scale = o->output->scale;
-		any = true;
-	}
-	if (any && max_scale > 0.0f) {
-		wlr_fractional_scale_v1_notify_scale(st->surface, max_scale);
-		wlr_surface_set_preferred_buffer_scale(st->surface,
-			(int32_t)ceilf(max_scale));
-	}
-}
-
-static void sync_surface_output(struct tp_cursor_state *st,
-	struct tp_cursor_output *o) {
-	bool shown = st->surface && o->image_applied && o->visible;
-	if (shown == o->surface_entered)
-		return;
-	o->surface_entered = shown;
-	if (!st->surface)
-		return;
-	if (shown)
-		wlr_surface_send_enter(st->surface, o->output);
-	else
-		wlr_surface_send_leave(st->surface, o->output);
-	update_surface_preferred_scale(st);
-}
-
-static void leave_surface_outputs(struct tp_cursor_state *st) {
-	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
-		struct tp_cursor_output *o = &st->outputs[i];
-		if (o->active && o->surface_entered && st->surface)
-			wlr_surface_send_leave(st->surface, o->output);
-		o->surface_entered = false;
-	}
-}
-#endif
 
 static void clear_surface_listeners(struct tp_cursor_state *st) {
 	if (st->surface_commit.notify) {
@@ -334,9 +266,6 @@ static void hide_output_cursors(struct tp_cursor *cur) {
 		if (!o->hw_cursor)
 			damage_whole(st, o);
 		clear_output_cursor_image(st, o);
-#ifndef TP_NATIVE_PRODUCTION
-		sync_surface_output(st, o);
-#endif
 	}
 }
 
@@ -345,10 +274,6 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 	if (!st->layout)
 		return;
 	struct tp_hw_buffer *buf = st->buffer;
-#ifndef TP_NATIVE_PRODUCTION
-	if (st->surface && st->surface->buffer)
-		buf = &st->surface->buffer->base;
-#endif
 	if (!buf) {
 		hide_output_cursors(cur);
 		return;
@@ -360,13 +285,6 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 		logical_w = st->client_width;
 		logical_h = st->client_height;
 	}
-#ifndef TP_NATIVE_PRODUCTION
-	if (st->surface && st->surface->current.width > 0 &&
-			st->surface->current.height > 0) {
-		logical_w = (double)st->surface->current.width;
-		logical_h = (double)st->surface->current.height;
-	}
-#endif
 	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++) {
 		struct tp_cursor_output *o = &st->outputs[i];
 		if (!o->active || !o->output)
@@ -400,9 +318,6 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 					damage_whole(st, o);
 				clear_output_cursor_image(st, o);
 				o->visible = false;
-#ifndef TP_NATIVE_PRODUCTION
-				sync_surface_output(st, o);
-#endif
 			}
 			continue;
 		}
@@ -475,9 +390,6 @@ static void present_on_outputs(struct tp_cursor *cur, bool force_image) {
 				damage_whole(st, o);
 			}
 		}
-#ifndef TP_NATIVE_PRODUCTION
-		sync_surface_output(st, o);
-#endif
 	}
 }
 
@@ -671,22 +583,6 @@ static struct tp_cursor_device *find_device_slot(struct tp_cursor_state *st,
 
 /* ---- Surface image ---- */
 
-#ifndef TP_NATIVE_PRODUCTION
-static void on_surface_commit(struct tp_listener *l, void *data) {
-	(void)data;
-	struct tp_cursor_state *st = tp_container_of(l, st, surface_commit);
-	drop_buffer(st);
-	if (st->surface) {
-		st->hotspot_x -= st->surface->current.dx;
-		st->hotspot_y -= st->surface->current.dy;
-		if (st->surface->buffer) {
-			st->buffer_scale = st->surface->current.scale > 0 ?
-				(float)st->surface->current.scale : 1.0f;
-		}
-	}
-	present_on_outputs(st->cursor, true);
-}
-#endif
 
 static void on_surface_destroy(struct tp_listener *l, void *data) {
 	(void)data;
@@ -743,9 +639,6 @@ void tp_cursor_destroy(struct tp_cursor *cur) {
 		return;
 	struct tp_cursor_state *st = cur->state;
 	if (st) {
-#ifndef TP_NATIVE_PRODUCTION
-		leave_surface_outputs(st);
-#endif
 		clear_surface_listeners(st);
 		drop_buffer(st);
 		for (size_t i = 0; i < TP_CURSOR_MAX_DEVICES; i++)
@@ -790,9 +683,6 @@ void tp_cursor_attach_output_layout(struct tp_cursor *cur,
 	}
 	st->layout = layout;
 	if (!layout) {
-#ifndef TP_NATIVE_PRODUCTION
-		leave_surface_outputs(st);
-#endif
 		for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++)
 			finish_output_slot(&st->outputs[i]);
 		return;
@@ -946,9 +836,6 @@ static void set_buffer(struct tp_cursor *cur, struct tp_hw_buffer *buffer,
 	if (!cur || !cur->state)
 		return;
 	struct tp_cursor_state *st = cur->state;
-#ifndef TP_NATIVE_PRODUCTION
-	leave_surface_outputs(st);
-#endif
 	clear_surface_listeners(st);
 	drop_buffer(st);
 	st->hotspot_x = hotspot_x;
@@ -980,50 +867,6 @@ void tp_cursor_set_client_buffer(struct tp_cursor *cur, struct tp_hw_buffer *buf
 	set_buffer(cur, buffer, hotspot_x, hotspot_y, 1, width, height, source, transform);
 }
 
-#ifndef TP_NATIVE_PRODUCTION
-void tp_cursor_set_surface(struct tp_cursor *cur, struct tp_hw_surface *surface,
-	int32_t hotspot_x, int32_t hotspot_y) {
-	if (!cur || !cur->state)
-		return;
-	struct tp_cursor_state *st = cur->state;
-	if (surface && surface == st->surface) {
-		st->hotspot_x = hotspot_x;
-		st->hotspot_y = hotspot_y;
-		if (surface->current.scale > 0)
-			st->buffer_scale = (float)surface->current.scale;
-		present_on_outputs(cur, false);
-		return;
-	}
-	leave_surface_outputs(st);
-	clear_surface_listeners(st);
-	drop_buffer(st);
-	st->hotspot_x = hotspot_x;
-	st->hotspot_y = hotspot_y;
-	st->buffer_scale = 1.0f;
-	st->client_width = st->client_height = 0;
-	if (!surface) {
-		hide_output_cursors(cur);
-		return;
-	}
-	st->surface = surface;
-	st->surface_commit.notify = on_surface_commit;
-	tp_signal_add(&surface->events.commit, &st->surface_commit);
-	st->surface_destroy.notify = on_surface_destroy;
-	tp_signal_add(&surface->events.destroy, &st->surface_destroy);
-	if (surface->current.scale > 0)
-		st->buffer_scale = (float)surface->current.scale;
-	present_on_outputs(cur, true);
-}
-
-void tp_cursor_send_frame_done(struct tp_cursor *cur, struct tp_hw_output *output,
-	const struct timespec *when) {
-	if (!cur || !cur->state || !cur->state->surface || !output || !when)
-		return;
-	struct tp_cursor_output *o = find_output_slot(cur->state, output);
-	if (o && o->surface_entered)
-		wlr_surface_send_frame_done(cur->state->surface, when);
-}
-#endif
 
 bool tp_cursor_output_box(struct tp_cursor *cur, struct tp_hw_output *output,
 	struct tp_rect *dst_box) {
@@ -1102,12 +945,6 @@ bool tp_cursor_add_to_render_pass(struct tp_cursor *cur,
 			st->client_source.x, st->client_source.y, st->client_source.w, st->client_source.h,
 		};
 		enum tp_hw_output_transform buffer_transform = st->client_transform;
-#ifndef TP_NATIVE_PRODUCTION
-		if (st->surface) {
-			wlr_surface_get_buffer_source_box(st->surface, &src_box);
-			buffer_transform = st->surface->current.transform;
-		}
-#endif
 		enum tp_hw_output_transform surf_tr = tp_transform_invert(buffer_transform);
 		enum tp_hw_output_transform tr =
 			tp_transform_compose(surf_tr, output->transform);

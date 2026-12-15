@@ -21,7 +21,6 @@
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
 #include "tam-pane/tags.h"
-#include "tam-pane/text_input.h"
 #include "tam-pane/tp_backend.h"
 #include "tam-pane/tp_output.h"
 #include "tam-pane/wire/data.h"
@@ -43,18 +42,7 @@
 #include <tam.h>
 #include <time.h>
 #include <unistd.h>
-#ifndef TP_NATIVE_PRODUCTION
-#include <wlr/backend.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_keyboard_group.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_seat.h>
-#else
 #include "tam-pane/platform/native.h"
-#endif
 
 #include "native_scene_internal.h"
 
@@ -535,13 +523,7 @@ static bool allow_drag(struct tp_wire_surface *origin, void *data) {
 	struct tp_native_scene *scene = data;
 	struct tp_server *s = scene->server;
 	return !scene->finishing && !s->locked && scene->pointer == origin &&
-#ifndef TP_NATIVE_PRODUCTION
-		!scene->grab && !s->layer_popup && s->grab.mode == TP_GRAB_NONE &&
-		!s->seat->drag && !wlr_seat_pointer_has_grab(s->seat) &&
-		!s->seat->pointer_state.button_count;
-#else
 		!scene->grab && s->grab.mode == TP_GRAB_NONE;
-#endif
 }
 
 static void drag_changed(bool active, void *data) {
@@ -1245,12 +1227,6 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 	struct tp_server *s = scene->server;
 	bool had_focus = scene->owns_keyboard;
 	scene->owns_keyboard = target != NULL && !tp_list_empty(&s->keyboards);
-#ifndef TP_NATIVE_PRODUCTION
-	if (scene->owns_keyboard && !had_focus) {
-		wlr_seat_keyboard_notify_clear_focus(s->seat);
-		tp_text_input_set_focus(s, NULL);
-	}
-#endif
 	bool route_ime = scene->owns_keyboard && !s->locked;
 	if (!route_ime)
 		tp_wire_seat_set_ime_routing(scene->seat, false);
@@ -1302,12 +1278,7 @@ static int32_t fixed(double value) {
 
 static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double *x, double *y) {
 	struct tp_server *s = scene->server;
-#ifndef TP_NATIVE_PRODUCTION
-	if ((s->locked && !s->native_lock) || s->grab.mode != TP_GRAB_NONE || s->seat->drag || s->layer_popup ||
-		s->seat->pointer_state.button_count || wlr_seat_pointer_has_grab(s->seat))
-#else
 	if ((s->locked && !s->native_lock) || s->grab.mode != TP_GRAB_NONE)
-#endif
 		return NULL;
 	if (!tp_monitor_at(s, s->cursor->x, s->cursor->y))
 		return NULL;
@@ -1377,9 +1348,6 @@ bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {
 	}
 	if (!hit)
 		return false;
-#ifndef TP_NATIVE_PRODUCTION
-	wlr_seat_pointer_clear_focus(s->seat);
-#endif
 	tp_wire_seat_motion(scene->seat, time, fixed(x), fixed(y));
 	if (scene->cursor_surface) {
 		struct surface_tree *cursor = tp_wire_surface_data(scene->cursor_surface);
@@ -1697,14 +1665,7 @@ static void sync_scene(void *data) {
 	keyboard_focus(scene);
 	if (scene->ime_focus)
 		update_ime_geometry(scene, scene->ime_focus);
-#ifndef TP_NATIVE_PRODUCTION
-	if (scene->pointer || !scene->server->seat->pointer_state.focused_surface)
-		tp_pointer_refocus_now(scene->server);
-	else
-		tp_native_pointer_motion(scene->server, (uint32_t)tam_monotonic_ms());
-#else
 	tp_pointer_refocus_now(scene->server);
-#endif
 	tp_wire_seat_pointer_frame(scene->seat);
 }
 
