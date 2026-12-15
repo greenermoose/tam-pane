@@ -11,18 +11,13 @@
 #include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wayland-server-core.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_output.h>
 
 struct output_watch {
 	int count;
-	struct wlr_output *last;
+	struct tp_hw_output *last;
 };
 
-static void on_new_output(void *data, struct wlr_output *output) {
+static void on_new_output(void *data, struct tp_hw_output *output) {
 	struct output_watch *w = data;
 	w->count++;
 	w->last = output;
@@ -45,29 +40,29 @@ static void test_empty_registry(void) {
 static void test_buffer_resolve(void) {
 	struct tp_buffer view;
 	CHECK(!tp_buffer_resolve(NULL, &view));
-	struct wlr_allocator *alloc = tp_shm_allocator_create();
+	struct tp_hw_allocator *alloc = tp_shm_allocator_create();
 	CHECK(alloc != NULL);
-	struct wlr_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
-	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 64, 32, &fmt);
+	struct tp_hw_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
+	struct tp_hw_buffer *b = tp_hw_allocator_create_buffer(alloc, 64, 32, &fmt);
 	CHECK(b != NULL);
 	CHECK(tp_buffer_resolve(b, &view));
 	CHECK(view.wlr == b);
 	CHECK(view.width == 64 && view.height == 32);
 	CHECK(view.has_shm && !view.has_dmabuf);
-	CHECK(view.caps == WLR_BUFFER_CAP_SHM);
+	CHECK(view.caps == TP_HW_BUFFER_CAP_SHM);
 	CHECK(view.shm.format == DRM_FORMAT_XRGB8888);
 	CHECK(view.shm.stride == 64 * 4);
 	CHECK(view.shm.fd >= 0);
 
 	/* Lock/unlock/drop wrappers forward (create returns one lock). */
-	struct wlr_buffer *locked = tp_buffer_lock(b);
+	struct tp_hw_buffer *locked = tp_buffer_lock(b);
 	CHECK(locked == b);
 	tp_buffer_unlock(locked);
 	tp_buffer_unlock(NULL);
 	tp_buffer_drop(NULL);
 	CHECK(tp_buffer_lock(NULL) == NULL);
 	tp_buffer_drop(b);
-	wlr_allocator_destroy(alloc);
+	tp_hw_allocator_destroy(alloc);
 }
 
 static void test_output_modes(void) {
@@ -107,23 +102,23 @@ static void test_output_modes(void) {
 }
 
 static void test_input_kinds(void) {
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_KEYBOARD) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_KEYBOARD) ==
 		TP_INPUT_DEVICE_KIND_KEYBOARD);
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_POINTER) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_POINTER) ==
 		TP_INPUT_DEVICE_KIND_POINTER);
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_TOUCH) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_TOUCH) ==
 		TP_INPUT_DEVICE_KIND_TOUCH);
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_TABLET) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_TABLET) ==
 		TP_INPUT_DEVICE_KIND_TABLET);
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_TABLET_PAD) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_TABLET_PAD) ==
 		TP_INPUT_DEVICE_KIND_TABLET_PAD);
-	CHECK(tp_input_device_kind_from_wlr(WLR_INPUT_DEVICE_SWITCH) ==
+	CHECK(tp_input_device_kind_from_wlr(TP_HW_INPUT_DEVICE_SWITCH) ==
 		TP_INPUT_DEVICE_KIND_SWITCH);
 	CHECK(tp_input_device_kind_from_wlr(999) ==
 		TP_INPUT_DEVICE_KIND_OTHER);
 	CHECK(strcmp(tp_input_device_kind_name(TP_INPUT_DEVICE_KIND_TOUCH),
 		"touch") == 0);
-	CHECK(strcmp(tp_input_device_type_name(WLR_INPUT_DEVICE_TABLET_PAD),
+	CHECK(strcmp(tp_input_device_type_name(TP_HW_INPUT_DEVICE_TABLET_PAD),
 		"tablet_pad") == 0);
 	CHECK(strcmp(tp_input_device_type_name(999), "unknown") == 0);
 }
@@ -132,9 +127,6 @@ static void test_registry_headless(void) {
 	unsetenv("TAM_PANE_HEADLESS");
 	setenv("WLR_HEADLESS_OUTPUTS", "1", 1);
 
-	struct wl_display *display = wl_display_create();
-	CHECK(display != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	tam_loop_t *dispatch = tam_loop_new();
 	CHECK(dispatch != NULL);
 
@@ -143,7 +135,7 @@ static void test_registry_headless(void) {
 	tp_backend_registry_init(&r);
 	tp_backend_registry_set_new_output_callback(&r, on_new_output, &watch);
 
-	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
+	struct tp_hw_backend *b1 = tp_headless_backend_create(dispatch, NULL);
 	CHECK(b1 != NULL);
 	CHECK(tp_backend_registry_add(&r, b1, TP_BACKEND_HEADLESS));
 	CHECK(tp_backend_registry_len(&r) == 1);
@@ -153,31 +145,30 @@ static void test_registry_headless(void) {
 	CHECK(tp_backend_registry_start(&r));
 	CHECK(r.entries[0].started);
 	CHECK(watch.count == 1 && watch.last != NULL);
-	struct wlr_output *o1 = watch.last;
+	struct tp_hw_output *o1 = watch.last;
 
-	struct wlr_output *o2 = tp_headless_add_output(b1, 800, 600);
+	struct tp_hw_output *o2 = tp_headless_add_output(b1, 800, 600);
 	CHECK(o2 != NULL);
 	CHECK(watch.count == 2 && watch.last == o2);
 
 	/* Grouped test/commit on one backend. */
-	struct wlr_backend_output_state states[1];
+	struct tp_hw_backend_output_state states[1];
 	memset(states, 0, sizeof(states));
 	states[0].output = o1;
-	wlr_output_state_init(&states[0].base);
-	wlr_output_state_set_enabled(&states[0].base, true);
+	tp_hw_output_state_init(&states[0].base);
+	tp_hw_output_state_set_enabled(&states[0].base, true);
 	CHECK(tp_backend_registry_test_or_commit(&r, states, 1, false));
 	CHECK(tp_backend_registry_test_or_commit(&r, states, 1, true));
 	CHECK(o1->enabled);
-	wlr_output_state_finish(&states[0].base);
+	tp_hw_output_state_finish(&states[0].base);
 
 	/* A state with no output is refused without touching backends. */
-	struct wlr_backend_output_state bad[1];
+	struct tp_hw_backend_output_state bad[1];
 	memset(bad, 0, sizeof(bad));
 	CHECK(!tp_backend_registry_test_or_commit(&r, bad, 1, true));
 
 	tp_backend_registry_destroy(&r);
 	CHECK(tp_backend_registry_len(&r) == 0);
-	wl_display_destroy(display);
 	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
@@ -186,9 +177,6 @@ static void test_registry_two_backends_and_cap(void) {
 	unsetenv("TAM_PANE_HEADLESS");
 	setenv("WLR_HEADLESS_OUTPUTS", "1", 1);
 
-	struct wl_display *display = wl_display_create();
-	CHECK(display != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	tam_loop_t *dispatch = tam_loop_new();
 	CHECK(dispatch != NULL);
 
@@ -197,8 +185,8 @@ static void test_registry_two_backends_and_cap(void) {
 	tp_backend_registry_init(&r);
 	tp_backend_registry_set_new_output_callback(&r, on_new_output, &w2);
 
-	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
-	struct wlr_backend *b2 = tp_headless_backend_create(dispatch, loop);
+	struct tp_hw_backend *b1 = tp_headless_backend_create(dispatch, NULL);
+	struct tp_hw_backend *b2 = tp_headless_backend_create(dispatch, NULL);
 	CHECK(b1 != NULL && b2 != NULL);
 	CHECK(tp_backend_registry_add(&r, b1, TP_BACKEND_HEADLESS));
 	/* Callback swap applies to already-registered entries. */
@@ -208,50 +196,46 @@ static void test_registry_two_backends_and_cap(void) {
 	CHECK(w2.count == 2);
 
 	/* Interleaved states across both backends commit in one call. */
-	struct wlr_output *extra2 = tp_headless_add_output(b2, 640, 480);
-	struct wlr_output *extra1 = tp_headless_add_output(b1, 640, 480);
+	struct tp_hw_output *extra2 = tp_headless_add_output(b2, 640, 480);
+	struct tp_hw_output *extra1 = tp_headless_add_output(b1, 640, 480);
 	CHECK(extra1 != NULL && extra2 != NULL);
-	struct wlr_output *firsts[2] = {extra1, extra2};
-	struct wlr_backend_output_state states[2];
+	struct tp_hw_output *firsts[2] = {extra1, extra2};
+	struct tp_hw_backend_output_state states[2];
 	memset(states, 0, sizeof(states));
 	states[0].output = firsts[1];
 	states[1].output = firsts[0];
 	for (int i = 0; i < 2; i++) {
-		wlr_output_state_init(&states[i].base);
-		wlr_output_state_set_enabled(&states[i].base, true);
+		tp_hw_output_state_init(&states[i].base);
+		tp_hw_output_state_set_enabled(&states[i].base, true);
 	}
 	CHECK(tp_backend_registry_test_or_commit(&r, states, 2, false));
 	CHECK(tp_backend_registry_test_or_commit(&r, states, 2, true));
 	CHECK(firsts[0]->enabled && firsts[1]->enabled);
 	for (int i = 0; i < 2; i++)
-		wlr_output_state_finish(&states[i].base);
+		tp_hw_output_state_finish(&states[i].base);
 
 	/* Cap: two slots used, two more fit, the fifth is refused and
 	 * stays caller-owned. */
-	struct wlr_backend *b3 = tp_headless_backend_create(dispatch, loop);
-	struct wlr_backend *b4 = tp_headless_backend_create(dispatch, loop);
-	struct wlr_backend *b5 = tp_headless_backend_create(dispatch, loop);
+	struct tp_hw_backend *b3 = tp_headless_backend_create(dispatch, NULL);
+	struct tp_hw_backend *b4 = tp_headless_backend_create(dispatch, NULL);
+	struct tp_hw_backend *b5 = tp_headless_backend_create(dispatch, NULL);
 	CHECK(b3 != NULL && b4 != NULL && b5 != NULL);
 	CHECK(tp_backend_registry_add(&r, b3, TP_BACKEND_HEADLESS));
 	CHECK(tp_backend_registry_add(&r, b4, TP_BACKEND_HEADLESS));
 	CHECK(!tp_backend_registry_add(&r, b5, TP_BACKEND_HEADLESS));
-	wlr_backend_destroy(b5);
+	tp_hw_backend_destroy(b5);
 
 	tp_backend_registry_destroy(&r);
-	wl_display_destroy(display);
 	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }
 
 static void test_child_self_destroy_safe(void) {
 	setenv("WLR_HEADLESS_OUTPUTS", "0", 1);
-	struct wl_display *display = wl_display_create();
-	CHECK(display != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(display);
 	tam_loop_t *dispatch = tam_loop_new();
 	CHECK(dispatch != NULL);
-	struct wlr_backend *b1 = tp_headless_backend_create(dispatch, loop);
-	struct wlr_backend *b2 = tp_headless_backend_create(dispatch, loop);
+	struct tp_hw_backend *b1 = tp_headless_backend_create(dispatch, NULL);
+	struct tp_hw_backend *b2 = tp_headless_backend_create(dispatch, NULL);
 	CHECK(b1 != NULL && b2 != NULL);
 
 	struct tp_backend_registry r;
@@ -261,12 +245,11 @@ static void test_child_self_destroy_safe(void) {
 
 	/* Child self-destructs before registry teardown (e.g. nested disconnect):
 	 * registry must unlink listeners and not double-free or UAF. */
-	wlr_backend_destroy(b1);
+	tp_hw_backend_destroy(b1);
 	CHECK(r.entries[0].wlr == NULL);
 	CHECK(r.entries[1].wlr == b2);
 
 	tp_backend_registry_destroy(&r);
-	wl_display_destroy(display);
 	tam_loop_free(dispatch);
 	unsetenv("WLR_HEADLESS_OUTPUTS");
 }

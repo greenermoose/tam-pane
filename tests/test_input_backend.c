@@ -9,11 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_keyboard_group.h>
-#include <wlr/types/wlr_pointer.h>
-#include <xkbcommon/xkbcommon.h>
 
 /* ---- Fake tp_input_ops ---- */
 
@@ -74,11 +69,11 @@ static int f_dispatch(void *ctx) {
 	return 0;
 }
 
-static void f_led_update(void *ctx, void *li_dev, uint32_t wlr_leds) {
+static void f_led_update(void *ctx, void *li_dev, uint32_t tp_hw_leds) {
 	(void)li_dev;
 	struct fake_input *f = ctx;
 	f->led_calls++;
-	f->last_leds = wlr_leds;
+	f->last_leds = tp_hw_leds;
 }
 
 static const struct tp_input_ops fake_ops = {
@@ -94,64 +89,83 @@ static const struct tp_input_ops fake_ops = {
 /* ---- Test listeners ---- */
 
 struct dev_capture {
-	struct wlr_keyboard *kb;
-	struct wlr_pointer *ptr;
+	struct tp_hw_keyboard *kb;
+	struct tp_hw_pointer *ptr;
 	int kb_added;
 	int ptr_added;
 	int kb_destroyed;
 	int ptr_destroyed;
 
-	struct wl_listener new_input;
-	struct wl_listener kb_destroy;
-	struct wl_listener ptr_destroy;
-	struct wl_listener ptr_motion;
-	struct wl_listener ptr_button;
-	struct wl_listener ptr_axis;
-	struct wl_listener ptr_frame;
+	struct tp_listener new_input;
+	struct tp_listener kb_destroy;
+	struct tp_listener ptr_destroy;
+	struct tp_listener ptr_motion;
+	struct tp_listener ptr_button;
+	struct tp_listener ptr_axis;
+	struct tp_listener ptr_frame;
 
 	int motion_count;
 	double last_dx, last_dy, last_udx, last_udy;
 	int button_count;
 	uint32_t last_button;
-	enum wl_pointer_button_state last_button_state;
+	enum tp_hw_pointer_button_state last_button_state;
 	int axis_count;
-	enum wl_pointer_axis_source last_axis_source;
-	enum wl_pointer_axis last_axis_orient;
-	enum wl_pointer_axis_relative_direction last_axis_reldir;
+	enum tp_hw_pointer_axis_source last_axis_source;
+	enum tp_hw_pointer_axis last_axis_orient;
+	enum tp_hw_pointer_axis_relative_direction last_axis_reldir;
 	double last_axis_delta;
 	int32_t last_axis_discrete;
 	int frame_count;
 };
 
-static void on_kb_destroy(struct wl_listener *l, void *data) {
+
+/* Compositor keymap publishing, mirrored from src/input/keyboard.c: the
+ * backend only forwards evdev codes; libtam-keymap tracks modifiers. */
+static struct tam_keymap test_km;
+static struct tam_keymap_state test_kb_state;
+static struct tp_hw_keyboard_group *test_group;
+
+static void feed_key(struct tp_hw_backend *be, void *combo, uint32_t time,
+		uint32_t code, bool pressed) {
+	tp_input_backend_test_key(be, combo, time, code, pressed);
+	if (tam_keymap_state_key(&test_kb_state, &test_km, code, pressed)) {
+		tp_hw_keyboard_notify_modifiers(&test_group->keyboard,
+			test_kb_state.depressed, test_kb_state.latched,
+			test_kb_state.locked, test_kb_state.group);
+		tp_hw_keyboard_led_update(&test_group->keyboard,
+			test_kb_state.leds);
+	}
+}
+
+static void on_kb_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct dev_capture *cap = wl_container_of(l, cap, kb_destroy);
-	wl_list_remove(&cap->kb_destroy.link);
+	struct dev_capture *cap = tp_container_of(l, cap, kb_destroy);
+	tp_list_remove(&cap->kb_destroy.link);
 	cap->kb_destroy.notify = NULL;
 	cap->kb = NULL;
 	cap->kb_destroyed++;
 }
 
-static void on_ptr_destroy(struct wl_listener *l, void *data) {
+static void on_ptr_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct dev_capture *cap = wl_container_of(l, cap, ptr_destroy);
-	wl_list_remove(&cap->ptr_destroy.link);
+	struct dev_capture *cap = tp_container_of(l, cap, ptr_destroy);
+	tp_list_remove(&cap->ptr_destroy.link);
 	cap->ptr_destroy.notify = NULL;
-	wl_list_remove(&cap->ptr_motion.link);
+	tp_list_remove(&cap->ptr_motion.link);
 	cap->ptr_motion.notify = NULL;
-	wl_list_remove(&cap->ptr_button.link);
+	tp_list_remove(&cap->ptr_button.link);
 	cap->ptr_button.notify = NULL;
-	wl_list_remove(&cap->ptr_axis.link);
+	tp_list_remove(&cap->ptr_axis.link);
 	cap->ptr_axis.notify = NULL;
-	wl_list_remove(&cap->ptr_frame.link);
+	tp_list_remove(&cap->ptr_frame.link);
 	cap->ptr_frame.notify = NULL;
 	cap->ptr = NULL;
 	cap->ptr_destroyed++;
 }
 
-static void on_ptr_motion(struct wl_listener *l, void *data) {
-	struct dev_capture *cap = wl_container_of(l, cap, ptr_motion);
-	struct wlr_pointer_motion_event *ev = data;
+static void on_ptr_motion(struct tp_listener *l, void *data) {
+	struct dev_capture *cap = tp_container_of(l, cap, ptr_motion);
+	struct tp_hw_pointer_motion_event *ev = data;
 	cap->motion_count++;
 	cap->last_dx = ev->delta_x;
 	cap->last_dy = ev->delta_y;
@@ -159,17 +173,17 @@ static void on_ptr_motion(struct wl_listener *l, void *data) {
 	cap->last_udy = ev->unaccel_dy;
 }
 
-static void on_ptr_button(struct wl_listener *l, void *data) {
-	struct dev_capture *cap = wl_container_of(l, cap, ptr_button);
-	struct wlr_pointer_button_event *ev = data;
+static void on_ptr_button(struct tp_listener *l, void *data) {
+	struct dev_capture *cap = tp_container_of(l, cap, ptr_button);
+	struct tp_hw_pointer_button_event *ev = data;
 	cap->button_count++;
 	cap->last_button = ev->button;
 	cap->last_button_state = ev->state;
 }
 
-static void on_ptr_axis(struct wl_listener *l, void *data) {
-	struct dev_capture *cap = wl_container_of(l, cap, ptr_axis);
-	struct wlr_pointer_axis_event *ev = data;
+static void on_ptr_axis(struct tp_listener *l, void *data) {
+	struct dev_capture *cap = tp_container_of(l, cap, ptr_axis);
+	struct tp_hw_pointer_axis_event *ev = data;
 	cap->axis_count++;
 	cap->last_axis_source = ev->source;
 	cap->last_axis_orient = ev->orientation;
@@ -178,33 +192,33 @@ static void on_ptr_axis(struct wl_listener *l, void *data) {
 	cap->last_axis_discrete = ev->delta_discrete;
 }
 
-static void on_ptr_frame(struct wl_listener *l, void *data) {
+static void on_ptr_frame(struct tp_listener *l, void *data) {
 	(void)data;
-	struct dev_capture *cap = wl_container_of(l, cap, ptr_frame);
+	struct dev_capture *cap = tp_container_of(l, cap, ptr_frame);
 	cap->frame_count++;
 }
 
-static void on_new_input(struct wl_listener *l, void *data) {
-	struct dev_capture *cap = wl_container_of(l, cap, new_input);
-	struct wlr_input_device *dev = data;
-	if (dev->type == WLR_INPUT_DEVICE_KEYBOARD) {
-		cap->kb = wlr_keyboard_from_input_device(dev);
+static void on_new_input(struct tp_listener *l, void *data) {
+	struct dev_capture *cap = tp_container_of(l, cap, new_input);
+	struct tp_hw_input_device *dev = data;
+	if (dev->type == TP_HW_INPUT_DEVICE_KEYBOARD) {
+		cap->kb = tp_hw_keyboard_from_input_device(dev);
 		cap->kb_added++;
 		cap->kb_destroy.notify = on_kb_destroy;
-		wl_signal_add(&dev->events.destroy, &cap->kb_destroy);
-	} else if (dev->type == WLR_INPUT_DEVICE_POINTER) {
-		cap->ptr = wlr_pointer_from_input_device(dev);
+		tp_signal_add(&dev->events.destroy, &cap->kb_destroy);
+	} else if (dev->type == TP_HW_INPUT_DEVICE_POINTER) {
+		cap->ptr = tp_hw_pointer_from_input_device(dev);
 		cap->ptr_added++;
 		cap->ptr_destroy.notify = on_ptr_destroy;
-		wl_signal_add(&dev->events.destroy, &cap->ptr_destroy);
+		tp_signal_add(&dev->events.destroy, &cap->ptr_destroy);
 		cap->ptr_motion.notify = on_ptr_motion;
-		wl_signal_add(&cap->ptr->events.motion, &cap->ptr_motion);
+		tp_signal_add(&cap->ptr->events.motion, &cap->ptr_motion);
 		cap->ptr_button.notify = on_ptr_button;
-		wl_signal_add(&cap->ptr->events.button, &cap->ptr_button);
+		tp_signal_add(&cap->ptr->events.button, &cap->ptr_button);
 		cap->ptr_axis.notify = on_ptr_axis;
-		wl_signal_add(&cap->ptr->events.axis, &cap->ptr_axis);
+		tp_signal_add(&cap->ptr->events.axis, &cap->ptr_axis);
 		cap->ptr_frame.notify = on_ptr_frame;
-		wl_signal_add(&cap->ptr->events.frame, &cap->ptr_frame);
+		tp_signal_add(&cap->ptr->events.frame, &cap->ptr_frame);
 	}
 }
 
@@ -217,15 +231,15 @@ static void test_discovery_combo_and_events(void) {
 	snprintf(f.scan_list[1], TP_INPUT_PATH_MAX, "/dev/input/event4");
 	f.scan_count = 2;
 
-	struct wlr_backend *be = tp_input_backend_create_with_ops(loop, NULL, &fake_ops, &f);
+	struct tp_hw_backend *be = tp_input_backend_create_with_ops(loop, NULL, &fake_ops, &f);
 	assert(be != NULL);
 	assert(tp_backend_is_tam_input(be));
 
 	struct dev_capture cap = {0};
 	cap.new_input.notify = on_new_input;
-	wl_signal_add(&be->events.new_input, &cap.new_input);
+	tp_signal_add(&be->events.new_input, &cap.new_input);
 
-	assert(wlr_backend_start(be));
+	assert(tp_hw_backend_start(be));
 	assert(f.scan_calls == 1);
 	assert(f.add_calls == 2);
 	assert(f.dispatch_calls == 1);
@@ -238,51 +252,47 @@ static void test_discovery_combo_and_events(void) {
 	assert(cap.kb != NULL && strcmp(cap.kb->base.name, "Combo USB Receiver") == 0);
 	assert(cap.ptr != NULL && strcmp(cap.ptr->base.name, "Combo USB Receiver") == 0);
 
-	/* Attach keyboard to a real wlr_keyboard_group + XKB keymap and verify
+	/* Attach keyboard to a real tp_hw_keyboard_group + XKB keymap and verify
 	 * ev.update_state = true propagates modifiers cleanly. */
-	struct wlr_keyboard_group *group = wlr_keyboard_group_create();
+	struct tp_hw_keyboard_group *group = tp_hw_keyboard_group_create();
 	assert(group != NULL);
-	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	assert(ctx != NULL);
-	struct xkb_keymap *km = xkb_keymap_new_from_names(
-		ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	assert(km != NULL);
-	xkb_context_unref(ctx);
-	assert(wlr_keyboard_set_keymap(&group->keyboard, km));
-	assert(wlr_keyboard_set_keymap(cap.kb, km));
-	xkb_keymap_unref(km);
-	assert(wlr_keyboard_group_add_keyboard(group, cap.kb));
+	struct tam_keymap_spec spec = {.layouts = "us"};
+	struct tam_keymap_error err;
+	assert(tam_keymap_compile(&test_km, &spec, &err) == TAM_KEYMAP_OK);
+	tam_keymap_state_init(&test_kb_state);
+	test_group = group;
+	assert(tp_hw_keyboard_group_add_keyboard(group, cap.kb));
 
-	assert(wlr_keyboard_get_modifiers(&group->keyboard) == 0);
+	assert(tp_hw_keyboard_get_modifiers(&group->keyboard) == 0);
 
-	tp_input_backend_test_key(be, combo, 100, KEY_LEFTSHIFT, true);
-	assert((wlr_keyboard_get_modifiers(&group->keyboard) & WLR_MODIFIER_SHIFT) != 0);
+	feed_key(be, combo, 100, KEY_LEFTSHIFT, true);
+	assert((tp_hw_keyboard_get_modifiers(&group->keyboard) & TP_HW_MODIFIER_SHIFT) != 0);
 
-	tp_input_backend_test_key(be, combo, 101, KEY_LEFTCTRL, true);
-	assert((wlr_keyboard_get_modifiers(&group->keyboard) &
-		(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL)) ==
-		(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL));
+	feed_key(be, combo, 101, KEY_LEFTCTRL, true);
+	assert((tp_hw_keyboard_get_modifiers(&group->keyboard) &
+		(TP_HW_MODIFIER_SHIFT | TP_HW_MODIFIER_CTRL)) ==
+		(TP_HW_MODIFIER_SHIFT | TP_HW_MODIFIER_CTRL));
 
-	tp_input_backend_test_key(be, combo, 102, KEY_LEFTMETA, true);
-	assert((wlr_keyboard_get_modifiers(&group->keyboard) & WLR_MODIFIER_LOGO) != 0);
+	feed_key(be, combo, 102, KEY_LEFTMETA, true);
+	assert((tp_hw_keyboard_get_modifiers(&group->keyboard) & TP_HW_MODIFIER_LOGO) != 0);
 
-	tp_input_backend_test_key(be, combo, 103, KEY_LEFTMETA, false);
-	tp_input_backend_test_key(be, combo, 104, KEY_LEFTCTRL, false);
-	tp_input_backend_test_key(be, combo, 105, KEY_LEFTSHIFT, false);
-	assert(wlr_keyboard_get_modifiers(&group->keyboard) == 0);
+	feed_key(be, combo, 103, KEY_LEFTMETA, false);
+	feed_key(be, combo, 104, KEY_LEFTCTRL, false);
+	feed_key(be, combo, 105, KEY_LEFTSHIFT, false);
+	assert(tp_hw_keyboard_get_modifiers(&group->keyboard) == 0);
 
 	/* Caps Lock toggle updates locked modifier bit and drives automatic LED update. */
-	tp_input_backend_test_key(be, combo, 110, KEY_CAPSLOCK, true);
-	tp_input_backend_test_key(be, combo, 111, KEY_CAPSLOCK, false);
-	assert((group->keyboard.modifiers.locked & WLR_MODIFIER_CAPS) != 0);
+	feed_key(be, combo, 110, KEY_CAPSLOCK, true);
+	feed_key(be, combo, 111, KEY_CAPSLOCK, false);
+	assert((group->keyboard.modifiers.locked & TP_HW_MODIFIER_CAPS) != 0);
 	assert(f.led_calls >= 1);
-	assert((f.last_leds & WLR_LED_CAPS_LOCK) != 0);
+	assert((f.last_leds & TP_HW_LED_CAPS_LOCK) != 0);
 
 	/* Explicit LED update reaches ops.led_update. */
 	int leds_before = f.led_calls;
-	wlr_keyboard_led_update(cap.kb, WLR_LED_CAPS_LOCK | WLR_LED_NUM_LOCK);
+	tp_hw_keyboard_led_update(cap.kb, TP_HW_LED_CAPS_LOCK | TP_HW_LED_NUM_LOCK);
 	assert(f.led_calls == leds_before + 1);
-	assert(f.last_leds == (WLR_LED_CAPS_LOCK | WLR_LED_NUM_LOCK));
+	assert(f.last_leds == (TP_HW_LED_CAPS_LOCK | TP_HW_LED_NUM_LOCK));
 
 	/* Pointer motion + frame. */
 	tp_input_backend_test_motion(be, combo, 200, 12.5, -3.25, 10.0, -2.5);
@@ -333,15 +343,15 @@ static void test_discovery_combo_and_events(void) {
 	assert(cap.last_axis_reldir == WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
 	assert(cap.frame_count == 5);
 
-	/* Removing combo device calls wlr_keyboard_finish and wlr_pointer_finish. */
+	/* Removing combo device calls tp_hw_keyboard_finish and tp_hw_pointer_finish. */
 	tp_input_backend_test_remove_device(be, combo);
 	assert(cap.kb_destroyed == 1);
 	assert(cap.ptr_destroyed == 1);
 	assert(cap.kb == NULL && cap.ptr == NULL);
 
-	wl_list_remove(&cap.new_input.link);
-	wlr_keyboard_group_destroy(group);
-	wlr_backend_destroy(be);
+	tp_list_remove(&cap.new_input.link);
+	tp_hw_keyboard_group_destroy(group);
+	tp_hw_backend_destroy(be);
 	tam_loop_free(loop);
 }
 
@@ -354,9 +364,9 @@ static void test_vt_pause_idle_resume_and_hotplug(void) {
 	snprintf(f.scan_list[1], TP_INPUT_PATH_MAX, "/dev/input/event4");
 	f.scan_count = 2;
 
-	struct wlr_backend *be = tp_input_backend_create_with_ops(loop, NULL, &fake_ops, &f);
+	struct tp_hw_backend *be = tp_input_backend_create_with_ops(loop, NULL, &fake_ops, &f);
 	assert(be != NULL);
-	assert(wlr_backend_start(be));
+	assert(tp_hw_backend_start(be));
 	assert(f.add_calls == 2);
 
 	/* Live hotplug add & remove while active. */
@@ -396,7 +406,7 @@ static void test_vt_pause_idle_resume_and_hotplug(void) {
 	assert(f.add_calls == adds_before + 1);
 	assert(strcmp(f.last_added, "/dev/input/event6") == 0);
 
-	wlr_backend_destroy(be);
+	tp_hw_backend_destroy(be);
 	tam_loop_free(loop);
 }
 

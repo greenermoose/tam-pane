@@ -65,10 +65,16 @@ and libm, and neither binary defines or imports any `wl_`, `wlr_`,
   ([region.md](region.md)).
 - **xkbcommon.** libtam-keymap compiles keymaps and tracks modifiers.
 
-The test build still compiles reference adapters (`tests/reference-platform.h`)
-and links wlroots, libwayland, Pixman and xkbcommon to compare behaviour
-and speed. None of these reach the production objects, which build in
-`build/prod/` with `-DTP_NATIVE_PRODUCTION`.
+Since D308 step 1 (`0.8.33`, W165) the unit tests link `build/prod/`
+objects compiled with `-DTP_NATIVE_PRODUCTION` and need no wlroots
+or `wayland-server` packages. Still on the reference platform:
+`test_input_headless` and `test_visuals_gles2` (step 2), the Pixman
+answers in `test_region` and the xkbcommon answers in
+`test_keymap_bridge` (step 3), the `bench_wire_*` and `bench_region`
+comparisons (step 4), and the in-process wlroots test servers with
+their compatibility headers (step 5). None of these reach the
+production objects, which build in `build/prod/` with
+`-DTP_NATIVE_PRODUCTION`.
 
 ## Build-time only
 

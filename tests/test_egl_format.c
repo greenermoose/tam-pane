@@ -66,18 +66,18 @@ static void test_stride(void) {
 static void test_shm_formats(void) {
 	struct tp_egl_renderer renderer;
 	memset(&renderer, 0, sizeof(renderer));
-	struct wlr_drm_format_set set;
+	struct tp_hw_drm_format_set set;
 	memset(&set, 0, sizeof(set));
 	tp_fill_shm_formats(&renderer, &set);
 	CHECK(set.len > 0);
-	CHECK(wlr_drm_format_set_has(&set, DRM_FORMAT_XRGB8888,
+	CHECK(tp_hw_drm_format_set_has(&set, DRM_FORMAT_XRGB8888,
 		DRM_FORMAT_MOD_INVALID));
-	CHECK(wlr_drm_format_set_has(&set, DRM_FORMAT_XRGB8888,
+	CHECK(tp_hw_drm_format_set_has(&set, DRM_FORMAT_XRGB8888,
 		DRM_FORMAT_MOD_LINEAR));
 	/* 2_10_10_10 needs its extension; absent here, excluded. */
-	CHECK(!wlr_drm_format_set_has(&set, DRM_FORMAT_ABGR2101010,
+	CHECK(!tp_hw_drm_format_set_has(&set, DRM_FORMAT_ABGR2101010,
 		DRM_FORMAT_MOD_INVALID));
-	wlr_drm_format_set_finish(&set);
+	tp_hw_drm_format_set_finish(&set);
 }
 
 int main(void) {

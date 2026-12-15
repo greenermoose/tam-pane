@@ -78,7 +78,7 @@ static void test_transform_values(void) {
 	/* Expected results computed from the wlroots 0.20 formulas for
 	 * src (10,20,40,30) inside a 200x100 area. */
 	static const struct {
-		enum wl_output_transform tr;
+		enum tp_hw_output_transform tr;
 		int32_t x, y, w, h;
 	} cases[] = {
 		{WL_OUTPUT_TRANSFORM_NORMAL, 10, 20, 40, 30},
@@ -131,7 +131,7 @@ static void test_transform_algebra(void) {
 	CHECK(tp_transform_invert(WL_OUTPUT_TRANSFORM_180) ==
 		WL_OUTPUT_TRANSFORM_180);
 	for (int t = 0; t < 8; t++) {
-		enum wl_output_transform tr = (enum wl_output_transform)t;
+		enum tp_hw_output_transform tr = (enum tp_hw_output_transform)t;
 		CHECK(tp_transform_compose(tp_transform_invert(tr), tr) ==
 			WL_OUTPUT_TRANSFORM_NORMAL);
 		CHECK(tp_transform_compose(tr, tp_transform_invert(tr)) ==

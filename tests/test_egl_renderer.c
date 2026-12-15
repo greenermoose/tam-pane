@@ -9,13 +9,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <wlr/backend.h>
-#include <wlr/render/wlr_renderer.h>
 
 struct fake_egl {
 	int drm_fd;
 	int get_calls;
-	struct wlr_backend *last_backend;
+	struct tp_hw_backend *last_backend;
 	int egl_calls;
 	int last_egl_fd;
 	bool fail_egl;
@@ -25,21 +23,21 @@ static struct fake_egl *fake_of(void *ctx) {
 	return ctx;
 }
 
-static int fake_get_drm_fd(void *ctx, struct wlr_backend *backend) {
+static int fake_get_drm_fd(void *ctx, struct tp_hw_backend *backend) {
 	struct fake_egl *f = fake_of(ctx);
 	f->get_calls++;
 	f->last_backend = backend;
 	return f->drm_fd;
 }
 
-static struct wlr_renderer *fake_egl_create(void *ctx, int drm_fd) {
+static struct tp_hw_renderer *fake_egl_create(void *ctx, int drm_fd) {
 	struct fake_egl *f = fake_of(ctx);
 	f->egl_calls++;
 	f->last_egl_fd = drm_fd;
 	if (f->fail_egl) {
 		return NULL;
 	}
-	return (struct wlr_renderer *)0x1003;
+	return (struct tp_hw_renderer *)0x1003;
 }
 
 static const struct tp_egl_ops fake_ops = {
@@ -47,8 +45,8 @@ static const struct tp_egl_ops fake_ops = {
 	.egl_create_with_drm_fd = fake_egl_create,
 };
 
-static struct wlr_backend *fake_backend(void) {
-	return (struct wlr_backend *)0x2001;
+static struct tp_hw_backend *fake_backend(void) {
+	return (struct tp_hw_backend *)0x2001;
 }
 
 static void test_env_validation(void) {
@@ -92,7 +90,7 @@ static void test_env_validation(void) {
 
 static void test_retired_paths_rejected(void) {
 	struct fake_egl f = { .drm_fd = 7 };
-	struct wlr_backend *backend = fake_backend();
+	struct tp_hw_backend *backend = fake_backend();
 
 	setenv("TAM_PANE_RENDERER", "wlr", 1);
 	CHECK(tp_renderer_create_with_ops(backend, &fake_ops, &f) == NULL);
@@ -107,7 +105,7 @@ static void test_retired_paths_rejected(void) {
 
 static void test_failures_return_null(void) {
 	struct fake_egl f = { .drm_fd = 11 };
-	struct wlr_backend *backend = fake_backend();
+	struct tp_hw_backend *backend = fake_backend();
 
 	/* Invalid env calls no constructors. */
 	setenv("TAM_PANE_RENDERER", "bogus", 1);
@@ -134,17 +132,17 @@ static void test_failures_return_null(void) {
 
 static void test_egl_path_dispatches_direct(void) {
 	struct fake_egl f = { .drm_fd = 13 };
-	struct wlr_backend *backend = fake_backend();
+	struct tp_hw_backend *backend = fake_backend();
 
 	setenv("TAM_PANE_RENDERER", "tam-egl", 1);
-	struct wlr_renderer *r =
+	struct tp_hw_renderer *r =
 		tp_renderer_create_with_ops(backend, &fake_ops, &f);
-	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(r == (struct tp_hw_renderer *)0x1003);
 	CHECK(f.egl_calls == 1 && f.last_egl_fd == 13);
 
 	f.drm_fd = -1;
 	r = tp_renderer_create_with_ops(backend, &fake_ops, &f);
-	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(r == (struct tp_hw_renderer *)0x1003);
 	CHECK(f.egl_calls == 2 && f.last_egl_fd == -1);
 
 	f.fail_egl = true;
@@ -237,12 +235,12 @@ static void test_dri_siblings(void) {
 static void test_default_selects_egl(void) {
 	/* 0.7.52: unset env dispatches to the direct renderer. */
 	struct fake_egl f = { .drm_fd = 17 };
-	struct wlr_backend *backend = fake_backend();
+	struct tp_hw_backend *backend = fake_backend();
 
 	unsetenv("TAM_PANE_RENDERER");
-	struct wlr_renderer *r =
+	struct tp_hw_renderer *r =
 		tp_renderer_create_with_ops(backend, &fake_ops, &f);
-	CHECK(r == (struct wlr_renderer *)0x1003);
+	CHECK(r == (struct tp_hw_renderer *)0x1003);
 	CHECK(f.egl_calls == 1 && f.last_egl_fd == 17);
 }
 

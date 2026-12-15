@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "check.h"
 #include "tam-pane/scene.h"
-#include <wlr/types/wlr_buffer.h>
 
 static void test_add_box_and_whole(void) {
 	struct tp_damage_ring ring;
@@ -31,9 +30,9 @@ static void test_rotate_across_slots(void) {
 	tp_damage_ring_set_size(&ring, 64, 64);
 	tp_region_clear(&ring.current);
 
-	struct wlr_buffer buf_a = {0}, buf_b = {0};
-	wl_signal_init(&buf_a.events.destroy);
-	wl_signal_init(&buf_b.events.destroy);
+	struct tp_hw_buffer buf_a = {0}, buf_b = {0};
+	tp_signal_init(&buf_a.events.destroy);
+	tp_signal_init(&buf_b.events.destroy);
 	struct tp_region dmg;
 	tp_region_init(&dmg);
 
@@ -66,8 +65,8 @@ static void test_empty_and_failure_redamage(void) {
 	tp_damage_ring_set_size(&ring, 32, 32);
 	tp_region_clear(&ring.current);
 
-	struct wlr_buffer buf = {0};
-	wl_signal_init(&buf.events.destroy);
+	struct tp_hw_buffer buf = {0};
+	tp_signal_init(&buf.events.destroy);
 	struct tp_region dmg;
 	tp_region_init(&dmg);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);
@@ -93,29 +92,29 @@ static void test_destroyed_buffer_forgotten(void) {
 	tp_damage_ring_set_size(&ring, 32, 32);
 	tp_region_clear(&ring.current);
 
-	struct wlr_buffer buf = {0};
-	wl_signal_init(&buf.events.destroy);
+	struct tp_hw_buffer buf = {0};
+	tp_signal_init(&buf.events.destroy);
 	struct tp_region dmg;
 	tp_region_init(&dmg);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);
 	CHECK(!tp_region_not_empty(&dmg));
 
-	wl_signal_emit_mutable(&buf.events.destroy, NULL);
+	tp_signal_emit_mutable(&buf.events.destroy, NULL);
 	bool any_used = false;
 	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; i++)
 		any_used = any_used || ring.slots[i].used;
 	CHECK(!any_used);
 
 	/* Same address, new buffer: full damage, not the empty stale slot. */
-	wl_signal_init(&buf.events.destroy);
+	tp_signal_init(&buf.events.destroy);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);
 	const struct tp_box32 *ext = tp_region_extents(&dmg);
 	CHECK(ext->x1 == 0 && ext->y1 == 0 && ext->x2 == 32 && ext->y2 == 32);
 
 	/* finish detaches the live listener. */
 	tp_damage_ring_finish(&ring);
-	CHECK(wl_list_empty(&buf.events.destroy.listener_list));
+	CHECK(tp_list_empty(&buf.events.destroy.listener_list));
 	tp_region_fini(&dmg);
 }
 
@@ -138,8 +137,8 @@ static void test_max_rects_coalesce(void) {
 	tp_damage_ring_init(&ring);
 	tp_damage_ring_set_size(&ring, 500, 500);
 
-	struct wlr_buffer buf = {0};
-	wl_signal_init(&buf.events.destroy);
+	struct tp_hw_buffer buf = {0};
+	tp_signal_init(&buf.events.destroy);
 	struct tp_region dmg;
 	tp_region_init(&dmg);
 	tp_damage_ring_rotate(&ring, &buf, &dmg);

@@ -186,6 +186,13 @@ static struct tp_hw_buffer *black_frame(struct tp_hw_output *o, const struct tp_
 static bool prepare(struct tp_hw_output *o, struct tp_hw_output_state *s) {
 	if (s->adaptive_sync_enabled == o->adaptive_sync_status)
 		s->committed &= ~TP_HW_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+	/* Drop an unchanged fixed mode, as wlroots did: the backend then
+	 * sees an empty commit and applies nothing, but the caller still
+	 * gets a frame (B16). */
+	if ((s->committed & TP_HW_OUTPUT_STATE_MODE) &&
+			s->mode_type == TP_HW_OUTPUT_STATE_MODE_FIXED &&
+			s->mode && s->mode == o->current_mode)
+		s->committed &= ~TP_HW_OUTPUT_STATE_MODE;
 	uint32_t c = s->committed;
 	bool enabled = c & TP_HW_OUTPUT_STATE_ENABLED ? s->enabled : o->enabled;
 	int w = o->width, h = o->height;

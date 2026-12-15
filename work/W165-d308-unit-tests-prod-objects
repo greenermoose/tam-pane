@@ -1,0 +1,72 @@
+W165 D308 STEP 1: UNIT TESTS ON PROD OBJECTS
+
+Date: 2026-12-14
+AI harness: Muse Code 1.4.28
+AI model: muse-ember-1.1
+Commits: this commit.
+Continues: W164
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "In tam-pane, start D308 step 1: move the unit tests built on
+  tests/reference-platform.h onto build/prod/ objects. Read
+  work/WHATNOW and the Decided section of ROADMAP.md first."
+
+DONE
+
+  - Every test in TESTS now links build/prod/ objects and compiles
+    with -DTP_NATIVE_PRODUCTION (PROD_TEST_CFLAGS in the Makefile);
+    the reference-platform fixture flags apply only to
+    test_input_headless and test_visuals_gles2 (D308 step 2).
+    wlroots-0.20 is not installed on bosgame, so the suite could not
+    build at all before this change.
+  - Test code renamed from wlroots/libwayland-server types to the
+    native tp_hw_* names (wlr_* -> tp_hw_*, wl_list/signal/listener
+    -> tp_*, XKB_KEY_* -> TAM_KEYSYM_* or the character literal).
+    wl_display_create/get_event_loop scaffolding dropped: the native
+    create calls take a NULL output loop in production.
+  - test_input_backend now mirrors src/input/keyboard.c to publish
+    modifiers: a libtam-keymap state fed with the same evdev codes,
+    then tp_hw_keyboard_notify_modifiers + LED forwarding on the
+    group. The XKB keymap attach is gone.
+  - test_wire_scene split in two: the libwayland-client driver moved
+    to tests/test_wire_scene_client.c (opaque handles, pump/release
+    callbacks) because wayland-client-protocol.h enumerators collide
+    with the native platform headers in one TU.
+  - test_region still compares against pixman and
+    test_keymap_bridge against xkbcommon: both now link the prod
+    region / libtam-keymap objects but keep their reference answers
+    until D308 step 3.
+  - test_scene_surface left TESTS. It exercises the reference-only
+    tp_scene_surface_bind over an in-process wlroots server, which
+    has no build/prod counterpart; deletion or native rewrite is
+    D308 step 5. Its source and rule stay in the tree.
+  - Two latent bugs the move exposed, both fixed:
+    * src/platform/output.c prepare() now drops an unchanged fixed
+      mode, as wlroots did, so an unchanged-mode commit applies no
+      modeset but still gets a frame (B16; test_kms_backend).
+    * Tests violated impl contracts ASan catches: test_kms_backend
+      fake buffer destroy now calls tp_hw_buffer_finish, and
+      test_output_layout's entry-destroy listener self-removes
+      (the entry is freed right after the destroy emit).
+  - Gates on bosgame: make test-unit passes; ASAN_OPTIONS=
+    detect_leaks=0 make SANITIZE=1 test-unit passes; make
+    test-retirement passes. `make test` as a whole still needs D308
+    step 2 (test_input_headless, test_visuals_gles2) and cannot pass
+    until wlroots is either reinstalled or those move too.
+
+FAILED
+
+  Nothing failed. test_capture_egl builds and exits 77 (skip) with
+  no DRM render node in the sandbox, as before.
+
+HANDOFF
+
+  D308 step 2: move test_input_headless and test_visuals_gles2 onto
+  build/prod/ objects the same way (their in-process fixture server
+  in src/server_fixture.c is the hard part; the wlroots test servers
+  go in step 5). Then step 3 (pixman/xkbcommon saved answers in
+  test_region and test_keymap_bridge), step 4 (native-only
+  bench_wire_* and bench_region; bench_wire_capture already links
+  prod CAPTURE_EGL_OBJS after this change).

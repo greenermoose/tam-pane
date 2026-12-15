@@ -9,12 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/pass.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 
 /* ---- Minimal Xcursor file builder ---- */
@@ -576,45 +570,45 @@ static int dump_fixture(const char *path) {
 /* ---- Fake allocator + cursor for set_named cache tests (P6 0.7.45) ---- */
 
 struct test_pixel_buf {
-	struct wlr_buffer base;
+	struct tp_hw_buffer base;
 	uint32_t *pixels;
 	size_t stride;
 };
 
-static void test_pixel_buf_destroy(struct wlr_buffer *wlr_buf) {
-	struct test_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+static void test_pixel_buf_destroy(struct tp_hw_buffer *tp_hw_buf) {
+	struct test_pixel_buf *pb = tp_container_of(tp_hw_buf, pb, base);
 	free(pb->pixels);
 	free(pb);
 }
 
-static bool test_pixel_buf_begin(struct wlr_buffer *wlr_buf, uint32_t flags,
+static bool test_pixel_buf_begin(struct tp_hw_buffer *tp_hw_buf, uint32_t flags,
 	void **data, uint32_t *format, size_t *stride) {
 	(void)flags;
-	struct test_pixel_buf *pb = wl_container_of(wlr_buf, pb, base);
+	struct test_pixel_buf *pb = tp_container_of(tp_hw_buf, pb, base);
 	*data = pb->pixels;
 	*format = DRM_FORMAT_ARGB8888;
 	*stride = pb->stride;
 	return true;
 }
 
-static void test_pixel_buf_end(struct wlr_buffer *wlr_buf) {
-	(void)wlr_buf;
+static void test_pixel_buf_end(struct tp_hw_buffer *tp_hw_buf) {
+	(void)tp_hw_buf;
 }
 
-static const struct wlr_buffer_impl test_pixel_buf_impl = {
+static const struct tp_hw_buffer_impl test_pixel_buf_impl = {
 	.destroy = test_pixel_buf_destroy,
 	.begin_data_ptr_access = test_pixel_buf_begin,
 	.end_data_ptr_access = test_pixel_buf_end,
 };
 
 struct test_alloc {
-	struct wlr_allocator base;
+	struct tp_hw_allocator base;
 	int create_calls;
 };
 
-static struct wlr_buffer *test_alloc_create_buffer(struct wlr_allocator *alloc,
-	int width, int height, const struct wlr_drm_format *format) {
-	struct test_alloc *ta = wl_container_of(alloc, ta, base);
+static struct tp_hw_buffer *test_alloc_create_buffer(struct tp_hw_allocator *alloc,
+	int width, int height, const struct tp_hw_drm_format *format) {
+	struct test_alloc *ta = tp_container_of(alloc, ta, base);
 	(void)format;
 	if (width <= 0 || height <= 0)
 		return NULL;
@@ -627,37 +621,37 @@ static struct wlr_buffer *test_alloc_create_buffer(struct wlr_allocator *alloc,
 		free(pb);
 		return NULL;
 	}
-	wlr_buffer_init(&pb->base, &test_pixel_buf_impl, width, height);
+	tp_hw_buffer_init(&pb->base, &test_pixel_buf_impl, width, height);
 	ta->create_calls++;
 	return &pb->base;
 }
 
-static void test_alloc_destroy(struct wlr_allocator *alloc) {
+static void test_alloc_destroy(struct tp_hw_allocator *alloc) {
 	(void)alloc;
 }
 
-static const struct wlr_allocator_interface test_alloc_impl = {
+static const struct tp_hw_allocator_interface test_alloc_impl = {
 	.create_buffer = test_alloc_create_buffer,
 	.destroy = test_alloc_destroy,
 };
 
-static struct wlr_texture *test_texture_from_buffer(void *ctx,
-	struct wlr_output *output, struct wlr_buffer *buffer, bool *out_owned) {
+static struct tp_hw_texture *test_texture_from_buffer(void *ctx,
+	struct tp_hw_output *output, struct tp_hw_buffer *buffer, bool *out_owned) {
 	(void)ctx;
 	(void)output;
 	(void)buffer;
 	if (out_owned)
 		*out_owned = true;
-	return (struct wlr_texture *)0x1;
+	return (struct tp_hw_texture *)0x1;
 }
 
-static void test_texture_destroy(void *ctx, struct wlr_texture *texture) {
+static void test_texture_destroy(void *ctx, struct tp_hw_texture *texture) {
 	(void)ctx;
 	(void)texture;
 }
 
 static bool test_add_texture(void *ctx, struct tp_egl_render_pass *pass,
-	struct wlr_output *output, struct wlr_texture *texture,
+	struct tp_hw_output *output, struct tp_hw_texture *texture,
 	const struct tp_rect *dst_box, const struct tp_region *clip) {
 	(void)ctx;
 	(void)pass;
@@ -668,7 +662,7 @@ static bool test_add_texture(void *ctx, struct tp_egl_render_pass *pass,
 	return true;
 }
 
-static bool test_damage_output(void *ctx, struct wlr_output *output,
+static bool test_damage_output(void *ctx, struct tp_hw_output *output,
 	const struct tp_rect *box) {
 	(void)ctx;
 	(void)output;
@@ -676,14 +670,14 @@ static bool test_damage_output(void *ctx, struct wlr_output *output,
 	return true;
 }
 
-static bool test_schedule_frame(void *ctx, struct wlr_output *output) {
+static bool test_schedule_frame(void *ctx, struct tp_hw_output *output) {
 	(void)ctx;
 	(void)output;
 	return true;
 }
 
 static void test_layout_closest(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, double lx, double ly,
+	struct tp_hw_output *reference, double lx, double ly,
 	double *dest_lx, double *dest_ly) {
 	(void)ctx;
 	(void)layout;
@@ -693,7 +687,7 @@ static void test_layout_closest(void *ctx, struct tp_output_layout *layout,
 }
 
 static bool test_layout_contains(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, int lx, int ly) {
+	struct tp_hw_output *reference, int lx, int ly) {
 	(void)ctx;
 	(void)layout;
 	(void)reference;
@@ -703,7 +697,7 @@ static bool test_layout_contains(void *ctx, struct tp_output_layout *layout,
 }
 
 static void test_layout_output_coords(void *ctx,
-	struct tp_output_layout *layout, struct wlr_output *reference,
+	struct tp_output_layout *layout, struct tp_hw_output *reference,
 	double *lx, double *ly) {
 	(void)ctx;
 	(void)layout;
@@ -713,7 +707,7 @@ static void test_layout_output_coords(void *ctx,
 }
 
 static void test_layout_get_box(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, struct tp_rect *dest_box) {
+	struct tp_hw_output *reference, struct tp_rect *dest_box) {
 	(void)ctx;
 	(void)layout;
 	(void)reference;
@@ -755,7 +749,7 @@ static void test_named_buffer_cache(void) {
 
 	struct test_alloc ta;
 	memset(&ta, 0, sizeof(ta));
-	wlr_allocator_init(&ta.base, &test_alloc_impl, WLR_BUFFER_CAP_DATA_PTR);
+	tp_hw_allocator_init(&ta.base, &test_alloc_impl, TP_HW_BUFFER_CAP_DATA_PTR);
 
 	struct tp_cursor *cur = tp_cursor_create_with_ops(&test_cursor_ops, NULL);
 	CHECK(cur != NULL);
@@ -792,7 +786,7 @@ static void test_named_buffer_cache(void) {
 
 	tp_cursor_destroy(cur);
 	tp_xcursor_cache_clear();
-	wlr_allocator_destroy(&ta.base);
+	tp_hw_allocator_destroy(&ta.base);
 }
 
 static void test_scale_helpers(void) {

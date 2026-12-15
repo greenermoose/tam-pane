@@ -15,10 +15,6 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <wayland-server-core.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
 #include <tam_wire.h>
 #include <tam_wire_protocol.h>
 #include <tam_wire_xdg_protocol.h>
@@ -93,17 +89,12 @@ static void test_create_without_parent(void) {
 	 * fall back to $XDG_RUNTIME_DIR/wayland-0. */
 	setenv("XDG_RUNTIME_DIR", empty_runtime, 1);
 
-	struct wl_display *display = wl_display_create();
-	CHECK(display != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(display);
-	CHECK(loop != NULL);
 	tam_loop_t *dispatch = tam_loop_new();
 	CHECK(dispatch != NULL);
 
 	/* Without a parent compositor the create must fail cleanly. */
-	CHECK(tp_nested_backend_create(dispatch, loop) == NULL);
+	CHECK(tp_nested_backend_create(dispatch, NULL) == NULL);
 
-	wl_display_destroy(display);
 	tam_loop_free(dispatch);
 	if (had_runtime)
 		setenv("XDG_RUNTIME_DIR", old_runtime_copy, 1);
@@ -411,7 +402,7 @@ struct scale_watch {
 	int calls;
 };
 
-static void on_fake_scale(void *data, struct wlr_output *output,
+static void on_fake_scale(void *data, struct tp_hw_output *output,
 	float scale) {
 	(void)output;
 	struct scale_watch *watch = data;
@@ -444,25 +435,20 @@ static void test_fake_parent_session(void) {
 	setenv("WLR_WL_OUTPUTS", "0", 1);
 	unsetenv("TAM_PANE_NESTED");
 
-	struct wl_display *display = wl_display_create();
-	CHECK(display != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(display);
-	CHECK(loop != NULL);
 	tam_loop_t *dispatch = tam_loop_new();
 	CHECK(dispatch != NULL);
 
-	struct wlr_backend *backend = tp_nested_backend_create(dispatch, loop);
+	struct tp_hw_backend *backend = tp_nested_backend_create(dispatch, NULL);
 	CHECK(backend != NULL);
 	if (backend == NULL) {
 		close(sv[0]);
 		fp.stop = true;
 		pthread_join(thread, NULL);
-		wl_display_destroy(display);
 		tam_loop_free(dispatch);
 		return;
 	}
 	CHECK(tp_backend_is_nested(backend));
-	CHECK(wlr_backend_start(backend));
+	CHECK(tp_hw_backend_start(backend));
 
 	/* A capability change must send requests even with no output traffic. */
 	fp.send_capabilities = true;
@@ -470,7 +456,7 @@ static void test_fake_parent_session(void) {
 		tam_loop_iterate(dispatch, 20);
 	CHECK(fp.pointers == 1 && fp.keyboards == 1);
 
-	struct wlr_output *output = tp_nested_add_output(backend);
+	struct tp_hw_output *output = tp_nested_add_output(backend);
 	CHECK(output != NULL);
 	CHECK(output && strcmp(output->name, "WL-1") == 0);
 	CHECK(tp_output_is_nested(output));
@@ -494,20 +480,20 @@ static void test_fake_parent_session(void) {
 
 	/* One enabled commit with a real SHM buffer exercises the
 	 * configure pump, ack, attach, pool import, and frame. */
-	struct wlr_allocator *alloc = tp_shm_allocator_create();
+	struct tp_hw_allocator *alloc = tp_shm_allocator_create();
 	CHECK(alloc != NULL);
-	struct wlr_drm_format fmt = { .format = DRM_FORMAT_XRGB8888 };
-	struct wlr_buffer *buffer = alloc ?
-		wlr_allocator_create_buffer(alloc, 1280, 720, &fmt) : NULL;
+	struct tp_hw_drm_format fmt = { .format = DRM_FORMAT_XRGB8888 };
+	struct tp_hw_buffer *buffer = alloc ?
+		tp_hw_allocator_create_buffer(alloc, 1280, 720, &fmt) : NULL;
 	CHECK(buffer != NULL);
 
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, true);
-	wlr_output_state_set_custom_mode(&state, 1280, 720, 0);
-	wlr_output_state_set_buffer(&state, buffer);
-	CHECK(wlr_output_commit_state(output, &state));
-	wlr_output_state_finish(&state);
+	struct tp_hw_output_state state;
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_enabled(&state, true);
+	tp_hw_output_state_set_custom_mode(&state, 1280, 720, 0);
+	tp_hw_output_state_set_buffer(&state, buffer);
+	CHECK(tp_hw_output_commit_state(output, &state));
+	tp_hw_output_state_finish(&state);
 
 	CHECK(wait_flag(&fp.saw_title, 2000));
 	CHECK(wait_flag(&fp.saw_ack, 2000));
@@ -518,13 +504,12 @@ static void test_fake_parent_session(void) {
 	CHECK(fp.binds >= 6);
 
 	if (buffer)
-		wlr_buffer_drop(buffer);
-	wlr_backend_destroy(backend);
+		tp_hw_buffer_drop(buffer);
+	tp_hw_backend_destroy(backend);
 	fp.stop = true;
 	pthread_join(thread, NULL);
 	if (alloc)
-		wlr_allocator_destroy(alloc);
-	wl_display_destroy(display);
+		tp_hw_allocator_destroy(alloc);
 	tam_loop_free(dispatch);
 	unsetenv("WLR_WL_OUTPUTS");
 }

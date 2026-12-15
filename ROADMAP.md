@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.32` (branch `dev`)
+- **Current version:** `0.8.33` (branch `dev`)
 - **Progress:** All 8 phases retired (P1–P8). P6 closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -50,6 +50,9 @@ Fred decided this on 2026-12-14 (D308):
   graphical-stack components. After Fred accepts `0.8.29` on hardware:
   1. Rebuild the tests that compile production code against
      `tests/reference-platform.h` on `build/prod/` objects.
+     (Done in `0.8.33`, W165; `test_scene_surface` left the unit
+     suite because its reference-only surface bind has no prod
+     counterpart and waits for step 5.)
   2. Do the same for `test_input_headless` and `test_visuals_gles2`.
   3. Replace the pixman and xkbcommon reference answers in `test_region`
      and `test_keymap_bridge` with saved expected results.

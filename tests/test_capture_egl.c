@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/allocator.h"
+#include "tam-pane/platform/render.h"
+#include "tam-pane/platform/storage.h"
 #include "tam-pane/renderer.h"
 #include "tam-pane/wire/capture_egl.h"
 #include <assert.h>
@@ -12,11 +14,6 @@
 #include <stdio.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
 
 enum { SW = 8, SH = 6, DW = 4, DH = 3 };
 
@@ -34,11 +31,11 @@ static uint32_t color(int x, int y) {
 	return 0xff000000 | (x + 7) * 0x030401 | (y + 4) * 0x101001;
 }
 
-static void fill(struct wlr_buffer *src, bool change) {
+static void fill(struct tp_hw_buffer *src, bool change) {
 	void *mapping;
 	uint32_t format;
 	size_t stride;
-	assert(wlr_buffer_begin_data_ptr_access(src, WLR_BUFFER_DATA_PTR_ACCESS_WRITE,
+	assert(tp_hw_buffer_begin_data_ptr_access(src, TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE,
 		&mapping, &format, &stride));
 	assert(format == DRM_FORMAT_XRGB8888 && stride >= 4 * SW);
 	for (int y = 0; y < SH; y++) {
@@ -46,14 +43,14 @@ static void fill(struct wlr_buffer *src, bool change) {
 		for (int x = 0; x < SW; x++)
 			row[x] = color(x, y) ^ (change ? 0x00ffffffu : 0);
 	}
-	wlr_buffer_end_data_ptr_access(src);
+	tp_hw_buffer_end_data_ptr_access(src);
 }
 
-static void verify(struct wlr_renderer *renderer, struct wlr_buffer *dst, bool partial) {
-	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, dst);
+static void verify(struct tp_hw_renderer *renderer, struct tp_hw_buffer *dst, bool partial) {
+	struct tp_hw_texture *texture = tp_hw_texture_from_buffer(renderer, dst);
 	assert(texture);
 	uint32_t pixels[DW * DH];
-	assert(wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
+	assert(tp_hw_texture_read_pixels(texture, &(struct tp_hw_texture_read_pixels_options){
 		.data = pixels, .format = DRM_FORMAT_XRGB8888, .stride = DW * 4}));
 	for (int y = 0; y < DH; y++)
 		for (int x = 0; x < DW; x++) {
@@ -62,7 +59,7 @@ static void verify(struct wlr_renderer *renderer, struct wlr_buffer *dst, bool p
 				expected ^= 0x00ffffff;
 			assert((pixels[y * DW + x] & 0x00ffffff) == (expected & 0x00ffffff));
 		}
-	wlr_texture_destroy(texture);
+	tp_hw_texture_destroy(texture);
 }
 
 int main(void) {
@@ -71,19 +68,19 @@ int main(void) {
 		fputs("capture EGL test requires an accessible DRM render node\n", stderr);
 		return 77;
 	}
-	struct wlr_renderer *renderer = tp_egl_renderer_create(fd);
-	struct wlr_allocator *gpu = tp_gbm_allocator_create(fd, GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
-	struct wlr_allocator *shm = tp_shm_allocator_create();
+	struct tp_hw_renderer *renderer = tp_egl_renderer_create(fd);
+	struct tp_hw_allocator *gpu = tp_gbm_allocator_create(fd, GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
+	struct tp_hw_allocator *shm = tp_shm_allocator_create();
 	assert(renderer && gpu && shm);
 	uint64_t linear = DRM_FORMAT_MOD_LINEAR;
-	const struct wlr_drm_format format = {
+	const struct tp_hw_drm_format format = {
 		.format = DRM_FORMAT_XRGB8888, .len = 1, .capacity = 1, .modifiers = &linear,
 	};
-	struct wlr_buffer *src = wlr_allocator_create_buffer(shm, SW, SH, &format);
-	struct wlr_buffer *dst = wlr_allocator_create_buffer(gpu, DW, DH, &format);
+	struct tp_hw_buffer *src = tp_hw_allocator_create_buffer(shm, SW, SH, &format);
+	struct tp_hw_buffer *dst = tp_hw_allocator_create_buffer(gpu, DW, DH, &format);
 	assert(src && dst);
-	struct wlr_dmabuf_attributes attrs;
-	assert(wlr_buffer_get_dmabuf(dst, &attrs));
+	struct tp_hw_dmabuf_attributes attrs;
+	assert(tp_hw_buffer_get_dmabuf(dst, &attrs));
 	struct tp_wire_dmabuf target = {.width = DW, .height = DH, .format = attrs.format,
 		.modifier = attrs.modifier, .planes = attrs.n_planes};
 	for (unsigned i = 0; i < target.planes; i++) {
@@ -111,11 +108,11 @@ int main(void) {
 		}
 		verify(renderer, dst, i != 0);
 	}
-	wlr_buffer_drop(dst);
-	wlr_buffer_drop(src);
-	wlr_allocator_destroy(shm);
-	wlr_allocator_destroy(gpu);
-	wlr_renderer_destroy(renderer);
+	tp_hw_buffer_drop(dst);
+	tp_hw_buffer_drop(src);
+	tp_hw_allocator_destroy(shm);
+	tp_hw_allocator_destroy(gpu);
+	tp_hw_renderer_destroy(renderer);
 	close(fd);
 	puts("EGL capture: real GBM DMA-BUF import, cropped GPU copy, and clipped update passed");
 	return 0;

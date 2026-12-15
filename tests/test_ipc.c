@@ -357,7 +357,7 @@ static void test_parse_dispatch(void) {
 	CHECK(tp_ipc_parse_dispatch("send_key Ctrl+Shift+v", &act, mon,
 								sizeof(mon), err, sizeof(err)));
 	CHECK(act.kind == TP_ACT_SEND_KEY &&
-		  act.mods == (TP_MOD_CTRL | TP_MOD_SHIFT) && act.sym == XKB_KEY_v);
+		  act.mods == (TP_MOD_CTRL | TP_MOD_SHIFT) && act.sym == 'v');
 	CHECK(tp_ipc_parse_dispatch("capture grim /tmp/shot.png", &act, mon,
 								sizeof(mon), err, sizeof(err)));
 	CHECK(act.kind == TP_ACT_CAPTURE &&

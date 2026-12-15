@@ -404,34 +404,34 @@ static void test_chord_parser(void) {
 	char err[128] = {0};
 
 	CHECK(tp_binding_parse_chord("Meta+Return", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_Return);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_Return);
 
 	/* Uppercase letter canonicalizes to level-0 lowercase keysym. */
 	CHECK(tp_binding_parse_chord("Meta+Shift+E", &spec, err, sizeof(err)));
-	CHECK(spec.mods == (TP_MOD_META | TP_MOD_SHIFT) && spec.sym == XKB_KEY_e);
+	CHECK(spec.mods == (TP_MOD_META | TP_MOD_SHIFT) && spec.sym == 'e');
 
 	/* Modifier and key aliases, case-insensitivity, whitespace trimming. */
 	CHECK(tp_binding_parse_chord(" super + control + mod1 + shift + Enter ",
 								 &spec, err, sizeof(err)));
 	CHECK(spec.mods ==
 			  (TP_MOD_META | TP_MOD_CTRL | TP_MOD_ALT | TP_MOD_SHIFT) &&
-		  spec.sym == XKB_KEY_Return);
+		  spec.sym == TAM_KEYSYM_Return);
 
 	CHECK(tp_binding_parse_chord("Meta+,", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_comma);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_comma);
 	CHECK(tp_binding_parse_chord("Meta+.", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_period);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_period);
 	CHECK(tp_binding_parse_chord("Meta++", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_plus);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_plus);
 	CHECK(tp_binding_parse_chord("+", &spec, err, sizeof(err)));
-	CHECK(spec.mods == 0 && spec.sym == XKB_KEY_plus);
+	CHECK(spec.mods == 0 && spec.sym == TAM_KEYSYM_plus);
 	CHECK(tp_binding_parse_chord("Logo+Esc", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_Escape);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_Escape);
 	CHECK(tp_binding_parse_chord("Mod4+Space", &spec, err, sizeof(err)));
-	CHECK(spec.mods == TP_MOD_META && spec.sym == XKB_KEY_space);
+	CHECK(spec.mods == TP_MOD_META && spec.sym == TAM_KEYSYM_space);
 	CHECK(tp_binding_parse_chord("XF86AudioRaiseVolume", &spec, err,
 								 sizeof(err)));
-	CHECK(spec.mods == 0 && spec.sym == XKB_KEY_XF86AudioRaiseVolume);
+	CHECK(spec.mods == 0 && spec.sym == TAM_KEYSYM_XF86AudioRaiseVolume);
 
 	/* Invalid chords must fail cleanly with a diagnostic. */
 	const char *bad[] = {
@@ -455,55 +455,55 @@ static void test_default_bindings(void) {
 	CHECK(!tp_lua_has_unmodified_bindings(lua));
 
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_Return, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_Return, false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_TERMINAL);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_r, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'r', false));
 	CHECK(action_count == 2 && last_action.kind == TP_ACT_RELOAD);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_w, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'w', false));
 	CHECK(last_action.kind == TP_ACT_CLOSE);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_e, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'e', false));
 	CHECK(last_action.kind == TP_ACT_QUIT);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_j, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'j', false));
 	CHECK(last_action.kind == TP_ACT_FOCUS && last_action.dir == +1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_k, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'k', false));
 	CHECK(last_action.kind == TP_ACT_FOCUS && last_action.dir == -1);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(last_action.kind == TP_ACT_TOGGLE_FLOAT);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_f, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'f', false));
 	CHECK(last_action.kind == TP_ACT_TOGGLE_FULLSCREEN);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_Tab, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_Tab, false));
 	CHECK(last_action.kind == TP_ACT_TAG_BACK);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_comma, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_comma, false));
 	CHECK(last_action.kind == TP_ACT_MONITOR_FOCUS && last_action.dir == -1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_period, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, TAM_KEYSYM_period, false));
 	CHECK(last_action.kind == TP_ACT_MONITOR_MOVE && last_action.dir == +1);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_Left, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, TAM_KEYSYM_Left, false));
 	CHECK(last_action.kind == TP_ACT_SWAP && last_action.dir == TP_DIR_LEFT);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_CTRL, XKB_KEY_Right, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_CTRL, TAM_KEYSYM_Right, false));
 	CHECK(last_action.kind == TP_ACT_MOVE && last_action.dir == TP_DIR_RIGHT);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_ALT, XKB_KEY_Up, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_ALT, TAM_KEYSYM_Up, false));
 	CHECK(last_action.kind == TP_ACT_RESIZE && last_action.dir == TP_DIR_UP &&
 		  last_action.step == 0);
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_3, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, '3', false));
 	CHECK(last_action.kind == TP_ACT_TAG_VIEW && last_action.tag == 3);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_5, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '5', false));
 	CHECK(last_action.kind == TP_ACT_TAG_MOVE && last_action.tag == 5);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_CTRL, XKB_KEY_7, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_CTRL, '7', false));
 	CHECK(last_action.kind == TP_ACT_TAG_TOGGLE_VIEW && last_action.tag == 7);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT | TP_MOD_CTRL, XKB_KEY_9, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT | TP_MOD_CTRL, '9', false));
 	CHECK(last_action.kind == TP_ACT_TAG_TOGGLE_CLIENT &&
 		  last_action.tag == 9);
 
 	/* Unbound key returns false. */
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_z, false));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'z', false));
 
 	tp_lua_destroy(lua);
 }
@@ -547,22 +547,22 @@ static void test_custom_bindings_and_callbacks(void) {
 	CHECK(tp_lua_has_unmodified_bindings(lua));
 
 	/* Overridden dispatcher + explicit resize step + unmodified key. */
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_Return, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_Return, false));
 	CHECK(last_action.kind == TP_ACT_SPAWN &&
 		  strcmp(last_action.cmd, "kitty") == 0);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_ALT, XKB_KEY_Down, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_ALT, TAM_KEYSYM_Down, false));
 	CHECK(last_action.kind == TP_ACT_RESIZE &&
 		  last_action.dir == TP_DIR_DOWN && last_action.step == 80);
-	CHECK(tp_lua_handle_key(lua, 0, XKB_KEY_XF86AudioRaiseVolume, false));
+	CHECK(tp_lua_handle_key(lua, 0, TAM_KEYSYM_XF86AudioRaiseVolume, false));
 	CHECK(last_action.kind == TP_ACT_SPAWN &&
 		  strcmp(last_action.cmd, "vol-up") == 0);
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 
 	/* Plain Lua callback invoking a dispatcher and tp.spawn. */
 	spawn_count = 0;
 	last_spawned[0] = '\0';
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_x, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'x', false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_TAG_VIEW &&
 		  last_action.tag == 2);
 	CHECK(spawn_count == 1 && strcmp(last_spawned, "from-callback") == 0);
@@ -571,7 +571,7 @@ static void test_custom_bindings_and_callbacks(void) {
 	 * shell, and rejects malformed argument lists. */
 	reset_spawn_log();
 	argv_spawn_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_a, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'a', false));
 	CHECK(argv_spawn_count == 1);
 	CHECK(strcmp(last_argv, "printf|%s\n|it's; rm -rf ~ #") == 0);
 	CHECK(spawn_log_count == 5);
@@ -579,14 +579,14 @@ static void test_custom_bindings_and_callbacks(void) {
 		CHECK(strcmp(spawn_log[i], "bad-rejected") == 0);
 
 	/* Callback runtime error and runaway loop are contained cleanly. */
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_y, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'y', false));
 	uint64_t t0 = now_ms();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_z, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'z', false));
 	CHECK(now_ms() - t0 < 500);
 
 	/* Interpreter and bindings still work after callback aborts. */
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_x, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'x', false));
 	CHECK(action_count == 1);
 
 	/* Atomic rollback: clear_binds + error keeps previous bindings & refs. */
@@ -600,9 +600,9 @@ static void test_custom_bindings_and_callbacks(void) {
 							  TP_LUA_CONFIG_TIMEOUT_MS, &base, &out, err,
 							  sizeof(err)));
 	CHECK(tp_lua_binding_count(lua) == before_count);
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_q, false));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'q', false));
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_x, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'x', false));
 	CHECK(action_count == 1);
 
 	/* Invalid dispatcher / bind calls fail cleanly. */
@@ -635,7 +635,7 @@ static void test_custom_bindings_and_callbacks(void) {
 							 sizeof(err)));
 	CHECK(tp_lua_binding_count(lua) == 1);
 	CHECK(!tp_lua_has_unmodified_bindings(lua));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_q, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'q', false));
 	CHECK(last_action.kind == TP_ACT_CLOSE);
 
 	tp_lua_destroy(lua);
@@ -943,12 +943,12 @@ static void test_memory_and_pattern_limits(void) {
 	/* A runaway pattern in a callback stops at the 100 ms deadline. */
 	reset_spawn_log();
 	uint64_t t0 = now_ms();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_p, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'p', false));
 	CHECK(now_ms() - t0 < 1000);
 	CHECK(spawn_count == 0);
 
 	/* Long legitimate matching within the deadline still runs. */
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_g, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'g', false));
 	CHECK(spawn_count == 1 && strcmp(last_spawned, "gsub:100000") == 0);
 
 	/* Rules: the runaway rule is cut off and does not match. Subjects are
@@ -1186,10 +1186,10 @@ static void test_live_reload(void) {
 
 	/* Spawn and action handlers survived the swap. */
 	reset_spawn_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_x, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'x', false));
 	CHECK(spawn_log_count == 1 && strcmp(spawn_log[0], "v1:from_v1") == 0);
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_y, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'y', false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_RELOAD);
 
 	/* 2) Second reload replaces config cleanly from fresh defaults:
@@ -1210,9 +1210,9 @@ static void test_live_reload(void) {
 	CHECK(cur.gap_outer == defs.gap_outer);
 	CHECK(cur.repeat_rate == defs.repeat_rate);
 	CHECK(tp_lua_binding_count(lua) == 66);
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_x, false));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'x', false));
 	reset_spawn_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_z, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'z', false));
 	CHECK(spawn_log_count == 1 && strcmp(spawn_log[0], "v2:nil") == 0);
 	struct tp_rule_result rr;
 	CHECK(!tp_lua_eval_rules(lua, "alpha", "", &rr));
@@ -1259,7 +1259,7 @@ static void test_live_reload(void) {
 
 	/* v2 binding and hook still work after all failed reloads. */
 	reset_spawn_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_z, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'z', false));
 	CHECK(spawn_log_count == 1 && strcmp(spawn_log[0], "v2:nil") == 0);
 
 	unlink(cfg_path);
@@ -1315,22 +1315,22 @@ static void test_lock_and_binding_gate(void) {
 
 	/* Unlocked: all three bindings fire. */
 	reset_spawn_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_a, false));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_b, false));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_c, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'a', false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'b', false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'c', false));
 	CHECK(spawn_log_count == 3);
 
 	/* Locked: only { locked = true } fires; normal and explicit-false are gated. */
 	reset_spawn_log();
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_a, true));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_b, true));
-	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_c, true));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'a', true));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'b', true));
+	CHECK(!tp_lua_handle_key(lua, TP_MOD_META, 'c', true));
 	CHECK(spawn_log_count == 1 && strcmp(spawn_log[0], "locked-b") == 0);
 
 	/* tp.lock argv and string forms invoke the lock handlers. */
 	reset_lock_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_l, false));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_l, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'l', false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'l', false));
 	CHECK(lock_log_count == 2);
 	CHECK(strcmp(lock_log[0], "argv:hyprlock|--immediate") == 0);
 	CHECK(strcmp(lock_log[1], "sh:swaylock -f") == 0);
@@ -1358,7 +1358,7 @@ static void test_lock_and_binding_gate(void) {
 					 "tp.bind('Meta+l', function() tp.lock{'locker'} end)\n"));
 	CHECK(tp_lua_reload_file(&lua, cfg_path, &out, err, sizeof(err)));
 	reset_lock_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_l, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'l', false));
 	CHECK(lock_log_count == 1 && strcmp(lock_log[0], "argv:locker") == 0);
 	unlink(cfg_path);
 	rmdir(dir);
@@ -1407,8 +1407,8 @@ static void test_capture_launcher(void) {
 							 sizeof(err)));
 
 	reset_capture_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_s, false));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_s, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 's', false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 's', false));
 	CHECK(capture_log_count == 2);
 	CHECK(strcmp(capture_log[0], "argv:grim|/tmp/shot.png") == 0);
 	CHECK(strcmp(capture_log[1], "sh:grim out.png") == 0);
@@ -1434,7 +1434,7 @@ static void test_capture_launcher(void) {
 					 "tp.bind('Meta+s', function() tp.capture{'grim'} end)\n"));
 	CHECK(tp_lua_reload_file(&lua, cfg_path, &out, err, sizeof(err)));
 	reset_capture_log();
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_s, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 's', false));
 	CHECK(capture_log_count == 1 && strcmp(capture_log[0], "argv:grim") == 0);
 	unlink(cfg_path);
 	rmdir(dir);
@@ -1474,24 +1474,24 @@ static void test_layouts_and_scratchpad(void) {
 
 	/* Default bindings: Meta+Space, Meta+Shift+Space, Meta+minus, Meta+Shift+minus */
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_space, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_space, false));
 	CHECK(action_count == 1 &&
 		  last_action.kind == TP_ACT_LAYOUT_CYCLE && last_action.dir == 1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_space,
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, TAM_KEYSYM_space,
 							false));
 	CHECK(action_count == 2 &&
 		  last_action.kind == TP_ACT_LAYOUT_CYCLE && last_action.dir == -1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_minus, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_minus, false));
 	CHECK(action_count == 3 &&
 		  last_action.kind == TP_ACT_SCRATCHPAD_TOGGLE);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_minus,
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, TAM_KEYSYM_minus,
 							false));
 	CHECK(action_count == 4 &&
 		  last_action.kind == TP_ACT_SCRATCHPAD_MOVE);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_m, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'm', false));
 	CHECK(action_count == 5 &&
 		  last_action.kind == TP_ACT_LAYOUT_SET && last_action.dir == 1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_m, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'm', false));
 	CHECK(action_count == 6 &&
 		  last_action.kind == TP_ACT_LAYOUT_NMASTER &&
 		  last_action.dir == 1);
@@ -1577,20 +1577,20 @@ static void test_controls_0_2_8(void) {
 
 	/* Keycode, release, directional focus, send_key, capture */
 	action_count = 0;
-	CHECK(tp_lua_handle_key_ex(lua, TP_MOD_META, XKB_KEY_NoSymbol, 10, false,
+	CHECK(tp_lua_handle_key_ex(lua, TP_MOD_META, TAM_KEYSYM_NO_SYMBOL, 10, false,
 							   false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_TAG_VIEW &&
 		  last_action.tag == 1);
-	CHECK(!tp_lua_handle_key_ex(lua, 0, XKB_KEY_F9, 75, false, false));
-	CHECK(tp_lua_handle_key_ex(lua, 0, XKB_KEY_F9, 75, true, false));
+	CHECK(!tp_lua_handle_key_ex(lua, 0, TAM_KEYSYM_F9, 75, false, false));
+	CHECK(tp_lua_handle_key_ex(lua, 0, TAM_KEYSYM_F9, 75, true, false));
 	CHECK(action_count == 2 && last_action.kind == TP_ACT_SPAWN);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_Left, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, TAM_KEYSYM_Left, false));
 	CHECK(action_count == 3 && last_action.kind == TP_ACT_FOCUS_DIR &&
 		  last_action.dir == TP_DIR_LEFT);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(action_count == 4 && last_action.kind == TP_ACT_SEND_KEY &&
-		  last_action.mods == TP_MOD_CTRL && last_action.sym == XKB_KEY_v);
-	CHECK(tp_lua_handle_key(lua, 0, XKB_KEY_Print, false));
+		  last_action.mods == TP_MOD_CTRL && last_action.sym == 'v');
+	CHECK(tp_lua_handle_key(lua, 0, TAM_KEYSYM_Print, false));
 	CHECK(action_count == 5 && last_action.kind == TP_ACT_CAPTURE);
 
 	/* Mouse bindings */
@@ -1671,16 +1671,16 @@ static void test_gamma_freeze_and_lock_events_0_2_16(void) {
 							 TP_LUA_CONFIG_TIMEOUT_MS, &base, &out, err,
 							 sizeof(err)));
 
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_g, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'g', false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_GAMMA &&
 		  last_action.gamma_temp == 4000);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_h, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'h', false));
 	CHECK(action_count == 2 && last_action.kind == TP_ACT_GAMMA &&
 		  last_action.gamma_temp == 6500);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_z, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'z', false));
 	CHECK(action_count == 3 && last_action.kind == TP_ACT_FREEZE &&
 		  last_action.dir == 1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_x, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, 'x', false));
 	CHECK(action_count == 4 && last_action.kind == TP_ACT_FREEZE &&
 		  last_action.dir == 0);
 
@@ -1763,21 +1763,21 @@ static void test_controls_and_borders_0_2_17(void) {
 		  out.window_fill_color[3] == 1.0f);
 
 	action_count = 0;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_1, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '1', false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_MONITOR_ENABLE &&
 		  last_action.dir == 0 && strcmp(last_action.cmd, "eDP-1") == 0);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_2, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '2', false));
 	CHECK(action_count == 2 && last_action.kind == TP_ACT_MONITOR_ENABLE &&
 		  last_action.dir == 1 && strcmp(last_action.cmd, "eDP-1") == 0);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_3, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '3', false));
 	CHECK(action_count == 3 && last_action.kind == TP_ACT_PIN &&
 		  last_action.dir == -1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_4, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '4', false));
 	CHECK(action_count == 4 && last_action.kind == TP_ACT_PIN &&
 		  last_action.dir == 1);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_5, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '5', false));
 	CHECK(action_count == 5 && last_action.kind == TP_ACT_CENTER);
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, XKB_KEY_6, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META | TP_MOD_SHIFT, '6', false));
 	CHECK(action_count == 6 && last_action.kind == TP_ACT_RAISE);
 
 	const char *cfg_none =
@@ -2013,9 +2013,9 @@ static void test_focused_window(void) {
 
 	/* Unfocused -> nil -> Ctrl+v. */
 	mock_has_focused = false;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(action_count == 1 && last_action.kind == TP_ACT_SEND_KEY &&
-		  last_action.mods == TP_MOD_CTRL && last_action.sym == XKB_KEY_v);
+		  last_action.mods == TP_MOD_CTRL && last_action.sym == 'v');
 
 	/* Focused on tam-last -> Ctrl+Shift+v. */
 	mock_has_focused = true;
@@ -2025,17 +2025,17 @@ static void test_focused_window(void) {
 			 "tam-clam");
 	mock_focused_info.floating = false;
 	mock_focused_info.fullscreen = false;
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(action_count == 2 && last_action.kind == TP_ACT_SEND_KEY &&
 		  last_action.mods == (TP_MOD_CTRL | TP_MOD_SHIFT) &&
-		  last_action.sym == XKB_KEY_v);
+		  last_action.sym == 'v');
 
 	/* Focused on chromium -> Ctrl+v. */
 	snprintf(mock_focused_info.app_id, sizeof(mock_focused_info.app_id),
 			 "chromium");
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(action_count == 3 && last_action.kind == TP_ACT_SEND_KEY &&
-		  last_action.mods == TP_MOD_CTRL && last_action.sym == XKB_KEY_v);
+		  last_action.mods == TP_MOD_CTRL && last_action.sym == 'v');
 
 	/* Reload preserves focused_fn callback. */
 	char dir_tmpl[] = "/tmp/tam-pane-foc-XXXXXX";
@@ -2051,10 +2051,10 @@ static void test_focused_window(void) {
 	snprintf(mock_focused_info.app_id, sizeof(mock_focused_info.app_id),
 			 "tam-last");
 	CHECK(tp_lua_reload_file(&lua, path, &out, err, sizeof(err)));
-	CHECK(tp_lua_handle_key(lua, TP_MOD_META, XKB_KEY_v, false));
+	CHECK(tp_lua_handle_key(lua, TP_MOD_META, 'v', false));
 	CHECK(action_count == 4 && last_action.kind == TP_ACT_SEND_KEY &&
 		  last_action.mods == (TP_MOD_CTRL | TP_MOD_SHIFT) &&
-		  last_action.sym == XKB_KEY_v);
+		  last_action.sym == 'v');
 
 	unlink(path);
 	rmdir(dir);

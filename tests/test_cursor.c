@@ -4,10 +4,6 @@
 #include "tam-pane/cursor.h"
 #include <stdlib.h>
 #include <string.h>
-#include <wlr/render/pass.h>
-#include <wlr/render/wlr_texture.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
 
 struct fake {
@@ -21,11 +17,11 @@ struct fake {
 	int damage_calls;
 	struct tp_rect last_damage_box;
 	int schedule_calls;
-	struct wlr_buffer *last_tex_buf;
+	struct tp_hw_buffer *last_tex_buf;
 };
 
 static void fake_closest(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, double lx, double ly,
+	struct tp_hw_output *reference, double lx, double ly,
 	double *dest_lx, double *dest_ly) {
 	struct fake *f = ctx;
 	(void)layout;
@@ -46,7 +42,7 @@ static void fake_closest(void *ctx, struct tp_output_layout *layout,
 }
 
 static bool fake_contains(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, int lx, int ly) {
+	struct tp_hw_output *reference, int lx, int ly) {
 	(void)ctx;
 	(void)layout;
 	(void)reference;
@@ -56,7 +52,7 @@ static bool fake_contains(void *ctx, struct tp_output_layout *layout,
 }
 
 static void fake_output_coords(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, double *lx, double *ly) {
+	struct tp_hw_output *reference, double *lx, double *ly) {
 	(void)ctx;
 	(void)layout;
 	(void)reference;
@@ -65,15 +61,15 @@ static void fake_output_coords(void *ctx, struct tp_output_layout *layout,
 }
 
 static void fake_get_box(void *ctx, struct tp_output_layout *layout,
-	struct wlr_output *reference, struct tp_rect *dest_box) {
+	struct tp_hw_output *reference, struct tp_rect *dest_box) {
 	struct fake *f = ctx;
 	(void)layout;
 	(void)reference;
 	*dest_box = f->layout_box;
 }
 
-static struct wlr_texture *fake_texture_from_buffer(void *ctx,
-	struct wlr_output *output, struct wlr_buffer *buffer, bool *out_owned) {
+static struct tp_hw_texture *fake_texture_from_buffer(void *ctx,
+	struct tp_hw_output *output, struct tp_hw_buffer *buffer, bool *out_owned) {
 	struct fake *f = ctx;
 	(void)output;
 	if (out_owned)
@@ -82,10 +78,10 @@ static struct wlr_texture *fake_texture_from_buffer(void *ctx,
 		f->texture_create_calls++;
 		f->last_tex_buf = buffer;
 	}
-	return (struct wlr_texture *)0x1;
+	return (struct tp_hw_texture *)0x1;
 }
 
-static void fake_texture_destroy(void *ctx, struct wlr_texture *texture) {
+static void fake_texture_destroy(void *ctx, struct tp_hw_texture *texture) {
 	struct fake *f = ctx;
 	(void)texture;
 	if (f)
@@ -93,7 +89,7 @@ static void fake_texture_destroy(void *ctx, struct wlr_texture *texture) {
 }
 
 static bool fake_add_texture(void *ctx, struct tp_egl_render_pass *pass,
-	struct wlr_output *output, struct wlr_texture *texture,
+	struct tp_hw_output *output, struct tp_hw_texture *texture,
 	const struct tp_rect *dst_box, const struct tp_region *clip) {
 	struct fake *f = ctx;
 	(void)pass;
@@ -108,7 +104,7 @@ static bool fake_add_texture(void *ctx, struct tp_egl_render_pass *pass,
 	return true;
 }
 
-static bool fake_damage_output(void *ctx, struct wlr_output *output,
+static bool fake_damage_output(void *ctx, struct tp_hw_output *output,
 	const struct tp_rect *box) {
 	struct fake *f = ctx;
 	(void)output;
@@ -120,7 +116,7 @@ static bool fake_damage_output(void *ctx, struct wlr_output *output,
 	return true;
 }
 
-static bool fake_schedule_frame(void *ctx, struct wlr_output *output) {
+static bool fake_schedule_frame(void *ctx, struct tp_hw_output *output) {
 	struct fake *f = ctx;
 	(void)output;
 	if (f)
@@ -195,7 +191,8 @@ static void test_tam_move_without_layout(void) {
 
 	/* Clear image is a no-op without outputs. */
 	tp_cursor_set_buffer(cur, NULL, 0, 0, 1.0f);
-	tp_cursor_set_surface(cur, NULL, 0, 0);
+	tp_cursor_set_client_buffer(cur, NULL, 0, 0, 0, 0, NULL,
+		WL_OUTPUT_TRANSFORM_NORMAL);
 
 	tp_cursor_destroy(cur);
 	unsetenv("TAM_PANE_CURSOR");
@@ -232,34 +229,31 @@ static void test_wlr_retired(void) {
 	unsetenv("TAM_PANE_CURSOR");
 }
 
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/interfaces/wlr_output.h>
 
-static void dummy_buf_destroy(struct wlr_buffer *buffer) {
+static void dummy_buf_destroy(struct tp_hw_buffer *buffer) {
 	free(buffer);
 }
 
-static const struct wlr_buffer_impl dummy_buf_impl = {
+static const struct tp_hw_buffer_impl dummy_buf_impl = {
 	.destroy = dummy_buf_destroy,
 };
 
-static struct wlr_buffer *make_dummy_buf(int w, int h) {
-	struct wlr_buffer *b = calloc(1, sizeof(*b));
+static struct tp_hw_buffer *make_dummy_buf(int w, int h) {
+	struct tp_hw_buffer *b = calloc(1, sizeof(*b));
 	if (!b)
 		return NULL;
-	wlr_buffer_init(b, &dummy_buf_impl, w, h);
+	tp_hw_buffer_init(b, &dummy_buf_impl, w, h);
 	return b;
 }
 
-static bool dummy_backend_start(struct wlr_backend *b) { (void)b; return true; }
-static const struct wlr_backend_impl dummy_backend_impl = {
+static bool dummy_backend_start(struct tp_hw_backend *b) { (void)b; return true; }
+static const struct tp_hw_backend_impl dummy_backend_impl = {
 	.start = dummy_backend_start,
 };
 
-static bool dummy_output_commit(struct wlr_output *o,
-	const struct wlr_output_state *st) { (void)o; (void)st; return true; }
-static const struct wlr_output_impl dummy_output_impl = {
+static bool dummy_output_commit(struct tp_hw_output *o,
+	const struct tp_hw_output_state *st) { (void)o; (void)st; return true; }
+static const struct tp_hw_output_impl dummy_output_impl = {
 	.commit = dummy_output_commit,
 };
 
@@ -267,21 +261,18 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	struct fake f = {
 		.layout_box = { .x = 0, .y = 0, .w = 1920, .h = 1080 },
 	};
-	struct wl_display *dpy = wl_display_create();
-	CHECK(dpy != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
-	struct tp_output_layout *layout = tp_output_layout_create(dpy);
+	struct tp_output_layout *layout = tp_output_layout_create(NULL);
 	CHECK(layout != NULL);
 
-	struct wlr_backend backend = {0};
-	wlr_backend_init(&backend, &dummy_backend_impl);
-	struct wlr_output out = {0};
-	struct wlr_output_state st;
-	wlr_output_state_init(&st);
-	wlr_output_state_set_custom_mode(&st, 2400, 1350, 60000);
-	wlr_output_state_set_scale(&st, 1.25f);
-	wlr_output_init(&out, &backend, &dummy_output_impl, loop, &st);
-	wlr_output_state_finish(&st);
+	struct tp_hw_backend backend = {0};
+	tp_hw_backend_init(&backend, &dummy_backend_impl);
+	struct tp_hw_output out = {0};
+	struct tp_hw_output_state st;
+	tp_hw_output_state_init(&st);
+	tp_hw_output_state_set_custom_mode(&st, 2400, 1350, 60000);
+	tp_hw_output_state_set_scale(&st, 1.25f);
+	tp_hw_output_init(&out, &backend, &dummy_output_impl, &st);
+	tp_hw_output_state_finish(&st);
 
 	tp_output_layout_add(layout, &out, 0, 0);
 
@@ -289,7 +280,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	CHECK(cur != NULL);
 	tp_cursor_attach_output_layout(cur, layout);
 
-	struct wlr_buffer *buf = make_dummy_buf(30, 30);
+	struct tp_hw_buffer *buf = make_dummy_buf(30, 30);
 	CHECK(buf != NULL);
 
 	/* Logical hotspot (10, 12) at buffer scale 1.25 -> buffer pixels (13, 15).
@@ -323,7 +314,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	tp_region_fini(&clip);
 
 	/* Replacing the image destroys the old texture and damages old+new. */
-	struct wlr_buffer *buf2 = make_dummy_buf(24, 24);
+	struct tp_hw_buffer *buf2 = make_dummy_buf(24, 24);
 	CHECK(buf2 != NULL);
 	int dmg_before = f.damage_calls;
 	tp_cursor_set_buffer(cur, buf2, 4, 4, 1.0f);
@@ -334,7 +325,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	/* Logical 24x24 buffer at buffer_scale 1.0 on a 1.25x output scales
 	 * to 30x30 physical pixels (mixed-DPI parity with wlroots). */
 	CHECK(cbox.w == 30 && cbox.h == 30);
-	wlr_buffer_drop(buf2);
+	tp_hw_buffer_drop(buf2);
 
 	/* Clearing the buffer hides once; clearing again is a no-op. */
 	dmg_before = f.damage_calls;
@@ -351,11 +342,10 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	CHECK(!tp_cursor_output_box(cur, &out, &cbox));
 
 	tp_cursor_destroy(cur);
-	wlr_buffer_drop(buf);
+	tp_hw_buffer_drop(buf);
 	tp_output_layout_remove(layout, &out);
-	wlr_output_finish(&out);
-	wlr_backend_finish(&backend);
-	wl_display_destroy(dpy);
+	tp_hw_output_finish(&out);
+	tp_hw_backend_finish(&backend);
 }
 
 int main(void) {

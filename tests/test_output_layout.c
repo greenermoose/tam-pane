@@ -9,41 +9,37 @@
 static bool dbl_eq(double a, double b) {
 	return fabs(a - b) < 0.01;
 }
-#include <wlr/backend/interface.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/interfaces/wlr_output.h>
-#include <wlr/types/wlr_output.h>
 
-static bool dummy_backend_start(struct wlr_backend *b) {
+static bool dummy_backend_start(struct tp_hw_backend *b) {
 	(void)b;
 	return true;
 }
 
-static const struct wlr_backend_impl dummy_backend_impl = {
+static const struct tp_hw_backend_impl dummy_backend_impl = {
 	.start = dummy_backend_start,
 };
 
-static bool dummy_output_commit(struct wlr_output *o,
-	const struct wlr_output_state *st) {
+static bool dummy_output_commit(struct tp_hw_output *o,
+	const struct tp_hw_output_state *st) {
 	(void)o;
 	(void)st;
 	return true;
 }
 
-static const struct wlr_output_impl dummy_output_impl = {
+static const struct tp_hw_output_impl dummy_output_impl = {
 	.commit = dummy_output_commit,
 };
 
-static void make_output(struct wlr_backend *backend,
-	struct wl_event_loop *loop, struct wlr_output *out,
+static void make_output(struct tp_hw_backend *backend,
+	struct tp_hw_output *out,
 	int32_t w, int32_t h, float scale) {
 	memset(out, 0, sizeof(*out));
-	struct wlr_output_state st;
-	wlr_output_state_init(&st);
-	wlr_output_state_set_custom_mode(&st, w, h, 60000);
-	wlr_output_state_set_scale(&st, scale);
-	wlr_output_init(out, backend, &dummy_output_impl, loop, &st);
-	wlr_output_state_finish(&st);
+	struct tp_hw_output_state st;
+	tp_hw_output_state_init(&st);
+	tp_hw_output_state_set_custom_mode(&st, w, h, 60000);
+	tp_hw_output_state_set_scale(&st, scale);
+	tp_hw_output_init(out, backend, &dummy_output_impl, &st);
+	tp_hw_output_state_finish(&st);
 }
 
 struct counters {
@@ -52,73 +48,74 @@ struct counters {
 	int destroys;
 	int entry_destroys;
 	struct tp_output_layout_output *last_added;
-	struct wl_listener add;
-	struct wl_listener change;
-	struct wl_listener destroy;
-	struct wl_listener entry_destroy;
+	struct tp_listener add;
+	struct tp_listener change;
+	struct tp_listener destroy;
+	struct tp_listener entry_destroy;
 };
 
-static void on_add(struct wl_listener *l, void *data) {
-	struct counters *c = wl_container_of(l, c, add);
+static void on_add(struct tp_listener *l, void *data) {
+	struct counters *c = tp_container_of(l, c, add);
 	c->adds++;
 	c->last_added = data;
 }
 
-static void on_change(struct wl_listener *l, void *data) {
-	struct counters *c = wl_container_of(l, c, change);
+static void on_change(struct tp_listener *l, void *data) {
+	struct counters *c = tp_container_of(l, c, change);
 	(void)data;
 	c->changes++;
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
-	struct counters *c = wl_container_of(l, c, destroy);
+static void on_destroy(struct tp_listener *l, void *data) {
+	struct counters *c = tp_container_of(l, c, destroy);
 	(void)data;
 	c->destroys++;
 	/* Self-remove: the layout frees its signal lists right after
 	 * emitting destroy, so no listener may stay linked into them. */
-	wl_list_remove(&c->destroy.link);
+	tp_list_remove(&c->destroy.link);
 	c->destroy.notify = NULL;
 }
 
-static void on_entry_destroy(struct wl_listener *l, void *data) {
-	struct counters *c = wl_container_of(l, c, entry_destroy);
+static void on_entry_destroy(struct tp_listener *l, void *data) {
+	struct counters *c = tp_container_of(l, c, entry_destroy);
 	(void)data;
 	c->entry_destroys++;
+	/* Self-remove: the entry is freed right after emitting destroy. */
+	tp_list_remove(&c->entry_destroy.link);
+	c->entry_destroy.notify = NULL;
 }
 
 static void watch(struct tp_output_layout *layout, struct counters *c) {
 	memset(c, 0, sizeof(*c));
 	c->add.notify = on_add;
-	wl_signal_add(&layout->events.add, &c->add);
+	tp_signal_add(&layout->events.add, &c->add);
 	c->change.notify = on_change;
-	wl_signal_add(&layout->events.change, &c->change);
+	tp_signal_add(&layout->events.change, &c->change);
 	c->destroy.notify = on_destroy;
-	wl_signal_add(&layout->events.destroy, &c->destroy);
+	tp_signal_add(&layout->events.destroy, &c->destroy);
 }
 
 static void unwatch(struct counters *c) {
 	if (c->add.notify) {
-		wl_list_remove(&c->add.link);
+		tp_list_remove(&c->add.link);
 		c->add.notify = NULL;
 	}
 	if (c->change.notify) {
-		wl_list_remove(&c->change.link);
+		tp_list_remove(&c->change.link);
 		c->change.notify = NULL;
 	}
 	if (c->destroy.notify) {
-		wl_list_remove(&c->destroy.link);
+		tp_list_remove(&c->destroy.link);
 		c->destroy.notify = NULL;
 	}
 	if (c->entry_destroy.notify) {
-		wl_list_remove(&c->entry_destroy.link);
+		tp_list_remove(&c->entry_destroy.link);
 		c->entry_destroy.notify = NULL;
 	}
 }
 
 static void test_empty_layout(void) {
-	struct wl_display *dpy = wl_display_create();
-	CHECK(dpy != NULL);
-	struct tp_output_layout *layout = tp_output_layout_create(dpy);
+	struct tp_output_layout *layout = tp_output_layout_create(NULL);
 	CHECK(layout != NULL);
 
 	struct tp_rect box = { .x = 9, .y = 9, .w = 9, .h = 9 };
@@ -141,23 +138,19 @@ static void test_empty_layout(void) {
 	tp_output_layout_output_coords(layout, NULL, &dx, &dy);
 
 	tp_output_layout_destroy(layout);
-	wl_display_destroy(dpy);
 }
 
 static void test_add_and_auto(void) {
-	struct wl_display *dpy = wl_display_create();
-	CHECK(dpy != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
-	struct tp_output_layout *layout = tp_output_layout_create(dpy);
+	struct tp_output_layout *layout = tp_output_layout_create(NULL);
 	CHECK(layout != NULL);
 	struct counters c;
 	watch(layout, &c);
 
-	struct wlr_backend backend = {0};
-	wlr_backend_init(&backend, &dummy_backend_impl);
-	struct wlr_output out1, out2;
-	make_output(&backend, loop, &out1, 1920, 1080, 1.0f);
-	make_output(&backend, loop, &out2, 1280, 720, 1.0f);
+	struct tp_hw_backend backend = {0};
+	tp_hw_backend_init(&backend, &dummy_backend_impl);
+	struct tp_hw_output out1, out2;
+	make_output(&backend, &out1, 1920, 1080, 1.0f);
+	make_output(&backend, &out2, 1280, 720, 1.0f);
 
 	CHECK(tp_output_layout_add(layout, &out1, 0, 0) != NULL);
 	CHECK(c.adds == 1 && c.changes == 1);
@@ -212,7 +205,7 @@ static void test_add_and_auto(void) {
 	CHECK(dbl_eq(cx, 2020) && dbl_eq(cy, 1280));
 
 	/* Adjacent outputs from the output centers. */
-	struct wlr_output *adj = tp_output_layout_adjacent_output(
+	struct tp_hw_output *adj = tp_output_layout_adjacent_output(
 		layout, TP_DIR_RIGHT, &out1, 1060, 740);
 	CHECK(adj == &out2);
 	CHECK(tp_output_layout_adjacent_output(layout, TP_DIR_LEFT,
@@ -232,11 +225,9 @@ static void test_add_and_auto(void) {
 	struct tp_output_layout_output *pub =
 		tp_output_layout_get(layout, &out2);
 	c.entry_destroy.notify = on_entry_destroy;
-	wl_signal_add(&pub->events.destroy, &c.entry_destroy);
+	tp_signal_add(&pub->events.destroy, &c.entry_destroy);
 	tp_output_layout_remove(layout, &out2);
 	CHECK(c.entry_destroys == 1);
-	wl_list_remove(&c.entry_destroy.link);
-	c.entry_destroy.notify = NULL;
 	CHECK(tp_output_layout_get(layout, &out2) == NULL);
 	CHECK(tp_output_layout_output_at(layout, 2000, 100) == NULL);
 	tp_output_layout_get_box(layout, NULL, &box);
@@ -248,29 +239,25 @@ static void test_add_and_auto(void) {
 	/* Destroying an output withdraws its entry via the addon. */
 	CHECK(tp_output_layout_add_auto(layout, &out2) != NULL);
 	CHECK(tp_output_layout_get(layout, &out2) != NULL);
-	wlr_output_finish(&out2);
+	tp_hw_output_finish(&out2);
 	CHECK(tp_output_layout_get(layout, &out2) == NULL);
 
 	unwatch(&c);
 	tp_output_layout_destroy(layout);
-	wlr_output_finish(&out1);
-	wlr_backend_finish(&backend);
-	wl_display_destroy(dpy);
+	tp_hw_output_finish(&out1);
+	tp_hw_backend_finish(&backend);
 }
 
 static void test_scale_and_destroy(void) {
-	struct wl_display *dpy = wl_display_create();
-	CHECK(dpy != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
-	struct tp_output_layout *layout = tp_output_layout_create(dpy);
+	struct tp_output_layout *layout = tp_output_layout_create(NULL);
 	CHECK(layout != NULL);
 	struct counters c;
 	watch(layout, &c);
 
-	struct wlr_backend backend = {0};
-	wlr_backend_init(&backend, &dummy_backend_impl);
-	struct wlr_output out;
-	make_output(&backend, loop, &out, 1920, 1080, 2.0f);
+	struct tp_hw_backend backend = {0};
+	tp_hw_backend_init(&backend, &dummy_backend_impl);
+	struct tp_hw_output out;
+	make_output(&backend, &out, 1920, 1080, 2.0f);
 
 	CHECK(tp_output_layout_add(layout, &out, 10, 20) != NULL);
 	struct tp_rect box = {0};
@@ -284,27 +271,23 @@ static void test_scale_and_destroy(void) {
 	tp_output_layout_destroy(layout);
 	/* Destroying the layout first leaves a plain output behind. */
 	CHECK(tp_output_layout_get(NULL, &out) == NULL);
-	wlr_output_finish(&out);
-	wlr_backend_finish(&backend);
-	wl_display_destroy(dpy);
+	tp_hw_output_finish(&out);
+	tp_hw_backend_finish(&backend);
 
 	/* Layout destroy emits destroy and drops the display listener. */
-	struct wl_display *dpy2 = wl_display_create();
-	CHECK(dpy2 != NULL);
-	struct tp_output_layout *layout2 = tp_output_layout_create(dpy2);
+	struct tp_output_layout *layout2 = tp_output_layout_create(NULL);
 	CHECK(layout2 != NULL);
 	struct counters c2;
 	watch(layout2, &c2);
 	/* Add/change listeners must come off before the layout frees
 	 * its signal lists; the destroy listener removes itself. */
-	wl_list_remove(&c2.add.link);
+	tp_list_remove(&c2.add.link);
 	c2.add.notify = NULL;
-	wl_list_remove(&c2.change.link);
+	tp_list_remove(&c2.change.link);
 	c2.change.notify = NULL;
 	tp_output_layout_destroy(layout2);
 	CHECK(c2.destroys == 1);
 	unwatch(&c2);
-	wl_display_destroy(dpy2);
 }
 
 int main(void) {

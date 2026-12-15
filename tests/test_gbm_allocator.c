@@ -2,16 +2,13 @@
 /* Hardware-free unit tests for src/backend/gbm_allocator.c via tp_gbm_ops. */
 #include "check.h"
 #include "tam-pane/allocator.h"
+#include "tam-pane/platform/storage.h"
 #include <drm/drm_fourcc.h>
 #include <gbm.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/dmabuf.h>
-#include <wlr/render/drm_format_set.h>
-#include <wlr/types/wlr_buffer.h>
 
 struct fake_bo {
 	uint32_t width;
@@ -20,9 +17,9 @@ struct fake_bo {
 	uint32_t flags;
 	uint64_t modifier;
 	int n_planes;
-	uint32_t stride[WLR_DMABUF_MAX_PLANES];
-	uint32_t offset[WLR_DMABUF_MAX_PLANES];
-	int fd[WLR_DMABUF_MAX_PLANES];
+	uint32_t stride[TP_HW_DMABUF_MAX_PLANES];
+	uint32_t offset[TP_HW_DMABUF_MAX_PLANES];
+	int fd[TP_HW_DMABUF_MAX_PLANES];
 	int legacy_fd;
 	bool destroyed;
 	uint8_t *map_mem;
@@ -121,7 +118,7 @@ static struct gbm_bo *alloc_fake_bo(struct fake_gbm *f, uint32_t width,
 	bo->flags = flags;
 	bo->modifier = mod;
 	bo->n_planes = f->plane_count;
-	for (int i = 0; i < WLR_DMABUF_MAX_PLANES; ++i) {
+	for (int i = 0; i < TP_HW_DMABUF_MAX_PLANES; ++i) {
 		bo->stride[i] = width * 4u + (uint32_t)i * 64u;
 		bo->offset[i] = (uint32_t)i * 4096u;
 		bo->fd[i] = -1;
@@ -313,24 +310,24 @@ static void test_explicit_modifiers_and_multiplane(void) {
 	f.return_modifier = 0x0200000000000001ULL;
 
 	uint32_t usage = GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING;
-	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+	struct tp_hw_allocator *alloc = tp_gbm_allocator_create_with_ops(
 		7, usage, &mock_ops, &f);
 	CHECK(alloc != NULL);
 	CHECK(tp_allocator_is_tam(alloc));
-	CHECK(alloc->buffer_caps == WLR_BUFFER_CAP_DMABUF);
+	CHECK(alloc->buffer_caps == TP_HW_BUFFER_CAP_DMABUF);
 
 	uint64_t mods[] = {
 		DRM_FORMAT_MOD_INVALID,
 		0x0200000000000001ULL,
 		DRM_FORMAT_MOD_LINEAR,
 	};
-	struct wlr_drm_format fmt = {
+	struct tp_hw_drm_format fmt = {
 		.format = DRM_FORMAT_XRGB8888,
 		.len = 3,
 		.modifiers = mods,
 	};
 
-	struct wlr_buffer *buf = wlr_allocator_create_buffer(alloc, 1920, 1080, &fmt);
+	struct tp_hw_buffer *buf = tp_hw_allocator_create_buffer(alloc, 1920, 1080, &fmt);
 	CHECK(buf != NULL);
 	CHECK(f.bo_create_mod_calls == 1);
 	CHECK(f.bo_create_calls == 0);
@@ -340,8 +337,8 @@ static void test_explicit_modifiers_and_multiplane(void) {
 	CHECK(f.last_mods[1] == DRM_FORMAT_MOD_LINEAR);
 	CHECK(f.last_flags == usage);
 
-	struct wlr_dmabuf_attributes attribs;
-	CHECK(wlr_buffer_get_dmabuf(buf, &attribs));
+	struct tp_hw_dmabuf_attributes attribs;
+	CHECK(tp_hw_buffer_get_dmabuf(buf, &attribs));
 	CHECK(attribs.width == 1920);
 	CHECK(attribs.height == 1080);
 	CHECK(attribs.format == DRM_FORMAT_XRGB8888);
@@ -354,8 +351,8 @@ static void test_explicit_modifiers_and_multiplane(void) {
 	CHECK(attribs.fd[0] >= 100);
 	CHECK(attribs.fd[1] >= 100);
 
-	wlr_buffer_drop(buf);
-	wlr_allocator_destroy(alloc);
+	tp_hw_buffer_drop(buf);
+	tp_hw_allocator_destroy(alloc);
 	CHECK(f.bo_destroy_calls == 1);
 	CHECK(f.device_destroy_calls == 1);
 	CHECK(f.open_fd_count == 0);
@@ -366,65 +363,65 @@ static void test_modifier_fallbacks(void) {
 	init_fake(&f);
 	f.fail_bo_create_mod = true;
 
-	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+	struct tp_hw_allocator *alloc = tp_gbm_allocator_create_with_ops(
 		7, GBM_BO_USE_RENDERING, &mock_ops, &f);
 	CHECK(alloc != NULL);
 
 	/* 1. Explicit-only without INVALID or LINEAR -> must fail (no silent implicit). */
 	uint64_t mod_only[] = {0x0100000000000001ULL};
-	struct wlr_drm_format fmt_strict = {
+	struct tp_hw_drm_format fmt_strict = {
 		.format = DRM_FORMAT_XRGB8888,
 		.len = 1,
 		.modifiers = mod_only,
 	};
-	CHECK(wlr_allocator_create_buffer(alloc, 640, 480, &fmt_strict) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 640, 480, &fmt_strict) == NULL);
 	CHECK(f.bo_create_mod_calls == 1);
 	CHECK(f.bo_create_calls == 0);
 
 	/* 2. Explicit + INVALID -> falls back to implicit bo_create (MOD_INVALID). */
 	uint64_t mod_with_inv[] = {0x0100000000000001ULL, DRM_FORMAT_MOD_INVALID};
-	struct wlr_drm_format fmt_inv = {
+	struct tp_hw_drm_format fmt_inv = {
 		.format = DRM_FORMAT_XRGB8888,
 		.len = 2,
 		.modifiers = mod_with_inv,
 	};
-	struct wlr_buffer *b_inv = wlr_allocator_create_buffer(alloc, 640, 480, &fmt_inv);
+	struct tp_hw_buffer *b_inv = tp_hw_allocator_create_buffer(alloc, 640, 480, &fmt_inv);
 	CHECK(b_inv != NULL);
-	struct wlr_dmabuf_attributes a_inv;
-	CHECK(wlr_buffer_get_dmabuf(b_inv, &a_inv));
+	struct tp_hw_dmabuf_attributes a_inv;
+	CHECK(tp_hw_buffer_get_dmabuf(b_inv, &a_inv));
 	CHECK(a_inv.modifier == DRM_FORMAT_MOD_INVALID);
 	CHECK(f.last_flags == GBM_BO_USE_RENDERING);
-	wlr_buffer_drop(b_inv);
+	tp_hw_buffer_drop(b_inv);
 
 	/* 3. LINEAR allowed (no INVALID) -> falls back to GBM_BO_USE_LINEAR. */
 	uint64_t mod_lin[] = {DRM_FORMAT_MOD_LINEAR};
-	struct wlr_drm_format fmt_lin = {
+	struct tp_hw_drm_format fmt_lin = {
 		.format = DRM_FORMAT_ARGB8888,
 		.len = 1,
 		.modifiers = mod_lin,
 	};
-	struct wlr_buffer *b_lin = wlr_allocator_create_buffer(alloc, 320, 240, &fmt_lin);
+	struct tp_hw_buffer *b_lin = tp_hw_allocator_create_buffer(alloc, 320, 240, &fmt_lin);
 	CHECK(b_lin != NULL);
-	struct wlr_dmabuf_attributes a_lin;
-	CHECK(wlr_buffer_get_dmabuf(b_lin, &a_lin));
+	struct tp_hw_dmabuf_attributes a_lin;
+	CHECK(tp_hw_buffer_get_dmabuf(b_lin, &a_lin));
 	CHECK(a_lin.modifier == DRM_FORMAT_MOD_LINEAR);
 	CHECK(f.last_flags == (GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR));
-	wlr_buffer_drop(b_lin);
+	tp_hw_buffer_drop(b_lin);
 
 	/* 4. Empty modifier list -> implicit bo_create (MOD_INVALID). */
-	struct wlr_drm_format fmt_empty = {
+	struct tp_hw_drm_format fmt_empty = {
 		.format = DRM_FORMAT_XRGB8888,
 		.len = 0,
 		.modifiers = NULL,
 	};
-	struct wlr_buffer *b_empty = wlr_allocator_create_buffer(alloc, 128, 128, &fmt_empty);
+	struct tp_hw_buffer *b_empty = tp_hw_allocator_create_buffer(alloc, 128, 128, &fmt_empty);
 	CHECK(b_empty != NULL);
-	struct wlr_dmabuf_attributes a_empty;
-	CHECK(wlr_buffer_get_dmabuf(b_empty, &a_empty));
+	struct tp_hw_dmabuf_attributes a_empty;
+	CHECK(tp_hw_buffer_get_dmabuf(b_empty, &a_empty));
 	CHECK(a_empty.modifier == DRM_FORMAT_MOD_INVALID);
-	wlr_buffer_drop(b_empty);
+	tp_hw_buffer_drop(b_empty);
 
-	wlr_allocator_destroy(alloc);
+	tp_hw_allocator_destroy(alloc);
 	CHECK(f.open_fd_count == 0);
 }
 
@@ -435,38 +432,38 @@ static void test_fd_export_fallback_and_error_cleanup(void) {
 	f.fail_plane_fd_at = 0;
 	f.allow_legacy_fd = true;
 
-	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+	struct tp_hw_allocator *alloc = tp_gbm_allocator_create_with_ops(
 		7, GBM_BO_USE_RENDERING, &mock_ops, &f);
 	CHECK(alloc != NULL);
 
-	struct wlr_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
-	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 64, 64, &fmt);
+	struct tp_hw_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
+	struct tp_hw_buffer *b = tp_hw_allocator_create_buffer(alloc, 64, 64, &fmt);
 	CHECK(b != NULL);
-	struct wlr_dmabuf_attributes attribs;
-	CHECK(wlr_buffer_get_dmabuf(b, &attribs));
+	struct tp_hw_dmabuf_attributes attribs;
+	CHECK(tp_hw_buffer_get_dmabuf(b, &attribs));
 	CHECK(attribs.n_planes == 1);
 	CHECK(attribs.fd[0] >= 100);
-	wlr_buffer_drop(b);
+	tp_hw_buffer_drop(b);
 
 	/* Multi-plane failure on plane 1 must close plane 0 fd and destroy BO. */
 	f.plane_count = 2;
 	f.fail_plane_fd_at = 1;
 	f.allow_legacy_fd = false;
-	CHECK(wlr_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
 	CHECK(f.bo_destroy_calls == 2);
 	/* Only the allocator's dup'd DRM fd should still be open. */
 	CHECK(f.open_fd_count == 1);
 
 	/* Invalid dimensions and invalid plane counts. */
-	CHECK(wlr_allocator_create_buffer(alloc, 0, 64, &fmt) == NULL);
-	CHECK(wlr_allocator_create_buffer(alloc, 64, -1, &fmt) == NULL);
-	CHECK(wlr_allocator_create_buffer(alloc, 64, 64, NULL) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 0, 64, &fmt) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 64, -1, &fmt) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 64, 64, NULL) == NULL);
 	f.plane_count = 0;
-	CHECK(wlr_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
-	f.plane_count = WLR_DMABUF_MAX_PLANES + 1;
-	CHECK(wlr_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
+	f.plane_count = TP_HW_DMABUF_MAX_PLANES + 1;
+	CHECK(tp_hw_allocator_create_buffer(alloc, 64, 64, &fmt) == NULL);
 
-	wlr_allocator_destroy(alloc);
+	tp_hw_allocator_destroy(alloc);
 	CHECK(f.open_fd_count == 0);
 
 	/* Device creation failure cleans up dup'd fd cleanly. */
@@ -480,30 +477,30 @@ static void test_refcounted_lifetime_outlives_allocator(void) {
 	struct fake_gbm f;
 	init_fake(&f);
 
-	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+	struct tp_hw_allocator *alloc = tp_gbm_allocator_create_with_ops(
 		7, GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING, &mock_ops, &f);
 	CHECK(alloc != NULL);
 
-	struct wlr_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
-	struct wlr_buffer *b1 = wlr_allocator_create_buffer(alloc, 800, 600, &fmt);
-	struct wlr_buffer *b2 = wlr_allocator_create_buffer(alloc, 800, 600, &fmt);
+	struct tp_hw_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
+	struct tp_hw_buffer *b1 = tp_hw_allocator_create_buffer(alloc, 800, 600, &fmt);
+	struct tp_hw_buffer *b2 = tp_hw_allocator_create_buffer(alloc, 800, 600, &fmt);
 	CHECK(b1 != NULL && b2 != NULL);
 
 	/* Destroy allocator first (simulating GPU reset recovery). */
-	wlr_allocator_destroy(alloc);
+	tp_hw_allocator_destroy(alloc);
 	CHECK(f.device_alive == true);
 	CHECK(f.device_destroy_calls == 0);
 
 	/* Buffers remain valid and still expose DMABUF attributes. */
-	struct wlr_dmabuf_attributes a1, a2;
-	CHECK(wlr_buffer_get_dmabuf(b1, &a1));
-	CHECK(wlr_buffer_get_dmabuf(b2, &a2));
+	struct tp_hw_dmabuf_attributes a1, a2;
+	CHECK(tp_hw_buffer_get_dmabuf(b1, &a1));
+	CHECK(tp_hw_buffer_get_dmabuf(b2, &a2));
 
-	wlr_buffer_drop(b1);
+	tp_hw_buffer_drop(b1);
 	CHECK(f.device_alive == true);
 	CHECK(f.device_destroy_calls == 0);
 
-	wlr_buffer_drop(b2);
+	tp_hw_buffer_drop(b2);
 	CHECK(f.bo_destroy_calls == 2);
 	CHECK(f.bo_destroy_before_dev_destroy == 2);
 	CHECK(f.device_alive == false);
@@ -516,78 +513,78 @@ static void test_data_ptr_map(void) {
 	init_fake(&f);
 	f.plane_count = 1;
 
-	struct wlr_allocator *alloc = tp_gbm_allocator_create_with_ops(
+	struct tp_hw_allocator *alloc = tp_gbm_allocator_create_with_ops(
 		7, GBM_BO_USE_RENDERING, &mock_ops, &f);
 	CHECK(alloc != NULL);
 
-	struct wlr_drm_format fmt = {.format = DRM_FORMAT_ARGB8888};
-	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 16, 16, &fmt);
+	struct tp_hw_drm_format fmt = {.format = DRM_FORMAT_ARGB8888};
+	struct tp_hw_buffer *b = tp_hw_allocator_create_buffer(alloc, 16, 16, &fmt);
 	CHECK(b != NULL);
 
 	/* Write then read back across an unmap/remap pair. */
 	void *data = NULL;
 	uint32_t data_format = 0;
 	size_t data_stride = 0;
-	CHECK(wlr_buffer_begin_data_ptr_access(b,
-		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+	CHECK(tp_hw_buffer_begin_data_ptr_access(b,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
 		&data_stride));
 	CHECK(data != NULL);
 	CHECK(data_format == DRM_FORMAT_ARGB8888);
 	CHECK(data_stride == 16u * 4u);
 	memset(data, 0x5a, 16u * 16u * 4u);
-	wlr_buffer_end_data_ptr_access(b);
+	tp_hw_buffer_end_data_ptr_access(b);
 
-	CHECK(wlr_buffer_begin_data_ptr_access(b,
-		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &data_format,
+	CHECK(tp_hw_buffer_begin_data_ptr_access(b,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_READ, &data, &data_format,
 		&data_stride));
 	CHECK(data != NULL);
 	CHECK(((uint8_t *)data)[0] == 0x5a);
 	CHECK(((uint8_t *)data)[16u * 16u * 4u - 1] == 0x5a);
-	wlr_buffer_end_data_ptr_access(b);
+	tp_hw_buffer_end_data_ptr_access(b);
 
 	/* Flagless access is refused. (Pairing misuse — nested begin or
 	 * stray end — aborts in wlroots' own wrapper, so only the impl
 	 * guards it; see buffer_begin_data_ptr_access.) */
-	CHECK(!wlr_buffer_begin_data_ptr_access(b, 0, &data, &data_format,
+	CHECK(!tp_hw_buffer_begin_data_ptr_access(b, 0, &data, &data_format,
 		&data_stride));
 
 	/* Driver map failure propagates and leaves no mapping behind. */
-	wlr_buffer_drop(b);
-	b = wlr_allocator_create_buffer(alloc, 16, 16, &fmt);
+	tp_hw_buffer_drop(b);
+	b = tp_hw_allocator_create_buffer(alloc, 16, 16, &fmt);
 	CHECK(b != NULL);
 	f.bos[f.bo_count - 1].fail_map = true;
-	CHECK(!wlr_buffer_begin_data_ptr_access(b,
-		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+	CHECK(!tp_hw_buffer_begin_data_ptr_access(b,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
 		&data_stride));
-	wlr_buffer_drop(b);
+	tp_hw_buffer_drop(b);
 
 	/* Multi-plane buffers stay GPU-only. */
 	f.plane_count = 2;
 	f.allow_legacy_fd = false;
-	struct wlr_buffer *mp = wlr_allocator_create_buffer(alloc, 16, 16,
+	struct tp_hw_buffer *mp = tp_hw_allocator_create_buffer(alloc, 16, 16,
 		&fmt);
 	CHECK(mp != NULL);
-	CHECK(!wlr_buffer_begin_data_ptr_access(mp,
-		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+	CHECK(!tp_hw_buffer_begin_data_ptr_access(mp,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
 		&data_stride));
-	wlr_buffer_drop(mp);
+	tp_hw_buffer_drop(mp);
 
-	wlr_allocator_destroy(alloc);
+	tp_hw_allocator_destroy(alloc);
 	CHECK(f.open_fd_count == 0);
 }
 
 static void test_shm_allocator(void) {
-	struct wlr_allocator *alloc = tp_shm_allocator_create();
+	struct tp_hw_allocator *alloc = tp_shm_allocator_create();
 	CHECK(alloc != NULL);
-	CHECK(alloc->buffer_caps & WLR_BUFFER_CAP_SHM);
-	CHECK(alloc->buffer_caps & WLR_BUFFER_CAP_DATA_PTR);
-	struct wlr_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
-	struct wlr_buffer *b = wlr_allocator_create_buffer(alloc, 64, 32, &fmt);
+	CHECK(alloc->buffer_caps & TP_HW_BUFFER_CAP_SHM);
+	CHECK(alloc->buffer_caps & TP_HW_BUFFER_CAP_DATA_PTR);
+	struct tp_hw_drm_format fmt = {.format = DRM_FORMAT_XRGB8888};
+	struct tp_hw_buffer *b = tp_hw_allocator_create_buffer(alloc, 64, 32, &fmt);
 	CHECK(b != NULL);
 	CHECK(b->width == 64 && b->height == 32);
 
-	struct wlr_shm_attributes shm = {0};
-	CHECK(wlr_buffer_get_shm(b, &shm));
+	struct tp_hw_shm_attributes shm = {0};
+	CHECK(tp_hw_buffer_get_shm(b, &shm));
 	CHECK(shm.fd >= 0);
 	CHECK(shm.format == DRM_FORMAT_XRGB8888);
 	CHECK(shm.stride == 64 * 4);
@@ -597,13 +594,13 @@ static void test_shm_allocator(void) {
 	void *data = NULL;
 	uint32_t data_format = 0;
 	size_t data_stride = 0;
-	CHECK(wlr_buffer_begin_data_ptr_access(b,
-		WLR_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
+	CHECK(tp_hw_buffer_begin_data_ptr_access(b,
+		TP_HW_BUFFER_DATA_PTR_ACCESS_WRITE, &data, &data_format,
 		&data_stride));
 	CHECK(data_format == DRM_FORMAT_XRGB8888);
 	CHECK(data_stride == (size_t)shm.stride);
 	memset(data, 0xa5, (size_t)shm.stride * 32u);
-	wlr_buffer_end_data_ptr_access(b);
+	tp_hw_buffer_end_data_ptr_access(b);
 	uint8_t *via_fd = mmap(NULL, (size_t)shm.stride * 32u,
 		PROT_READ, MAP_SHARED, shm.fd, 0);
 	CHECK(via_fd != MAP_FAILED);
@@ -612,21 +609,21 @@ static void test_shm_allocator(void) {
 		CHECK(via_fd[(size_t)shm.stride * 32u - 1] == 0xa5);
 		munmap(via_fd, (size_t)shm.stride * 32u);
 	}
-	wlr_buffer_drop(b);
+	tp_hw_buffer_drop(b);
 
 	/* 3-byte format stride and unsupported format refusal. */
-	struct wlr_drm_format fmt3 = {.format = DRM_FORMAT_BGR888};
-	struct wlr_buffer *b3 = wlr_allocator_create_buffer(alloc, 10, 4, &fmt3);
+	struct tp_hw_drm_format fmt3 = {.format = DRM_FORMAT_BGR888};
+	struct tp_hw_buffer *b3 = tp_hw_allocator_create_buffer(alloc, 10, 4, &fmt3);
 	CHECK(b3 != NULL);
-	struct wlr_shm_attributes shm3 = {0};
-	CHECK(wlr_buffer_get_shm(b3, &shm3));
+	struct tp_hw_shm_attributes shm3 = {0};
+	CHECK(tp_hw_buffer_get_shm(b3, &shm3));
 	CHECK(shm3.stride == 30);
-	wlr_buffer_drop(b3);
-	struct wlr_drm_format bad = {.format = DRM_FORMAT_NV12};
-	CHECK(wlr_allocator_create_buffer(alloc, 16, 16, &bad) == NULL);
-	CHECK(wlr_allocator_create_buffer(alloc, 0, 16, &fmt) == NULL);
-	CHECK(wlr_allocator_create_buffer(alloc, 16, -1, &fmt) == NULL);
-	wlr_allocator_destroy(alloc);
+	tp_hw_buffer_drop(b3);
+	struct tp_hw_drm_format bad = {.format = DRM_FORMAT_NV12};
+	CHECK(tp_hw_allocator_create_buffer(alloc, 16, 16, &bad) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 0, 16, &fmt) == NULL);
+	CHECK(tp_hw_allocator_create_buffer(alloc, 16, -1, &fmt) == NULL);
+	tp_hw_allocator_destroy(alloc);
 }
 
 int main(void) {

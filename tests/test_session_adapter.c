@@ -60,27 +60,27 @@ static void fake_destroy(void *ctx) {
 }
 
 struct listener_state {
-	struct wl_listener active;
-	struct wl_listener destroy;
+	struct tp_listener active;
+	struct tp_listener destroy;
 	struct tp_session *sess;
 	int active_events;
 	bool last_active;
 	int destroy_events;
 };
 
-static void on_active(struct wl_listener *l, void *data) {
+static void on_active(struct tp_listener *l, void *data) {
 	(void)data;
-	struct listener_state *st = wl_container_of(l, st, active);
+	struct listener_state *st = tp_container_of(l, st, active);
 	st->active_events++;
 	st->last_active = st->sess->active;
 }
 
-static void on_destroy(struct wl_listener *l, void *data) {
+static void on_destroy(struct tp_listener *l, void *data) {
 	(void)data;
-	struct listener_state *st = wl_container_of(l, st, destroy);
+	struct listener_state *st = tp_container_of(l, st, destroy);
 	st->destroy_events++;
-	wl_list_remove(&st->active.link);
-	wl_list_remove(&st->destroy.link);
+	tp_list_remove(&st->active.link);
+	tp_list_remove(&st->destroy.link);
 	st->active.notify = NULL;
 	st->destroy.notify = NULL;
 }
@@ -125,8 +125,8 @@ static void test_ops_adapter(void) {
 	struct listener_state st = { .sess = s };
 	st.active.notify = on_active;
 	st.destroy.notify = on_destroy;
-	wl_signal_add(&s->events.active, &st.active);
-	wl_signal_add(&s->events.destroy, &st.destroy);
+	tp_signal_add(&s->events.active, &st.active);
+	tp_signal_add(&s->events.destroy, &st.destroy);
 
 	/* Active/inactive transitions (duplicate transitions are ignored). */
 	tp_session_test_set_active(s, true);
@@ -400,9 +400,9 @@ static void test_switch_vt_delivers_pause(void) {
 	assert(s && tp_session_is_active(s));
 	struct listener_state st = {.sess = s};
 	st.active.notify = on_active;
-	wl_signal_add(&s->events.active, &st.active);
+	tp_signal_add(&s->events.active, &st.active);
 	st.destroy.notify = on_destroy;
-	wl_signal_add(&s->events.destroy, &st.destroy);
+	tp_signal_add(&s->events.destroy, &st.destroy);
 
 	assert(tp_session_change_vt(s, 3));
 	assert(f.switched_vt == 3);

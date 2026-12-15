@@ -54,6 +54,9 @@ LUA_CFLAGS += $(SAN_FLAGS)
 endif
 PKG_CFLAGS = $(FIXTURE_FLAGS) $(shell $(PKG_CONFIG) --cflags $(PKGS))
 PROD_LIBS = $(shell $(PKG_CONFIG) --libs egl glesv2 gbm libinput)
+# D308 step 1: unit tests link build/prod objects and compile against the
+# native platform headers, never tests/reference-platform.h.
+PROD_TEST_CFLAGS = $(shell $(PKG_CONFIG) --cflags egl glesv2 gbm libinput) -DTP_NATIVE_PRODUCTION
 PKG_LIBS = $(shell $(PKG_CONFIG) --libs $(PKGS)) $(PIXMAN_LIBS)
 XKB_CFLAGS = $(shell $(PKG_CONFIG) --cflags xkbcommon)
 XKB_LIBS = $(shell $(PKG_CONFIG) --libs xkbcommon)
@@ -119,6 +122,9 @@ TEST_WM_OBJS = $(filter-out build/main.o build/server_fixture_stub.o,$(WM_OBJS))
 PROD_SRCS = $(filter-out src/decoration.c src/xdg_activation.c src/foreign_toplevel.c src/text_input.c src/security.c src/shortcuts_inhibit.c src/server_fixture_stub.c,$(WM_SRCS)) $(CORE_SRCS) $(LUA_HOST_SRCS) $(wildcard src/platform/*.c)
 PROD_OBJS = $(patsubst src/%.c,build/prod/%.o,$(PROD_SRCS))
 PROD_WM_OBJS = $(PROD_OBJS)
+PROD_CORE_OBJS = $(patsubst src/%.c,build/prod/%.o,$(CORE_SRCS))
+PROD_LUA_HOST_OBJS = $(patsubst src/%.c,build/prod/%.o,$(LUA_HOST_SRCS))
+PLATFORM_PROD_OBJS = $(patsubst src/%.c,build/prod/%.o,$(wildcard src/platform/*.c))
 WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/security.o build/wire/security-context-v1.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
@@ -148,7 +154,7 @@ TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma bui
 	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_node build/tests/test_scene_surface build/tests/test_wire_scene \
+	build/tests/test_scene_node build/tests/test_wire_scene \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
 	build/tests/test_geom build/tests/test_color_transform \
@@ -492,180 +498,183 @@ build/protocols/xdg-decoration-unstable-v1-protocol.c: protocols/xdg-decoration-
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/tests/test_lua: tests/test_lua.c $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+build/tests/test_lua: tests/test_lua.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(XKB_CFLAGS) -o $@ $< $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
-build/tests/test_ipc: tests/test_ipc.c $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+build/tests/test_ipc: tests/test_ipc.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(XKB_CFLAGS) -o $@ $< $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
-build/tests/test_chord: tests/test_chord.c $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM)
+build/tests/test_chord: tests/test_chord.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(XKB_CFLAGS) -o $@ $< $(CORE_OBJS) $(LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
 build/tests/test_keymap_bridge: tests/test_keymap_bridge.c $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(XKB_CFLAGS) -o $@ $< $(LIBTAM_KEYMAP) $(LIBTAM) $(XKB_LIBS) -lm
 
-build/tests/test_visuals: tests/test_visuals.c $(CORE_OBJS) build/settings.o tests/check.h
+build/tests/test_visuals: tests/test_visuals.c $(PROD_CORE_OBJS) build/prod/settings.o tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) build/settings.o -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) build/prod/settings.o -lm
 
 build/tests/test_kms_backend: tests/test_kms_backend.c \
-	build/backend/session.o build/color_transform.o \
-	build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o build/backend/tp_buffer.o \
+	build/prod/backend/session.o build/prod/color_transform.o \
+	build/prod/backend/kms_backend.o build/prod/backend/kms_output.o build/prod/backend/kms_state.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
 	$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/session.o build/color_transform.o \
-		build/backend/kms_backend.o build/backend/kms_output.o build/backend/kms_state.o build/backend/tp_buffer.o \
-		$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/session.o build/prod/color_transform.o \
+		build/prod/backend/kms_backend.o build/prod/backend/kms_output.o build/prod/backend/kms_state.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
+		$(LIBTAM_KMS) $(LIBTAM_SESSION) $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_input_backend: tests/test_input_backend.c \
-	build/backend/session.o \
-	build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
-	$(LIBTAM_SESSION) $(LIBTAM)
+	build/prod/backend/session.o \
+	build/prod/backend/input_backend.o build/prod/backend/input_device.o build/prod/backend/input_uevent.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
+	$(LIBTAM_SESSION) $(LIBTAM_KEYMAP) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(XKB_CFLAGS) -o $@ $< \
-		build/backend/session.o \
-		build/backend/input_backend.o build/backend/input_device.o build/backend/input_uevent.o \
-		$(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) $(XKB_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/session.o \
+		build/prod/backend/input_backend.o build/prod/backend/input_device.o build/prod/backend/input_uevent.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
+		$(LIBTAM_SESSION) $(LIBTAM_KEYMAP) $(LIBTAM) $(PROD_LIBS) -lm
 
 # libdbus marshals the fake logind's messages; a test-only dependency (B49).
 build/tests/test_session_adapter: tests/test_session_adapter.c \
-	build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM)
+	build/prod/backend/session.o build/prod/platform/events.o $(LIBTAM_SESSION) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(shell $(PKG_CONFIG) --cflags dbus-1) -o $@ $< \
-		build/backend/session.o $(LIBTAM_SESSION) $(LIBTAM) $(PKG_LIBS) \
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) $(shell $(PKG_CONFIG) --cflags dbus-1) -o $@ $< \
+		build/prod/backend/session.o build/prod/platform/events.o $(LIBTAM_SESSION) $(LIBTAM) $(PROD_LIBS) \
 		$(shell $(PKG_CONFIG) --libs dbus-1) -lm -pthread
 
 build/tests/test_gbm_allocator: tests/test_gbm_allocator.c \
-	build/backend/gbm_allocator.o build/backend/shm_allocator.o $(LIBTAM)
+	$(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/gbm_allocator.o build/backend/shm_allocator.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		$(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
+		$(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_egl_renderer: tests/test_egl_renderer.c \
-	build/backend/gles2_renderer.o build/backend/egl_platform.o \
-	build/backend/egl_renderer.o build/backend/egl_texture.o \
-	build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o build/backend/region_wlr.o build/region.o $(LIBTAM)
+	build/prod/backend/gles2_renderer.o build/prod/backend/egl_platform.o \
+	build/prod/backend/egl_renderer.o build/prod/backend/egl_texture.o \
+	build/prod/backend/egl_pass.o build/prod/backend/egl_format.o build/prod/backend/tp_buffer.o build/prod/region.o build/prod/backend/swapchain.o $(PLATFORM_PROD_OBJS) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/gles2_renderer.o build/backend/egl_platform.o \
-		build/backend/egl_renderer.o build/backend/egl_texture.o \
-		build/backend/egl_pass.o build/backend/egl_format.o build/backend/tp_buffer.o build/backend/region_wlr.o build/region.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/gles2_renderer.o build/prod/backend/egl_platform.o \
+		build/prod/backend/egl_renderer.o build/prod/backend/egl_texture.o \
+		build/prod/backend/egl_pass.o build/prod/backend/egl_format.o build/prod/backend/tp_buffer.o build/prod/region.o build/prod/backend/swapchain.o $(PLATFORM_PROD_OBJS) \
+		$(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_swapchain: tests/test_swapchain.c \
-	build/backend/swapchain.o build/backend/tp_buffer.o $(LIBTAM)
+	build/prod/backend/swapchain.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/swapchain.o build/backend/tp_buffer.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/swapchain.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/region.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_egl_format: tests/test_egl_format.c \
-	build/backend/egl_format.o $(LIBTAM)
+	build/prod/backend/egl_format.o build/prod/platform/storage.o build/prod/platform/events.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Isrc/backend -o $@ $< \
-		build/backend/egl_format.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -Isrc/backend -o $@ $< \
+		build/prod/backend/egl_format.o build/prod/platform/storage.o build/prod/platform/events.o $(LIBTAM) $(PROD_LIBS) -lm
 
-CAPTURE_EGL_OBJS = build/backend/region_wlr.o build/backend/capture_egl.o build/backend/egl_platform.o \
-	build/backend/egl_renderer.o build/backend/egl_texture.o build/backend/egl_pass.o \
-	build/backend/egl_format.o build/backend/tp_buffer.o build/backend/gbm_allocator.o \
-	build/backend/shm_allocator.o
+CAPTURE_EGL_OBJS = build/prod/backend/capture_egl.o build/prod/backend/egl_platform.o \
+	build/prod/backend/egl_renderer.o build/prod/backend/egl_texture.o build/prod/backend/egl_pass.o \
+	build/prod/backend/egl_format.o build/prod/backend/tp_buffer.o build/prod/backend/gbm_allocator.o \
+	build/prod/backend/shm_allocator.o
 
 build/tests/test_xcursor: tests/test_xcursor.c \
-	build/backend/xcursor.o build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o \
-	build/backend/output_layout.o $(LIBTAM)
+	build/prod/backend/xcursor.o build/prod/backend/cursor.o $(CAPTURE_EGL_OBJS) build/prod/region.o \
+	build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/xcursor.o build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o \
-		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/xcursor.o build/prod/backend/cursor.o $(CAPTURE_EGL_OBJS) build/prod/region.o \
+		build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_cursor: tests/test_cursor.c \
-	build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o build/backend/output_layout.o $(LIBTAM)
+	build/prod/backend/cursor.o $(CAPTURE_EGL_OBJS) build/prod/region.o build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/cursor.o $(CAPTURE_EGL_OBJS) build/region.o build/backend/output_layout.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/cursor.o $(CAPTURE_EGL_OBJS) build/prod/region.o build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o \
+		$(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_scene_damage: tests/test_scene_damage.c \
-	build/backend/scene_damage.o build/region.o $(LIBTAM)
+	build/prod/backend/scene_damage.o build/prod/region.o build/prod/platform/events.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_damage.o build/region.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/scene_damage.o build/prod/region.o build/prod/platform/events.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_scene_list: tests/test_scene_list.c \
-	build/backend/scene_list.o $(LIBTAM)
+	build/prod/backend/scene_list.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_list.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/scene_list.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_scene_env: tests/test_scene_env.c \
-	build/backend/scene_env.o $(LIBTAM)
+	build/prod/backend/scene_env.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_env.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/scene_env.o \
+		$(LIBTAM) $(PROD_LIBS) -lm
 
-SCENE_NODE_OBJS = build/backend/scene_node.o $(CAPTURE_EGL_OBJS) \
-	build/backend/output_layout.o build/region.o $(WIRE_SERVER_OBJS) \
-	build/security_policy.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
-SCENE_NODE_LIBS = $(PKG_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+SCENE_NODE_OBJS = build/prod/backend/scene_node.o $(CAPTURE_EGL_OBJS) \
+	build/prod/backend/output_layout.o build/prod/region.o $(WIRE_SERVER_OBJS) \
+	build/prod/security_policy.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM)
+SCENE_NODE_LIBS = $(PROD_LIBS) -lm
 
 build/tests/test_scene_node: tests/test_scene_node.c $(SCENE_NODE_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
+# D308 step 5: test_scene_surface exercises the reference-only
+# tp_scene_surface_bind over an in-process wlroots server; it has no
+# build/prod counterpart and left TESTS in step 1.
 build/tests/test_scene_surface: tests/test_scene_surface.c $(SCENE_NODE_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
 build/tests/test_scene_transform: tests/test_scene_transform.c \
-	build/backend/scene_transform.o $(LIBTAM)
+	build/prod/backend/scene_transform.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/scene_transform.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/scene_transform.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_headless_backend: tests/test_headless_backend.c \
-	build/backend/headless.o $(LIBTAM)
+	build/prod/backend/headless.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/headless.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/headless.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_tp_backend: tests/test_tp_backend.c \
-	build/backend/tp_backend.o build/backend/tp_buffer.o build/backend/tp_output.o \
-	build/backend/headless.o build/backend/shm_allocator.o $(LIBTAM)
+	build/prod/backend/tp_backend.o build/prod/backend/tp_output.o \
+	build/prod/backend/headless.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/tp_backend.o build/backend/tp_buffer.o build/backend/tp_output.o \
-		build/backend/headless.o build/backend/shm_allocator.o \
-		$(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/tp_backend.o build/prod/backend/tp_output.o \
+		build/prod/backend/headless.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
+		$(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_nested_backend: tests/test_nested_backend.c \
-	build/backend/nested.o build/region.o build/backend/nested_wire.o \
-	build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
+	build/prod/backend/nested.o build/prod/region.o build/prod/backend/nested_wire.o \
+	build/prod/backend/nested_seat.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o \
 	$(LIBTAM) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/nested.o build/region.o build/backend/nested_wire.o \
-		build/backend/nested_seat.o build/backend/shm_allocator.o build/backend/tp_buffer.o \
-		$(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) -lm -pthread
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/nested.o build/prod/region.o build/prod/backend/nested_wire.o \
+		build/prod/backend/nested_seat.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o \
+		$(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm -pthread
 
 build/tests/test_output_layout: tests/test_output_layout.c \
-	build/backend/output_layout.o $(LIBTAM)
+	build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< \
-		build/backend/output_layout.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< \
+		build/prod/backend/output_layout.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o $(LIBTAM) $(PROD_LIBS) -lm
 
 build/tests/test_geom: tests/test_geom.c tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -o $@ $< -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< -lm
 
-build/tests/test_%: tests/test_%.c $(CORE_OBJS) tests/check.h
+build/tests/test_%: tests/test_%.c $(PROD_CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -o $@ $< $(CORE_OBJS) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) -lm
 
 build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
 	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) \
@@ -719,7 +728,8 @@ DEMO_BINS = build/playpen/demo-locker
 TEST_BINS = $(TESTS) build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
 
-$(TEST_BINS): private CFLAGS += $(FIXTURE_FLAGS)
+# D308 step 2 still builds these two on the reference platform.
+build/tests/test_input_headless build/tests/test_visuals_gles2: private CFLAGS += $(FIXTURE_FLAGS)
 
 test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
 	test-headless .WAIT test-input .WAIT test-wire-server
@@ -1086,11 +1096,17 @@ build/tests/test_wire_capture: tests/test_wire_capture.c build/wire/client/ext-f
 bench-wire-capture: build/tests/bench_wire_capture
 	./build/tests/bench_wire_capture $(CAPTURE_DRM)
 
-build/tests/test_wire_scene: tests/test_wire_scene.c $(SCENE_NODE_OBJS) \
+build/tests/test_wire_scene_client.o: tests/test_wire_scene_client.c \
+	tests/test_wire_scene_client.h build/wire/client/linux-dmabuf-v1-client-protocol.h \
+	build/protocols/viewporter-client-protocol.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -Ibuild/wire/client -Ibuild/protocols -c -o $@ $<
+
+build/tests/test_wire_scene: tests/test_wire_scene.c build/tests/test_wire_scene_client.o $(SCENE_NODE_OBJS) \
 	$(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< \
-		$(WIRE_SURFACE_REFS) $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -Ibuild/wire/client -o $@ $< build/tests/test_wire_scene_client.o \
+		$(WIRE_SURFACE_REFS) $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_capture.c $(WIRE_CAPTURE_HEADERS) $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_HEADERS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS) $(CAPTURE_EGL_OBJS)
 	@mkdir -p $(@D)
@@ -1100,9 +1116,9 @@ build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_captu
 test-capture-egl: build/tests/test_capture_egl
 	./build/tests/test_capture_egl
 
-build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) build/region.o $(LIBTAM)
+build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) build/prod/region.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) build/region.o $(LIBTAM) $(PKG_LIBS) -lm
+	$(CC) $(CFLAGS) $(LDFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) build/prod/region.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM) $(PROD_LIBS) -lm
 
 WIRE_IME_PROTOCOLS = input-method-unstable-v2 text-input-unstable-v3 security-context-v1
 WIRE_IME_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_IME_PROTOCOLS)))
@@ -1123,9 +1139,9 @@ build/tests/bench_wire_ime: tests/bench_wire_ime.c tests/test_wire_ime.c tests/w
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server -lxkbcommon
 
-build/tests/test_region: tests/test_region.c build/region.o
+build/tests/test_region: tests/test_region.c build/prod/region.o
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -o $@ $< build/region.o $(PIXMAN_LIBS) \
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION $(PIXMAN_CFLAGS) -o $@ $< build/prod/region.o $(PIXMAN_LIBS) \
 		-Wl,--wrap=realloc -Wl,--wrap=malloc
 
 .PHONY: bench-region

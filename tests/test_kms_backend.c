@@ -6,45 +6,44 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
-#include <wlr/interfaces/wlr_buffer.h>
-#include <wlr/interfaces/wlr_output.h>
 #include "tam-pane/color_transform.h"
 
-/* ---- Minimal fake DMABUF wlr_buffer ---- */
+/* ---- Minimal fake DMABUF tp_hw_buffer ---- */
 
 struct fake_buf {
-	struct wlr_buffer base;
+	struct tp_hw_buffer base;
 	uint32_t format;
 };
 
-static void fake_buf_destroy(struct wlr_buffer *wlr_buf) {
-	struct fake_buf *fb = wl_container_of(wlr_buf, fb, base);
+static void fake_buf_destroy(struct tp_hw_buffer *tp_hw_buf) {
+	struct fake_buf *fb = tp_container_of(tp_hw_buf, fb, base);
+	tp_hw_buffer_finish(tp_hw_buf);
 	free(fb);
 }
 
-static bool fake_buf_get_dmabuf(struct wlr_buffer *wlr_buf,
-	struct wlr_dmabuf_attributes *attribs) {
-	struct fake_buf *fb = wl_container_of(wlr_buf, fb, base);
+static bool fake_buf_get_dmabuf(struct tp_hw_buffer *tp_hw_buf,
+	struct tp_hw_dmabuf_attributes *attribs) {
+	struct fake_buf *fb = tp_container_of(tp_hw_buf, fb, base);
 	memset(attribs, 0, sizeof(*attribs));
-	attribs->width = wlr_buf->width;
-	attribs->height = wlr_buf->height;
+	attribs->width = tp_hw_buf->width;
+	attribs->height = tp_hw_buf->height;
 	attribs->format = fb->format;
 	attribs->modifier = 0;
 	attribs->n_planes = 1;
 	attribs->fd[0] = 99;
-	attribs->stride[0] = (uint32_t)wlr_buf->width * 4u;
+	attribs->stride[0] = (uint32_t)tp_hw_buf->width * 4u;
 	return true;
 }
 
-static const struct wlr_buffer_impl fake_buf_impl = {
+static const struct tp_hw_buffer_impl fake_buf_impl = {
 	.destroy = fake_buf_destroy,
 	.get_dmabuf = fake_buf_get_dmabuf,
 };
 
-static struct wlr_buffer *fake_buf_create(int w, int h) {
+static struct tp_hw_buffer *fake_buf_create(int w, int h) {
 	struct fake_buf *fb = calloc(1, sizeof(*fb));
 	assert(fb != NULL);
-	wlr_buffer_init(&fb->base, &fake_buf_impl, w, h);
+	tp_hw_buffer_init(&fb->base, &fake_buf_impl, w, h);
 	fb->format = 0x34325258u; /* XR24 */
 	return &fb->base;
 }
@@ -274,60 +273,60 @@ static const struct tp_kms_ops fake_ops = {
 };
 
 struct test_harness {
-	struct wlr_output *outs[4];
+	struct tp_hw_output *outs[4];
 	size_t out_count;
 	int destroy_count;
 	int frame_count;
 	int present_count;
 	bool last_presented;
-	struct wl_listener new_output;
-	struct wl_listener out_destroy[4];
-	struct wl_listener out_frame[4];
-	struct wl_listener out_present[4];
+	struct tp_listener new_output;
+	struct tp_listener out_destroy[4];
+	struct tp_listener out_frame[4];
+	struct tp_listener out_present[4];
 };
 
-static void on_out_destroy(struct wl_listener *l, void *data) {
-	struct wlr_output *o = data;
+static void on_out_destroy(struct tp_listener *l, void *data) {
+	struct tp_hw_output *o = data;
 	struct test_harness *h = o->data;
 	for (size_t i = 0; i < h->out_count; ++i) {
 		if (h->outs[i] == o) {
-			wl_list_remove(&h->out_frame[i].link);
-			wl_list_remove(&h->out_present[i].link);
+			tp_list_remove(&h->out_frame[i].link);
+			tp_list_remove(&h->out_present[i].link);
 			break;
 		}
 	}
 	h->destroy_count++;
-	wl_list_remove(&l->link);
+	tp_list_remove(&l->link);
 }
 
-static void on_out_frame(struct wl_listener *l, void *data) {
-	struct wlr_output *o = data;
+static void on_out_frame(struct tp_listener *l, void *data) {
+	struct tp_hw_output *o = data;
 	struct test_harness *h = o->data;
 	(void)l;
 	h->frame_count++;
 }
 
-static void on_out_present(struct wl_listener *l, void *data) {
-	struct wlr_output_event_present *ev = data;
+static void on_out_present(struct tp_listener *l, void *data) {
+	struct tp_hw_output_event_present *ev = data;
 	struct test_harness *h = ev->output->data;
 	(void)l;
 	h->present_count++;
 	h->last_presented = ev->presented;
 }
 
-static void on_new_output(struct wl_listener *l, void *data) {
-	struct test_harness *h = wl_container_of(l, h, new_output);
-	struct wlr_output *o = data;
+static void on_new_output(struct tp_listener *l, void *data) {
+	struct test_harness *h = tp_container_of(l, h, new_output);
+	struct tp_hw_output *o = data;
 	size_t idx = h->out_count++;
 	assert(idx < 4);
 	h->outs[idx] = o;
 	o->data = h;
 	h->out_destroy[idx].notify = on_out_destroy;
-	wl_signal_add(&o->events.destroy, &h->out_destroy[idx]);
+	tp_signal_add(&o->events.destroy, &h->out_destroy[idx]);
 	h->out_frame[idx].notify = on_out_frame;
-	wl_signal_add(&o->events.frame, &h->out_frame[idx]);
+	tp_signal_add(&o->events.frame, &h->out_frame[idx]);
 	h->out_present[idx].notify = on_out_present;
-	wl_signal_add(&o->events.present, &h->out_present[idx]);
+	tp_signal_add(&o->events.present, &h->out_present[idx]);
 }
 
 static bool req_has(const struct tam_kms_request *req,
@@ -343,9 +342,6 @@ static bool req_has(const struct tam_kms_request *req,
 
 int main(void) {
 	tam_log_set_level(TAM_LOG_ERROR);
-	struct wl_display *dpy = wl_display_create();
-	assert(dpy != NULL);
-	struct wl_event_loop *loop = wl_display_get_event_loop(dpy);
 	tam_loop_t *dispatch = tam_loop_new();
 	assert(dispatch != NULL);
 
@@ -356,34 +352,34 @@ int main(void) {
 		.next_blob = 500,
 		.next_fb = 100,
 	};
-	struct wlr_backend *be =
-		tp_kms_backend_create_with_ops(dispatch, loop, NULL, -1, &fake_ops, &fk);
+	struct tp_hw_backend *be =
+		tp_kms_backend_create_with_ops(dispatch, NULL, NULL, -1, &fake_ops, &fk);
 	assert(be != NULL && tp_backend_is_tam(be));
-	assert(be->buffer_caps == WLR_BUFFER_CAP_DMABUF);
+	assert(be->buffer_caps == TP_HW_BUFFER_CAP_DMABUF);
 
 	struct test_harness h = {0};
 	h.new_output.notify = on_new_output;
-	wl_signal_add(&be->events.new_output, &h.new_output);
+	tp_signal_add(&be->events.new_output, &h.new_output);
 
-	assert(wlr_backend_start(be));
+	assert(tp_hw_backend_start(be));
 	assert(h.out_count == 3);
 	assert(strcmp(h.outs[0]->name, "HDMI-A-1") == 0);
 	assert(strcmp(h.outs[1]->name, "DP-1") == 0);
 	assert(strcmp(h.outs[2]->name, "DP-2") == 0);
-	assert(wlr_output_get_gamma_size(h.outs[0]) == 256);
+	assert(tp_hw_output_get_gamma_size(h.outs[0]) == 256);
 	assert(h.outs[0]->impl->set_cursor(h.outs[0], NULL, 0, 0) == false);
 
 	/* Reject unsupported state bits (tearing, adaptive sync, timelines). */
-	struct wlr_output_state bad;
-	wlr_output_state_init(&bad);
+	struct tp_hw_output_state bad;
+	tp_hw_output_state_init(&bad);
 	bad.tearing_page_flip = true;
-	assert(!wlr_output_test_state(h.outs[0], &bad));
-	wlr_output_state_finish(&bad);
+	assert(!tp_hw_output_test_state(h.outs[0], &bad));
+	tp_hw_output_state_finish(&bad);
 
-	wlr_output_state_init(&bad);
-	wlr_output_state_set_adaptive_sync_enabled(&bad, true);
-	assert(!wlr_output_test_state(h.outs[0], &bad));
-	wlr_output_state_finish(&bad);
+	tp_hw_output_state_init(&bad);
+	tp_hw_output_state_set_adaptive_sync_enabled(&bad, true);
+	assert(!tp_hw_output_test_state(h.outs[0], &bad));
+	tp_hw_output_state_finish(&bad);
 
 	/* Enable all 3 outputs in one multi-output commit + gamma LUT on output 0. */
 	uint16_t ramp[256];
@@ -393,18 +389,18 @@ int main(void) {
 		tp_color_transform_new(256, ramp, ramp, ramp);
 	assert(tr != NULL);
 
-	struct wlr_backend_output_state batch[3];
-	struct wlr_buffer *bufs[3];
+	struct tp_hw_backend_output_state batch[3];
+	struct tp_hw_buffer *bufs[3];
 	for (size_t i = 0; i < 3; ++i) {
 		batch[i].output = h.outs[i];
-		wlr_output_state_init(&batch[i].base);
-		wlr_output_state_set_enabled(&batch[i].base, true);
-		wlr_output_state_set_mode(&batch[i].base, wlr_output_preferred_mode(h.outs[i]));
+		tp_hw_output_state_init(&batch[i].base);
+		tp_hw_output_state_set_enabled(&batch[i].base, true);
+		tp_hw_output_state_set_mode(&batch[i].base, tp_hw_output_preferred_mode(h.outs[i]));
 		bufs[i] = fake_buf_create(1920, 1080);
-		wlr_output_state_set_buffer(&batch[i].base, bufs[i]);
+		tp_hw_output_state_set_buffer(&batch[i].base, bufs[i]);
 	}
 	assert(tp_backend_set_pending_gamma(h.outs[0], tr));
-	assert(wlr_backend_commit(be, batch, 3));
+	assert(tp_hw_backend_commit(be, batch, 3));
 	tp_backend_clear_pending_gamma(h.outs[0]);
 	assert(fk.commit_calls == 1);
 	assert(fk.gamma_blobs_created == 1);
@@ -427,11 +423,11 @@ int main(void) {
 	int commits_before_scale = fk.commit_calls;
 	int frames_before_scale = h.frame_count;
 	int presents_before_scale = h.present_count;
-	struct wlr_output_state scale_st;
-	wlr_output_state_init(&scale_st);
-	wlr_output_state_set_scale(&scale_st, 1.25f);
-	assert(wlr_output_commit_state(h.outs[0], &scale_st));
-	wlr_output_state_finish(&scale_st);
+	struct tp_hw_output_state scale_st;
+	tp_hw_output_state_init(&scale_st);
+	tp_hw_output_state_set_scale(&scale_st, 1.25f);
+	assert(tp_hw_output_commit_state(h.outs[0], &scale_st));
+	tp_hw_output_state_finish(&scale_st);
 	assert(fk.commit_calls == commits_before_scale);
 	assert(h.outs[0]->frame_pending);
 	tam_loop_iterate(dispatch, 0);
@@ -445,11 +441,11 @@ int main(void) {
 	 * the output froze (DP-2 after resume, 2026-12-07). */
 	int commits_before_same = fk.commit_calls;
 	int frames_before_same = h.frame_count;
-	struct wlr_output_state same_st;
-	wlr_output_state_init(&same_st);
-	wlr_output_state_set_mode(&same_st, h.outs[1]->current_mode);
-	assert(wlr_output_commit_state(h.outs[1], &same_st));
-	wlr_output_state_finish(&same_st);
+	struct tp_hw_output_state same_st;
+	tp_hw_output_state_init(&same_st);
+	tp_hw_output_state_set_mode(&same_st, h.outs[1]->current_mode);
+	assert(tp_hw_output_commit_state(h.outs[1], &same_st));
+	tp_hw_output_state_finish(&same_st);
 	assert(fk.commit_calls == commits_before_same);
 	assert(h.outs[1]->frame_pending);
 	tam_loop_iterate(dispatch, 0);
@@ -460,11 +456,11 @@ int main(void) {
 	/* Non-modeset per-output pageflip uses NONBLOCK|PAGE_FLIP_EVENT and delivers present+frame. */
 	int frames_before_flip = h.frame_count;
 	int presents_before_flip = h.present_count;
-	struct wlr_output_state flip_st;
-	wlr_output_state_init(&flip_st);
-	wlr_output_state_set_buffer(&flip_st, bufs[0]);
-	assert(wlr_output_commit_state(h.outs[0], &flip_st));
-	wlr_output_state_finish(&flip_st);
+	struct tp_hw_output_state flip_st;
+	tp_hw_output_state_init(&flip_st);
+	tp_hw_output_state_set_buffer(&flip_st, bufs[0]);
+	assert(tp_hw_output_commit_state(h.outs[0], &flip_st));
+	tp_hw_output_state_finish(&flip_st);
 	assert(fk.last_commit_req.allow_modeset == false);
 	assert(fk.last_commit_flags ==
 		(TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT));
@@ -476,11 +472,11 @@ int main(void) {
 	};
 	/* A no-op commit while that flip is in flight leaves the frame to the
 	 * flip event: exactly one frame, not two. */
-	struct wlr_output_state noop_st;
-	wlr_output_state_init(&noop_st);
-	wlr_output_state_set_scale(&noop_st, 1.0f);
-	assert(wlr_output_commit_state(h.outs[0], &noop_st));
-	wlr_output_state_finish(&noop_st);
+	struct tp_hw_output_state noop_st;
+	tp_hw_output_state_init(&noop_st);
+	tp_hw_output_state_set_scale(&noop_st, 1.0f);
+	assert(tp_hw_output_commit_state(h.outs[0], &noop_st));
+	tp_hw_output_state_finish(&noop_st);
 	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_flip);
 	tp_kms_backend_handle_flip(be, &ev);
@@ -494,11 +490,11 @@ int main(void) {
 	 * kernel still delivers that flip's event afterwards. It must not be
 	 * taken for the output's next flip: no second frame (whose page flip
 	 * would fail EBUSY) and no buffer freed early. */
-	struct wlr_output_state f1_st;
-	wlr_output_state_init(&f1_st);
-	wlr_output_state_set_buffer(&f1_st, bufs[0]);
-	assert(wlr_output_commit_state(h.outs[0], &f1_st));
-	wlr_output_state_finish(&f1_st);
+	struct tp_hw_output_state f1_st;
+	tp_hw_output_state_init(&f1_st);
+	tp_hw_output_state_set_buffer(&f1_st, bufs[0]);
+	assert(tp_hw_output_commit_state(h.outs[0], &f1_st));
+	tp_hw_output_state_finish(&f1_st);
 	struct tam_kms_flip_event stale = {
 		.crtc_id = 108, .sequence = 11,
 		.tv_sec = 101, .tv_usec = 0,
@@ -506,20 +502,20 @@ int main(void) {
 	};
 	int presents_before_b17 = h.present_count;
 	int frames_before_b17 = h.frame_count;
-	struct wlr_output_state b17_off;
-	wlr_output_state_init(&b17_off);
-	wlr_output_state_set_enabled(&b17_off, false);
-	assert(wlr_output_commit_state(h.outs[2], &b17_off));
-	wlr_output_state_finish(&b17_off);
+	struct tp_hw_output_state b17_off;
+	tp_hw_output_state_init(&b17_off);
+	tp_hw_output_state_set_enabled(&b17_off, false);
+	assert(tp_hw_output_commit_state(h.outs[2], &b17_off));
+	tp_hw_output_state_finish(&b17_off);
 	/* The superseded flip's content is what the modeset scans out. */
 	assert(h.present_count == presents_before_b17 + 1);
 	tam_loop_iterate(dispatch, 0);
 	assert(h.frame_count == frames_before_b17 + 2); /* outs[0], outs[1] */
-	struct wlr_output_state f2_st;
-	wlr_output_state_init(&f2_st);
-	wlr_output_state_set_buffer(&f2_st, bufs[0]);
-	assert(wlr_output_commit_state(h.outs[0], &f2_st));
-	wlr_output_state_finish(&f2_st);
+	struct tp_hw_output_state f2_st;
+	tp_hw_output_state_init(&f2_st);
+	tp_hw_output_state_set_buffer(&f2_st, bufs[0]);
+	assert(tp_hw_output_commit_state(h.outs[0], &f2_st));
+	tp_hw_output_state_finish(&f2_st);
 	assert(fk.last_flip_user_data != stale.user_data);
 	struct tam_kms_flip_event fresh = {
 		.crtc_id = 108, .sequence = 12,
@@ -539,16 +535,16 @@ int main(void) {
 	/* E2: each flip commits once (no TEST_ONLY first), and a buffer's
 	 * framebuffer is imported once and reused on later flips. */
 	{
-		struct wlr_buffer *flip_b = fake_buf_create(1920, 1080);
+		struct tp_hw_buffer *flip_b = fake_buf_create(1920, 1080);
 		int imports0 = fk.fb_imports, tests0 = fk.test_calls;
 		int commits0 = fk.commit_calls;
-		struct wlr_buffer *seq[3] = {flip_b, bufs[0], flip_b};
+		struct tp_hw_buffer *seq[3] = {flip_b, bufs[0], flip_b};
 		for (size_t i = 0; i < 3; ++i) {
-			struct wlr_output_state fs;
-			wlr_output_state_init(&fs);
-			wlr_output_state_set_buffer(&fs, seq[i]);
-			assert(wlr_output_commit_state(h.outs[0], &fs));
-			wlr_output_state_finish(&fs);
+			struct tp_hw_output_state fs;
+			tp_hw_output_state_init(&fs);
+			tp_hw_output_state_set_buffer(&fs, seq[i]);
+			assert(tp_hw_output_commit_state(h.outs[0], &fs));
+			tp_hw_output_state_finish(&fs);
 			struct tam_kms_flip_event ev = {
 				.crtc_id = 108, .sequence = 20 + (uint32_t)i,
 				.tv_sec = 102, .user_data = fk.last_flip_user_data,
@@ -561,24 +557,24 @@ int main(void) {
 		assert(fk.commit_calls == commits0 + 3);
 		/* flip_b is on screen: dropping our reference keeps its FB. */
 		int destroys0 = fk.fb_destroys;
-		wlr_buffer_drop(flip_b);
+		tp_hw_buffer_drop(flip_b);
 		assert(fk.fb_destroys == destroys0);
 	}
 	/* Turn outs[2] back on for the tests below. */
-	struct wlr_output_state b17_on;
-	wlr_output_state_init(&b17_on);
-	wlr_output_state_set_enabled(&b17_on, true);
-	wlr_output_state_set_mode(&b17_on, wlr_output_preferred_mode(h.outs[2]));
-	wlr_output_state_set_buffer(&b17_on, bufs[2]);
-	assert(wlr_output_commit_state(h.outs[2], &b17_on));
-	wlr_output_state_finish(&b17_on);
+	struct tp_hw_output_state b17_on;
+	tp_hw_output_state_init(&b17_on);
+	tp_hw_output_state_set_enabled(&b17_on, true);
+	tp_hw_output_state_set_mode(&b17_on, tp_hw_output_preferred_mode(h.outs[2]));
+	tp_hw_output_state_set_buffer(&b17_on, bufs[2]);
+	assert(tp_hw_output_commit_state(h.outs[2], &b17_on));
+	tp_hw_output_state_finish(&b17_on);
 	tam_loop_iterate(dispatch, 0);
 
 	/* R5 + R6 + R8: Pause -> ZERO commits, outputs survive; queue hotplug while paused. */
 	int commits_before_pause = fk.commit_calls;
 	tp_kms_backend_set_active(be, false);
 	assert(fk.commit_calls == commits_before_pause); /* R5: zero commits on pause */
-	assert(!wlr_backend_test(be, batch, 3)); /* R5: refuses commits while paused */
+	assert(!tp_hw_backend_test(be, batch, 3)); /* R5: refuses commits while paused */
 
 	/* Hotplug arrives while paused (DP-2 disconnects) -> queued (R8). */
 	fk.third_connected = false;
@@ -601,7 +597,7 @@ int main(void) {
 	/* R4 fallback ladder: inject 1 TEST_ONLY failure -> retries with IGNORE_HISTORY and succeeds. */
 	fk.fail_errno = EINVAL;
 	fk.fail_next_tests = 1;
-	assert(wlr_backend_test(be, batch, 3));
+	assert(tp_hw_backend_test(be, batch, 3));
 
 	/* B42: retry without input, hotplug, or an unrelated frame event. */
 	tp_kms_backend_set_active(be, false);
@@ -631,30 +627,29 @@ int main(void) {
 	assert(fk.commit_calls == commits_before_setmaster + 1);
 
 	/* DPMS off (enabled=false) on output 2. */
-	struct wlr_output_state off;
-	wlr_output_state_init(&off);
-	wlr_output_state_set_enabled(&off, false);
-	assert(wlr_output_commit_state(h.outs[2], &off));
+	struct tp_hw_output_state off;
+	tp_hw_output_state_init(&off);
+	tp_hw_output_state_set_enabled(&off, false);
+	assert(tp_hw_output_commit_state(h.outs[2], &off));
 	assert(req_has(&fk.last_commit_req, 148, P_CONN_CRTC, 0));
 	assert(req_has(&fk.last_commit_req, 120, P_CRTC_ACTIVE, 0));
-	wlr_output_state_finish(&off);
+	tp_hw_output_state_finish(&off);
 
-	/* Hotplug disconnect must emit wlr_output.events.destroy (no UAF). */
+	/* Hotplug disconnect must emit tp_hw_output.events.destroy (no UAF). */
 	fk.third_connected = false;
 	tp_kms_backend_handle_hotplug(be);
 	assert(h.destroy_count == 1);
 
 	for (size_t i = 0; i < 3; ++i) {
-		wlr_output_state_finish(&batch[i].base);
-		wlr_buffer_drop(bufs[i]);
+		tp_hw_output_state_finish(&batch[i].base);
+		tp_hw_buffer_drop(bufs[i]);
 	}
 	tp_color_transform_unref(tr);
-	wl_list_remove(&h.new_output.link);
-	wlr_backend_destroy(be);
+	tp_list_remove(&h.new_output.link);
+	tp_hw_backend_destroy(be);
 	assert(h.destroy_count == 3);
 	/* Every cached framebuffer is removed with its buffer or backend. */
 	assert(fk.fb_destroys == fk.fb_imports);
-	wl_display_destroy(dpy);
 	tam_loop_free(dispatch);
 	printf("test_kms_backend: all assertions passed\n");
 	return 0;

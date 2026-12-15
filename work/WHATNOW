@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-14, with 0.8.30 hardware acceptance (W164)
+Updated: 2026-12-14, with D308 step 1 (W165)
 
 
 STATE
@@ -13,6 +13,16 @@ STATE
   tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
+
+  0.8.33 in Develop (W165): D308 step 1 done. The unit tests link
+  build/prod/ objects with TP_NATIVE_PRODUCTION and build and pass
+  on bosgame with no wlroots installed (make test-unit and
+  SANITIZE=1 test-unit). test_region (pixman) and
+  test_keymap_bridge (xkbcommon) keep their reference answers until
+  step 3. test_scene_surface left TESTS: its reference-only surface
+  bind has no prod counterpart and waits for step 5. The native
+  output layer now drops an unchanged fixed mode like wlroots did
+  (B16), exposed by test_kms_backend on prod objects.
 
   0.8.30 accepted on hardware (W164, 2026-12-14): Fred: "tam-pane
   0.8.30 passes hardware acceptance". P6 is closed. Next is D308:
@@ -929,8 +939,15 @@ STATE
 
 NEXT
 
-  1. P6 hardware acceptance of the installed 0.8.29 (W163 HANDOFF),
-     then retire wlroots0.20 from hosts as an approved package step.
+  1. D308 step 2 (W165 HANDOFF): move test_input_headless and
+     test_visuals_gles2 onto build/prod/ objects. Their in-process
+     fixture server (src/server_fixture.c) is the hard part; the
+     wlroots test servers themselves go in step 5. Until then
+     `make test` cannot pass on a host without wlroots. Then step 3
+     (saved pixman/xkbcommon answers), step 4 (native-only
+     benchmarks), step 5 (delete the wlroots test servers, compat
+     headers and TP_NATIVE_PRODUCTION branches). Retire wlroots0.20
+     from each host as a separate approved package step.
   1a. 0.8.30: upload SHM at commit time from the client mapping and
      release the buffer afterwards, to beat wlroots on full repaints
      (PR21); limit deferred sync to changed surfaces; split
@@ -947,8 +964,8 @@ NEXT
 
 WAITING FOR FRED
 
-  - Hardware acceptance of 0.8.29 (replaces the 0.8.27 checks): a
-    working day on the installed build; see W163 HANDOFF for the list.
+  - Removing wlroots0.20 from slowhp and toughbook (already gone
+    from bosgame): one approved package step per host (W164).
   - B16 and B17: after the compositor restarts into 0.7.15 or later,
     a resume where the MSI workaround runs leaves DP-2 drawing (clock
     moves), and turning an output off and on logs no `errno=16`.
