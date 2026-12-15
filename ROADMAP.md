@@ -62,6 +62,9 @@ Fred decided this on 2026-12-14 (D308):
      for regions; captured keysym tables and exporter hashes for
      keymaps. Neither test links pixman or xkbcommon now.)
   4. Make `bench_wire_*` and `bench_region` native-only.
+     (Done in `0.8.37`, W165: the wlroots/pixman reference servers
+     are gone from every bench; each reports native numbers only.
+     `bench_wire_capture` was already native from step 1.)
   5. Delete the in-process wlroots test servers, the wlroots
      compatibility headers and the `#ifndef TP_NATIVE_PRODUCTION`
      branches.

@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-14, with D308 step 3 (W165)
+Updated: 2026-12-14, with D308 step 4 (W165)
 
 
 STATE
@@ -13,6 +13,12 @@ STATE
   tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
+
+  0.8.37 in Develop (W165): D308 step 4 complete. Every
+  bench_wire_* and bench_region is native-only (no wlroots,
+  wayland-server, pixman or xkbcommon in the bench rules) and
+  reports tam-pane numbers only. Next is D308 step 5: delete the
+  wlroots test servers, compat headers and remaining branches.
 
   0.8.36 in Develop (W165): D308 step 3 complete. test_region uses
   a bitmap model plus a golden rectangle hash; test_keymap_bridge

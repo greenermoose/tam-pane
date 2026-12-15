@@ -3,7 +3,6 @@
 #include "tam-pane/wire/surface.h"
 
 #include <assert.h>
-#include <drm/drm_fourcc.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -14,22 +13,12 @@
 #include <unistd.h>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
-#include <wayland-server-core.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_shm.h>
-#include <wlr/types/wlr_subcompositor.h>
 
 enum { BATCH = 32, CHILDREN_PER_PARENT = 4, BUFFERS = BATCH + 1,
 	   WARMUP = 32, SAMPLES = 200, ROUNDS = 10 };
 
-struct reference_surface {
-	struct wl_listener commit, destroy;
-	struct wlr_surface *surface;
-	struct wlr_buffer *buffer;
-};
 struct bench {
-	struct wl_display *client, *reference;
+	struct wl_display *client;
 	struct wl_registry *registry;
 	struct wl_compositor *compositor;
 	struct wl_subcompositor *subcompositor;
@@ -39,9 +28,6 @@ struct bench {
 	struct wl_buffer *buffers[BUFFERS];
 	bool busy[BUFFERS];
 	unsigned next;
-	struct wl_listener new_surface;
-	struct reference_surface surfaces[2];
-	unsigned surface_count;
 };
 struct result { uint64_t cpu, latency; };
 
@@ -84,12 +70,7 @@ static uint64_t roundtrip(struct bench *b) {
 	for (unsigned attempt = 0; attempt < 100 && !seen; attempt++) {
 		assert(wl_display_flush(b->client) >= 0);
 		uint64_t start = now(CLOCK_THREAD_CPUTIME_ID);
-		if (b->native)
-			assert(tam_loop_iterate(b->loop, 0) == 0);
-		else {
-			assert(wl_event_loop_dispatch(wl_display_get_event_loop(b->reference), 0) == 0);
-			wl_display_flush_clients(b->reference);
-		}
+		assert(tam_loop_iterate(b->loop, 0) == 0);
 		cpu += now(CLOCK_THREAD_CPUTIME_ID) - start;
 		struct pollfd pfd = { wl_display_get_fd(b->client), POLLIN, 0 };
 		assert(poll(&pfd, 1, 0) >= 0);
@@ -100,55 +81,13 @@ static uint64_t roundtrip(struct bench *b) {
 	return cpu;
 }
 
-static void reference_commit(struct wl_listener *listener, void *data) {
-	struct reference_surface *surface = wl_container_of(listener, surface, commit);
-	if (!(surface->surface->current.committed & WLR_SURFACE_STATE_BUFFER))
-		return;
-	struct wlr_buffer *next = surface->surface->current.buffer;
-	if (next)
-		wlr_buffer_lock(next);
-	wlr_buffer_unlock(surface->buffer);
-	surface->buffer = next;
-}
-
-static void reference_destroy(struct wl_listener *listener, void *data) {
-	struct reference_surface *surface = wl_container_of(listener, surface, destroy);
-	wlr_buffer_unlock(surface->buffer);
-	wl_list_remove(&surface->commit.link);
-	wl_list_remove(&surface->destroy.link);
-}
-
-static void reference_created(struct wl_listener *listener, void *data) {
-	struct bench *b = wl_container_of(listener, b, new_surface);
-	assert(b->surface_count < 2);
-	struct reference_surface *surface = &b->surfaces[b->surface_count++];
-	surface->surface = data;
-	surface->commit.notify = reference_commit;
-	surface->destroy.notify = reference_destroy;
-	wl_signal_add(&surface->surface->events.commit, &surface->commit);
-	wl_signal_add(&surface->surface->events.destroy, &surface->destroy);
-}
-
-static void setup(struct bench *b, bool native) {
+static void setup(struct bench *b) {
 	int pair[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
-	if (native) {
-		b->loop = tam_loop_new();
-		b->native = tp_wire_display_create(b->loop);
-		assert(b->native && tp_wire_surface_enable(b->native, NULL));
-		assert(tp_wire_display_adopt(b->native, pair[0], 0));
-	} else {
-		b->reference = wl_display_create();
-		const uint32_t formats[] = { DRM_FORMAT_ARGB8888, DRM_FORMAT_XRGB8888 };
-		assert(b->reference);
-		struct wlr_compositor *compositor = wlr_compositor_create(b->reference, 6, NULL);
-		assert(compositor);
-		b->new_surface.notify = reference_created;
-		wl_signal_add(&compositor->events.new_surface, &b->new_surface);
-		assert(wlr_subcompositor_create(b->reference));
-		assert(wlr_shm_create(b->reference, 2, formats, 2));
-		assert(wl_client_create(b->reference, pair[0]));
-	}
+	b->loop = tam_loop_new();
+	b->native = tp_wire_display_create(b->loop);
+	assert(b->native && tp_wire_surface_enable(b->native, NULL));
+	assert(tp_wire_display_adopt(b->native, pair[0], 0));
 	b->client = wl_display_connect_to_fd(pair[1]);
 	assert(b->client);
 	b->registry = wl_display_get_registry(b->client);
@@ -168,9 +107,9 @@ static void setup(struct bench *b, bool native) {
 	wl_shm_pool_destroy(pool);
 }
 
-static void run(bool native, bool synchronized, struct result *result) {
+static void run(bool synchronized, struct result *result) {
 	struct bench b = {0};
-	setup(&b, native);
+	setup(&b);
 	struct wl_surface *root = wl_compositor_create_surface(b.compositor);
 	struct wl_surface *surface = root;
 	struct wl_subsurface *role = NULL;
@@ -218,14 +157,8 @@ static void run(bool native, bool synchronized, struct result *result) {
 	wl_registry_destroy(b.registry);
 	roundtrip(&b);
 	wl_display_disconnect(b.client);
-	if (native) {
-		tp_wire_display_destroy(b.native);
-		tam_loop_free(b.loop);
-	} else {
-		wl_display_destroy_clients(b.reference);
-		wl_list_remove(&b.new_surface.link);
-		wl_display_destroy(b.reference);
-	}
+	tp_wire_display_destroy(b.native);
+	tam_loop_free(b.loop);
 }
 
 static int compare(const void *a, const void *b) {
@@ -236,25 +169,20 @@ static int compare(const void *a, const void *b) {
 int main(void) {
 	enum { COUNT = ROUNDS * SAMPLES };
 	for (unsigned mode = 0; mode < 2; mode++) {
-		struct result results[2][COUNT];
-		for (unsigned round = 0; round < ROUNDS; round++) {
-			unsigned first = round % 2;
-			run(first, mode, results[first] + round * SAMPLES);
-			run(!first, mode, results[!first] + round * SAMPLES);
+		struct result results[COUNT];
+		for (unsigned round = 0; round < ROUNDS; round++)
+			run(mode, results + round * SAMPLES);
+		uint64_t cpu[COUNT], latency[COUNT];
+		for (unsigned i = 0; i < COUNT; i++) {
+			cpu[i] = results[i].cpu;
+			latency[i] = results[i].latency;
 		}
-		for (unsigned native = 0; native < 2; native++) {
-			uint64_t cpu[COUNT], latency[COUNT];
-			for (unsigned i = 0; i < COUNT; i++) {
-				cpu[i] = results[native][i].cpu;
-				latency[i] = results[native][i].latency;
-			}
-			qsort(cpu, COUNT, sizeof(cpu[0]), compare);
-			qsort(latency, COUNT, sizeof(latency[0]), compare);
-			unsigned commits = BATCH + (mode ? BATCH / CHILDREN_PER_PARENT : 0);
-			printf("%s %s: n=%u median server ns/commit=%.1f p95 batch us=%.2f\n",
-				   native ? "native" : "wlroots", mode ? "sync child" : "steady SHM",
-				   COUNT, (double)cpu[COUNT / 2] / commits, latency[COUNT * 95 / 100 - 1] / 1000.0);
-		}
+		qsort(cpu, COUNT, sizeof(cpu[0]), compare);
+		qsort(latency, COUNT, sizeof(latency[0]), compare);
+		unsigned commits = BATCH + (mode ? BATCH / CHILDREN_PER_PARENT : 0);
+		printf("native %s: n=%u median server ns/commit=%.1f p95 batch us=%.2f\n",
+			   mode ? "sync child" : "steady SHM",
+			   COUNT, (double)cpu[COUNT / 2] / commits, latency[COUNT * 95 / 100 - 1] / 1000.0);
 	}
 	return 0;
 }

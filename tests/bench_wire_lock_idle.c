@@ -5,29 +5,18 @@
 
 #include <stdlib.h>
 #include <time.h>
-#include <wayland-server-core.h>
-#include <wlr/types/wlr_idle_notify_v1.h>
-#include <wlr/types/wlr_seat.h>
 
 enum { ROUNDS = 10, WARMUP = 32, SAMPLES = 200, MAX_NOTICES = 32 };
 
 struct benchmark {
 	struct fixture native;
-	struct wl_display *reference;
-	struct wlr_seat *seat;
-	struct wlr_idle_notifier_v1 *notifier;
 	struct client client;
 	struct idle_trace traces[MAX_NOTICES];
 	struct ext_idle_notification_v1 *notices[MAX_NOTICES];
 };
 
 static void dispatch(struct benchmark *b) {
-	if (b->reference) {
-		assert(wl_event_loop_dispatch(wl_display_get_event_loop(b->reference), 0) == 0);
-		wl_display_flush_clients(b->reference);
-	} else {
-		assert(tam_loop_iterate(b->native.loop, 0) == 0);
-	}
+	assert(tam_loop_iterate(b->native.loop, 0) == 0);
 }
 
 static void roundtrip(struct benchmark *b) {
@@ -42,27 +31,10 @@ static void roundtrip(struct benchmark *b) {
 	assert(done);
 }
 
-static void setup(struct benchmark *b, bool reference, unsigned count, bool ready) {
+static void setup(struct benchmark *b, unsigned count, bool ready) {
 	struct client *c = &b->client;
-	if (reference) {
-		b->reference = wl_display_create();
-		assert(b->reference);
-		b->seat = wlr_seat_create(b->reference, "seat0");
-		b->notifier = wlr_idle_notifier_v1_create(b->reference);
-		assert(b->seat && b->notifier);
-		int fd[2];
-		assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fd) == 0);
-		assert(wl_client_create(b->reference, fd[0]));
-		c->peer.display = wl_display_connect_to_fd(fd[1]);
-		c->peer.version = 1;
-		c->peer.registry = wl_display_get_registry(c->peer.display);
-		wl_registry_add_listener(c->peer.registry, &registry_events, c);
-		roundtrip(b);
-		roundtrip(b);
-	} else {
-		fixture_init(&b->native);
-		connect_client(&b->native, c, 0);
-	}
+	fixture_init(&b->native);
+	connect_client(&b->native, c, 0);
 	assert(c->peer.seat && c->idle);
 	for (unsigned i = 0; i < count; ++i) {
 		struct ext_idle_notification_v1 *n = ext_idle_notifier_v1_get_idle_notification(
@@ -84,15 +56,12 @@ static int compare_times(const void *a, const void *b) {
 	return (left > right) - (left < right);
 }
 
-static void measure(bool reference, unsigned count, bool ready, uint64_t *cpu, uint64_t *latency) {
+static void measure(unsigned count, bool ready, uint64_t *cpu, uint64_t *latency) {
 	struct benchmark b = {0};
-	setup(&b, reference, count, ready);
+	setup(&b, count, ready);
 	for (unsigned i = 0; i < WARMUP + SAMPLES; ++i) {
 		uint64_t start = ns(CLOCK_MONOTONIC), server_start = ns(CLOCK_THREAD_CPUTIME_ID);
-		if (reference)
-			wlr_idle_notifier_v1_notify_activity(b.notifier, b.seat);
-		else
-			tp_wire_idle_activity(b.native.display);
+		tp_wire_idle_activity(b.native.display);
 		dispatch(&b);
 		uint64_t server_cost = ns(CLOCK_THREAD_CPUTIME_ID) - server_start;
 		assert(read_peer(b.client.peer.display) >= 0);
@@ -109,31 +78,22 @@ static void measure(bool reference, unsigned count, bool ready, uint64_t *cpu, u
 	for (unsigned i = 0; i < count; ++i)
 		wl_proxy_destroy((struct wl_proxy *)b.notices[i]);
 	close_peer(&b.client);
-	if (reference) {
-		wl_display_destroy_clients(b.reference);
-		wl_display_destroy(b.reference);
-	} else {
-		fixture_finish(&b.native);
-	}
+	fixture_finish(&b.native);
 }
 
 int main(void) {
 	for (unsigned ready = 0; ready <= 1; ++ready) {
 		for (unsigned count = 1; count <= MAX_NOTICES; count *= MAX_NOTICES) {
-			uint64_t cpu[2][ROUNDS * SAMPLES], latency[2][ROUNDS * SAMPLES];
+			uint64_t cpu[ROUNDS * SAMPLES], latency[ROUNDS * SAMPLES];
 			for (unsigned r = 0; r < ROUNDS; ++r)
-				for (unsigned pass = 0; pass < 2; ++pass) {
-					unsigned server = (r + pass) % 2;
-					measure(server, count, ready, cpu[server] + r * SAMPLES,
-						latency[server] + r * SAMPLES);
-				}
-			for (unsigned s = 0; s < 2; ++s) {
+				measure(count, ready, cpu + r * SAMPLES, latency + r * SAMPLES);
+			{
 				unsigned total = ROUNDS * SAMPLES;
-				qsort(cpu[s], total, sizeof(uint64_t), compare_times);
-				qsort(latency[s], total, sizeof(uint64_t), compare_times);
+				qsort(cpu, total, sizeof(uint64_t), compare_times);
+				qsort(latency, total, sizeof(uint64_t), compare_times);
 				printf("%s %2u %-8s median CPU %.2f us p95 client latency %.2f us\n",
-					ready ? "events" : "pending", count, s ? "wlroots" : "tam-pane",
-					cpu[s][total / 2] / 1000., latency[s][total * 95 / 100 - 1] / 1000.);
+					ready ? "events" : "pending", count, "tam-pane",
+					cpu[total / 2] / 1000., latency[total * 95 / 100 - 1] / 1000.);
 			}
 		}
 	}

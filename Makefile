@@ -968,7 +968,7 @@ bench-wire-surface: build/tests/bench_wire_surface
 
 build/tests/bench_wire_surface: tests/bench_wire_surface.c $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(WIRE_SURFACE_LINK)
 
 build/tests/test_wire_seat: tests/test_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SEAT_HEADERS) $(WIRE_SEAT_REFS)
 	@mkdir -p $(@D)
@@ -980,7 +980,7 @@ bench-wire-seat: build/tests/bench_wire_seat
 
 build/tests/bench_wire_seat: tests/bench_wire_seat.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(WIRE_SURFACE_LINK)
 
 WIRE_SHELL_PROTOCOLS = xdg-shell xdg-decoration-unstable-v1 xdg-activation-v1
 WIRE_SHELL_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_SHELL_PROTOCOLS)))
@@ -999,7 +999,7 @@ bench-wire-shell: build/tests/bench_wire_shell
 
 build/tests/bench_wire_shell: tests/bench_wire_shell.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_SURFACE_DEPS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 WIRE_LAYER_PROTO = wlr-layer-shell-unstable-v1
 WIRE_LAYER_HEADER = build/wire/client/$(WIRE_LAYER_PROTO)-client-protocol.h
@@ -1019,7 +1019,7 @@ bench-wire-layer: build/tests/bench_wire_layer
 
 build/tests/bench_wire_layer: tests/bench_wire_layer.c $(WIRE_LAYER_CLIENT) $(WIRE_LAYER_HEADER) $(WIRE_LAYER_REF) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LAYER_REF) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LAYER_REF) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 WIRE_DATA_PROTOCOLS = primary-selection-unstable-v1 wlr-data-control-unstable-v1 ext-data-control-v1
 WIRE_DATA_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_DATA_PROTOCOLS)))
@@ -1038,7 +1038,7 @@ bench-wire-data: build/tests/bench_wire_data
 
 build/tests/bench_wire_data: tests/bench_wire_data.c tests/wire_seat_client.h $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -o $@ $< $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(WIRE_SURFACE_LINK)
 
 WIRE_DESKTOP_PROTOCOLS = wlr-foreign-toplevel-management-unstable-v1 ext-foreign-toplevel-list-v1 ext-workspace-v1
 WIRE_DESKTOP_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_DESKTOP_PROTOCOLS)))
@@ -1057,7 +1057,7 @@ bench-wire-desktop: build/tests/bench_wire_desktop
 
 build/tests/bench_wire_desktop: tests/bench_wire_desktop.c tests/test_wire_desktop.c tests/wire_shell_client.h tests/wire_seat_client.h $(WIRE_DESKTOP_HEADERS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_HEADERS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(WIRE_SURFACE_LINK)
 
 WIRE_LOCK_IDLE_PROTOCOLS = ext-session-lock-v1 ext-idle-notify-v1 idle-inhibit-unstable-v1 keyboard-shortcuts-inhibit-unstable-v1
 WIRE_LOCK_IDLE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_LOCK_IDLE_PROTOCOLS)))
@@ -1076,7 +1076,7 @@ bench-wire-lock-idle: build/tests/bench_wire_lock_idle
 
 build/tests/bench_wire_lock_idle: tests/bench_wire_lock_idle.c tests/test_wire_lock_idle.c tests/wire_seat_client.h $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
 
 WIRE_OUTPUT_PROTOCOLS = wlr-output-management-unstable-v1 wlr-output-power-management-unstable-v1 wlr-gamma-control-unstable-v1
 WIRE_OUTPUT_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_OUTPUT_PROTOCOLS)))
@@ -1095,7 +1095,7 @@ bench-wire-output-control: build/tests/bench_wire_output_control
 
 build/tests/bench_wire_output_control: tests/bench_wire_output_control.c tests/test_wire_output_control.c $(WIRE_OUTPUT_HEADERS) $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_OUTPUT_REFS) $(WIRE_SURFACE_LINK)
 
 WIRE_CAPTURE_PROTOCOLS = ext-image-capture-source-v1 ext-image-copy-capture-v1 wlr-screencopy-unstable-v1
 WIRE_CAPTURE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_CAPTURE_PROTOCOLS)))
@@ -1153,7 +1153,7 @@ bench-wire-ime: build/tests/bench_wire_ime
 
 build/tests/bench_wire_ime: tests/bench_wire_ime.c tests/test_wire_ime.c tests/wire_seat_client.h $(WIRE_IME_HEADERS) $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_HEADERS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_DEPS)
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PKG_CFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK) -lwlroots-0.20 -lwayland-server -lxkbcommon
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_IME_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_SURFACE_LINK)
 
 build/tests/test_region: tests/test_region.c build/prod/region.o
 	@mkdir -p $(@D)
@@ -1164,9 +1164,9 @@ build/tests/test_region: tests/test_region.c build/prod/region.o
 bench-region: build/tests/bench_region
 	./build/tests/bench_region
 
-build/tests/bench_region: tests/bench_region.c build/region.o
+build/tests/bench_region: tests/bench_region.c build/prod/region.o
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $(PIXMAN_CFLAGS) -o $@ $< build/region.o $(PIXMAN_LIBS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< build/prod/region.o
 
 PRESENT_BENCH_PROTOCOLS = xdg-shell presentation-time
 PRESENT_BENCH_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(PRESENT_BENCH_PROTOCOLS)))

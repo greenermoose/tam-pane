@@ -78,9 +78,12 @@ installed. Step 3 (`0.8.36`, W165) replaced the Pixman answers in
 xkbcommon answers in `test_keymap_bridge` (captured keysym tables
 and exporter text hashes in
 `tests/test_keymap_bridge_expected.h`) with saved expected results;
-neither test links `pixman-1` or `xkbcommon` now. Still on the
-reference platform: the `bench_wire_*` and `bench_region`
-comparisons (step 4), and the in-process wlroots test servers with
+neither test links `pixman-1` or `xkbcommon` now. Step 4
+(`0.8.37`, W165) made every `bench_wire_*` and `bench_region`
+native-only: the wlroots/pixman reference servers are deleted from
+the benches and their rules link no wlroots, wayland-server,
+pixman or xkbcommon. Still on the
+reference platform: the in-process wlroots test servers with
 their compatibility headers (step 5). None of these reach the
 production objects, which build in `build/prod/` with
 `-DTP_NATIVE_PRODUCTION`.

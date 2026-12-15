@@ -176,3 +176,34 @@ HANDOFF
   (bench_wire_capture already links prod CAPTURE_EGL_OBJS).
   Benchmarks compare against the current tam-pane, not wlroots.
   Then step 5 deletes the wlroots test servers and compat headers.
+
+STEP 4 (0.8.37)
+
+  bench_wire_surface, bench_wire_seat, bench_wire_shell,
+  bench_wire_layer, bench_wire_data, bench_wire_desktop,
+  bench_wire_lock_idle, bench_wire_output_control, bench_wire_ime
+  and bench_region are native-only. The interleaved wlroots (or
+  pixman, for bench_region) reference runs are deleted; each bench
+  now runs ROUNDS of the production wire server (or tp_region) and
+  prints native medians only. The bench Makefile rules drop
+  PKG_CFLAGS, -lwlroots-0.20, -lwayland-server and (ime) -lxkbcommon;
+  bench_region links build/prod/region.o instead of build/region.o
+  and no pixman. bench_wire_capture already linked prod
+  CAPTURE_EGL_OBJS from step 1. Benchmarks compare against the
+  current tam-pane, per D308.
+
+  All 10 converted benches build and run on bosgame with no
+  wlroots installed.
+
+  Gates: make test-unit, ASAN_OPTIONS=detect_leaks=0 make
+  SANITIZE=1 test-unit, make test-retirement, make test-headless
+  and make test-input all pass.
+
+HANDOFF
+
+  D308 step 5: delete the in-process wlroots test servers, the
+  wlroots compatibility headers (include/wlroots-compat and the
+  other compat headers), tests/reference-platform.h, and the
+  #ifndef TP_NATIVE_PRODUCTION branches. The Makefile must stop
+  requesting wlroots-0.20, pixman-1 and wayland-server from
+  pkg-config; prove it by grep and by building with them absent.

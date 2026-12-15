@@ -8,24 +8,16 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <time.h>
-#include <wayland-server-core.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_seat.h>
 
 enum { ROUNDS = 10, WARMUP = 32, SAMPLES = 200, BATCH = 32 };
 
 struct bench {
-	bool native;
 	struct wire_peer peer;
 	struct pointer_trace trace;
 	tam_loop_t *loop;
 	struct tp_wire_display *display;
 	struct tp_wire_seat *seat;
 	struct tp_wire_surface *surface;
-	struct wl_display *reference;
-	struct wlr_seat *wlr_seat;
-	struct wlr_surface *wlr_surface;
-	struct wl_listener new_surface;
 };
 
 struct result {
@@ -49,18 +41,8 @@ static void native_created(struct tp_wire_surface *surface, void *data) {
 	((struct bench *)data)->surface = surface;
 }
 
-static void reference_created(struct wl_listener *listener, void *data) {
-	struct bench *b = wl_container_of(listener, b, new_surface);
-	b->wlr_surface = data;
-}
-
 static void dispatch_server(struct bench *b) {
-	if (b->native)
-		assert(tam_loop_iterate(b->loop, 0) == 0);
-	else {
-		assert(wl_event_loop_dispatch(wl_display_get_event_loop(b->reference), 0) == 0);
-		wl_display_flush_clients(b->reference);
-	}
+	assert(tam_loop_iterate(b->loop, 0) == 0);
 }
 
 static void roundtrip(struct bench *b) {
@@ -77,26 +59,13 @@ static void roundtrip(struct bench *b) {
 static void setup(struct bench *b) {
 	int pair[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
-	if (b->native) {
-		b->loop = tam_loop_new();
-		b->display = tp_wire_display_create(b->loop);
-		assert(b->display && tp_wire_surface_enable(b->display,
-			&(struct tp_wire_surface_options){.created = native_created, .data = b}));
-		b->seat = tp_wire_seat_enable(b->display, &(struct tp_wire_seat_options){.name = "seat0"});
-		assert(b->seat && tp_wire_seat_capabilities(b->seat, TP_WIRE_POINTER));
-		assert(tp_wire_display_adopt(b->display, pair[0], 0));
-	} else {
-		b->reference = wl_display_create();
-		assert(b->reference);
-		struct wlr_compositor *compositor = wlr_compositor_create(b->reference, 6, NULL);
-		assert(compositor);
-		b->new_surface.notify = reference_created;
-		wl_signal_add(&compositor->events.new_surface, &b->new_surface);
-		b->wlr_seat = wlr_seat_create(b->reference, "seat0");
-		assert(b->wlr_seat);
-		wlr_seat_set_capabilities(b->wlr_seat, WL_SEAT_CAPABILITY_POINTER);
-		assert(wl_client_create(b->reference, pair[0]));
-	}
+	b->loop = tam_loop_new();
+	b->display = tp_wire_display_create(b->loop);
+	assert(b->display && tp_wire_surface_enable(b->display,
+		&(struct tp_wire_surface_options){.created = native_created, .data = b}));
+	b->seat = tp_wire_seat_enable(b->display, &(struct tp_wire_seat_options){.name = "seat0"});
+	assert(b->seat && tp_wire_seat_capabilities(b->seat, TP_WIRE_POINTER));
+	assert(tp_wire_display_adopt(b->display, pair[0], 0));
 	b->peer.version = 9;
 	b->peer.display = wl_display_connect_to_fd(pair[1]);
 	assert(b->peer.display);
@@ -109,43 +78,27 @@ static void setup(struct bench *b) {
 static void emit_batch(struct bench *b, bool wheel, uint32_t start) {
 	for (unsigned i = 0; i < BATCH; i++) {
 		uint32_t time = start + i;
-		if (b->native) {
-			tp_wire_seat_motion(b->seat, time, 256 * (int32_t)time, -128);
-			if (wheel) {
-				tp_wire_seat_button(b->seat, time, BTN_LEFT, !(time % 2));
-				tp_wire_seat_scroll(b->seat, &(struct tp_wire_scroll){
-					.time = time, .distance = 256, .value120 = 30,
-				});
-			}
-			tp_wire_seat_pointer_frame(b->seat);
-		} else {
-			wlr_seat_pointer_send_motion(b->wlr_seat, time, time, -0.5);
-			if (wheel) {
-				wlr_seat_pointer_send_button(b->wlr_seat, time, BTN_LEFT,
-					!(time % 2) ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
-				wlr_seat_pointer_send_axis(b->wlr_seat, time, WL_POINTER_AXIS_VERTICAL_SCROLL,
-					1, 30, WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
-			}
-			wlr_seat_pointer_send_frame(b->wlr_seat);
+		tp_wire_seat_motion(b->seat, time, 256 * (int32_t)time, -128);
+		if (wheel) {
+			tp_wire_seat_button(b->seat, time, BTN_LEFT, !(time % 2));
+			tp_wire_seat_scroll(b->seat, &(struct tp_wire_scroll){
+				.time = time, .distance = 256, .value120 = 30,
+			});
 		}
+		tp_wire_seat_pointer_frame(b->seat);
 	}
 }
 
-static void run(bool native, bool wheel, struct result *results) {
-	struct bench b = {.native = native};
+static void run(bool wheel, struct result *results) {
+	struct bench b = {0};
 	setup(&b);
 	struct wl_pointer *pointer = wl_seat_get_pointer(b.peer.seat);
 	wl_pointer_add_listener(pointer, &pointer_listener, &b.trace);
 	struct wl_surface *surface = wl_compositor_create_surface(b.peer.compositor);
 	roundtrip(&b);
 	assert(b.peer.capabilities == WL_SEAT_CAPABILITY_POINTER);
-	if (native) {
-		assert(b.surface);
-		tp_wire_seat_pointer_focus(b.seat, b.surface, 0, 0);
-	} else {
-		assert(b.wlr_surface);
-		wlr_seat_pointer_enter(b.wlr_seat, b.wlr_surface, 0, 0);
-	}
+	assert(b.surface);
+	tp_wire_seat_pointer_focus(b.seat, b.surface, 0, 0);
 	roundtrip(&b);
 	assert(b.trace.focus == surface && b.trace.enters == 1);
 	for (unsigned n = 0; n < WARMUP + SAMPLES; n++) {
@@ -171,14 +124,8 @@ static void run(bool native, bool wheel, struct result *results) {
 	wl_compositor_destroy(b.peer.compositor);
 	wl_registry_destroy(b.peer.registry);
 	wl_display_disconnect(b.peer.display);
-	if (native) {
-		tp_wire_display_destroy(b.display);
-		tam_loop_free(b.loop);
-	} else {
-		wl_display_destroy_clients(b.reference);
-		wl_list_remove(&b.new_surface.link);
-		wl_display_destroy(b.reference);
-	}
+	tp_wire_display_destroy(b.display);
+	tam_loop_free(b.loop);
 }
 
 static int compare(const void *a, const void *b) {
@@ -189,25 +136,18 @@ static int compare(const void *a, const void *b) {
 int main(void) {
 	enum { COUNT = ROUNDS * SAMPLES };
 	for (unsigned wheel = 0; wheel < 2; wheel++) {
-		struct result results[2][COUNT];
-		for (unsigned round = 0; round < ROUNDS; round++) {
-			unsigned first = round % 2;
-			run(first, wheel, &results[first][round * SAMPLES]);
-			run(!first, wheel, &results[!first][round * SAMPLES]);
+		struct result results[COUNT];
+		for (unsigned round = 0; round < ROUNDS; round++)
+			run(wheel, &results[round * SAMPLES]);
+		uint64_t cpu[COUNT], latency[COUNT];
+		for (unsigned i = 0; i < COUNT; i++) {
+			cpu[i] = results[i].cpu;
+			latency[i] = results[i].latency;
 		}
-		for (unsigned i = 0; i < COUNT; i++)
-			assert(results[0][i].hash == results[1][i].hash);
-		for (unsigned native = 0; native < 2; native++) {
-			uint64_t cpu[COUNT], latency[COUNT];
-			for (unsigned i = 0; i < COUNT; i++) {
-				cpu[i] = results[native][i].cpu;
-				latency[i] = results[native][i].latency;
-			}
-			qsort(cpu, COUNT, sizeof(cpu[0]), compare);
-			qsort(latency, COUNT, sizeof(latency[0]), compare);
-			printf("%s %s: n=%u median server ns/sample=%.1f p95 batch us=%.2f\n",
-				native ? "native" : "wlroots", wheel ? "motion/buttons/wheel" : "motion",
-				COUNT, (double)cpu[COUNT / 2] / BATCH, latency[COUNT * 95 / 100 - 1] / 1000.0);
-		}
+		qsort(cpu, COUNT, sizeof(cpu[0]), compare);
+		qsort(latency, COUNT, sizeof(latency[0]), compare);
+		printf("native %s: n=%u median server ns/sample=%.1f p95 batch us=%.2f\n",
+			wheel ? "motion/buttons/wheel" : "motion",
+			COUNT, (double)cpu[COUNT / 2] / BATCH, latency[COUNT * 95 / 100 - 1] / 1000.0);
 	}
 }
