@@ -46,6 +46,16 @@ bool tp_native_ime_owns_key(const struct tp_server *, uint32_t key);
 bool tp_native_key(struct tp_server *, uint32_t time, uint32_t key, bool pressed);
 bool tp_native_modifiers(struct tp_server *, const struct tp_hw_keyboard_modifiers *);
 bool tp_native_drag_active(const struct tp_server *);
+/* True when the surface is a member of the given hardware output. */
+struct tp_hw_output;
+bool tp_native_surface_on_output(const struct tp_server *,
+	struct tp_wire_surface *, const struct tp_hw_output *);
+/* Test accessors: the grabbing popup window and the keyboard-focused
+ * surface tree owner, or NULL. */
+struct tp_wire_window *tp_native_grab_window(const struct tp_server *);
+struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *);
+/* Give the named surface keyboard focus (test support). */
+void tp_native_focus_surface(struct tp_server *, struct tp_wire_surface *);
 bool tp_native_pointer_busy(const struct tp_server *);
 bool tp_native_desktop_at(struct tp_server *);
 bool tp_native_pointer_motion(struct tp_server *, uint32_t time);

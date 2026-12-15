@@ -69,6 +69,7 @@ void tp_wire_resource_destroy(struct tp_wire_client *client, uint32_t id) {
 
 static void client_destroy(struct tp_wire_client *client) {
 	client->dead = true;
+	tp_wire_data_client_gone(client);
 	tam_loop_unwatch(client->display->loop, tam_wire_fd(client->wire));
 	*client->prev = client->next;
 	if (client->next)

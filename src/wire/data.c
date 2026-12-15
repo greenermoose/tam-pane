@@ -166,6 +166,12 @@ static void publish_client(struct tp_wire_client *c, struct tp_wire_data *d, boo
 				publish(dev, i, blur ? NULL : d->selection[i], blur);
 }
 
+void tp_wire_data_client_gone(struct tp_wire_client *client) {
+	struct tp_wire_data *d = client->display->data_device;
+	if (d && d->focused == client)
+		d->focused = NULL;
+}
+
 void tp_wire_data_focus(struct tp_wire_display *display, struct tp_wire_client *c) {
 	struct tp_wire_data *d = display->data_device;
 	if (d && d->locked)

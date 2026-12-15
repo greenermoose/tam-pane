@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-14, with D308 step 1 (W165)
+Updated: 2026-12-14, with D308 step 2 (W165)
 
 
 STATE
@@ -13,6 +13,14 @@ STATE
   tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
+
+  0.8.35 in Develop (W165): D308 step 2 complete.
+  test_input_headless and test_visuals_gles2 now link build/prod/
+  objects too (libwayland clients split into their own test TUs);
+  make test-unit, test-headless and test-input pass in full on
+  bosgame with no wlroots installed. Next is D308 step 3
+  (saved pixman/xkbcommon answers in test_region and
+  test_keymap_bridge).
 
   0.8.34 in Develop (W165): D308 step 1 complete, including
   test_scene_surface rewritten on the native buffer/wire bind

@@ -16,6 +16,8 @@ struct tp_wire_output_state {
 	int32_t x, y, logical_width, logical_height;
 };
 
+const struct tp_wire_output_state *tp_wire_output_current(
+	const struct tp_wire_output *);
 struct tp_wire_output *tp_wire_output_create(struct tp_wire_display *,
 	const struct tp_wire_output_state *);
 bool tp_wire_output_update(struct tp_wire_output *,

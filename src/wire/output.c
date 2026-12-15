@@ -460,6 +460,16 @@ bool tp_wire_surface_output(struct tp_wire_surface *s, struct tp_wire_output *o,
 	return true;
 }
 
+bool tp_wire_surface_on_output(const struct tp_wire_surface *s,
+	const struct tp_wire_output *o) {
+	if (!s || !o)
+		return false;
+	for (struct tp_wire_membership *m = s->outputs; m; m = m->next_surface)
+		if (m->output == o)
+			return true;
+	return false;
+}
+
 void tp_wire_surface_outputs_finish(struct tp_wire_surface *s) {
 	while (s->outputs)
 		membership_drop(s->outputs, false);

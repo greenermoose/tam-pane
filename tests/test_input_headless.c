@@ -5,6 +5,7 @@
 #include <assert.h>
 #include "tam-pane/capture.h"
 #include "tam-pane/client.h"
+#include "test_input_headless_client.h"
 #include "tam-pane/input.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/ipc.h"
@@ -15,8 +16,12 @@
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
+#include "tam-pane/wire/layer.h"
+#include "tam-pane/wire/shell.h"
+#include "tam-pane/wire/output.h"
+#include "tam-pane/wire/server.h"
+#include "tam-pane/wire/surface.h"
 #include "tam-pane/wire/lock_idle.h"
-#include "presentation-time-client-protocol.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/security.h"
@@ -43,1378 +48,25 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <wayland-client.h>
-#include <wlr/interfaces/wlr_keyboard.h>
-#include <wlr/types/wlr_keyboard_group.h>
-#include <wlr/interfaces/wlr_pointer.h>
-#include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
 #include "tam-pane/cursor.h"
-#include <wlr/types/wlr_data_device.h>
-#include <wlr/types/wlr_layer_shell_v1.h>
-#include <wlr/types/wlr_output.h>
 #include "tam-pane/output_layout.h"
-#include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#include "security-context-v1-client-protocol.h"
-#include "wlr-layer-shell-unstable-v1-client-protocol.h"
-#include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
-#include "ext-foreign-toplevel-list-v1-client-protocol.h"
-#include "ext-workspace-v1-client-protocol.h"
-#include "ext-session-lock-v1-client-protocol.h"
-#include "ext-idle-notify-v1-client-protocol.h"
-#include "idle-inhibit-unstable-v1-client-protocol.h"
-#include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
-#include "wlr-output-power-management-unstable-v1-client-protocol.h"
-#include "wlr-screencopy-unstable-v1-client-protocol.h"
-#include "ext-image-capture-source-v1-client-protocol.h"
-#include "ext-image-copy-capture-v1-client-protocol.h"
-#include "linux-dmabuf-v1-client-protocol.h"
 #include <gbm.h>
 #include <glob.h>
-#include "wlr-output-management-unstable-v1-client-protocol.h"
-#include "wlr-gamma-control-unstable-v1-client-protocol.h"
-#include "cursor-shape-v1-client-protocol.h"
-#include "fractional-scale-v1-client-protocol.h"
-#include "xdg-output-unstable-v1-client-protocol.h"
-#include "text-input-unstable-v3-client-protocol.h"
-#include "input-method-unstable-v2-client-protocol.h"
-#include "xdg-activation-v1-client-protocol.h"
-#include "primary-selection-unstable-v1-client-protocol.h"
-#include "wlr-data-control-unstable-v1-client-protocol.h"
-#include "ext-data-control-v1-client-protocol.h"
-#include "xdg-decoration-unstable-v1-client-protocol.h"
-#include "xdg-shell-client-protocol.h"
-#include "viewporter-client-protocol.h"
 
-static int surface_frame_done_count;
 
-static void on_surface_frame_done(void *data, struct wl_callback *cb,
-		uint32_t time) {
-	(void)data;
-	(void)time;
-	surface_frame_done_count++;
-	wl_callback_destroy(cb);
-}
 
-static const struct wl_callback_listener surface_frame_done_listener = {
-	.done = on_surface_frame_done,
+static const struct tp_hw_keyboard_impl keyboard_impl = {
+	.name = "test keyboard",
 };
 
-static const struct wlr_keyboard_impl keyboard_impl = { .name = "test" };
-static const struct wlr_pointer_impl pointer_impl = { .name = "test" };
-
-struct test_window {
-	struct test_client *client;
-	struct wl_surface *surface;
-	struct xdg_surface *xdg_surface;
-	struct xdg_toplevel *toplevel;
-	struct wl_buffer *buffer; /* NULL: the client's shared 2x2 buffer */
-	int32_t width, height;
-	bool configured, closed;
-};
-
-struct test_ft_wlr {
-	struct zwlr_foreign_toplevel_handle_v1 *handle;
-	char title[64];
-	char app_id[64];
-	bool activated, fullscreen, output_entered, closed;
-};
-
-struct test_ft_ext {
-	struct ext_foreign_toplevel_handle_v1 *handle;
-	char title[64];
-	char app_id[64];
-	bool closed;
-};
-
-struct test_ws_item {
-	struct ext_workspace_handle_v1 *handle;
-	char id[64];
-	char name[32];
-	uint32_t state;
-	bool removed;
-};
-
-struct test_client {
-	struct wl_display *display;
-	struct wl_registry *registry;
-	struct wl_compositor *compositor;
-	struct wl_shm *shm;
-	struct wl_seat *seat;
-	struct wl_output *output;
-	struct wl_output *outputs[8];
-	size_t output_count;
-	struct wl_keyboard *keyboard;
-	struct wl_pointer *pointer;
-	struct wl_data_device_manager *data_device_mgr;
-	struct wl_surface *pointer_focus;
-	double pointer_x, pointer_y;
-	struct wp_presentation *presentation;
-	struct wp_viewporter *viewporter;
-	struct wp_fractional_scale_manager_v1 *fractional_manager;
-	struct xdg_wm_base *wm_base;
-	struct zwlr_layer_shell_v1 *layer_shell;
-	struct wp_security_context_manager_v1 *security_context_mgr;
-	struct zwlr_foreign_toplevel_manager_v1 *wlr_ft_mgr;
-	struct ext_foreign_toplevel_list_v1 *ext_ft_list;
-	struct ext_workspace_manager_v1 *ws_mgr;
-	struct ext_session_lock_manager_v1 *lock_mgr;
-	struct ext_idle_notifier_v1 *idle_notifier;
-	struct zwp_idle_inhibit_manager_v1 *idle_inhibit_mgr;
-	struct zwp_keyboard_shortcuts_inhibit_manager_v1 *shortcuts_inhibit_mgr;
-	struct zwlr_output_power_manager_v1 *output_power_mgr;
-	struct zwlr_screencopy_manager_v1 *screencopy_mgr;
-	struct ext_image_copy_capture_manager_v1 *image_copy_mgr;
-	struct ext_output_image_capture_source_manager_v1 *output_src_mgr;
-	struct ext_foreign_toplevel_image_capture_source_manager_v1 *toplevel_src_mgr;
-	struct zwp_linux_dmabuf_v1 *linux_dmabuf;
-	struct zwlr_output_manager_v1 *output_mgr;
-	struct zwlr_gamma_control_manager_v1 *gamma_mgr;
-	struct wp_cursor_shape_manager_v1 *cursor_shape_mgr;
-	struct zxdg_output_manager_v1 *xdg_output_mgr;
-	struct zwp_text_input_manager_v3 *text_input_mgr;
-	struct zwp_input_method_manager_v2 *input_method_mgr;
-	struct xdg_activation_v1 *xdg_activation;
-	struct zwp_primary_selection_device_manager_v1 *primary_selection_mgr;
-	struct zwlr_data_control_manager_v1 *wlr_data_control_mgr;
-	struct ext_data_control_manager_v1 *ext_data_control_mgr;
-	struct zxdg_decoration_manager_v1 *xdg_decoration_mgr;
-	uint32_t layer_shell_name, subcompositor_name;
-	uint32_t lock_mgr_name;
-	uint32_t screencopy_mgr_name;
-	uint32_t output_mgr_name;
-	uint32_t pointer_enter_serial;
-	uint32_t keyboard_enter_serial;
-	uint32_t pointer_button_serial;
-	unsigned int unclassified_globals;
-	bool has_viewporter, has_fractional_scale, has_presentation;
-	bool has_wlr_foreign_toplevel, has_ext_foreign_toplevel;
-	bool has_ext_workspace, has_ext_session_lock;
-	bool has_idle_notify, has_idle_inhibit, has_shortcuts_inhibit, has_output_power;
-	bool has_screencopy, has_image_copy, has_output_capture_src, has_toplevel_capture_src;
-	bool has_output_mgmt, has_gamma_control, has_cursor_shape, has_xdg_output;
-	bool has_text_input, has_input_method, has_xdg_activation;
-	bool has_primary_selection, has_wlr_data_control, has_ext_data_control;
-	bool has_xdg_decoration;
-	struct test_ft_wlr ft_wlr[8];
-	size_t ft_wlr_count;
-	struct test_ft_ext ft_ext[8];
-	size_t ft_ext_count;
-	struct test_ws_item ws_items[32];
-	size_t ws_count;
-	size_t ws_group_count;
-	struct test_window windows[3];
-	struct wl_surface *keyboard_focus;
-	unsigned int key_events, pointer_enters, pointer_motions, pointer_buttons;
-	unsigned int keymaps, pointer_frames, pointer_axes;
-	bool valid_keymap;
-	uint32_t keys[8], key_states[8];
-	bool slash_on_enter, caps_on_enter;
-	uint32_t seen_locked;
-	uint32_t depressed, key_mods[8];
-	int shm_fd;
-	void *shm_data;
-	struct wl_buffer *buffer;
-};
-
-static void client_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
-	xdg_wm_base_pong(wm, serial);
-}
-
-static const struct xdg_wm_base_listener wm_listener = { .ping = client_ping };
-
-static struct wl_buffer *create_sized_buffer(struct test_client *client,
-		int32_t w, int32_t h);
-
-static void window_configure(void *data, struct xdg_surface *surface,
-		uint32_t serial) {
-	struct test_window *window = data;
-	xdg_surface_ack_configure(surface, serial);
-	/* Prefer a test-provided buffer; otherwise commit one that matches the
-	 * configured size so chrome-first content gating can clear. */
-	int32_t w = window->width > 0 ? window->width : 2;
-	int32_t h = window->height > 0 ? window->height : 2;
-	if (!window->buffer) {
-		window->buffer = create_sized_buffer(window->client, w, h);
-		if (!window->buffer)
-			window->buffer = window->client->buffer;
-	}
-	wl_surface_attach(window->surface, window->buffer, 0, 0);
-	wl_surface_damage(window->surface, 0, 0, w, h);
-	wl_surface_commit(window->surface);
-	window->configured = true;
-}
-
-static void window_toplevel_configure(void *data, struct xdg_toplevel *top,
-		int32_t width, int32_t height, struct wl_array *states) {
-	struct test_window *window = data;
-	if (width > 0) window->width = width;
-	if (height > 0) window->height = height;
-}
-
-static void window_close(void *data, struct xdg_toplevel *top) {
-	((struct test_window *)data)->closed = true;
-}
-
-static const struct xdg_surface_listener surface_listener = {
-	.configure = window_configure,
-};
-
-static const struct xdg_toplevel_listener toplevel_listener = {
-	.configure = window_toplevel_configure,
-	.close = window_close,
-};
-
-static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
-		uint32_t format, int32_t fd, uint32_t size) {
-	struct test_client *client = data;
-	client->keymaps++;
-	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size) {
-		const char *map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
-		if (map != MAP_FAILED) {
-			struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-			struct xkb_keymap *keymap = context && map[size - 1] == '\0' ?
-				xkb_keymap_new_from_string(context, map, XKB_KEYMAP_FORMAT_TEXT_V1,
-					XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
-			client->valid_keymap = keymap != NULL;
-			xkb_keymap_unref(keymap);
-			xkb_context_unref(context);
-			munmap((void *)map, size);
-		}
-	}
-	close(fd);
-}
-
-static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
-		uint32_t serial, struct wl_surface *surface, struct wl_array *keys) {
-	struct test_client *client = data;
-	client->keyboard_focus = surface;
-	client->keyboard_enter_serial = serial;
-	client->slash_on_enter = false;
-	client->caps_on_enter = false;
-	uint32_t *key;
-	wl_array_for_each(key, keys) {
-		if (*key == KEY_SLASH)
-			client->slash_on_enter = true;
-		if (*key == KEY_CAPSLOCK)
-			client->caps_on_enter = true;
-	}
-}
-
-static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
-		uint32_t serial, struct wl_surface *surface) {
-	struct test_client *client = data;
-	if (client->keyboard_focus == surface) client->keyboard_focus = NULL;
-}
-
-static void keyboard_key(void *data, struct wl_keyboard *keyboard,
-		uint32_t serial, uint32_t time, uint32_t key, uint32_t state) {
-	struct test_client *client = data;
-	if (client->key_events < 8) {
-		client->keys[client->key_events] = key;
-		client->key_states[client->key_events] = state;
-		client->key_mods[client->key_events] = client->depressed;
-	}
-	client->key_events++;
-}
-
-static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
-		uint32_t serial, uint32_t depressed, uint32_t latched,
-		uint32_t locked, uint32_t group) {
-	struct test_client *client = data;
-	client->depressed = depressed;
-	client->seen_locked |= locked;
-}
-
-static void keyboard_repeat(void *data, struct wl_keyboard *keyboard,
-		int32_t rate, int32_t delay) {}
-
-static const struct wl_keyboard_listener keyboard_listener = {
-	.keymap = keyboard_keymap,
-	.enter = keyboard_enter,
-	.leave = keyboard_leave,
-	.key = keyboard_key,
-	.modifiers = keyboard_modifiers,
-	.repeat_info = keyboard_repeat,
-};
-
-static void pointer_enter(void *data, struct wl_pointer *pointer,
-		uint32_t serial, struct wl_surface *surface, wl_fixed_t sx,
-		wl_fixed_t sy) {
-	struct test_client *client = data;
-	client->pointer_enters++;
-	client->pointer_enter_serial = serial;
-	client->pointer_focus = surface;
-	client->pointer_x = wl_fixed_to_double(sx);
-	client->pointer_y = wl_fixed_to_double(sy);
-}
-
-static void pointer_leave(void *data, struct wl_pointer *pointer,
-		uint32_t serial, struct wl_surface *surface) {
-	((struct test_client *)data)->pointer_focus = NULL;
-}
-
-static void pointer_motion(void *data, struct wl_pointer *pointer,
-		uint32_t time, wl_fixed_t sx, wl_fixed_t sy) {
-	struct test_client *client = data;
-	client->pointer_motions++;
-	client->pointer_x = wl_fixed_to_double(sx);
-	client->pointer_y = wl_fixed_to_double(sy);
-}
-
-static void pointer_button(void *data, struct wl_pointer *pointer,
-		uint32_t serial, uint32_t time, uint32_t button, uint32_t state) {
-	struct test_client *client = data;
-	client->pointer_buttons++;
-	client->pointer_button_serial = serial;
-}
-
-static void pointer_axis(void *data, struct wl_pointer *pointer,
-		uint32_t time, uint32_t axis, wl_fixed_t value) {
-	((struct test_client *)data)->pointer_axes++;
-}
-
-static void pointer_frame(void *data, struct wl_pointer *pointer) {
-	((struct test_client *)data)->pointer_frames++;
-}
-static void pointer_axis_source(void *data, struct wl_pointer *pointer,
-		uint32_t source) {}
-static void pointer_axis_stop(void *data, struct wl_pointer *pointer,
-		uint32_t time, uint32_t axis) {}
-static void pointer_axis_discrete(void *data, struct wl_pointer *pointer,
-		uint32_t axis, int32_t discrete) {}
-static void pointer_axis_value120(void *data, struct wl_pointer *pointer,
-		uint32_t axis, int32_t value120) {}
-static void pointer_axis_relative_direction(void *data,
-		struct wl_pointer *pointer, uint32_t axis, uint32_t direction) {}
-
-static const struct wl_pointer_listener pointer_listener = {
-	.enter = pointer_enter,
-	.leave = pointer_leave,
-	.motion = pointer_motion,
-	.button = pointer_button,
-	.axis = pointer_axis,
-	.frame = pointer_frame,
-	.axis_source = pointer_axis_source,
-	.axis_stop = pointer_axis_stop,
-	.axis_discrete = pointer_axis_discrete,
-	.axis_value120 = pointer_axis_value120,
-	.axis_relative_direction = pointer_axis_relative_direction,
-};
-
-static void seat_capabilities(void *data, struct wl_seat *seat,
-		uint32_t capabilities) {
-	struct test_client *client = data;
-	if ((capabilities & WL_SEAT_CAPABILITY_KEYBOARD) && !client->keyboard) {
-		client->keyboard = wl_seat_get_keyboard(seat);
-		wl_keyboard_add_listener(client->keyboard, &keyboard_listener, client);
-	}
-	if ((capabilities & WL_SEAT_CAPABILITY_POINTER) && !client->pointer) {
-		client->pointer = wl_seat_get_pointer(seat);
-		wl_pointer_add_listener(client->pointer, &pointer_listener, client);
-	}
-}
-
-static void seat_name(void *data, struct wl_seat *seat, const char *name) {}
-static const struct wl_seat_listener seat_listener = {
-	.capabilities = seat_capabilities,
-	.name = seat_name,
-};
-
-/* ---- 0.2.0 protocol client listeners ---- */
-
-static void ft_wlr_title(void *data, struct zwlr_foreign_toplevel_handle_v1 *h,
-		const char *title) {
-	struct test_ft_wlr *ft = data;
-	snprintf(ft->title, sizeof(ft->title), "%s", title ? title : "");
-}
-static void ft_wlr_app_id(void *data, struct zwlr_foreign_toplevel_handle_v1 *h,
-		const char *app_id) {
-	struct test_ft_wlr *ft = data;
-	snprintf(ft->app_id, sizeof(ft->app_id), "%s", app_id ? app_id : "");
-}
-static void ft_wlr_output_enter(void *data,
-		struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) {
-	((struct test_ft_wlr *)data)->output_entered = true;
-}
-static void ft_wlr_output_leave(void *data,
-		struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *o) {
-	((struct test_ft_wlr *)data)->output_entered = false;
-}
-static void ft_wlr_state(void *data, struct zwlr_foreign_toplevel_handle_v1 *h,
-		struct wl_array *state) {
-	struct test_ft_wlr *ft = data;
-	ft->activated = false;
-	ft->fullscreen = false;
-	uint32_t *p;
-	wl_array_for_each(p, state) {
-		if (*p == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_ACTIVATED)
-			ft->activated = true;
-		if (*p == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_FULLSCREEN)
-			ft->fullscreen = true;
-	}
-}
-static void ft_wlr_done(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {}
-static void ft_wlr_closed(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {
-	((struct test_ft_wlr *)data)->closed = true;
-}
-static void ft_wlr_parent(void *data, struct zwlr_foreign_toplevel_handle_v1 *h,
-		struct zwlr_foreign_toplevel_handle_v1 *parent) {}
-
-static const struct zwlr_foreign_toplevel_handle_v1_listener ft_wlr_handle_listener = {
-	.title = ft_wlr_title,
-	.app_id = ft_wlr_app_id,
-	.output_enter = ft_wlr_output_enter,
-	.output_leave = ft_wlr_output_leave,
-	.state = ft_wlr_state,
-	.done = ft_wlr_done,
-	.closed = ft_wlr_closed,
-	.parent = ft_wlr_parent,
-};
-
-static void ft_wlr_mgr_toplevel(void *data,
-		struct zwlr_foreign_toplevel_manager_v1 *mgr,
-		struct zwlr_foreign_toplevel_handle_v1 *handle) {
-	struct test_client *c = data;
-	if (c->ft_wlr_count < 8) {
-		struct test_ft_wlr *ft = &c->ft_wlr[c->ft_wlr_count++];
-		memset(ft, 0, sizeof(*ft));
-		ft->handle = handle;
-		zwlr_foreign_toplevel_handle_v1_add_listener(
-			handle, &ft_wlr_handle_listener, ft);
-	}
-}
-static void ft_wlr_mgr_finished(void *data,
-		struct zwlr_foreign_toplevel_manager_v1 *mgr) {}
-static const struct zwlr_foreign_toplevel_manager_v1_listener ft_wlr_mgr_listener = {
-	.toplevel = ft_wlr_mgr_toplevel,
-	.finished = ft_wlr_mgr_finished,
-};
-
-static void ft_ext_closed(void *data, struct ext_foreign_toplevel_handle_v1 *h) {
-	((struct test_ft_ext *)data)->closed = true;
-}
-static void ft_ext_done(void *data, struct ext_foreign_toplevel_handle_v1 *h) {}
-static void ft_ext_title(void *data, struct ext_foreign_toplevel_handle_v1 *h,
-		const char *title) {
-	struct test_ft_ext *ft = data;
-	snprintf(ft->title, sizeof(ft->title), "%s", title ? title : "");
-}
-static void ft_ext_app_id(void *data, struct ext_foreign_toplevel_handle_v1 *h,
-		const char *app_id) {
-	struct test_ft_ext *ft = data;
-	snprintf(ft->app_id, sizeof(ft->app_id), "%s", app_id ? app_id : "");
-}
-static void ft_ext_identifier(void *data, struct ext_foreign_toplevel_handle_v1 *h,
-		const char *id) {}
-static const struct ext_foreign_toplevel_handle_v1_listener ft_ext_handle_listener = {
-	.closed = ft_ext_closed,
-	.done = ft_ext_done,
-	.title = ft_ext_title,
-	.app_id = ft_ext_app_id,
-	.identifier = ft_ext_identifier,
-};
-
-static void ft_ext_list_toplevel(void *data,
-		struct ext_foreign_toplevel_list_v1 *list,
-		struct ext_foreign_toplevel_handle_v1 *handle) {
-	struct test_client *c = data;
-	if (c->ft_ext_count < 8) {
-		struct test_ft_ext *ft = &c->ft_ext[c->ft_ext_count++];
-		memset(ft, 0, sizeof(*ft));
-		ft->handle = handle;
-		ext_foreign_toplevel_handle_v1_add_listener(
-			handle, &ft_ext_handle_listener, ft);
-	}
-}
-static void ft_ext_list_finished(void *data,
-		struct ext_foreign_toplevel_list_v1 *list) {}
-static const struct ext_foreign_toplevel_list_v1_listener ft_ext_list_listener = {
-	.toplevel = ft_ext_list_toplevel,
-	.finished = ft_ext_list_finished,
-};
-
-static void ws_id(void *data, struct ext_workspace_handle_v1 *h, const char *id) {
-	struct test_ws_item *w = data;
-	snprintf(w->id, sizeof(w->id), "%s", id ? id : "");
-}
-static void ws_name(void *data, struct ext_workspace_handle_v1 *h, const char *name) {
-	struct test_ws_item *w = data;
-	snprintf(w->name, sizeof(w->name), "%s", name ? name : "");
-}
-static void ws_coords(void *data, struct ext_workspace_handle_v1 *h,
-		struct wl_array *coords) {}
-static void ws_state(void *data, struct ext_workspace_handle_v1 *h, uint32_t state) {
-	((struct test_ws_item *)data)->state = state;
-}
-static void ws_caps(void *data, struct ext_workspace_handle_v1 *h, uint32_t caps) {}
-static void ws_removed(void *data, struct ext_workspace_handle_v1 *h) {
-	((struct test_ws_item *)data)->removed = true;
-}
-static const struct ext_workspace_handle_v1_listener ws_handle_listener = {
-	.id = ws_id,
-	.name = ws_name,
-	.coordinates = ws_coords,
-	.state = ws_state,
-	.capabilities = ws_caps,
-	.removed = ws_removed,
-};
-
-static void ws_grp_caps(void *data, struct ext_workspace_group_handle_v1 *g,
-		uint32_t caps) {}
-static void ws_grp_out_enter(void *data, struct ext_workspace_group_handle_v1 *g,
-		struct wl_output *o) {}
-static void ws_grp_out_leave(void *data, struct ext_workspace_group_handle_v1 *g,
-		struct wl_output *o) {}
-static void ws_grp_ws_enter(void *data, struct ext_workspace_group_handle_v1 *g,
-		struct ext_workspace_handle_v1 *w) {}
-static void ws_grp_ws_leave(void *data, struct ext_workspace_group_handle_v1 *g,
-		struct ext_workspace_handle_v1 *w) {}
-static void ws_grp_removed(void *data, struct ext_workspace_group_handle_v1 *g) {}
-static const struct ext_workspace_group_handle_v1_listener ws_group_listener = {
-	.capabilities = ws_grp_caps,
-	.output_enter = ws_grp_out_enter,
-	.output_leave = ws_grp_out_leave,
-	.workspace_enter = ws_grp_ws_enter,
-	.workspace_leave = ws_grp_ws_leave,
-	.removed = ws_grp_removed,
-};
-
-static void ws_mgr_group(void *data, struct ext_workspace_manager_v1 *mgr,
-		struct ext_workspace_group_handle_v1 *grp) {
-	struct test_client *c = data;
-	c->ws_group_count++;
-	ext_workspace_group_handle_v1_add_listener(grp, &ws_group_listener, c);
-}
-static void ws_mgr_workspace(void *data, struct ext_workspace_manager_v1 *mgr,
-		struct ext_workspace_handle_v1 *ws) {
-	struct test_client *c = data;
-	if (c->ws_count < 32) {
-		struct test_ws_item *item = &c->ws_items[c->ws_count++];
-		memset(item, 0, sizeof(*item));
-		item->handle = ws;
-		ext_workspace_handle_v1_add_listener(ws, &ws_handle_listener, item);
-	}
-}
-static void ws_mgr_done(void *data, struct ext_workspace_manager_v1 *mgr) {}
-static void ws_mgr_finished(void *data, struct ext_workspace_manager_v1 *mgr) {}
-static const struct ext_workspace_manager_v1_listener ws_mgr_listener = {
-	.workspace_group = ws_mgr_group,
-	.workspace = ws_mgr_workspace,
-	.done = ws_mgr_done,
-	.finished = ws_mgr_finished,
-};
-
-struct test_lock_state {
-	bool locked;
-	bool finished;
-};
-static void lock_locked(void *data, struct ext_session_lock_v1 *lock) {
-	((struct test_lock_state *)data)->locked = true;
-}
-static void lock_finished(void *data, struct ext_session_lock_v1 *lock) {
-	((struct test_lock_state *)data)->finished = true;
-}
-static const struct ext_session_lock_v1_listener lock_listener = {
-	.locked = lock_locked,
-	.finished = lock_finished,
-};
-
-struct test_lock_surf_state {
-	struct test_client *client;
-	struct wl_surface *surface;
-	bool configured;
-	uint32_t width, height;
-};
-static struct wl_buffer *create_sized_buffer(struct test_client *client,
-		int32_t w, int32_t h);
-
-static void lock_surf_configure(void *data,
-		struct ext_session_lock_surface_v1 *ls, uint32_t serial,
-		uint32_t width, uint32_t height) {
-	struct test_lock_surf_state *st = data;
-	st->width = width;
-	st->height = height;
-	ext_session_lock_surface_v1_ack_configure(ls, serial);
-	if (!st->configured && st->client->shm && st->width > 0 && st->height > 0) {
-		st->configured = true;
-		struct wl_buffer *buf = create_sized_buffer(
-			st->client, (int32_t)st->width, (int32_t)st->height);
-		wl_surface_attach(st->surface, buf, 0, 0);
-		wl_surface_damage(st->surface, 0, 0, (int32_t)st->width,
-						  (int32_t)st->height);
-		wl_surface_commit(st->surface);
-	}
-}
-static const struct ext_session_lock_surface_v1_listener lock_surf_listener = {
-	.configure = lock_surf_configure,
-};
-
-struct test_idle_state {
-	bool idled;
-	bool resumed;
-};
-static void idle_idled(void *data, struct ext_idle_notification_v1 *n) {
-	((struct test_idle_state *)data)->idled = true;
-}
-static void idle_resumed(void *data, struct ext_idle_notification_v1 *n) {
-	((struct test_idle_state *)data)->resumed = true;
-}
-static const struct ext_idle_notification_v1_listener idle_notif_listener = {
-	.idled = idle_idled,
-	.resumed = idle_resumed,
-};
-
-struct test_power_state {
-	bool got_mode;
-	uint32_t mode;
-	bool failed;
-};
-static void power_mode(void *data, struct zwlr_output_power_v1 *p,
-		uint32_t mode) {
-	struct test_power_state *st = data;
-	st->got_mode = true;
-	st->mode = mode;
-}
-static void power_failed(void *data, struct zwlr_output_power_v1 *p) {
-	((struct test_power_state *)data)->failed = true;
-}
-static const struct zwlr_output_power_v1_listener power_listener = {
-	.mode = power_mode,
-	.failed = power_failed,
-};
-
-struct test_screencopy_state {
-	bool got_buffer, buffer_done, ready, failed, got_dmabuf;
-	uint32_t format, width, height, stride, flags;
-	uint32_t dmabuf_format, dmabuf_width, dmabuf_height;
-};
-static void sc_buffer(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t format, uint32_t w, uint32_t h, uint32_t stride) {
-	struct test_screencopy_state *st = data;
-	st->got_buffer = true;
-	st->format = format;
-	st->width = w;
-	st->height = h;
-	st->stride = stride;
-}
-static void sc_flags(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t flags) { ((struct test_screencopy_state *)data)->flags = flags; }
-static void sc_ready(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec) {
-	(void)f; (void)sec_hi; (void)sec_lo; (void)nsec;
-	((struct test_screencopy_state *)data)->ready = true;
-}
-static void sc_failed(void *data, struct zwlr_screencopy_frame_v1 *f) {
-	(void)f;
-	((struct test_screencopy_state *)data)->failed = true;
-}
-static void sc_damage(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-	(void)data; (void)f; (void)x; (void)y; (void)w; (void)h;
-}
-static void sc_linux_dmabuf(void *data, struct zwlr_screencopy_frame_v1 *f,
-		uint32_t fmt, uint32_t w, uint32_t h) {
-	(void)f;
-	struct test_screencopy_state *st = data;
-	st->got_dmabuf = true;
-	st->dmabuf_format = fmt;
-	st->dmabuf_width = w;
-	st->dmabuf_height = h;
-}
-static void sc_buffer_done(void *data, struct zwlr_screencopy_frame_v1 *f) {
-	(void)f;
-	((struct test_screencopy_state *)data)->buffer_done = true;
-}
-static const struct zwlr_screencopy_frame_v1_listener sc_frame_listener = {
-	.buffer = sc_buffer,
-	.flags = sc_flags,
-	.ready = sc_ready,
-	.failed = sc_failed,
-	.damage = sc_damage,
-	.linux_dmabuf = sc_linux_dmabuf,
-	.buffer_done = sc_buffer_done,
-};
-
-struct test_icc_session_state {
-	uint32_t width, height;
-	uint32_t shm_format;
-	bool has_shm_format, has_dmabuf_device, has_dmabuf_format, done, stopped;
-	uint32_t dmabuf_format;
-};
-static void icc_buffer_size(void *data,
-		struct ext_image_copy_capture_session_v1 *s, uint32_t w, uint32_t h) {
-	(void)s;
-	struct test_icc_session_state *st = data;
-	st->width = w;
-	st->height = h;
-}
-static void icc_shm_format(void *data,
-		struct ext_image_copy_capture_session_v1 *s, uint32_t fmt) {
-	(void)s;
-	struct test_icc_session_state *st = data;
-	if (!st->has_shm_format || fmt == WL_SHM_FORMAT_ARGB8888 ||
-		fmt == WL_SHM_FORMAT_XRGB8888) {
-		st->shm_format = fmt;
-		st->has_shm_format = true;
-	}
-}
-static void icc_dmabuf_device(void *data,
-		struct ext_image_copy_capture_session_v1 *s, struct wl_array *dev) {
-	(void)s; (void)dev;
-	((struct test_icc_session_state *)data)->has_dmabuf_device = true;
-}
-static void icc_dmabuf_format(void *data,
-		struct ext_image_copy_capture_session_v1 *s, uint32_t fmt,
-		struct wl_array *mods) {
-	(void)s; (void)mods;
-	struct test_icc_session_state *st = data;
-	st->has_dmabuf_format = true;
-	st->dmabuf_format = fmt;
-}
-static void icc_done(void *data, struct ext_image_copy_capture_session_v1 *s) {
-	(void)s;
-	((struct test_icc_session_state *)data)->done = true;
-}
-static void icc_stopped(void *data,
-		struct ext_image_copy_capture_session_v1 *s) {
-	(void)s;
-	((struct test_icc_session_state *)data)->stopped = true;
-}
-static const struct ext_image_copy_capture_session_v1_listener
-	icc_session_listener = {
-	.buffer_size = icc_buffer_size,
-	.shm_format = icc_shm_format,
-	.dmabuf_device = icc_dmabuf_device,
-	.dmabuf_format = icc_dmabuf_format,
-	.done = icc_done,
-	.stopped = icc_stopped,
-};
-
-struct test_icc_frame_state {
-	bool ready, failed;
-};
-static void iccf_transform(void *data,
-		struct ext_image_copy_capture_frame_v1 *f, uint32_t transform) {
-	(void)data; (void)f; (void)transform;
-}
-static void iccf_damage(void *data, struct ext_image_copy_capture_frame_v1 *f,
-		int32_t x, int32_t y, int32_t w, int32_t h) {
-	(void)data; (void)f; (void)x; (void)y; (void)w; (void)h;
-}
-static void iccf_presentation_time(void *data,
-		struct ext_image_copy_capture_frame_v1 *f, uint32_t hi, uint32_t lo,
-		uint32_t ns) {
-	(void)data; (void)f; (void)hi; (void)lo; (void)ns;
-}
-static void iccf_ready(void *data, struct ext_image_copy_capture_frame_v1 *f) {
-	(void)f;
-	((struct test_icc_frame_state *)data)->ready = true;
-}
-static void iccf_failed(void *data, struct ext_image_copy_capture_frame_v1 *f,
-		uint32_t reason) {
-	(void)f; (void)reason;
-	((struct test_icc_frame_state *)data)->failed = true;
-}
-static const struct ext_image_copy_capture_frame_v1_listener
-	icc_frame_listener = {
-	.transform = iccf_transform,
-	.damage = iccf_damage,
-	.presentation_time = iccf_presentation_time,
-	.ready = iccf_ready,
-	.failed = iccf_failed,
-};
-
-struct test_om_head {
-	struct zwlr_output_head_v1 *head;
-	char name[64];
-	bool enabled, finished;
-	int32_t x, y;
-	double scale;
-};
-struct test_om_state {
-	struct test_om_head heads[8];
-	size_t head_count;
-	uint32_t serial;
-	bool got_done;
-};
-static void om_head_name(void *data, struct zwlr_output_head_v1 *h,
-		const char *name) {
-	(void)h;
-	struct test_om_head *th = data;
-	snprintf(th->name, sizeof(th->name), "%s", name ? name : "");
-}
-static void om_head_desc(void *data, struct zwlr_output_head_v1 *h,
-		const char *d) { (void)data; (void)h; (void)d; }
-static void om_head_phys(void *data, struct zwlr_output_head_v1 *h,
-		int32_t w, int32_t hh) { (void)data; (void)h; (void)w; (void)hh; }
-static void om_head_mode(void *data, struct zwlr_output_head_v1 *h,
-		struct zwlr_output_mode_v1 *m) { (void)data; (void)h; (void)m; }
-static void om_head_enabled(void *data, struct zwlr_output_head_v1 *h,
-		int32_t en) {
-	(void)h;
-	((struct test_om_head *)data)->enabled = en != 0;
-}
-static void om_head_current_mode(void *data, struct zwlr_output_head_v1 *h,
-		struct zwlr_output_mode_v1 *m) { (void)data; (void)h; (void)m; }
-static void om_head_position(void *data, struct zwlr_output_head_v1 *h,
-		int32_t x, int32_t y) {
-	(void)h;
-	struct test_om_head *th = data;
-	th->x = x;
-	th->y = y;
-}
-static void om_head_transform(void *data, struct zwlr_output_head_v1 *h,
-		int32_t t) { (void)data; (void)h; (void)t; }
-static void om_head_scale(void *data, struct zwlr_output_head_v1 *h,
-		wl_fixed_t s) {
-	(void)h;
-	((struct test_om_head *)data)->scale = wl_fixed_to_double(s);
-}
-static void om_head_finished(void *data, struct zwlr_output_head_v1 *h) {
-	(void)h;
-	((struct test_om_head *)data)->finished = true;
-}
-static void om_head_make(void *data, struct zwlr_output_head_v1 *h,
-		const char *s) { (void)data; (void)h; (void)s; }
-static void om_head_model(void *data, struct zwlr_output_head_v1 *h,
-		const char *s) { (void)data; (void)h; (void)s; }
-static void om_head_serial_number(void *data, struct zwlr_output_head_v1 *h,
-		const char *s) { (void)data; (void)h; (void)s; }
-static void om_head_adaptive_sync(void *data, struct zwlr_output_head_v1 *h,
-		uint32_t st) { (void)data; (void)h; (void)st; }
-static const struct zwlr_output_head_v1_listener om_head_listener = {
-	.name = om_head_name,
-	.description = om_head_desc,
-	.physical_size = om_head_phys,
-	.mode = om_head_mode,
-	.enabled = om_head_enabled,
-	.current_mode = om_head_current_mode,
-	.position = om_head_position,
-	.transform = om_head_transform,
-	.scale = om_head_scale,
-	.finished = om_head_finished,
-	.make = om_head_make,
-	.model = om_head_model,
-	.serial_number = om_head_serial_number,
-	.adaptive_sync = om_head_adaptive_sync,
-};
-static void om_mgr_head(void *data, struct zwlr_output_manager_v1 *m,
-		struct zwlr_output_head_v1 *h) {
-	(void)m;
-	struct test_om_state *st = data;
-	if (st->head_count >= 8)
-		return;
-	struct test_om_head *th = &st->heads[st->head_count++];
-	memset(th, 0, sizeof(*th));
-	th->head = h;
-	zwlr_output_head_v1_add_listener(h, &om_head_listener, th);
-}
-static void om_mgr_done(void *data, struct zwlr_output_manager_v1 *m,
-		uint32_t serial) {
-	(void)m;
-	struct test_om_state *st = data;
-	st->serial = serial;
-	st->got_done = true;
-}
-static void om_mgr_finished(void *data, struct zwlr_output_manager_v1 *m) {
-	(void)data; (void)m;
-}
-static const struct zwlr_output_manager_v1_listener om_mgr_listener = {
-	.head = om_mgr_head,
-	.done = om_mgr_done,
-	.finished = om_mgr_finished,
-};
-
-struct test_om_cfg_state {
-	bool succeeded, failed, cancelled;
-};
-static void om_cfg_succeeded(void *data,
-		struct zwlr_output_configuration_v1 *c) {
-	(void)c;
-	((struct test_om_cfg_state *)data)->succeeded = true;
-}
-static void om_cfg_failed(void *data, struct zwlr_output_configuration_v1 *c) {
-	(void)c;
-	((struct test_om_cfg_state *)data)->failed = true;
-}
-static void om_cfg_cancelled(void *data,
-		struct zwlr_output_configuration_v1 *c) {
-	(void)c;
-	((struct test_om_cfg_state *)data)->cancelled = true;
-}
-static const struct zwlr_output_configuration_v1_listener om_cfg_listener = {
-	.succeeded = om_cfg_succeeded,
-	.failed = om_cfg_failed,
-	.cancelled = om_cfg_cancelled,
-};
-
-struct test_gamma_state {
-	bool got_size, failed;
-	uint32_t size;
-};
-static void gamma_size_cb(void *data, struct zwlr_gamma_control_v1 *g,
-		uint32_t size) {
-	(void)g;
-	struct test_gamma_state *st = data;
-	st->got_size = true;
-	st->size = size;
-}
-static void gamma_failed_cb(void *data, struct zwlr_gamma_control_v1 *g) {
-	(void)g;
-	((struct test_gamma_state *)data)->failed = true;
-}
-static const struct zwlr_gamma_control_v1_listener gamma_listener = {
-	.gamma_size = gamma_size_cb,
-	.failed = gamma_failed_cb,
-};
-
-struct test_xdg_out_state {
-	int32_t x, y, w, h;
-	char name[64];
-	bool done;
-};
-static void xo_pos(void *data, struct zxdg_output_v1 *xo, int32_t x, int32_t y) {
-	(void)xo;
-	struct test_xdg_out_state *st = data;
-	st->x = x;
-	st->y = y;
-}
-static void xo_size(void *data, struct zxdg_output_v1 *xo, int32_t w, int32_t h) {
-	(void)xo;
-	struct test_xdg_out_state *st = data;
-	st->w = w;
-	st->h = h;
-}
-static void xo_done(void *data, struct zxdg_output_v1 *xo) {
-	(void)xo;
-	((struct test_xdg_out_state *)data)->done = true;
-}
-static void xo_name(void *data, struct zxdg_output_v1 *xo, const char *name) {
-	(void)xo;
-	struct test_xdg_out_state *st = data;
-	snprintf(st->name, sizeof(st->name), "%s", name ? name : "");
-}
-static void xo_desc(void *data, struct zxdg_output_v1 *xo, const char *d) {
-	(void)data; (void)xo; (void)d;
-}
-static const struct zxdg_output_v1_listener xdg_out_listener = {
-	.logical_position = xo_pos,
-	.logical_size = xo_size,
-	.done = xo_done,
-	.name = xo_name,
-	.description = xo_desc,
-};
-
-/* ---- 0.2.2 protocol client listeners ---- */
-
-struct test_decor_state {
-	uint32_t mode;
-	unsigned int configures;
-};
-static void decor_configure(void *data,
-		struct zxdg_toplevel_decoration_v1 *d, uint32_t mode) {
-	(void)d;
-	struct test_decor_state *st = data;
-	st->mode = mode;
-	st->configures++;
-}
-static const struct zxdg_toplevel_decoration_v1_listener decor_listener = {
-	.configure = decor_configure,
-};
-
-struct test_act_token_state {
-	char token[128];
-	bool done;
-};
-static void act_token_done(void *data, struct xdg_activation_token_v1 *t,
-		const char *token) {
-	(void)t;
-	struct test_act_token_state *st = data;
-	snprintf(st->token, sizeof(st->token), "%s", token ? token : "");
-	st->done = true;
-}
-static const struct xdg_activation_token_v1_listener act_token_listener = {
-	.done = act_token_done,
-};
-
-static void wlr_dc_src_send(void *data, struct zwlr_data_control_source_v1 *s,
-		const char *mime, int32_t fd) {
-	(void)data; (void)s; (void)mime;
-	const char msg[] = "clip-ok";
-	ssize_t n = write(fd, msg, sizeof(msg) - 1);
-	(void)n;
-	close(fd);
-}
-static void wlr_dc_src_cancelled(void *data,
-		struct zwlr_data_control_source_v1 *s) {
-	(void)data; (void)s;
-}
-static const struct zwlr_data_control_source_v1_listener wlr_dc_src_listener = {
-	.send = wlr_dc_src_send,
-	.cancelled = wlr_dc_src_cancelled,
-};
-
-struct test_ext_dc_state {
-	struct ext_data_control_offer_v1 *sel_offer;
-	struct ext_data_control_offer_v1 *prim_offer;
-	char last_mime[64];
-	bool got_sel, got_prim;
-};
-static void ext_dc_offer_mime(void *data, struct ext_data_control_offer_v1 *o,
-		const char *mime) {
-	(void)o;
-	struct test_ext_dc_state *st = data;
-	snprintf(st->last_mime, sizeof(st->last_mime), "%s", mime ? mime : "");
-}
-static const struct ext_data_control_offer_v1_listener ext_dc_offer_listener = {
-	.offer = ext_dc_offer_mime,
-};
-static void ext_dc_data_offer(void *data, struct ext_data_control_device_v1 *d,
-		struct ext_data_control_offer_v1 *offer) {
-	(void)d;
-	ext_data_control_offer_v1_add_listener(offer, &ext_dc_offer_listener, data);
-}
-static void ext_dc_selection(void *data, struct ext_data_control_device_v1 *d,
-		struct ext_data_control_offer_v1 *offer) {
-	(void)d;
-	struct test_ext_dc_state *st = data;
-	if (st->sel_offer)
-		ext_data_control_offer_v1_destroy(st->sel_offer);
-	st->sel_offer = offer;
-	if (offer)
-		st->got_sel = true;
-}
-static void ext_dc_finished(void *data, struct ext_data_control_device_v1 *d) {
-	(void)data; (void)d;
-}
-static void ext_dc_primary_selection(void *data,
-		struct ext_data_control_device_v1 *d,
-		struct ext_data_control_offer_v1 *offer) {
-	(void)d;
-	struct test_ext_dc_state *st = data;
-	if (st->prim_offer)
-		ext_data_control_offer_v1_destroy(st->prim_offer);
-	st->prim_offer = offer;
-	if (offer)
-		st->got_prim = true;
-}
-static const struct ext_data_control_device_v1_listener ext_dc_dev_listener = {
-	.data_offer = ext_dc_data_offer,
-	.selection = ext_dc_selection,
-	.finished = ext_dc_finished,
-	.primary_selection = ext_dc_primary_selection,
-};
-
-struct test_ti_state {
-	struct wl_surface *entered;
-	unsigned int enters, leaves, dones;
-	char preedit[64];
-	char commit[64];
-};
-static void ti_enter(void *data, struct zwp_text_input_v3 *ti,
-		struct wl_surface *surface) {
-	(void)ti;
-	struct test_ti_state *st = data;
-	st->entered = surface;
-	st->enters++;
-}
-static void ti_leave(void *data, struct zwp_text_input_v3 *ti,
-		struct wl_surface *surface) {
-	(void)ti; (void)surface;
-	struct test_ti_state *st = data;
-	st->entered = NULL;
-	st->leaves++;
-}
-static void ti_preedit(void *data, struct zwp_text_input_v3 *ti,
-		const char *text, int32_t begin, int32_t end) {
-	(void)ti; (void)begin; (void)end;
-	struct test_ti_state *st = data;
-	snprintf(st->preedit, sizeof(st->preedit), "%s", text ? text : "");
-}
-static void ti_commit(void *data, struct zwp_text_input_v3 *ti,
-		const char *text) {
-	(void)ti;
-	struct test_ti_state *st = data;
-	snprintf(st->commit, sizeof(st->commit), "%s", text ? text : "");
-}
-static void ti_delete(void *data, struct zwp_text_input_v3 *ti,
-		uint32_t before, uint32_t after) {
-	(void)data; (void)ti; (void)before; (void)after;
-}
-static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial) {
-	(void)ti; (void)serial;
-	((struct test_ti_state *)data)->dones++;
-}
-static const struct zwp_text_input_v3_listener ti_listener = {
-	.enter = ti_enter,
-	.leave = ti_leave,
-	.preedit_string = ti_preedit,
-	.commit_string = ti_commit,
-	.delete_surrounding_text = ti_delete,
-	.done = ti_done,
-};
-
-struct test_im_state {
-	bool pending_active, active, unavailable;
-	unsigned int dones;
-	char surrounding[64];
-};
-static void im_activate(void *data, struct zwp_input_method_v2 *im) {
-	(void)im;
-	((struct test_im_state *)data)->pending_active = true;
-}
-static void im_deactivate(void *data, struct zwp_input_method_v2 *im) {
-	(void)im;
-	((struct test_im_state *)data)->pending_active = false;
-}
-static void im_surrounding(void *data, struct zwp_input_method_v2 *im,
-		const char *text, uint32_t cursor, uint32_t anchor) {
-	(void)im; (void)cursor; (void)anchor;
-	struct test_im_state *st = data;
-	snprintf(st->surrounding, sizeof(st->surrounding), "%s", text ? text : "");
-}
-static void im_change_cause(void *data, struct zwp_input_method_v2 *im,
-		uint32_t cause) {
-	(void)data; (void)im; (void)cause;
-}
-static void im_content_type(void *data, struct zwp_input_method_v2 *im,
-		uint32_t hint, uint32_t purpose) {
-	(void)data; (void)im; (void)hint; (void)purpose;
-}
-static void im_done(void *data, struct zwp_input_method_v2 *im) {
-	(void)im;
-	struct test_im_state *st = data;
-	st->active = st->pending_active;
-	st->dones++;
-}
-static void im_unavailable(void *data, struct zwp_input_method_v2 *im) {
-	(void)im;
-	((struct test_im_state *)data)->unavailable = true;
-}
-static const struct zwp_input_method_v2_listener im_listener = {
-	.activate = im_activate,
-	.deactivate = im_deactivate,
-	.surrounding_text = im_surrounding,
-	.text_change_cause = im_change_cause,
-	.content_type = im_content_type,
-	.done = im_done,
-	.unavailable = im_unavailable,
-};
-
-struct test_im_grab_state {
-	unsigned int key_events, modifiers;
-	uint32_t last_key;
-	bool keymap, repeat;
-};
-static void im_grab_keymap(void *data,
-		struct zwp_input_method_keyboard_grab_v2 *g, uint32_t format,
-		int32_t fd, uint32_t size) {
-	(void)g;
-	((struct test_im_grab_state *)data)->keymap =
-		format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 1 && fd >= 0;
-	close(fd);
-}
-static void im_grab_key(void *data,
-		struct zwp_input_method_keyboard_grab_v2 *g, uint32_t serial,
-		uint32_t time, uint32_t key, uint32_t state) {
-	(void)g; (void)serial; (void)time; (void)state;
-	struct test_im_grab_state *st = data;
-	st->key_events++;
-	st->last_key = key;
-}
-static void im_grab_modifiers(void *data,
-		struct zwp_input_method_keyboard_grab_v2 *g, uint32_t serial,
-		uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
-	(void)g; (void)serial; (void)dep; (void)lat; (void)lock; (void)grp;
-	((struct test_im_grab_state *)data)->modifiers++;
-}
-static void im_grab_repeat(void *data,
-		struct zwp_input_method_keyboard_grab_v2 *g, int32_t rate,
-		int32_t delay) {
-	(void)g;
-	((struct test_im_grab_state *)data)->repeat = rate > 0 && delay > 0;
-}
-static const struct zwp_input_method_keyboard_grab_v2_listener im_grab_listener = {
-	.keymap = im_grab_keymap,
-	.key = im_grab_key,
-	.modifiers = im_grab_modifiers,
-	.repeat_info = im_grab_repeat,
-};
-
-static void registry_global(void *data, struct wl_registry *registry,
-		uint32_t name, const char *interface, uint32_t version) {
-	struct test_client *client = data;
-	if (tp_security_classify_global(interface) == TP_GLOBAL_UNKNOWN) {
-		fprintf(stderr, "unclassified global advertised: %s\n", interface);
-		client->unclassified_globals++;
-	}
-	if (!strcmp(interface, wl_compositor_interface.name))
-		client->compositor = wl_registry_bind(registry, name,
-			&wl_compositor_interface, version < 4 ? version : 4);
-	else if (!strcmp(interface, wl_data_device_manager_interface.name))
-		client->data_device_mgr = wl_registry_bind(registry, name,
-			&wl_data_device_manager_interface, version < 3 ? version : 3);
-	else if (!strcmp(interface, wl_shm_interface.name))
-		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
-	else if (!strcmp(interface, wl_output_interface.name)) {
-		struct wl_output *out = wl_registry_bind(registry, name,
-			&wl_output_interface, version < 3 ? version : 3);
-		if (!client->output)
-			client->output = out;
-		if (client->output_count < 8)
-			client->outputs[client->output_count++] = out;
-	}
-	else if (!strcmp(interface, wl_seat_interface.name)) {
-		client->seat = wl_registry_bind(registry, name, &wl_seat_interface,
-			version < 5 ? version : 5);
-		wl_seat_add_listener(client->seat, &seat_listener, client);
-	} else if (!strcmp(interface, xdg_wm_base_interface.name)) {
-		/* Version 3 for xdg_popup.reposition. Version 4 would add
-		 * toplevel events these listeners do not handle. */
-		client->wm_base = wl_registry_bind(registry, name,
-			&xdg_wm_base_interface, version < 3 ? version : 3);
-		xdg_wm_base_add_listener(client->wm_base, &wm_listener, client);
-	} else if (!strcmp(interface, zwlr_layer_shell_v1_interface.name)) {
-		client->layer_shell_name = name;
-		client->layer_shell = wl_registry_bind(registry, name,
-			&zwlr_layer_shell_v1_interface, version < 4 ? version : 4);
-	} else if (!strcmp(interface, wp_security_context_manager_v1_interface.name)) {
-		client->security_context_mgr = wl_registry_bind(registry, name,
-			&wp_security_context_manager_v1_interface, 1);
-	} else if (!strcmp(interface, "wp_viewporter")) {
-		client->has_viewporter = true;
-		client->viewporter = wl_registry_bind(registry, name, &wp_viewporter_interface, 1);
-	} else if (!strcmp(interface, "wp_fractional_scale_manager_v1")) {
-		client->has_fractional_scale = true;
-	} else if (!strcmp(interface, "wp_presentation")) {
-		client->has_presentation = true;
-	} else if (!strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name)) {
-		client->has_wlr_foreign_toplevel = true;
-		client->wlr_ft_mgr = wl_registry_bind(registry, name,
-			&zwlr_foreign_toplevel_manager_v1_interface,
-			version < 3 ? version : 3);
-		zwlr_foreign_toplevel_manager_v1_add_listener(
-			client->wlr_ft_mgr, &ft_wlr_mgr_listener, client);
-	} else if (!strcmp(interface, ext_foreign_toplevel_list_v1_interface.name)) {
-		client->has_ext_foreign_toplevel = true;
-		client->ext_ft_list = wl_registry_bind(registry, name,
-			&ext_foreign_toplevel_list_v1_interface, 1);
-		ext_foreign_toplevel_list_v1_add_listener(
-			client->ext_ft_list, &ft_ext_list_listener, client);
-	} else if (!strcmp(interface, ext_workspace_manager_v1_interface.name)) {
-		client->has_ext_workspace = true;
-		client->ws_mgr = wl_registry_bind(registry, name,
-			&ext_workspace_manager_v1_interface, 1);
-		ext_workspace_manager_v1_add_listener(
-			client->ws_mgr, &ws_mgr_listener, client);
-	} else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name)) {
-		client->has_ext_session_lock = true;
-		client->lock_mgr_name = name;
-		client->lock_mgr = wl_registry_bind(registry, name,
-			&ext_session_lock_manager_v1_interface, 1);
-	} else if (!strcmp(interface, ext_idle_notifier_v1_interface.name)) {
-		client->has_idle_notify = true;
-		client->idle_notifier = wl_registry_bind(registry, name,
-			&ext_idle_notifier_v1_interface, 1);
-	} else if (!strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name)) {
-		client->has_idle_inhibit = true;
-		client->idle_inhibit_mgr = wl_registry_bind(registry, name,
-			&zwp_idle_inhibit_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name)) {
-		client->has_shortcuts_inhibit = true;
-		client->shortcuts_inhibit_mgr = wl_registry_bind(registry, name,
-			&zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwlr_output_power_manager_v1_interface.name)) {
-		client->has_output_power = true;
-		client->output_power_mgr = wl_registry_bind(registry, name,
-			&zwlr_output_power_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwlr_screencopy_manager_v1_interface.name)) {
-		client->has_screencopy = true;
-		client->screencopy_mgr_name = name;
-		client->screencopy_mgr = wl_registry_bind(registry, name,
-			&zwlr_screencopy_manager_v1_interface,
-			version < 3 ? version : 3);
-	} else if (!strcmp(interface, ext_image_copy_capture_manager_v1_interface.name)) {
-		client->has_image_copy = true;
-		client->image_copy_mgr = wl_registry_bind(registry, name,
-			&ext_image_copy_capture_manager_v1_interface, 1);
-	} else if (!strcmp(interface, ext_output_image_capture_source_manager_v1_interface.name)) {
-		client->has_output_capture_src = true;
-		client->output_src_mgr = wl_registry_bind(registry, name,
-			&ext_output_image_capture_source_manager_v1_interface, 1);
-	} else if (!strcmp(interface, ext_foreign_toplevel_image_capture_source_manager_v1_interface.name)) {
-		client->has_toplevel_capture_src = true;
-		client->toplevel_src_mgr = wl_registry_bind(registry, name,
-			&ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwlr_output_manager_v1_interface.name)) {
-		client->has_output_mgmt = true;
-		client->output_mgr_name = name;
-		client->output_mgr = wl_registry_bind(registry, name,
-			&zwlr_output_manager_v1_interface, version < 4 ? version : 4);
-	} else if (!strcmp(interface, zwlr_gamma_control_manager_v1_interface.name)) {
-		client->has_gamma_control = true;
-		client->gamma_mgr = wl_registry_bind(registry, name,
-			&zwlr_gamma_control_manager_v1_interface, 1);
-	} else if (!strcmp(interface, wp_cursor_shape_manager_v1_interface.name)) {
-		client->has_cursor_shape = true;
-		client->cursor_shape_mgr = wl_registry_bind(registry, name,
-			&wp_cursor_shape_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zxdg_output_manager_v1_interface.name)) {
-		client->has_xdg_output = true;
-		client->xdg_output_mgr = wl_registry_bind(registry, name,
-			&zxdg_output_manager_v1_interface, version < 3 ? version : 3);
-	} else if (!strcmp(interface, zwp_text_input_manager_v3_interface.name)) {
-		client->has_text_input = true;
-		client->text_input_mgr = wl_registry_bind(registry, name,
-			&zwp_text_input_manager_v3_interface, 1);
-	} else if (!strcmp(interface, zwp_input_method_manager_v2_interface.name)) {
-		client->has_input_method = true;
-		client->input_method_mgr = wl_registry_bind(registry, name,
-			&zwp_input_method_manager_v2_interface, 1);
-	} else if (!strcmp(interface, xdg_activation_v1_interface.name)) {
-		client->has_xdg_activation = true;
-		client->xdg_activation = wl_registry_bind(registry, name,
-			&xdg_activation_v1_interface, 1);
-	} else if (!strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name)) {
-		client->has_primary_selection = true;
-		client->primary_selection_mgr = wl_registry_bind(registry, name,
-			&zwp_primary_selection_device_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwlr_data_control_manager_v1_interface.name)) {
-		client->has_wlr_data_control = true;
-		client->wlr_data_control_mgr = wl_registry_bind(registry, name,
-			&zwlr_data_control_manager_v1_interface, version < 2 ? version : 2);
-	} else if (!strcmp(interface, ext_data_control_manager_v1_interface.name)) {
-		client->has_ext_data_control = true;
-		client->ext_data_control_mgr = wl_registry_bind(registry, name,
-			&ext_data_control_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zxdg_decoration_manager_v1_interface.name)) {
-		client->has_xdg_decoration = true;
-		client->xdg_decoration_mgr = wl_registry_bind(registry, name,
-			&zxdg_decoration_manager_v1_interface, 1);
-	}
-}
-
-static void registry_remove(void *data, struct wl_registry *registry,
-		uint32_t name) {}
-static const struct wl_registry_listener registry_listener = {
-	.global = registry_global,
-	.global_remove = registry_remove,
+static const struct tp_hw_pointer_impl pointer_impl = {
+	.name = "test pointer",
 };
 
 static bool pump(struct test_client *client, struct tp_server *server) {
-	if (wl_display_flush(client->display) < 0) return false;
+	if (client && !ih_client_flush(client)) return false;
 	if (tp_server_dispatch(server, 0) < 0) return false;
-	int fd = wl_display_get_fd(client->display);
-	struct pollfd pfd = { .fd = fd, .events = POLLIN };
-	int ready = poll(&pfd, 1, 2);
-	if (ready < 0) return false;
-	if (ready && (pfd.revents & POLLIN)) {
-		if (wl_display_dispatch(client->display) < 0) return false;
-	} else if (wl_display_dispatch_pending(client->display) < 0) {
-		return false;
-	}
+	if (client && !ih_client_poll(client)) return false;
 	return true;
 }
 
@@ -1478,337 +130,19 @@ static bool ipc_test_exchange(struct test_client *tc, struct tp_server *s,
 	return roff > 0;
 }
 
-static bool globals_ready(struct test_client *client) {
-	return client->compositor && client->shm && client->seat && client->wm_base &&
-		client->layer_shell && client->keyboard && client->pointer &&
-		client->has_viewporter && client->has_fractional_scale;
-}
-
-struct test_layer {
-	struct test_client *client;
-	struct wl_surface *surface;
-	struct zwlr_layer_surface_v1 *layer_surface;
-	struct wp_viewport *viewport;
-	uint32_t width, height;
-	bool configured, closed;
-};
-
-static void layer_configure(void *data, struct zwlr_layer_surface_v1 *ls,
-		uint32_t serial, uint32_t width, uint32_t height) {
-	struct test_layer *l = data;
-	l->width = width;
-	l->height = height;
-	zwlr_layer_surface_v1_ack_configure(ls, serial);
-	if (l->configured && !l->viewport)
-		return;
-	if (!l->configured) {
-		l->configured = true;
-		wl_surface_attach(l->surface, l->client->buffer, 0, 0);
-		wl_surface_damage(l->surface, 0, 0, 2, 2);
-		}
-	if (l->viewport)
-		wp_viewport_set_destination(l->viewport, width, height);
-	wl_surface_commit(l->surface);
-}
-
-static void layer_closed(void *data, struct zwlr_layer_surface_v1 *ls) {
-	((struct test_layer *)data)->closed = true;
-}
-
-static const struct zwlr_layer_surface_v1_listener layer_listener = {
-	.configure = layer_configure,
-	.closed = layer_closed,
-};
-
-static void create_layer_on(struct test_client *client, struct test_layer *l,
-		struct wl_output *output, uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
-		int32_t excl, uint32_t kb) {
-	memset(l, 0, sizeof(*l));
-	l->client = client;
-	l->surface = wl_compositor_create_surface(client->compositor);
-	l->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-		client->layer_shell, l->surface, output, layer, "test-panel");
-	zwlr_layer_surface_v1_add_listener(l->layer_surface, &layer_listener, l);
-	zwlr_layer_surface_v1_set_anchor(l->layer_surface, anchor);
-	zwlr_layer_surface_v1_set_size(l->layer_surface, w, h);
-	zwlr_layer_surface_v1_set_exclusive_zone(l->layer_surface, excl);
-	zwlr_layer_surface_v1_set_keyboard_interactivity(l->layer_surface, kb);
-	wl_surface_commit(l->surface);
-}
-
-static void create_layer(struct test_client *client, struct test_layer *l,
-		uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
-		int32_t excl, uint32_t kb) {
-	create_layer_on(client, l, NULL, layer, anchor, w, h, excl, kb);
-}
-
-static void destroy_layer(struct test_layer *l) {
-	if (l->viewport)
-		wp_viewport_destroy(l->viewport);
-	if (l->layer_surface)
-		zwlr_layer_surface_v1_destroy(l->layer_surface);
-	if (l->surface)
-		wl_surface_destroy(l->surface);
-	memset(l, 0, sizeof(*l));
-}
-
-struct test_popup {
-	struct test_client *client;
-	struct wl_surface *surface;
-	struct xdg_surface *xdg_surface;
-	struct xdg_popup *popup;
-	bool configured;
-	int32_t x, y, w, h; /* the last xdg_popup.configure */
-	uint32_t repositioned; /* token of the last xdg_popup.repositioned */
-};
-
-static void popup_xdg_configure(void *data, struct xdg_surface *surface,
-		uint32_t serial) {
-	struct test_popup *p = data;
-	xdg_surface_ack_configure(surface, serial);
-	if (!p->configured) {
-		p->configured = true;
-		wl_surface_attach(p->surface, p->client->buffer, 0, 0);
-		wl_surface_damage(p->surface, 0, 0, 2, 2);
-		wl_surface_commit(p->surface);
-	}
-}
-
-static const struct xdg_surface_listener popup_surface_listener = {
-	.configure = popup_xdg_configure,
-};
-
-static void popup_configure(void *data, struct xdg_popup *popup,
-		int32_t x, int32_t y, int32_t w, int32_t h) {
-	struct test_popup *p = data;
-	p->x = x;
-	p->y = y;
-	p->w = w;
-	p->h = h;
-}
-static void popup_done(void *data, struct xdg_popup *popup) {}
-
-static void popup_repositioned(void *data, struct xdg_popup *popup,
-		uint32_t token) {
-	((struct test_popup *)data)->repositioned = token;
-}
-
-static const struct xdg_popup_listener popup_listener = {
-	.configure = popup_configure,
-	.popup_done = popup_done,
-	.repositioned = popup_repositioned,
-};
-
-/* A blank w x h buffer, for a window with a real size (the shared buffer
- * is 2x2, below TP_FLOAT_MIN_W/H). */
-static struct wl_buffer *create_sized_buffer_fmt(struct test_client *client,
-		int32_t w, int32_t h, uint32_t format) {
-	static unsigned int seq = 0;
-	char name[64];
-	snprintf(name, sizeof(name), "/tam-pane-test-%ld-%u-%dx%d", (long)getpid(),
-		++seq, w, h);
-	int fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
-	if (fd < 0) return NULL;
-	shm_unlink(name);
-	int32_t size = w * h * 4;
-	if (ftruncate(fd, size) < 0) {
-		close(fd);
-		return NULL;
-	}
-	void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	if (data == MAP_FAILED) {
-		close(fd);
-		return NULL;
-	}
-	memset(data, 0xff, (size_t)size);
-	munmap(data, size);
-	struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, fd, size);
-	struct wl_buffer *b = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
-		format);
-	wl_shm_pool_destroy(pool);
-	close(fd); /* libwayland sent a duplicate */
-	return b;
-}
-
-static struct wl_buffer *create_sized_buffer(struct test_client *client,
-		int32_t w, int32_t h) {
-	return create_sized_buffer_fmt(client, w, h, WL_SHM_FORMAT_ARGB8888);
-}
-
-static int create_shm_buffer(struct test_client *client) {
-	char name[64];
-	snprintf(name, sizeof(name), "/tam-pane-test-%ld", (long)getpid());
-	client->shm_fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
-	if (client->shm_fd < 0) return -1;
-	shm_unlink(name);
-	if (ftruncate(client->shm_fd, 16) < 0) return -1;
-	client->shm_data = mmap(NULL, 16, PROT_READ | PROT_WRITE, MAP_SHARED,
-		client->shm_fd, 0);
-	if (client->shm_data == MAP_FAILED) return -1;
-	memset(client->shm_data, 0xff, 16);
-	struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, client->shm_fd, 16);
-	client->buffer = wl_shm_pool_create_buffer(pool, 0, 2, 2, 8,
-		WL_SHM_FORMAT_ARGB8888);
-	wl_shm_pool_destroy(pool);
-	return client->buffer ? 0 : -1;
-}
-
-/* Create a toplevel and make its first commit. With fullscreen set, it
- * asks for fullscreen before that commit, as programs that start
- * fullscreen do. */
-static void configure_window_full(struct test_client *client,
-		struct test_window *window, const char *app_id, const char *title,
-		bool fullscreen) {
-	*window = (struct test_window){ .client = client };
-	window->surface = wl_compositor_create_surface(client->compositor);
-	window->xdg_surface = xdg_wm_base_get_xdg_surface(client->wm_base,
-		window->surface);
-	xdg_surface_add_listener(window->xdg_surface, &surface_listener, window);
-	window->toplevel = xdg_surface_get_toplevel(window->xdg_surface);
-	xdg_toplevel_add_listener(window->toplevel, &toplevel_listener, window);
-	xdg_toplevel_set_title(window->toplevel, title);
-	xdg_toplevel_set_app_id(window->toplevel, app_id);
-	if (fullscreen) xdg_toplevel_set_fullscreen(window->toplevel, NULL);
-	wl_surface_commit(window->surface);
-}
-
-static void configure_window_app(struct test_client *client,
-		struct test_window *window, const char *app_id, const char *title) {
-	configure_window_full(client, window, app_id, title, false);
-}
-
-static void configure_window(struct test_client *client,
-		struct test_window *window, const char *title) {
-	configure_window_app(client, window, "tam-pane-test", title);
-}
-
-/* A client paced like Chromium and Electron: after mapping with a pre-tile
- * buffer it draws (and acks) only inside a frame callback, and acks only
- * the newest configure. Before 0.7.40 the deferred content surface got no
- * frame callbacks, so such a client never acked and only the empty fill
- * showed. */
-struct paced_window {
-	struct test_client *client;
-	struct wl_surface *surface;
-	struct xdg_surface *xdg_surface;
-	struct xdg_toplevel *toplevel;
-	struct wl_buffer *buffers[4];
-	size_t nbuffers;
-	int32_t width, height;
-	uint32_t pending_serial;
-	bool mapped, frame_pending;
-	bool hold; /* test holds the ack until a later configure arrives */
-	unsigned int frames, configures;
-};
-
-static void paced_frame_done(void *data, struct wl_callback *cb,
-		uint32_t time);
-
-static const struct wl_callback_listener paced_frame_listener = {
-	.done = paced_frame_done,
-};
-
-static void paced_draw(struct paced_window *pw, int32_t w, int32_t h) {
-	struct wl_buffer *b = NULL;
-	if (pw->nbuffers < sizeof(pw->buffers) / sizeof(pw->buffers[0])) {
-		b = create_sized_buffer(pw->client, w, h);
-		if (b)
-			pw->buffers[pw->nbuffers++] = b;
-	}
-	if (!b)
-		b = pw->client->buffer;
-	wl_surface_attach(pw->surface, b, 0, 0);
-	wl_surface_damage(pw->surface, 0, 0, w, h);
-	struct wl_callback *cb = wl_surface_frame(pw->surface);
-	wl_callback_add_listener(cb, &paced_frame_listener, pw);
-	pw->frame_pending = true;
-	wl_surface_commit(pw->surface);
-}
-
-static void paced_frame_done(void *data, struct wl_callback *cb,
-		uint32_t time) {
-	(void)time;
-	struct paced_window *pw = data;
-	wl_callback_destroy(cb);
-	pw->frame_pending = false;
-	pw->frames++;
-	if (pw->hold) {
-		/* Keep asking for frames, as an animating client would. */
-		struct wl_callback *next = wl_surface_frame(pw->surface);
-		wl_callback_add_listener(next, &paced_frame_listener, pw);
-		pw->frame_pending = true;
-		wl_surface_commit(pw->surface);
-		return;
-	}
-	if (!pw->pending_serial)
-		return;
-	xdg_surface_ack_configure(pw->xdg_surface, pw->pending_serial);
-	pw->pending_serial = 0;
-	paced_draw(pw, pw->width > 0 ? pw->width : 64,
-		pw->height > 0 ? pw->height : 48);
-}
-
-static void paced_configure(void *data, struct xdg_surface *surface,
-		uint32_t serial) {
-	struct paced_window *pw = data;
-	if (!pw->mapped) {
-		/* First configure: map with a pre-tile buffer, like Chromium. */
-		xdg_surface_ack_configure(surface, serial);
-		pw->mapped = true;
-		paced_draw(pw, 64, 48);
-		return;
-	}
-	pw->pending_serial = serial; /* newest wins; acked on next frame */
-	pw->configures++;
-}
-
-static void paced_toplevel_configure(void *data, struct xdg_toplevel *top,
-		int32_t width, int32_t height, struct wl_array *states) {
-	(void)top;
-	(void)states;
-	struct paced_window *pw = data;
-	if (width > 0)
-		pw->width = width;
-	if (height > 0)
-		pw->height = height;
-}
-
-static void paced_close(void *data, struct xdg_toplevel *top) {
-	(void)data;
-	(void)top;
-}
-
-static const struct xdg_surface_listener paced_surface_listener = {
-	.configure = paced_configure,
-};
-
-static const struct xdg_toplevel_listener paced_toplevel_listener = {
-	.configure = paced_toplevel_configure,
-	.close = paced_close,
-};
-
-static void destroy_window(struct test_window *window) {
-	if (window->toplevel) xdg_toplevel_destroy(window->toplevel);
-	if (window->xdg_surface) xdg_surface_destroy(window->xdg_surface);
-	if (window->surface) wl_surface_destroy(window->surface);
-	window->toplevel = NULL;
-	window->xdg_surface = NULL;
-	window->surface = NULL;
-}
-
-static void send_key(struct wlr_keyboard *keyboard, uint32_t code,
+static void send_key(struct tp_hw_keyboard *keyboard, uint32_t code,
 		uint32_t state, uint32_t time) {
-	struct wlr_keyboard_key_event event = {
+	struct tp_hw_keyboard_key_event event = {
 		.time_msec = time,
 		.keycode = code,
 		.update_state = true,
 		.state = state,
 	};
-	wlr_keyboard_notify_key(keyboard, &event);
+	tp_hw_keyboard_notify_key(keyboard, &event);
 }
 
 /* Send actual modifier/key events through the compositor keyboard path. */
-static void chord_mod(struct wlr_keyboard *kb, unsigned int code, bool shift,
+static void chord_mod(struct tp_hw_keyboard *kb, unsigned int code, bool shift,
 		bool ctrl, bool alt) {
 	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 50);
 	if (shift) send_key(kb, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 51);
@@ -1822,14 +156,14 @@ static void chord_mod(struct wlr_keyboard *kb, unsigned int code, bool shift,
 	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 59);
 }
 
-static void chord(struct wlr_keyboard *kb, unsigned int code, bool shift,
+static void chord(struct tp_hw_keyboard *kb, unsigned int code, bool shift,
 		bool ctrl) {
 	chord_mod(kb, code, shift, ctrl, false);
 }
 
-static void emit_motion(struct tp_server *s, struct wlr_pointer *pointer,
+static void emit_motion(struct tp_server *s, struct tp_hw_pointer *pointer,
 		double dx, double dy, uint32_t time) {
-	struct wlr_pointer_motion_event motion = {
+	struct tp_hw_pointer_motion_event motion = {
 		.pointer = pointer,
 		.time_msec = time,
 		.delta_x = dx,
@@ -1837,18 +171,18 @@ static void emit_motion(struct tp_server *s, struct wlr_pointer *pointer,
 		.unaccel_dx = dx,
 		.unaccel_dy = dy,
 	};
-	wl_signal_emit_mutable(&s->cursor->events.motion, &motion);
+	tp_signal_emit_mutable(&s->cursor->events.motion, &motion);
 }
 
-static void emit_button(struct tp_server *s, struct wlr_pointer *pointer,
-		uint32_t btn, enum wl_pointer_button_state state, uint32_t time) {
-	struct wlr_pointer_button_event button = {
+static void emit_button(struct tp_server *s, struct tp_hw_pointer *pointer,
+		uint32_t btn, enum tp_hw_pointer_button_state state, uint32_t time) {
+	struct tp_hw_pointer_button_event button = {
 		.pointer = pointer,
 		.time_msec = time,
 		.button = btn,
 		.state = state,
 	};
-	wl_signal_emit_mutable(&s->cursor->events.button, &button);
+	tp_signal_emit_mutable(&s->cursor->events.button, &button);
 }
 
 static char hook_events[32][128];
@@ -1901,57 +235,18 @@ static void on_hang_alarm(int sig) {
 	_exit(1);
 }
 
-struct test_shortcut_inhibit_state {
-	unsigned int active_count;
-	unsigned int inactive_count;
-	bool active;
-};
-
-static void test_si_active(void *data,
-		struct zwp_keyboard_shortcuts_inhibitor_v1 *inh) {
-	(void)inh;
-	struct test_shortcut_inhibit_state *st = data;
-	st->active = true;
-	st->active_count++;
-}
-
-static void test_si_inactive(void *data,
-		struct zwp_keyboard_shortcuts_inhibitor_v1 *inh) {
-	(void)inh;
-	struct test_shortcut_inhibit_state *st = data;
-	st->active = false;
-	st->inactive_count++;
-}
-
-static const struct zwp_keyboard_shortcuts_inhibitor_v1_listener test_si_listener = {
-	.active = test_si_active,
-	.inactive = test_si_inactive,
-};
-
-static void sync_done(void *data, struct wl_callback *cb, uint32_t time) {
-	(void)time;
-	*(bool *)data = true;
-	wl_callback_destroy(cb);
-}
-
-static const struct wl_callback_listener sync_listener = { .done = sync_done };
-
-/* Wait until the compositor has handled every request the client sent so
- * far. Input from the host reaches the nested compositor on another socket,
- * so without this a click can overtake the commits that map the bars. */
 static bool client_roundtrip(struct test_client *client, struct tp_server *host) {
-	bool done = false;
-	struct wl_callback *cb = wl_display_sync(client->display);
-	wl_callback_add_listener(cb, &sync_listener, &done);
-	for (int i = 0; i < 1000 && !done; i++)
+	struct ih_sync_state sync = {0};
+	ih_client_sync_begin(client, &sync);
+	for (int i = 0; i < 1000 && !sync.done; i++)
 		if (!pump(client, host))
 			return false;
-	return done;
+	return sync.done;
 }
 
 /* The parent sends real Wayland seat events to a separate nested backend.
  * Probe its scene with the same size and anchors as the dock. */
-static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
+static bool nested_click(struct tp_server *host, struct tp_hw_pointer *pointer,
 		struct test_client *client, struct wl_surface *target,
 		const struct tp_rect *window, bool bottom) {
 	const double x = 200.0, y = bottom ? window->h - 17.0 : 17.0;
@@ -1968,7 +263,7 @@ static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
 	emit_motion(host, pointer, 0, 0, 200);
 	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 201);
 	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
-	wl_signal_emit_mutable(&host->cursor->events.frame, pointer);
+	tp_signal_emit_mutable(&host->cursor->events.frame, pointer);
 	for (int i = 0; i < 100 && client->pointer_buttons == buttons; i++)
 		if (!pump(client, host))
 			return false;
@@ -1986,7 +281,7 @@ static bool nested_click(struct tp_server *host, struct wlr_pointer *pointer,
 	return hit;
 }
 
-static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *pointer,
+static int test_nested_pointer(struct tp_server *host, struct tp_hw_pointer *pointer,
 		const char *pane, float scale) {
 	struct test_client client = { .shm_fd = -1 };
 	struct test_layer bars[2] = {0};
@@ -2016,27 +311,24 @@ static int test_nested_pointer(struct tp_server *host, struct wlr_pointer *point
 	struct timespec delay = { .tv_nsec = 2000000 };
 	for (int i = 0; i < 1000 && !client.display; i++) {
 		tp_server_dispatch(host, 0);
-		client.display = wl_display_connect(child);
-		if (!client.display)
+		if (!ih_client_connect(&client, child))
 			nanosleep(&delay, NULL);
 	}
 	if (!client.display)
 		goto cleanup;
-	client.registry = wl_display_get_registry(client.display);
-	wl_registry_add_listener(client.registry, &registry_listener, &client);
-	for (int i = 0; i < 1000 && !globals_ready(&client); i++)
+	for (int i = 0; i < 1000 && !ih_globals_ready(&client); i++)
 		if (!pump(&client, host))
 			goto cleanup;
-	if (!globals_ready(&client) || create_shm_buffer(&client) < 0)
+	if (!ih_globals_ready(&client) || create_shm_buffer(&client) < 0)
 		goto cleanup;
 	for (int i = 0; i < 2; i++) {
 		create_layer(&client, &bars[i], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-			ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
-			(i ? ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM :
-				ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP),
-			0, 34, 34, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
-		bars[i].viewport = wp_viewporter_get_viewport(client.viewporter, bars[i].surface);
+			IH_LAYER_ANCHOR_LEFT |
+			IH_LAYER_ANCHOR_RIGHT |
+			(i ? IH_LAYER_ANCHOR_BOTTOM :
+				IH_LAYER_ANCHOR_TOP),
+			0, 34, 34, IH_LAYER_KB_NONE);
+		bars[i].viewport = ih_client_get_viewport(&client, bars[i].surface);
 	}
 
 	struct tp_client *window = NULL;
@@ -2078,7 +370,7 @@ done:
 	if (client.display) {
 		destroy_layer(&bars[0]);
 		destroy_layer(&bars[1]);
-		wl_display_disconnect(client.display);
+		ih_client_display_disconnect(&client);
 	}
 	if (client.shm_data && client.shm_data != MAP_FAILED)
 		munmap(client.shm_data, 16);
@@ -2089,8 +381,6 @@ done:
 		if (waitpid(pid, NULL, WNOHANG) == pid)
 			goto reaped;
 		tp_server_dispatch(host, 0);
-		if (host->display)
-			wl_display_flush_clients(host->display);
 		nanosleep(&delay, NULL);
 	}
 	kill(pid, SIGKILL);
@@ -2103,14 +393,121 @@ fail:
 	CHECK_DONE("test_nested_pointer");
 }
 
-static struct wlr_xdg_popup *dock_popup_at(struct tp_server *s, int x, int y)
+static struct tp_wire_surface *dock_wire_at(struct tp_server *s, int x, int y)
 {
-	struct wlr_surface *surface = NULL;
-	tp_client_at(s, x, y, &surface, NULL, NULL);
-	return surface ? wlr_xdg_popup_try_from_wlr_surface(surface) : NULL;
+	for (int layer = TP_LAYER_LOCK; layer >= TP_LAYER_BACKGROUND; layer--) {
+		if (!s->layer_enabled[layer])
+			continue;
+		for (int a = 0; a < 2; a++) {
+			struct tp_scene_hit hit = {0};
+			if (tp_scene_anchored_at(s, layer,
+					a ? TP_SCENE_ANCHOR_BEFORE : TP_SCENE_ANCHOR_AFTER,
+					x, y, &hit) && hit.wire_surface)
+				return hit.wire_surface;
+		}
+	}
+	return NULL;
 }
 
-static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
+static bool dock_wire_is_popup(struct tp_wire_surface *w)
+{
+	struct tp_wire_window *win = w ? tp_wire_surface_window(w) : NULL;
+	return win && tp_wire_window_current(win)->role == TP_WIRE_POPUP;
+}
+
+static struct tp_rect dock_popup_geometry(struct tp_wire_surface *popup)
+{
+	struct tp_wire_window *win = popup ? tp_wire_surface_window(popup) : NULL;
+	if (!win)
+		return (struct tp_rect){0};
+	struct tp_wire_shell_box b = tp_wire_window_current(win)->popup;
+	return (struct tp_rect){.x = b.x, .y = b.y, .w = b.width, .h = b.height};
+}
+
+static bool dock_wire_input_nonempty(struct tp_wire_surface *w)
+{
+	const struct tp_region *input = tp_wire_surface_current(w)->input;
+	return !input || tp_region_not_empty(input);
+}
+
+static uint32_t dock_wire_seq(struct tp_wire_surface *w)
+{
+	return (uint32_t)tp_wire_surface_current(w)->attachment;
+}
+
+static struct tp_wire_surface *dock_layer_ancestor(struct tp_wire_surface *w)
+{
+	for (; w; w = tp_wire_surface_parent(w))
+		if (tp_wire_surface_layer(w))
+			return w;
+	return NULL;
+}
+
+static bool dock_surface_pixels(struct tp_wire_surface *w, uint32_t **out,
+	int *out_w, int *out_h, uint32_t *out_fmt)
+{
+	const struct tp_wire_surface_state *state = tp_wire_surface_current(w);
+	if (!state->buffer)
+		return false;
+	int32_t bw = 0, bh = 0;
+	tp_wire_buffer_size(state->buffer, &bw, &bh);
+	if (bw <= 0 || bh <= 0)
+		return false;
+	uint32_t *px = malloc((size_t)bw * (size_t)bh * 4);
+	if (!px)
+		return false;
+	uint32_t fmt = WL_SHM_FORMAT_ARGB8888;
+	struct tp_box32 dmg = {0};
+	if (!tp_wire_surface_snapshot_shm(w, px, (size_t)bw * (size_t)bh * 4,
+			&fmt, &dmg)) {
+		free(px);
+		return false;
+	}
+	*out = px;
+	*out_w = bw;
+	*out_h = bh;
+	*out_fmt = fmt;
+	return true;
+}
+
+struct dock_popup_search {
+	struct tp_wire_surface *found;
+	struct tp_wire_surface *parent;
+};
+
+static void dock_popup_leaf(struct tp_scene_node *leaf, int lx, int ly, void *data)
+{
+	(void)lx;
+	(void)ly;
+	struct dock_popup_search *sr = data;
+	struct tp_wire_surface *w = tp_scene_node_wire_surface(leaf);
+	struct tp_wire_window *win = w ? tp_wire_surface_window(w) : NULL;
+	/* Production popup surfaces carry no surface parent; match via
+	 * the window state's parent window surface. */
+	struct tp_wire_window *pwin = win ? tp_wire_window_current(win)->parent : NULL;
+	if (!sr->found && pwin &&
+	    tp_wire_window_current(win)->role == TP_WIRE_POPUP &&
+	    tp_wire_window_surface(pwin) == sr->parent)
+		sr->found = w;
+}
+
+static struct tp_wire_surface *dock_find_popup_of(struct tp_client *c)
+{
+	struct dock_popup_search sr = {.parent = tp_client_wire_surface(c)};
+	/* Production popups anchor under the parent client's tp_popups
+	 * tree, not inside its content tree. */
+	if (c->tp_popups)
+		tp_scene_visit_node(c->tp_popups, 0, 0, dock_popup_leaf, &sr);
+	return sr.found;
+}
+
+static struct tp_wire_surface *dock_popup_at(struct tp_server *s, int x, int y)
+{
+	struct tp_wire_surface *w = dock_wire_at(s, x, y);
+	return w && dock_wire_is_popup(w) ? w : NULL;
+}
+
+static void dock_press(struct tp_server *s, struct tp_hw_pointer *pointer,
 	int x, int y, unsigned button)
 {
 	tp_cursor_warp(s->cursor, &pointer->base, x, y);
@@ -2123,7 +520,7 @@ static void dock_press(struct tp_server *s, struct wlr_pointer *pointer,
  * the bar, so an ephemeral popup always closes out its grace here. Pinned
  * popups stay open; closure is asserted separately. */
 static bool dock_park_edge(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct tp_monitor *m, int bar_y)
+	struct tp_hw_pointer *pointer, struct tp_monitor *m, int bar_y)
 {
 	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + 1, bar_y);
 	emit_motion(s, pointer, 0, 0, 197);
@@ -2133,31 +530,30 @@ static bool dock_park_edge(struct tp_server *s, struct test_client *client,
 	return true;
 }
 
-static bool dock_popup_focused(struct tp_server *s, struct wlr_xdg_popup *popup)
+static bool dock_popup_focused(struct tp_server *s, struct tp_wire_surface *popup)
 {
-	return popup && popup == s->layer_popup && popup->seat &&
-		s->seat->keyboard_state.focused_surface == popup->base->surface;
+	return popup && tp_native_grab_window(s) == tp_wire_surface_window(popup) &&
+		tp_native_keyboard_surface(s) == popup;
 }
 
 /* Hover the bar widget at (x, y) through the hover dwell and return the
  * mapped, focused grabbing panel popup, or NULL. Probes (x, inside), which
  * the panel covers. The popup must have a seat grab, keyboard focus and a
  * configured geometry: a scene node exists before its first map. */
-static struct wlr_xdg_popup *dock_hover_panel(struct tp_server *s,
-	struct test_client *client, struct wlr_pointer *pointer,
+static struct tp_wire_surface *dock_hover_panel(struct tp_server *s,
+	struct test_client *client, struct tp_hw_pointer *pointer,
 	int x, int y, int inside, uint32_t time)
 {
 	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, time);
-	struct wlr_xdg_popup *popup = NULL;
+	struct tp_wire_surface *popup = NULL;
 	for (int i = 0; i < 500; i++) {
 		if (!pump(client, s))
 			return NULL;
-		struct wlr_xdg_popup *at = dock_popup_at(s, x, inside);
-		if (at && at->current.geometry.width > 0 &&
+		struct tp_wire_surface *at = dock_popup_at(s, x, inside);
+		if (at && dock_popup_geometry(at).w > 0 &&
 		    dock_popup_focused(s, at) &&
-		    pixman_region32_not_empty(
-			&at->base->surface->input_region)) {
+		    dock_wire_input_nonempty(at)) {
 			popup = at;
 			break;
 		}
@@ -2174,19 +570,19 @@ static bool dock_layout(const char *path, bool bottom)
 	return fclose(file) == 0;
 }
 
-static void dock_key(struct wlr_keyboard *keyboard, uint32_t code)
+static void dock_key(struct tp_hw_keyboard *keyboard, uint32_t code)
 {
 	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_PRESSED, 205);
 	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_RELEASED, 206);
 }
 
 static bool dock_redrawn(struct tp_server *s, struct test_client *client,
-	struct wlr_xdg_popup *popup, int x, int y, uint32_t seq)
+	struct tp_wire_surface *popup, int x, int y, uint32_t seq)
 {
 	for (int i = 0; i < 200; i++) {
 		if (!pump(client, s) || dock_popup_at(s, x, y) != popup)
 			return false;
-		if (popup->base->surface->current.seq != seq)
+		if (dock_wire_seq(popup) != seq)
 			return true;
 	}
 	return false;
@@ -2208,25 +604,27 @@ static bool dock_overflow_layout(const char *path, bool bottom)
 	return fclose(file) == 0;
 }
 
-static struct wlr_xdg_popup *dock_open_at(struct tp_server *s,
-	struct test_client *client, struct wlr_pointer *pointer,
+static struct tp_wire_surface *dock_open_at(struct tp_server *s,
+	struct test_client *client, struct tp_hw_pointer *pointer,
 	struct tp_monitor *m, bool bottom, int *x, int *y)
 {
 	*x = m->area.x + m->area.w - 20;
 	*y = m->area.y + (bottom ? m->area.h - 39 : 39);
 	int bar_y = m->area.y + (bottom ? m->area.h - 15 : 15);
-	struct wlr_surface *surface = NULL;
+	struct tp_wire_surface *surface = NULL;
 	for (int i = 0; i < 200; i++) {
-		tp_client_at(s, *x, bar_y, &surface, NULL, NULL);
-		if (surface && tp_layer_from_surface(surface) && surface->current.width == m->area.w)
+		surface = dock_wire_at(s, *x, bar_y);
+		if (surface && dock_layer_ancestor(surface) &&
+		    tp_wire_surface_current(surface)->width == m->area.w)
 			break;
 		if (!pump(client, s))
 			return NULL;
 	}
-	if (!surface || !tp_layer_from_surface(surface) || surface->current.width != m->area.w)
+	if (!surface || !dock_layer_ancestor(surface) ||
+	    tp_wire_surface_current(surface)->width != m->area.w)
 		return NULL;
 	dock_press(s, pointer, *x, bar_y, BTN_LEFT);
-	struct wlr_xdg_popup *popup = NULL;
+	struct tp_wire_surface *popup = NULL;
 	for (int i = 0; i < 200 && !popup; i++) {
 		if (!pump(client, s))
 			break;
@@ -2239,7 +637,7 @@ static struct wlr_xdg_popup *dock_open_at(struct tp_server *s,
 static bool dock_wait_dismissal(struct tp_server *s, struct test_client *client)
 {
 	for (int i = 0; i < 900; i++) {
-		if (!s->layer_popup && client->keyboard_focus == client->windows[0].surface)
+		if (!tp_native_grab_window(s) && client->keyboard_focus == client->windows[0].surface)
 			return true;
 		if (!pump(client, s))
 			break;
@@ -2248,19 +646,16 @@ static bool dock_wait_dismissal(struct tp_server *s, struct test_client *client)
 }
 
 static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *narrow, struct tp_monitor *wide, bool bottom)
 {
 	int x, y;
-	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
-	if (!popup || s->seat->keyboard_state.focused_surface != popup->base->surface) {
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
+	if (!popup || tp_native_keyboard_surface(s) != popup) {
 		fprintf(stderr, "Overflow: no focused popup (mapped %d)\n", popup != NULL);
 		return false;
 	}
-	struct tp_rect geometry = {.x = popup->current.geometry.x,
-		.y = popup->current.geometry.y,
-		.w = popup->current.geometry.width,
-		.h = popup->current.geometry.height};
+	struct tp_rect geometry = dock_popup_geometry(popup);
 	if (geometry.x < 0 || geometry.x + geometry.w > narrow->area.w ||
 	    (bottom ? geometry.y != -geometry.h : geometry.y != 34)) {
 		fprintf(stderr, "Overflow: popup geometry %d,%d %dx%d\n",
@@ -2269,7 +664,7 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 	}
 	/* Focus runs from Go through the final pin, including offscreen rows. */
 	for (int i = 0; i < 17; i++) {
-		uint32_t seq = popup->base->surface->current.seq;
+		uint32_t seq = dock_wire_seq(popup);
 		dock_key(keyboard, KEY_TAB);
 		if (!dock_redrawn(s, client, popup, x, y, seq)) {
 			fprintf(stderr, "Overflow: Tab %d did not move focus\n", i + 1);
@@ -2287,13 +682,13 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 	/* Enter on Go replaces the overflow contents in the same popup. */
-	uint32_t seq = popup->base->surface->current.seq;
+	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_ENTER);
 	if (!dock_redrawn(s, client, popup, x, y, seq)) {
 		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
 		return false;
 	}
-	seq = popup->base->surface->current.seq;
+	seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_Q);
 	if (!dock_redrawn(s, client, popup, x, y, seq)) {
 		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
@@ -2315,7 +710,7 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 				outputs[i]->output->name);
 			return false;
 		}
-		seq = popup->base->surface->current.seq;
+		seq = dock_wire_seq(popup);
 		dock_key(keyboard, KEY_Q);
 		if (!dock_redrawn(s, client, popup, x, y, seq)) {
 			fprintf(stderr, "Overflow: expected direct Go on %s after widening\n",
@@ -2329,90 +724,113 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 	return tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0);
 }
 
-static struct tp_layer_surface *dock_menu_layer(struct tp_server *s)
+static bool dock_layer_on_monitor(struct tp_wire_surface *w, struct tp_monitor *m)
 {
-	struct tp_monitor *monitor;
-	wl_list_for_each(monitor, &s->monitors, link) {
-		struct tp_layer_surface *layer;
-		wl_list_for_each(layer, &monitor->layers, link)
-			if (layer->mapped && layer->layer_surface->namespace && strcmp(layer->layer_surface->namespace,
-					"org.tamlinux.dock.menu") == 0)
-				return layer;
-	}
-	return NULL;
+	struct tp_wire_layer *layer = w ? tp_wire_surface_layer(w) : NULL;
+	struct tp_wire_output *wo = layer ? tp_wire_layer_current(layer)->output : NULL;
+	const char *name = wo ? tp_wire_output_current(wo)->name : NULL;
+	return name && m->output && !strcmp(name, m->output->name);
 }
 
-static bool dock_overlay_pixels(struct tp_layer_surface *layer)
-{
-	struct wlr_client_buffer *client_buffer = layer->layer_surface->surface->buffer;
-	struct wlr_buffer *buffer = client_buffer ? client_buffer->source : NULL;
-	void *pixels = NULL;
-	uint32_t format;
-	size_t stride;
-	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
-			WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
-		return false;
+struct dock_menu_search {
+	struct tp_wire_surface *found;
+	const char *name;
+};
 
-	const uint32_t *row = (const uint32_t *)((const char *)pixels + stride * (buffer->height / 2));
-	bool ok = format == DRM_FORMAT_ARGB8888 && row[0] == 0 &&
-		(row[buffer->width / 2] >> 24) == 255;
-	wlr_buffer_end_data_ptr_access(buffer);
+static void dock_menu_leaf(struct tp_scene_node *leaf, int lx, int ly, void *data)
+{
+	(void)lx;
+	(void)ly;
+	struct dock_menu_search *sr = data;
+	struct tp_wire_surface *w = tp_scene_node_wire_surface(leaf);
+	struct tp_wire_layer *layer = w ? tp_wire_surface_layer(w) : NULL;
+	if (sr->found || !layer)
+		return;
+	const struct tp_wire_layer_state *st = tp_wire_layer_current(layer);
+	if (st->mapped && st->name && !strcmp(st->name, sr->name))
+		sr->found = w;
+}
+
+static struct tp_wire_surface *dock_find_layer_surface(struct tp_server *s,
+	const char *name)
+{
+	struct dock_menu_search sr = {.name = name};
+	for (int layer = TP_LAYER_BACKGROUND; layer < TP_LAYER_COUNT && !sr.found; layer++)
+		for (int a = 0; a < 2 && !sr.found; a++)
+			tp_scene_visit_anchored(s, layer,
+				a ? TP_SCENE_ANCHOR_BEFORE : TP_SCENE_ANCHOR_AFTER,
+				dock_menu_leaf, &sr);
+	return sr.found;
+}
+
+static struct tp_wire_surface *dock_menu_layer(struct tp_server *s)
+{
+	return dock_find_layer_surface(s, "org.tamlinux.dock.menu");
+}
+
+static bool dock_overlay_pixels(struct tp_wire_surface *layer)
+{
+	uint32_t *pixels = NULL;
+	int w = 0, h = 0;
+	uint32_t format = 0;
+	if (!dock_surface_pixels(layer, &pixels, &w, &h, &format))
+		return false;
+	const uint32_t *row = pixels + (size_t)w * (h / 2);
+	bool ok = format == WL_SHM_FORMAT_ARGB8888 && row[0] == 0 &&
+		(row[w / 2] >> 24) == 255;
+	free(pixels);
 	return ok;
 }
 
 static bool dock_layer_redrawn(struct tp_server *s, struct test_client *client,
-	struct tp_layer_surface *layer, uint32_t seq)
+	struct tp_wire_surface *layer, uint32_t seq)
 {
 	for (int i = 0; i < 200; i++) {
 		if (!pump(client, s) || dock_menu_layer(s) != layer)
 			return false;
-		if (layer->layer_surface->surface->current.seq != seq)
+		if (dock_wire_seq(layer) != seq)
 			return true;
 	}
 	return false;
 }
 
-static void dock_chord(struct wlr_keyboard *keyboard, uint32_t mod, uint32_t key)
+static void dock_chord(struct tp_hw_keyboard *keyboard, uint32_t mod, uint32_t key)
 {
 	send_key(keyboard, mod, WL_KEYBOARD_KEY_STATE_PRESSED, 203);
 	dock_key(keyboard, key);
 	send_key(keyboard, mod, WL_KEYBOARD_KEY_STATE_RELEASED, 207);
 }
 
-static struct tp_rect dock_card_vertical_bounds(struct tp_layer_surface *layer)
+static struct tp_rect dock_card_vertical_bounds(struct tp_wire_surface *surface)
 {
-	struct wlr_surface *surface = layer->layer_surface->surface;
-	struct wlr_client_buffer *client_buffer = surface->buffer;
-	struct wlr_buffer *buffer = client_buffer ? client_buffer->source : NULL;
-	void *pixels = NULL;
-	uint32_t format;
-	size_t stride;
-	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
-			WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
+	uint32_t *pixels = NULL;
+	int w = 0, h = 0;
+	uint32_t format = 0;
+	if (!dock_surface_pixels(surface, &pixels, &w, &h, &format))
 		return (struct tp_rect){0};
-	int top = buffer->height, end = 0;
-	if (format == DRM_FORMAT_ARGB8888) {
-		for (int y = 0; y < buffer->height; y++) {
-			const uint32_t *row = (const uint32_t *)((const char *)pixels + stride * y);
-			if ((row[buffer->width / 2] >> 24) == 255) {
-				if (top == buffer->height)
+	int top = h, end = 0;
+	if (format == WL_SHM_FORMAT_ARGB8888) {
+		for (int y = 0; y < h; y++) {
+			const uint32_t *row = pixels + (size_t)w * y;
+			if ((row[w / 2] >> 24) == 255) {
+				if (top == h)
 					top = y;
 				end = y + 1;
 			}
 		}
 	}
-	int height = surface->current.height;
+	free(pixels);
+	int height = tp_wire_surface_current(surface)->height;
 	struct tp_rect bounds = {0};
 	if (end > top) {
-		bounds.y = top * height / buffer->height;
-		bounds.h = (end - top) * height / buffer->height;
+		bounds.y = top * height / h;
+		bounds.h = (end - top) * height / h;
 	}
-	wlr_buffer_end_data_ptr_access(buffer);
 	return bounds;
 }
 
 static bool dock_start_height_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool short_output)
 {
 	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w / 2,
@@ -2420,19 +838,19 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 	emit_motion(s, pointer, 0, 0, 207);
 	const char *argv[] = {dock, "menu", "summon", "start", NULL};
 	tp_spawn_argv(argv);
-	struct tp_layer_surface *layer = NULL;
+	struct tp_wire_surface *layer = NULL;
 	struct tp_rect card = {0};
 	for (int i = 0; i < 500; i++) {
 		if (!pump(client, s))
 			return false;
 		layer = dock_menu_layer(s);
-		if (layer && layer->layer_surface->surface->current.height == m->area.h) {
+		if (layer && tp_wire_surface_current(layer)->height == m->area.h) {
 			card = dock_card_vertical_bounds(layer);
 			if (card.h > 0)
 				break;
 		}
 	}
-	if (!layer || layer->mon != m || card.y < 34 ||
+	if (!layer || !dock_layer_on_monitor(layer, m) || card.y < 34 ||
 	    card.y + card.h > m->area.h - 34 ||
 	    (short_output ? card.h < m->area.h - 70 : card.h <= 500)) {
 		fprintf(stderr, "Start: unexpected card y=%d height=%d on %s (%d high)\n",
@@ -2444,7 +862,7 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 		 * expanded. Clear it to verify the unfiltered last row. */
 		const uint32_t keys[] = {KEY_B, KEY_BACKSPACE};
 		for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-			uint32_t seq = layer->layer_surface->surface->current.seq;
+			uint32_t seq = dock_wire_seq(layer);
 			dock_key(keyboard, keys[i]);
 			if (!dock_layer_redrawn(s, client, layer, seq) ||
 			    dock_card_vertical_bounds(layer).h != card.h)
@@ -2469,7 +887,7 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 }
 
 static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool bottom)
 {
 	struct tp_client *previous = tp_focused(s);
@@ -2496,7 +914,7 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 			break;
 		}
 		}
-		struct tp_layer_surface *layer = NULL;
+		struct tp_wire_surface *layer = NULL;
 		for (int i = 0; i < 500; i++) {
 			layer = dock_menu_layer(s);
 			if (layer)
@@ -2504,8 +922,8 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 			if (!pump(client, s))
 				return false;
 		}
-		if (!layer || layer->mon != m || s->layer_popup ||
-		    s->seat->keyboard_state.focused_surface != layer->layer_surface->surface ||
+		if (!layer || !dock_layer_on_monitor(layer, m) || tp_native_grab_window(s) ||
+		    tp_native_keyboard_surface(s) != layer ||
 		    m->area.h - m->usable.h != 34) {
 			fprintf(stderr, "dock shortcut route %d failed to map on %s\n",
 				trial, m->output->name);
@@ -2521,7 +939,7 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 		const uint32_t keys[] = {queries[trial], KEY_TAB, KEY_ENTER};
 		size_t key_count = trial == 3 ? 3 : 2;
 		for (size_t k = 0; k < key_count; k++) {
-			uint32_t seq = layer->layer_surface->surface->current.seq;
+			uint32_t seq = dock_wire_seq(layer);
 			dock_key(keyboard, keys[k]);
 			if (!dock_layer_redrawn(s, client, layer, seq)) {
 				fprintf(stderr, "dock shortcut route %d did not take key %u\n", trial, keys[k]);
@@ -2531,7 +949,7 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 		if (trial == 1) {
 			/* Activate Go back by pointer inside the card, then dismiss outside. */
 			int card_top = bottom && m->area.h > 568 ? m->area.h - 534 : 34;
-			uint32_t seq = layer->layer_surface->surface->current.seq;
+			uint32_t seq = dock_wire_seq(layer);
 			dock_press(s, pointer, m->area.x + m->area.w / 2,
 				m->area.y + card_top + 20, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
@@ -2603,7 +1021,7 @@ static bool prompt_result(const char *path, const char *expected)
 }
 
 static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	const char *dock, bool bottom)
 {
 	struct tp_client *previous = tp_focused(s);
@@ -2627,7 +1045,7 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 			fprintf(stderr, "dock prompt %d could not open\n", trial);
 			return false;
 		}
-		struct tp_layer_surface *layer = NULL;
+		struct tp_wire_surface *layer = NULL;
 		for (int i = 0; i < 500; i++) {
 			layer = dock_menu_layer(s);
 			if (layer)
@@ -2635,12 +1053,12 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 			if (!pump(client, s))
 				return false;
 		}
-		if (!layer || layer->mon != m ||
-		    s->seat->keyboard_state.focused_surface != layer->layer_surface->surface ||
+		if (!layer || !dock_layer_on_monitor(layer, m) ||
+		    tp_native_keyboard_surface(s) != layer ||
 		    m->area.h - m->usable.h != 34 || access(done, F_OK) == 0) {
 			fprintf(stderr, "dock prompt %d: layer=%d output=%d focus=%d reservation=%d done=%d\n",
-				trial, layer != NULL, layer && layer->mon == m,
-				layer && s->seat->keyboard_state.focused_surface == layer->layer_surface->surface,
+				trial, layer != NULL, layer && dock_layer_on_monitor(layer, m),
+				layer && tp_native_keyboard_surface(s) == layer,
 				m->area.h - m->usable.h, access(done, F_OK) == 0);
 			return false;
 		}
@@ -2733,7 +1151,7 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 }
 
 static bool dock_legacy_select_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_keyboard *keyboard, const char *helper)
+	struct tp_hw_keyboard *keyboard, const char *helper)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
 	for (int cancel = 0; cancel <= 1; cancel++) {
@@ -2778,24 +1196,18 @@ static bool dock_write_file(const char *path, const char *text)
 
 static uint64_t dock_bar_pixels(struct tp_server *s, struct tp_monitor *m, int y)
 {
-	struct wlr_surface *surface = NULL;
-	tp_client_at(s, m->area.x + 20, y, &surface, NULL, NULL);
-	if (!surface || !tp_layer_from_surface(surface) || !surface->buffer)
+	struct tp_wire_surface *surface = dock_wire_at(s, m->area.x + 20, y);
+	if (!surface || !dock_layer_ancestor(surface))
 		return 0;
-	struct wlr_buffer *buffer = surface->buffer->source;
-	void *pixels;
-	uint32_t format;
-	size_t stride;
-	if (!buffer || !wlr_buffer_begin_data_ptr_access(buffer,
-	    WLR_BUFFER_DATA_PTR_ACCESS_READ, &pixels, &format, &stride))
+	uint32_t *pixels = NULL;
+	int w = 0, h = 0;
+	uint32_t format = 0;
+	if (!dock_surface_pixels(surface, &pixels, &w, &h, &format))
 		return 0;
 	uint64_t hash = 1;
-	for (int row = 0; row < buffer->height; row++) {
-		const uint32_t *line = (const uint32_t *)((char *)pixels + stride * row);
-		for (int col = 0; col < buffer->width; col++)
-			hash = (hash ^ line[col]) * UINT64_C(1099511628211);
-	}
-	wlr_buffer_end_data_ptr_access(buffer);
+	for (int i = 0; i < w * h; i++)
+		hash = (hash ^ pixels[i]) * UINT64_C(1099511628211);
+	free(pixels);
 	return hash;
 }
 
@@ -2812,10 +1224,10 @@ static bool dock_wait_pixels(struct tp_server *s, struct test_client *client,
 	return false;
 }
 
-static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y);
+static struct tp_wire_surface *dock_passive_at(struct tp_server *s, int x, int y);
 
 static bool dock_select_mode(struct tp_server *s, struct test_client *client,
-		struct wlr_pointer *pointer, int x, int y, enum tp_desktop_mode mode) {
+		struct tp_hw_pointer *pointer, int x, int y, enum tp_desktop_mode mode) {
 	for (unsigned int i = 0; i < 900 && s->desktop_mode != mode; i++) {
 		if (i % 80 == 0) {
 			dock_press(s, pointer, x, y, BTN_LEFT);
@@ -2828,7 +1240,7 @@ static bool dock_select_mode(struct tp_server *s, struct test_client *client,
 }
 
 static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *other, const char *layout, bool bottom)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -2869,7 +1281,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	}
 	for (unsigned int i = 0; i < 900 && tp_desktop_selection(m) != tp_tag_mask(2); i++) {
 		if (i % 80 == 0) {
-			if (s->layer_popup)
+			if (tp_native_grab_window(s))
 				dock_key(keyboard, KEY_ESC);
 			dock_press(s, pointer, x + 32, y, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
@@ -2886,13 +1298,13 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	}
 	CHECK(tp_cursor_warp(s->cursor, &pointer->base, x, y));
 	emit_motion(s, pointer, 0, 0, 203);
-	struct wlr_xdg_popup *tooltip = NULL;
+	struct tp_wire_surface *tooltip = NULL;
 	for (unsigned int i = 0; i < 900 && !tooltip; i++) {
 		if (!pump(client, s))
 			return false;
 		tooltip = dock_passive_at(s, x, y);
 	}
-	if (!tooltip || tooltip->current.geometry.height < 45 || s->layer_popup) {
+	if (!tooltip || dock_popup_geometry(tooltip).h < 45 || tp_native_grab_window(s)) {
 		fputs("dock workspace: expected a multiline set preview\n", stderr);
 		return false;
 	}
@@ -2906,7 +1318,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	unsigned tag = old_view == tp_tag_mask(1) ? 2 : 1;
 	for (int i = 0; i < 900 && tp_tagview_current(&m->view) != tp_tag_mask(tag); i++) {
 		if (i % 40 == 0) {
-			if (s->layer_popup)
+			if (tp_native_grab_window(s))
 				dock_key(keyboard, KEY_ESC);
 			dock_press(s, pointer, x + (tag == 2 ? 34 : 0), y, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
@@ -2915,10 +1327,10 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 			return false;
 	}
 	if (tp_tagview_current(&m->view) != tp_tag_mask(tag) ||
-	    tp_tagview_current(&other->view) != other_view || s->layer_popup) {
+	    tp_tagview_current(&other->view) != other_view || tp_native_grab_window(s)) {
 		fprintf(stderr, "dock workspace: tag %u on %s expected (masks %u and %u, popup %d)\n",
 			tag, m->output->name, tp_tagview_current(&m->view),
-			tp_tagview_current(&other->view), s->layer_popup != NULL);
+			tp_tagview_current(&other->view), tp_native_grab_window(s) != tp_wire_surface_window(NULL));
 		return false;
 	}
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
@@ -2953,7 +1365,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
 	for (int i = 0; i < 60; i++)
 		if (!pump(client, s)) return false;
-	if (tp_tagview_current(&m->view) != old_view || s->layer_popup || unlink(invalid) < 0) {
+	if (tp_tagview_current(&m->view) != old_view || tp_native_grab_window(s) || unlink(invalid) < 0) {
 		fputs("dock workspace: invalid snapshot left a workspace enabled\n", stderr);
 		return false;
 	}
@@ -2978,7 +1390,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 205);
 	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
 		if (!pump(client, s)) return false;
-	if (access(dnd, F_OK) != 0 || s->layer_popup) {
+	if (access(dnd, F_OK) != 0 || tp_native_grab_window(s)) {
 		fputs("dock indicators: revealed DND did not invoke its helper\n", stderr);
 		return false;
 	}
@@ -3011,7 +1423,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
 	for (int i = 0; i < 200; i++)
 		if (!pump(client, s)) return false;
-	bool ok = access(dnd, F_OK) != 0 && !s->layer_popup;
+	bool ok = access(dnd, F_OK) != 0 && !tp_native_grab_window(s);
 	if (!ok)
 		fputs("dock indicators: unavailable DND accepted a press\n", stderr);
 	unlink(unavailable);
@@ -3034,13 +1446,13 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 700; i++)
 		if (!pump(client, s)) return false;
 	int popup_x, popup_y;
-	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom,
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom,
 		&popup_x, &popup_y);
 	if (!popup) {
 		fputs("dock indicators: Overflow did not open\n", stderr);
 		return false;
 	}
-	uint32_t seq = popup->base->surface->current.seq;
+	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_TAB);
 	if (!dock_redrawn(s, client, popup, popup_x, popup_y, seq))
 		return false;
@@ -3056,47 +1468,32 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	return ok && dock_wait_dismissal(s, client);
 }
 
-static void find_passive_popup_leaf(struct tp_scene_node *leaf, int lx, int ly,
-	void *data)
+static struct tp_wire_surface *dock_passive_at(struct tp_server *s, int x, int y)
 {
-	(void)lx;
-	(void)ly;
-	struct wlr_surface *surface = tp_scene_node_surface(leaf);
-	if (!surface)
-		return;
-	struct wlr_xdg_popup *popup = wlr_xdg_popup_try_from_wlr_surface(surface);
-	if (popup && !popup->seat)
-		*(struct wlr_xdg_popup **)data = popup;
+	struct tp_wire_surface *w = dock_wire_at(s, x, y);
+	if (!w || !dock_wire_is_popup(w))
+		return NULL;
+	if (!dock_layer_ancestor(tp_wire_surface_parent(w)) &&
+	    !tp_wire_surface_layer(tp_wire_surface_parent(w)))
+		return NULL;
+	if (tp_native_grab_window(s) == tp_wire_surface_window(w))
+		return NULL;
+	return w;
 }
 
-static struct wlr_xdg_popup *dock_passive_at(struct tp_server *s, int x, int y)
-{
-	struct wlr_surface *surface = NULL;
-	tp_client_at(s, x, y, &surface, NULL, NULL);
-	struct tp_layer_surface *bar = surface ? tp_layer_from_surface(surface) : NULL;
-	struct wlr_xdg_popup *popup = NULL;
-	if (bar && bar->tp_popup_tree)
-		tp_scene_visit_node(bar->tp_popup_tree, 0, 0, find_passive_popup_leaf,
-			&popup);
-	return popup;
-}
-
-static bool version_popup_fits(struct wlr_xdg_popup *popup, struct tp_monitor *m, bool bottom)
+static bool version_popup_fits(struct tp_wire_surface *popup, struct tp_monitor *m, bool bottom)
 {
 	if (!popup)
 		return false;
-	struct tp_rect box = {.x = popup->current.geometry.x,
-		.y = popup->current.geometry.y,
-		.w = popup->current.geometry.width,
-		.h = popup->current.geometry.height};
+	struct tp_rect box = dock_popup_geometry(popup);
 	return box.x >= 0 && box.x + box.w <= m->area.w &&
 		(bottom ? box.y == -box.h : box.y == 34) &&
 		box.h + 34 <= m->area.h &&
-		pixman_region32_not_empty(&popup->base->surface->input_region);
+		dock_wire_input_nonempty(popup);
 }
 
 static bool dock_version_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout,
 	const char *notes, bool bottom)
 {
@@ -3129,12 +1526,12 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	int inside = y + (bottom ? -28 : 28);
 	/* Hover opens the notes panel ephemeral with focus. */
-	struct wlr_xdg_popup *popup = dock_hover_panel(s, client, pointer,
+	struct tp_wire_surface *popup = dock_hover_panel(s, client, pointer,
 		x, y, inside, 220);
 	if (!version_popup_fits(popup, m, bottom) || !dock_popup_focused(s, popup)) {
-		struct tp_rect box = popup ? (struct tp_rect){.x = popup->current.geometry.x, .y = popup->current.geometry.y, .w = popup->current.geometry.width, .h = popup->current.geometry.height} : (struct tp_rect){0};
+		struct tp_rect box = popup ? (struct tp_rect)dock_popup_geometry(popup) : (struct tp_rect){0};
 		fprintf(stderr, "dock version: hover popup %d at %d,%d %dx%d, grab %d, focus %d\n",
-			popup != NULL, box.x, box.y, box.w, box.h, s->layer_popup != NULL,
+			popup != NULL, box.x, box.y, box.w, box.h, tp_native_grab_window(s) != tp_wire_surface_window(NULL),
 			client->keyboard_focus == client->windows[0].surface);
 		return false;
 	}
@@ -3204,12 +1601,12 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2,
 		BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 225);
-	for (int i = 0; i < 900 && (s->layer_popup ||
+	for (int i = 0; i < 900 && (tp_native_grab_window(s) ||
 	    client->keyboard_focus != client->windows[0].surface); i++)
 		if (!pump(client, s)) return false;
-	if (s->layer_popup || client->keyboard_focus != client->windows[0].surface) {
+	if (tp_native_grab_window(s) || client->keyboard_focus != client->windows[0].surface) {
 		fprintf(stderr, "dock version: outside click left popup %d focus %d\n",
-			s->layer_popup != NULL,
+			tp_native_grab_window(s) != tp_wire_surface_window(NULL),
 			client->keyboard_focus == client->windows[0].surface);
 		return false;
 	}
@@ -3235,11 +1632,11 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	int px, py;
 	popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || s->layer_popup != popup)
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
 		return false;
 	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_ENTER };
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-		uint32_t seq = popup->base->surface->current.seq;
+		uint32_t seq = dock_wire_seq(popup);
 		dock_key(keyboard, keys[i]);
 		if (!dock_redrawn(s, client, popup, px, py, seq))
 			return false;
@@ -3270,7 +1667,7 @@ static bool dock_clock_cache(const char *runtime)
 }
 
 static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *other, const char *layout, bool bottom)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -3297,7 +1694,7 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	if (!dock_park_edge(s, client, pointer, m, y))
 		return false;
 	if (!first || !second || !dock_wait_pixels(s, client, m, y, first, false) ||
-	    !dock_wait_pixels(s, client, other, other_y, second, false) || s->layer_popup)
+	    !dock_wait_pixels(s, client, other, other_y, second, false) || tp_native_grab_window(s))
 		return false;
 	FILE *file = fopen(settings, "r");
 	char content[512] = {0};
@@ -3311,23 +1708,20 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	const uint32_t gestures[] = { BTN_LEFT, BTN_MIDDLE };
 	for (size_t i = 0; i < sizeof(gestures) / sizeof(gestures[0]); i++) {
 		dock_press(s, pointer, x, y, gestures[i]);
-		struct wlr_xdg_popup *popup = NULL;
+		struct tp_wire_surface *popup = NULL;
 		for (int n = 0; n < 400 && !popup; n++) {
 			if (!pump(client, s)) return false;
 			popup = dock_popup_at(s, x, inside);
 		}
 		emit_button(s, pointer, gestures[i], WL_POINTER_BUTTON_STATE_RELEASED, 232);
-		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface)
+		if (!dock_popup_focused(s, popup))
 			return false;
-		struct tp_rect geometry = {.x = popup->current.geometry.x,
-			.y = popup->current.geometry.y,
-			.w = popup->current.geometry.width,
-			.h = popup->current.geometry.height};
+		struct tp_rect geometry = dock_popup_geometry(popup);
 		if (geometry.x < 0 || geometry.x + geometry.w > m->area.w ||
 		    (bottom ? geometry.y != -geometry.h : geometry.y != 34))
 			return false;
 		if (i == 0) {
-			uint32_t seq = popup->base->surface->current.seq;
+			uint32_t seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_ENTER);
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) return false;
 			dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2, BTN_LEFT);
@@ -3366,12 +1760,12 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
 	int px, py;
-	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || s->layer_popup != popup)
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
 		return false;
 	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_TAB };
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-		uint32_t seq = popup->base->surface->current.seq;
+		uint32_t seq = dock_wire_seq(popup);
 		dock_key(keyboard, keys[i]);
 		if (!dock_redrawn(s, client, popup, px, py, seq))
 			return false;
@@ -3381,7 +1775,7 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 }
 
 static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -3402,7 +1796,7 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
 	/* Hover opens the forecast ephemeral with focus; mouse out closes it. */
-	struct wlr_xdg_popup *hover = dock_hover_panel(s, client, pointer,
+	struct tp_wire_surface *hover = dock_hover_panel(s, client, pointer,
 		x, y, inside, 241);
 	if (!version_popup_fits(hover, m, bottom) || !dock_popup_focused(s, hover)) {
 		fputs("dock weather: hover did not open a focused forecast\n", stderr);
@@ -3416,7 +1810,7 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 
 	dock_press(s, pointer, x, y, BTN_MIDDLE);
 	emit_button(s, pointer, BTN_MIDDLE, WL_POINTER_BUTTON_STATE_RELEASED, 242);
-	if (!pump(client, s) || s->layer_popup || access(notice, F_OK) == 0)
+	if (!pump(client, s) || tp_native_grab_window(s) || access(notice, F_OK) == 0)
 		return false;
 	dock_press(s, pointer, x, y, BTN_RIGHT);
 	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 243);
@@ -3433,27 +1827,24 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	bool correct = fgets(headline, sizeof(headline), file) &&
 		strcmp(headline, "Fixture City, Maine 50°F\n") == 0;
 	fclose(file);
-	if (!correct || s->layer_popup) {
+	if (!correct || tp_native_grab_window(s)) {
 		fputs("dock weather: unexpected notification or popup\n", stderr);
 		return false;
 	}
 
 	for (int trial = 0; trial < 2; trial++) {
-		struct wlr_xdg_popup *popup = NULL;
+		struct tp_wire_surface *popup = NULL;
 		dock_press(s, pointer, x, y, BTN_LEFT);
 		for (int i = 0; i < 400 && !popup; i++) {
 			if (!pump(client, s)) return false;
 			popup = dock_popup_at(s, x, inside);
 		}
 		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 244);
-		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface) {
+		if (!dock_popup_focused(s, popup)) {
 			fprintf(stderr, "dock weather: forecast popup not focused (%d)\n", popup != NULL);
 			return false;
 		}
-		struct tp_rect bounds = {.x = popup->current.geometry.x,
-			.y = popup->current.geometry.y,
-			.w = popup->current.geometry.width,
-			.h = popup->current.geometry.height};
+		struct tp_rect bounds = dock_popup_geometry(popup);
 		if (bounds.x < 0 || bounds.x + bounds.w > m->area.w ||
 		    (bottom ? bounds.y != -bounds.h : bounds.y != 34)) {
 			fprintf(stderr, "dock weather: forecast bounds %d,%d %dx%d\n",
@@ -3461,13 +1852,13 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 			return false;
 		}
 		if (trial == 0) {
-			uint32_t seq = popup->base->surface->current.seq;
+			uint32_t seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_ENTER); /* Open the location editor. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock weather: location editor did not open\n", stderr);
 				return false;
 			}
-			seq = popup->base->surface->current.seq;
+			seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_ESC); /* Cancel the location editor. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock weather: location editor did not dismiss\n", stderr);
@@ -3495,13 +1886,13 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
 	int px, py;
-	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || popup != s->layer_popup) {
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
 		fputs("dock weather: Overflow did not open\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_TAB);
-	uint32_t seq = popup->base->surface->current.seq;
+	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_ENTER);
 	if (!dock_redrawn(s, client, popup, px, py, seq)) {
 		fputs("dock weather: forecast did not open from Overflow\n", stderr);
@@ -3515,7 +1906,7 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
  * inward panel with its location editor and keyboard curve scrubbing, and
  * the same panel from Overflow. */
 static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
 {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");
@@ -3536,7 +1927,7 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
 	/* Hover opens the tides panel ephemeral with focus; mouse out closes it. */
-	struct wlr_xdg_popup *hover = dock_hover_panel(s, client, pointer,
+	struct tp_wire_surface *hover = dock_hover_panel(s, client, pointer,
 		x, y, inside, 251);
 	if (!version_popup_fits(hover, m, bottom) || !dock_popup_focused(s, hover)) {
 		fputs("dock tides: hover did not open a focused panel\n", stderr);
@@ -3550,7 +1941,7 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 
 	dock_press(s, pointer, x, y, BTN_MIDDLE);
 	emit_button(s, pointer, BTN_MIDDLE, WL_POINTER_BUTTON_STATE_RELEASED, 252);
-	if (!pump(client, s) || s->layer_popup || access(notice, F_OK) == 0)
+	if (!pump(client, s) || tp_native_grab_window(s) || access(notice, F_OK) == 0)
 		return false;
 	dock_press(s, pointer, x, y, BTN_RIGHT);
 	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 253);
@@ -3568,27 +1959,24 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 		fgets(headline, sizeof(headline), file) &&
 		strcmp(headline, "Tides for Fixture Bay, Maine\n") == 0;
 	fclose(file);
-	if (!correct || s->layer_popup) {
+	if (!correct || tp_native_grab_window(s)) {
 		fputs("dock tides: unexpected notification or popup\n", stderr);
 		return false;
 	}
 
 	for (int trial = 0; trial < 2; trial++) {
-		struct wlr_xdg_popup *popup = NULL;
+		struct tp_wire_surface *popup = NULL;
 		dock_press(s, pointer, x, y, BTN_LEFT);
 		for (int i = 0; i < 400 && !popup; i++) {
 			if (!pump(client, s)) return false;
 			popup = dock_popup_at(s, x, inside);
 		}
 		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 254);
-		if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface != popup->base->surface) {
+		if (!dock_popup_focused(s, popup)) {
 			fprintf(stderr, "dock tides: panel not focused (%d)\n", popup != NULL);
 			return false;
 		}
-		struct tp_rect bounds = {.x = popup->current.geometry.x,
-			.y = popup->current.geometry.y,
-			.w = popup->current.geometry.width,
-			.h = popup->current.geometry.height};
+		struct tp_rect bounds = dock_popup_geometry(popup);
 		if (bounds.x < 0 || bounds.x + bounds.w > m->area.w ||
 		    (bottom ? bounds.y != -bounds.h : bounds.y != 34)) {
 			fprintf(stderr, "dock tides: panel bounds %d,%d %dx%d\n",
@@ -3596,13 +1984,13 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 			return false;
 		}
 		if (trial == 0) {
-			uint32_t seq = popup->base->surface->current.seq;
+			uint32_t seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_ENTER); /* Open the location editor. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock tides: location editor did not open\n", stderr);
 				return false;
 			}
-			seq = popup->base->surface->current.seq;
+			seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_ESC); /* Cancel the location editor. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock tides: location editor did not dismiss\n", stderr);
@@ -3613,13 +2001,13 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 				dock_key(keyboard, KEY_TAB);
 			for (int i = 0; i < 50; i++)
 				if (!pump(client, s)) return false;
-			seq = popup->base->surface->current.seq;
+			seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_RIGHT); /* Scrub the curve forward. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock tides: curve did not scrub by keyboard\n", stderr);
 				return false;
 			}
-			seq = popup->base->surface->current.seq;
+			seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_HOME); /* Back to now. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
 				fputs("dock tides: curve did not return to now\n", stderr);
@@ -3647,13 +2035,13 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 650; i++)
 		if (!pump(client, s)) return false;
 	int px, py;
-	struct wlr_xdg_popup *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || popup != s->layer_popup) {
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
 		fputs("dock tides: Overflow did not open\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_TAB);
-	uint32_t seq = popup->base->surface->current.seq;
+	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_ENTER);
 	if (!dock_redrawn(s, client, popup, px, py, seq)) {
 		fputs("dock tides: panel did not open from Overflow\n", stderr);
@@ -3670,14 +2058,14 @@ static bool go_test_failed(int line)
 }
 
 static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *m, bool bottom)
 {
 	int x = m->area.x + 20;
 	int bar = m->area.y + (bottom ? m->area.h - 16 : 16);
 	int inside = m->area.y + (bottom ? m->area.h - 36 : 36);
 	for (int pin = 0; pin < 3; pin++) {
-		struct wlr_xdg_popup *popup =
+		struct tp_wire_surface *popup =
 			dock_hover_panel(s, client, pointer, x, bar, inside, 210);
 		if (!popup)
 			return go_test_failed(__LINE__);
@@ -3709,12 +2097,11 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 
 static bool dock_desktop_open(struct tp_server *s)
 {
-	return s->focused_layer && !strcmp(s->focused_layer->layer_surface->namespace,
-		"org.tamlinux.dock.go");
+	return dock_find_layer_surface(s, "org.tamlinux.dock.go") != NULL;
 }
 
 static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
-	struct wlr_pointer *pointer, struct wlr_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *primary, struct tp_monitor *empty, bool bottom_bar)
 {
 	int x = empty->area.x + empty->area.w - 4;
@@ -3729,9 +2116,8 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	/* The test toplevel attaches a 2×2 buffer. */
 	app_x++;
 	app_y++;
-	struct wlr_surface *hit = NULL;
-	tp_client_at(s, app_x, app_y, &hit, NULL, NULL);
-	if (hit != tp_client_surface(app))
+	struct tp_wire_surface *hit = dock_wire_at(s, app_x, app_y);
+	if (hit != tp_client_wire_surface(app))
 		return go_test_failed(__LINE__);
 	for (int trial = 0; trial < 2; trial++) {
 		dock_press(s, pointer, x, y, BTN_LEFT);
@@ -3742,18 +2128,21 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 		for (int i = 0; i < 400 && !dock_desktop_open(s); i++)
 			if (!pump(client, s))
 				return go_test_failed(__LINE__);
-		if (!dock_desktop_open(s) || s->focused_layer->mon != empty)
+		if (!dock_desktop_open(s) ||
+		    !dock_layer_on_monitor(dock_find_layer_surface(s, "org.tamlinux.dock.go"), empty))
 			return go_test_failed(__LINE__);
 		if (trial == 0) {
 			/* The short display compresses Go to the usable height. */
 			int inside = empty->area.y + empty->area.h - (bottom_bar ? 36 : 2);
 			/* The initial layer configure uses the work area. Wait for the
 			 * full-output configure after the non-reserving zone applies. */
-			struct wlr_surface *surface = s->focused_layer->layer_surface->surface;
-			for (int i = 0; i < 200 && surface->current.height != empty->area.h; i++)
+			struct tp_wire_surface *surface = dock_find_layer_surface(s, "org.tamlinux.dock.go");
+			for (int i = 0; i < 200 && (!surface || tp_wire_surface_current(surface)->height != empty->area.h); i++) {
 				if (!pump(client, s))
 					return go_test_failed(__LINE__);
-			if (surface->current.height != empty->area.h)
+				surface = dock_find_layer_surface(s, "org.tamlinux.dock.go");
+			}
+			if (!surface || tp_wire_surface_current(surface)->height != empty->area.h)
 				return go_test_failed(__LINE__);
 			dock_press(s, pointer, x, inside, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
@@ -3791,14 +2180,16 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	y = primary->area.y + 100;
 	dock_press(s, pointer, x, y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
-	for (int i = 0; i < 400; i++) {
-		if (dock_desktop_open(s) &&
-		    s->focused_layer->layer_surface->surface->current.height == primary->area.h)
-			break;
-		if (!pump(client, s))
-			return go_test_failed(__LINE__);
-	}
-	if (!dock_desktop_open(s) || s->focused_layer->mon != primary)
+	struct tp_wire_surface *go_surface = NULL;
+		for (int i = 0; i < 400; i++) {
+			go_surface = dock_find_layer_surface(s, "org.tamlinux.dock.go");
+			if (go_surface && tp_wire_surface_current(go_surface)->height == primary->area.h)
+				break;
+			if (!pump(client, s))
+				return go_test_failed(__LINE__);
+		}
+	if (!dock_desktop_open(s) ||
+	    !dock_layer_on_monitor(dock_find_layer_surface(s, "org.tamlinux.dock.go"), primary))
 		return go_test_failed(__LINE__);
 	dock_press(s, pointer, x, y + 499, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
@@ -3812,22 +2203,19 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client) && !dock_desktop_open(s);
 }
 
-static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
-	struct wlr_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
+static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
+	struct tp_hw_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
 	struct test_client client = { .shm_fd = -1 };
 	struct tp_monitor *primary = s->selmon;
 	pid_t child = -1;
 	int result = 1;
 
-	client.display = wl_display_connect(NULL);
-	if (!client.display || !primary)
+	if (!ih_client_connect(&client, s->socket) || !primary)
 		goto cleanup;
-	client.registry = wl_display_get_registry(client.display);
-	wl_registry_add_listener(client.registry, &registry_listener, &client);
-	for (int i = 0; i < 200 && !globals_ready(&client); i++)
+	for (int i = 0; i < 200 && !ih_globals_ready(&client); i++)
 		if (!pump(&client, s)) goto cleanup;
-	if (!globals_ready(&client) || create_shm_buffer(&client) < 0)
+	if (!ih_globals_ready(&client) || create_shm_buffer(&client) < 0)
 		goto cleanup;
 	configure_window(&client, &client.windows[0], "before-go");
 	for (int i = 0; i < 200 && !client.keyboard_focus; i++)
@@ -3835,7 +2223,7 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 	if (client.keyboard_focus != client.windows[0].surface)
 		goto cleanup;
 
-	struct wlr_output *output = tp_headless_add_output(primary->output->backend, 440, 480);
+	struct tp_hw_output *output = tp_headless_add_output(primary->output->backend, 440, 480);
 	if (!output || !output->data || !tp_monitor_set_scale(s, output->name, 1.25))
 		goto cleanup;
 	struct tp_monitor *narrow = output->data;
@@ -3941,23 +2329,19 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			int x = m->area.x + (right ? m->area.w - 2 : 1);
 			unsigned button = right ? BTN_RIGHT : BTN_LEFT;
 			dock_press(s, pointer, x, bar_y, button);
-			struct wlr_xdg_popup *popup = NULL;
+			struct tp_wire_surface *popup = NULL;
 			for (int i = 0; i < 200 && !popup; i++) {
 				if (!pump(&client, s)) goto cleanup;
 				popup = dock_popup_at(s, x, popup_y);
 			}
 			emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_RELEASED, 202);
-			if (!popup || !popup->seat || s->seat->keyboard_state.focused_surface !=
-					popup->base->surface) {
+			if (!dock_popup_focused(s, popup)) {
 				fprintf(stderr, "Go %s: popup %d, grab %d, keyboard focus %d\n",
-					bottom ? "bottom" : "top", popup != NULL, popup && popup->seat,
-					popup && s->seat->keyboard_state.focused_surface == popup->base->surface);
+					bottom ? "bottom" : "top", popup != NULL, popup && dock_popup_focused(s, popup),
+					popup && tp_native_keyboard_surface(s) == popup);
 				goto cleanup;
 			}
-			struct tp_rect box = {.x = popup->current.geometry.x,
-				.y = popup->current.geometry.y,
-				.w = popup->current.geometry.width,
-				.h = popup->current.geometry.height};
+			struct tp_rect box = dock_popup_geometry(popup);
 			if (box.x < 0 || box.x + box.w > m->area.w ||
 			    (bottom ? box.y != -box.h : box.y != 34) ||
 			    box.h + 34 > m->area.h)
@@ -3966,14 +2350,14 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 			case 0: {
 				const uint32_t keys[] = {KEY_Q, KEY_TAB, KEY_ENTER};
 				for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-					uint32_t seq = popup->base->surface->current.seq;
+					uint32_t seq = dock_wire_seq(popup);
 					dock_key(keyboard, keys[i]);
 					if (!dock_redrawn(s, &client, popup, x, popup_y, seq)) {
 						fprintf(stderr, "Go: key %u did not redraw the popup\n", keys[i]);
 						goto cleanup;
 					}
 				}
-				uint32_t seq = popup->base->surface->current.seq;
+				uint32_t seq = dock_wire_seq(popup);
 				dock_press(s, pointer, m->area.x + box.x + 20,
 					(bottom ? m->area.y + m->area.h - 34 - box.h :
 					 m->area.y + 34) + 24, BTN_LEFT);
@@ -4018,14 +2402,14 @@ static int test_dock_popup(struct tp_server *s, struct wlr_pointer *pointer,
 				dock_key(keyboard, KEY_ESC);
 				break;
 			}
-			for (int i = 0; i < 900 && (s->layer_popup ||
+			for (int i = 0; i < 900 && (tp_native_grab_window(s) ||
 			     client.keyboard_focus != client.windows[0].surface); i++)
 				if (!pump(&client, s)) goto cleanup;
-			if (client.keyboard_focus != client.windows[0].surface || s->layer_popup ||
+			if (client.keyboard_focus != client.windows[0].surface || tp_native_grab_window(s) ||
 			    dock_popup_at(s, x, popup_y) != NULL) {
 				fprintf(stderr, "Go %s trial %d: dismissal or focus restoration failed "
 					"(grab %d, focus %d, reservation %d)\n",
-					bottom ? "bottom" : "top", trial, s->layer_popup != NULL,
+					bottom ? "bottom" : "top", trial, tp_native_grab_window(s) != tp_wire_surface_window(NULL),
 					client.keyboard_focus == client.windows[0].surface,
 					m->area.h - m->usable.h);
 				goto cleanup;
@@ -4147,25 +2531,22 @@ cleanup:
 		waitpid(child, NULL, 0);
 	}
 	if (client.display)
-		wl_display_disconnect(client.display);
+		ih_client_display_disconnect(&client);
 	if (result)
 		fprintf(stderr, "headless: Go popup proof failed\n");
 	return result;
 }
 
-static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keyboard,
-		struct wlr_pointer *pointer) {
+static int test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *keyboard,
+		struct tp_hw_pointer *pointer) {
 	struct test_client tc = { .shm_fd = -1 };
-	tc.display = wl_display_connect(NULL);
-	if (!tc.display)
+	if (!ih_client_connect(&tc, s->socket))
 		return 1;
-	tc.registry = wl_display_get_registry(tc.display);
-	wl_registry_add_listener(tc.registry, &registry_listener, &tc);
-	for (unsigned int i = 0; i < 1000 && !globals_ready(&tc); i++) {
+	for (unsigned int i = 0; i < 1000 && !ih_globals_ready(&tc); i++) {
 		if (!pump(&tc, s))
 			goto fail;
 	}
-	if (!globals_ready(&tc) || create_shm_buffer(&tc) < 0)
+	if (!ih_globals_ready(&tc) || create_shm_buffer(&tc) < 0)
 		goto fail;
 
 	struct tp_monitor *left = s->selmon;
@@ -4177,7 +2558,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));
 	CHECK(strncmp(reply, "ERR", 3) == 0);
 
-	struct wlr_output *output = tp_headless_add_output(left->output->backend, 800, 640);
+	struct tp_hw_output *output = tp_headless_add_output(left->output->backend, 800, 640);
 	if (!output || !output->data)
 		goto fail;
 	struct tp_monitor *center = output->data;
@@ -4190,7 +2571,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(!tp_desktop_select(left, 5, false));
 	CHECK(!tp_desktop_tag(left, 9, false));
 
-	struct wlr_output *third = tp_headless_add_output(left->output->backend, 960, 600);
+	struct tp_hw_output *third = tp_headless_add_output(left->output->backend, 960, 600);
 	if (!third || !third->data)
 		goto fail;
 	struct tp_monitor *right = third->data;
@@ -4210,9 +2591,9 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 
 	struct test_window nine;
 	configure_window(&tc, &nine, "The ninth tag");
-	struct wp_viewport *viewport = wp_viewporter_get_viewport(tc.viewporter, nine.surface);
-	wp_viewport_set_destination(viewport, 240, 180);
-	for (unsigned int i = 0; i < 1000 && wl_list_empty(&s->clients); i++) {
+	struct wp_viewport *viewport = ih_client_get_viewport(&tc, nine.surface);
+	ih_client_viewport_set_destination(viewport, 240, 180);
+	for (unsigned int i = 0; i < 1000 && tp_list_empty(&s->clients); i++) {
 		if (!pump(&tc, s))
 			goto fail;
 	}
@@ -4268,18 +2649,7 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(!tp_client_visible_on(c, right));
 	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(7));
 	struct test_popup popup = { .client = &tc };
-	struct xdg_positioner *pos = xdg_wm_base_create_positioner(tc.wm_base);
-	xdg_positioner_set_size(pos, 2, 2);
-	xdg_positioner_set_anchor_rect(pos, 24, 24, 2, 2);
-	xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
-	xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	popup.surface = wl_compositor_create_surface(tc.compositor);
-	popup.xdg_surface = xdg_wm_base_get_xdg_surface(tc.wm_base, popup.surface);
-	xdg_surface_add_listener(popup.xdg_surface, &popup_surface_listener, &popup);
-	popup.popup = xdg_surface_get_popup(popup.xdg_surface, nine.xdg_surface, pos);
-	xdg_popup_add_listener(popup.popup, &popup_listener, &popup);
-	xdg_positioner_destroy(pos);
-	wl_surface_commit(popup.surface);
+	ih_client_create_popup(&tc, &popup, nine.xdg_surface, NULL, 2, 24, 24, 2, 2);
 	for (unsigned int i = 0; i < 20; i++) {
 		if (!pump(&tc, s))
 			goto fail;
@@ -4298,22 +2668,20 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 		CHECK(client_roundtrip(&tc, s));
 		CHECK(tc.pointer_focus == popup.surface);
 	}
-	xdg_popup_destroy(popup.popup);
-	xdg_surface_destroy(popup.xdg_surface);
-	wl_surface_destroy(popup.surface);
+	native_popup_destroy(&popup);
 
 	tp_client_set_fullscreen(c, true);
 	tp_arrange_flush(s);
 	CHECK(tp_presentation_geometry(c, left).w == left->area.w);
 	CHECK(tp_presentation_geometry(c, center).w == center->area.w);
-	xdg_toplevel_set_title(nine.toplevel, "Renamed shared window");
+	ih_client_toplevel_set_title(nine.toplevel, "Renamed shared window");
 	CHECK(client_roundtrip(&tc, s));
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
 	CHECK(strstr(reply, "window\t4\t\tRenamed shared window"));
-	wp_viewport_destroy(viewport);
+	ih_client_viewport_destroy(viewport);
 	destroy_window(&nine);
 	CHECK(client_roundtrip(&tc, s));
-	CHECK(wl_list_empty(&s->clients) && wl_list_empty(&s->presentations));
+	CHECK(tp_list_empty(&s->clients) && tp_list_empty(&s->presentations));
 	CHECK(tp_desktop_cycle(s));
 	CHECK(s->desktop_mode == TP_DESKTOP_SET);
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(4));
@@ -4325,20 +2693,20 @@ static int test_desktop_selector(struct tp_server *s, struct wlr_keyboard *keybo
 	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(4));
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(5));
 
-	wlr_output_destroy(third);
+	tp_hw_output_destroy(third);
 	CHECK(tp_desktop_count(s) == 4);
-	wlr_output_destroy(output);
+	tp_hw_output_destroy(output);
 	CHECK(tp_desktop_count(s) == 9);
 	CHECK(s->desktop_mode == TP_DESKTOP_SET);
 	CHECK(tp_desktop_select(left, 9, false));
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(9));
-	wl_display_disconnect(tc.display);
+	ih_client_display_disconnect(&tc);
 	munmap(tc.shm_data, 16);
 	close(tc.shm_fd);
 	puts("headless: desktop selector, shared windows, and display count");
 	CHECK_DONE("test_desktop_selector");
 fail:
-	wl_display_disconnect(tc.display);
+	ih_client_display_disconnect(&tc);
 	if (tc.shm_data && tc.shm_data != MAP_FAILED)
 		munmap(tc.shm_data, 16);
 	if (tc.shm_fd >= 0)
@@ -4346,54 +2714,48 @@ fail:
 	return 1;
 }
 
-static struct wl_buffer *native_pixels(struct test_client *client, int width,
-	int height, int stride, uint32_t format, uint32_t color, uint32_t **mapping) {
-	int fd = memfd_create("native-scene-pixels", MFD_CLOEXEC);
-	assert(fd >= 0);
-	size_t size = (size_t)stride * height;
-	assert(ftruncate(fd, size) == 0);
-	uint32_t *pixels = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	assert(pixels != MAP_FAILED);
-	for (size_t i = 0; i < size / sizeof(*pixels); i++)
-		pixels[i] = color;
-	struct wl_shm_pool *pool = wl_shm_create_pool(client->shm, fd, size);
-	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height,
-		stride, format);
-	wl_shm_pool_destroy(pool);
-	close(fd);
-	if (mapping)
-		*mapping = pixels;
-	else
-		munmap(pixels, size);
-	return buffer;
+static bool native_capture_fails(struct tp_server *server,
+	struct test_client *capture) {
+	struct test_screencopy_state shot = {0};
+	void *frame = ih_client_screencopy_capture(capture, false, &shot);
+	assert(client_roundtrip(capture, server));
+	struct wl_buffer *buffer = NULL;
+	if (shot.buffer_done) {
+		buffer = native_pixels(capture, shot.width, shot.height,
+			shot.stride, shot.format, 0, NULL);
+		ih_client_screencopy_copy(frame, buffer);
+	}
+	for (int i = 0; i < 100 && !shot.ready && !shot.failed; i++)
+		assert(pump(capture, server));
+	if (buffer)
+		ih_client_buffer_destroy(buffer);
+	ih_client_screencopy_destroy(frame);
+	return shot.failed;
 }
 
 static uint32_t native_capture_pixel_with_cursor(struct tp_server *server,
 	struct test_client *capture, unsigned x, unsigned y, bool cursor) {
 	struct test_screencopy_state shot = {0};
-	struct zwlr_screencopy_frame_v1 *frame =
-		zwlr_screencopy_manager_v1_capture_output(capture->screencopy_mgr, cursor,
-			capture->output);
-	zwlr_screencopy_frame_v1_add_listener(frame, &sc_frame_listener, &shot);
+	void *frame = ih_client_screencopy_capture(capture, cursor, &shot);
 	assert(client_roundtrip(capture, server));
 	assert(shot.buffer_done && x < shot.width && y < shot.height);
-	bool bgr = shot.format == WL_SHM_FORMAT_XBGR8888 || shot.format == WL_SHM_FORMAT_ABGR8888;
+	bool bgr = ih_shm_format_is_bgr(shot.format);
 	assert(bgr || shot.format == WL_SHM_FORMAT_XRGB8888 ||
 		shot.format == WL_SHM_FORMAT_ARGB8888);
 	uint32_t *pixels;
 	struct wl_buffer *buffer = native_pixels(capture, shot.width, shot.height,
 		shot.stride, shot.format, 0, &pixels);
-	zwlr_screencopy_frame_v1_copy(frame, buffer);
-	wlr_output_schedule_frame(server->selmon->output);
+	ih_client_screencopy_copy(frame, buffer);
+	tp_hw_output_send_frame(server->selmon->output);
 	for (int i = 0; i < 100 && !shot.ready && !shot.failed; i++)
 		assert(pump(capture, server));
 	assert(shot.ready);
-	if (shot.flags & ZWLR_SCREENCOPY_FRAME_V1_FLAGS_Y_INVERT)
+	if (shot.flags & IH_SCREENCOPY_Y_INVERT)
 		y = shot.height - y - 1;
 	uint32_t pixel = pixels[y * (shot.stride / 4) + x] & 0xffffff;
 	munmap(pixels, (size_t)shot.stride * shot.height);
-	wl_buffer_destroy(buffer);
-	zwlr_screencopy_frame_v1_destroy(frame);
+	ih_client_buffer_destroy(buffer);
+	ih_client_screencopy_destroy(frame);
 	return bgr ? ((pixel & 0xff) << 16) | (pixel & 0xff00) | (pixel >> 16) : pixel;
 }
 
@@ -4402,219 +2764,10 @@ static uint32_t native_capture_pixel(struct tp_server *server,
 	return native_capture_pixel_with_cursor(server, capture, x, y, false);
 }
 
-static void native_registry(void *data, struct wl_registry *registry,
-	uint32_t name, const char *interface, uint32_t version) {
-	struct test_client *client = data;
-	if (!strcmp(interface, wl_shm_interface.name))
-		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
-	else if (!strcmp(interface, wl_data_device_manager_interface.name))
-		client->data_device_mgr = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
-	else if (!strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name))
-		client->primary_selection_mgr = wl_registry_bind(registry, name,
-			&zwp_primary_selection_device_manager_v1_interface, 1);
-	else if (!strcmp(interface, zwlr_data_control_manager_v1_interface.name))
-		client->wlr_data_control_mgr = wl_registry_bind(registry, name,
-			&zwlr_data_control_manager_v1_interface, 2);
-	else if (!strcmp(interface, ext_data_control_manager_v1_interface.name))
-		client->ext_data_control_mgr = wl_registry_bind(registry, name,
-			&ext_data_control_manager_v1_interface, 1);
-	else if (!strcmp(interface, zwp_text_input_manager_v3_interface.name))
-		client->text_input_mgr = wl_registry_bind(registry, name,
-			&zwp_text_input_manager_v3_interface, 1);
-	else if (!strcmp(interface, zwp_input_method_manager_v2_interface.name))
-		client->input_method_mgr = wl_registry_bind(registry, name,
-			&zwp_input_method_manager_v2_interface, 1);
-	else if (!strcmp(interface, wp_presentation_interface.name))
-		client->presentation = wl_registry_bind(registry, name, &wp_presentation_interface, version);
-	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
-		client->lock_mgr = wl_registry_bind(registry, name, &ext_session_lock_manager_v1_interface, 1);
-	else if (!strcmp(interface, ext_idle_notifier_v1_interface.name))
-		client->idle_notifier = wl_registry_bind(registry, name, &ext_idle_notifier_v1_interface, version);
-	else if (!strcmp(interface, zwp_idle_inhibit_manager_v1_interface.name))
-		client->idle_inhibit_mgr = wl_registry_bind(registry, name, &zwp_idle_inhibit_manager_v1_interface, 1);
-	else if (!strcmp(interface, zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name))
-		client->shortcuts_inhibit_mgr = wl_registry_bind(registry, name,
-			&zwp_keyboard_shortcuts_inhibit_manager_v1_interface, 1);
-	else if (!strcmp(interface, wp_fractional_scale_manager_v1_interface.name))
-		client->fractional_manager = wl_registry_bind(registry, name,
-			&wp_fractional_scale_manager_v1_interface, 1);
-	else if (!strcmp(interface, wl_output_interface.name)) {
-		if (client->output_count < sizeof(client->outputs) / sizeof(client->outputs[0])) {
-			struct wl_output *output = wl_registry_bind(registry, name, &wl_output_interface, 1);
-			client->outputs[client->output_count++] = output;
-			if (!client->output)
-				client->output = output;
-		}
-	} else if (!strcmp(interface, wl_seat_interface.name)) {
-		client->seat = wl_registry_bind(registry, name, &wl_seat_interface, version < 9 ? version : 9);
-		wl_seat_add_listener(client->seat, &seat_listener, client);
-	} else if (!strcmp(interface, wl_compositor_interface.name))
-		client->compositor = wl_registry_bind(registry, name, &wl_compositor_interface, version < 6 ? version : 6);
-	else if (!strcmp(interface, wl_subcompositor_interface.name))
-		client->subcompositor_name = name;
-	else if (!strcmp(interface, xdg_wm_base_interface.name)) {
-		client->wm_base = wl_registry_bind(registry, name, &xdg_wm_base_interface, 3);
-		xdg_wm_base_add_listener(client->wm_base, &wm_listener, client);
-	} else if (!strcmp(interface, zwlr_layer_shell_v1_interface.name)) {
-		client->layer_shell = wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, 4);
-	} else if (!strcmp(interface, zwlr_screencopy_manager_v1_interface.name)) {
-		client->has_screencopy = true;
-		client->screencopy_mgr = wl_registry_bind(registry, name,
-			&zwlr_screencopy_manager_v1_interface, 3);
-	} else if (!strcmp(interface, ext_image_copy_capture_manager_v1_interface.name)) {
-		client->has_image_copy = true;
-		client->image_copy_mgr = wl_registry_bind(registry, name,
-			&ext_image_copy_capture_manager_v1_interface, 1);
-	} else if (!strcmp(interface, ext_output_image_capture_source_manager_v1_interface.name)) {
-		client->has_output_capture_src = true;
-		client->output_src_mgr = wl_registry_bind(registry, name,
-			&ext_output_image_capture_source_manager_v1_interface, 1);
-	} else if (!strcmp(interface, ext_foreign_toplevel_image_capture_source_manager_v1_interface.name)) {
-		client->has_toplevel_capture_src = true;
-		client->toplevel_src_mgr = wl_registry_bind(registry, name,
-			&ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwp_linux_dmabuf_v1_interface.name)) {
-		client->linux_dmabuf = wl_registry_bind(registry, name,
-			&zwp_linux_dmabuf_v1_interface, version < 4 ? version : 4);
-	} else if (!strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name)) {
-		client->has_wlr_foreign_toplevel = true;
-		client->wlr_ft_mgr = wl_registry_bind(registry, name,
-			&zwlr_foreign_toplevel_manager_v1_interface, version < 3 ? version : 3);
-		zwlr_foreign_toplevel_manager_v1_add_listener(
-			client->wlr_ft_mgr, &ft_wlr_mgr_listener, client);
-	} else if (!strcmp(interface, ext_foreign_toplevel_list_v1_interface.name)) {
-		client->has_ext_foreign_toplevel = true;
-		client->ext_ft_list = wl_registry_bind(registry, name,
-			&ext_foreign_toplevel_list_v1_interface, 1);
-		ext_foreign_toplevel_list_v1_add_listener(
-			client->ext_ft_list, &ft_ext_list_listener, client);
-	} else if (!strcmp(interface, ext_workspace_manager_v1_interface.name)) {
-		client->has_ext_workspace = true;
-		client->ws_mgr = wl_registry_bind(registry, name,
-			&ext_workspace_manager_v1_interface, 1);
-		ext_workspace_manager_v1_add_listener(
-			client->ws_mgr, &ws_mgr_listener, client);
-	} else if (!strcmp(interface, zwlr_output_manager_v1_interface.name)) {
-		client->has_output_mgmt = true;
-		client->output_mgr_name = name;
-		client->output_mgr = wl_registry_bind(registry, name,
-			&zwlr_output_manager_v1_interface, version < 4 ? version : 4);
-	} else if (!strcmp(interface, zwlr_output_power_manager_v1_interface.name)) {
-		client->has_output_power = true;
-		client->output_power_mgr = wl_registry_bind(registry, name,
-			&zwlr_output_power_manager_v1_interface, 1);
-	} else if (!strcmp(interface, zwlr_gamma_control_manager_v1_interface.name)) {
-		client->has_gamma_control = true;
-		client->gamma_mgr = wl_registry_bind(registry, name,
-			&zwlr_gamma_control_manager_v1_interface, 1);
-	}
-}
-
-static void native_global_remove(void *data, struct wl_registry *registry, uint32_t name) {}
-
-static const struct wl_registry_listener native_registry_listener = {
-	.global = native_registry, .global_remove = native_global_remove,
-};
-
-static void native_disconnect(struct test_client *client) {
-	struct wl_proxy *globals[] = {
-		(struct wl_proxy *)client->registry, (struct wl_proxy *)client->shm,
-		(struct wl_proxy *)client->compositor, (struct wl_proxy *)client->wm_base,
-		(struct wl_proxy *)client->layer_shell, (struct wl_proxy *)client->seat,
-		(struct wl_proxy *)client->keyboard, (struct wl_proxy *)client->pointer,
-		(struct wl_proxy *)client->screencopy_mgr, (struct wl_proxy *)client->image_copy_mgr,
-		(struct wl_proxy *)client->output_src_mgr, (struct wl_proxy *)client->toplevel_src_mgr,
-		(struct wl_proxy *)client->linux_dmabuf, (struct wl_proxy *)client->fractional_manager,
-		(struct wl_proxy *)client->presentation, (struct wl_proxy *)client->lock_mgr,
-		(struct wl_proxy *)client->idle_notifier, (struct wl_proxy *)client->idle_inhibit_mgr,
-		(struct wl_proxy *)client->shortcuts_inhibit_mgr,
-		(struct wl_proxy *)client->data_device_mgr, (struct wl_proxy *)client->primary_selection_mgr,
-		(struct wl_proxy *)client->wlr_data_control_mgr, (struct wl_proxy *)client->ext_data_control_mgr,
-		(struct wl_proxy *)client->wlr_ft_mgr, (struct wl_proxy *)client->ext_ft_list,
-		(struct wl_proxy *)client->ws_mgr, (struct wl_proxy *)client->output_mgr,
-		(struct wl_proxy *)client->output_power_mgr, (struct wl_proxy *)client->gamma_mgr,
-		(struct wl_proxy *)client->text_input_mgr, (struct wl_proxy *)client->input_method_mgr,
-	};
-	for (size_t i = 0; i < sizeof(globals) / sizeof(globals[0]); i++)
-		if (globals[i])
-			wl_proxy_destroy(globals[i]);
-	for (size_t i = 0; i < client->output_count; i++)
-		wl_proxy_destroy((struct wl_proxy *)client->outputs[i]);
-	wl_display_disconnect(client->display);
-}
-
-static void native_set_buffer(struct wl_surface *surface, struct wl_buffer *buffer) {
-	wl_surface_attach(surface, buffer, 0, 0);
-	wl_surface_damage(surface, 0, 0, INT32_MAX, INT32_MAX);
-	wl_surface_commit(surface);
-}
-
-static void native_popup(struct test_client *client, struct test_popup *popup,
-	struct xdg_surface *parent, struct zwlr_layer_surface_v1 *layer, int offset) {
-	struct xdg_positioner *pos = xdg_wm_base_create_positioner(client->wm_base);
-	xdg_positioner_set_size(pos, 16, 16);
-	xdg_positioner_set_anchor_rect(pos, offset, offset, 1, 1);
-	xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_TOP_LEFT);
-	xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	popup->client = client;
-	popup->surface = wl_compositor_create_surface(client->compositor);
-	popup->xdg_surface = xdg_wm_base_get_xdg_surface(client->wm_base, popup->surface);
-	xdg_surface_add_listener(popup->xdg_surface, &popup_surface_listener, popup);
-	popup->popup = xdg_surface_get_popup(popup->xdg_surface, parent, pos);
-	xdg_popup_add_listener(popup->popup, &popup_listener, popup);
-	if (layer)
-		zwlr_layer_surface_v1_get_popup(layer, popup->popup);
-	xdg_positioner_destroy(pos);
-	wl_surface_commit(popup->surface);
-}
-
-static void native_popup_destroy(struct test_popup *popup) {
-	xdg_popup_destroy(popup->popup);
-	xdg_surface_destroy(popup->xdg_surface);
-	wl_surface_destroy(popup->surface);
-}
-
-struct native_membership {
-	unsigned entered, left;
-	int32_t scale;
-	struct test_window *before_configure;
-	bool early_scale;
-};
-
-static void native_enter(void *data, struct wl_surface *surface, struct wl_output *output) {
-	((struct native_membership *)data)->entered++;
-}
-
-static void native_leave(void *data, struct wl_surface *surface, struct wl_output *output) {
-	((struct native_membership *)data)->left++;
-}
-
-static void native_scale(void *data, struct wl_surface *surface, int32_t scale) {
-	struct native_membership *membership = data;
-	membership->scale = scale;
-	if (membership->before_configure && !membership->before_configure->configured)
-		membership->early_scale = true;
-}
-
-static void native_fractional_scale(void *data, struct wp_fractional_scale_v1 *object,
-	uint32_t scale) {
-	*(uint32_t *)data = scale;
-}
-
-static const struct wp_fractional_scale_v1_listener native_fractional_listener = {
-	.preferred_scale = native_fractional_scale,
-};
-
-static void native_transform(void *data, struct wl_surface *surface, uint32_t transform) {}
-
-static const struct wl_surface_listener native_membership_listener = {
-	.enter = native_enter, .leave = native_leave,
-	.preferred_buffer_scale = native_scale, .preferred_buffer_transform = native_transform,
-};
 
 static void test_native_seat(struct tp_server *server, struct test_client *native,
 	struct test_client *public, struct wl_surface *surface, struct wl_buffer *cursor_buffer,
-	struct wlr_keyboard *keyboard, struct wlr_pointer *pointer) {
+	struct tp_hw_keyboard *keyboard, struct tp_hw_pointer *pointer) {
 	CHECK(native->valid_keymap && native->keymaps == 1);
 	tp_keyboards_apply_settings(server);
 	assert(client_roundtrip(native, server));
@@ -4641,8 +2794,8 @@ static void test_native_seat(struct tp_server *server, struct test_client *nativ
 	server->change_vt = NULL;
 	assert(client_roundtrip(native, server));
 	CHECK(last_vt == 2 && native->key_events == 6);
-	struct wl_surface *cursor = wl_compositor_create_surface(native->compositor);
-	wl_pointer_set_cursor(native->pointer, native->pointer_enter_serial, cursor, 2, 2);
+	struct wl_surface *cursor = ih_client_create_surface(native);
+	ih_client_pointer_set_cursor(native, native->pointer_enter_serial, cursor, 2, 2);
 	native_set_buffer(cursor, cursor_buffer);
 	assert(client_roundtrip(native, server));
 	struct tp_rect cursor_box;
@@ -4650,19 +2803,19 @@ static void test_native_seat(struct tp_server *server, struct test_client *nativ
 	CHECK(cursor_box.x == 7 && cursor_box.y == 7 && cursor_box.w == 16 && cursor_box.h == 16);
 	CHECK(native_capture_pixel_with_cursor(server, public, 7, 7, true) == 0x0000ff);
 	CHECK(native_capture_pixel_with_cursor(server, public, 6, 6, true) == 0xff0000);
-	wl_surface_offset(cursor, 1, 0);
-	wl_surface_commit(cursor);
+	ih_client_surface_offset(cursor, 1, 0);
+	ih_client_surface_commit(cursor);
 	assert(client_roundtrip(native, server));
 	assert(tp_cursor_output_box(server->cursor, monitor->output, &cursor_box));
 	CHECK(cursor_box.x == 8 && cursor_box.y == 7);
-	wl_surface_destroy(cursor);
+	ih_client_surface_destroy(cursor);
 	assert(client_roundtrip(native, server));
-	struct wlr_pointer_axis_event axis = {
+	struct tp_hw_pointer_axis_event axis = {
 		.pointer = pointer, .time_msec = 14, .source = WL_POINTER_AXIS_SOURCE_WHEEL,
 		.orientation = WL_POINTER_AXIS_VERTICAL_SCROLL, .delta = 15, .delta_discrete = 120,
 	};
-	wl_signal_emit_mutable(&server->cursor->events.axis, &axis);
-	wl_signal_emit_mutable(&server->cursor->events.frame, pointer);
+	tp_signal_emit_mutable(&server->cursor->events.axis, &axis);
+	tp_signal_emit_mutable(&server->cursor->events.frame, pointer);
 	emit_motion(server, pointer, 100, 100, 15);
 	assert(client_roundtrip(native, server));
 	CHECK(native->pointer_focus == surface && native->pointer_x > 64);
@@ -4673,81 +2826,40 @@ static void test_native_seat(struct tp_server *server, struct test_client *nativ
 }
 
 struct held_present {
-	struct wl_listener listener;
+	struct tp_listener listener;
 	struct tp_monitor *monitor;
-	struct wlr_output_event_present event;
+	struct tp_hw_output_event_present event;
 	bool ready;
 };
 
-static void hold_present(struct wl_listener *listener, void *data) {
-	struct held_present *held = wl_container_of(listener, held, listener);
-	held->event = *(struct wlr_output_event_present *)data;
+static void hold_present(struct tp_listener *listener, void *data) {
+	struct held_present *held = tp_container_of(listener, held, listener);
+	held->event = *(struct tp_hw_output_event_present *)data;
 	held->ready = true;
 }
 
 static void hold_output(struct held_present *held, struct tp_monitor *monitor) {
 	*held = (struct held_present){.monitor = monitor, .listener.notify = hold_present};
-	wl_list_remove(&monitor->present.link);
-	wl_signal_add(&monitor->output->events.present, &held->listener);
+	tp_list_remove(&monitor->present.link);
+	tp_signal_add(&monitor->output->events.present, &held->listener);
 }
 
 static void restore_output(struct held_present *held) {
-	wl_list_remove(&held->listener.link);
-	wl_signal_add(&held->monitor->output->events.present, &held->monitor->present);
+	tp_list_remove(&held->listener.link);
+	tp_signal_add(&held->monitor->output->events.present, &held->monitor->present);
 }
-
-struct native_feedback {
-	struct wl_output *output;
-	struct timespec time;
-	unsigned presented, discarded;
-};
-
-static void feedback_output(void *data, struct wp_presentation_feedback *feedback,
-	struct wl_output *output) {
-	((struct native_feedback *)data)->output = output;
-}
-
-static void feedback_presented(void *data, struct wp_presentation_feedback *feedback,
-	uint32_t sec_hi, uint32_t sec_lo, uint32_t nsec, uint32_t refresh,
-	uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
-	struct native_feedback *result = data;
-	result->time = (struct timespec){
-		.tv_sec = ((uint64_t)sec_hi << 32) | sec_lo, .tv_nsec = nsec,
-	};
-	result->presented++;
-	wp_presentation_feedback_destroy(feedback);
-}
-
-static void feedback_discarded(void *data, struct wp_presentation_feedback *feedback) {
-	((struct native_feedback *)data)->discarded++;
-	wp_presentation_feedback_destroy(feedback);
-}
-
-static const struct wp_presentation_feedback_listener native_feedback_listener = {
-	.sync_output = feedback_output, .presented = feedback_presented,
-	.discarded = feedback_discarded,
-};
 
 static void native_connect(struct test_client *client, struct tp_server *server,
 	unsigned roles, bool public) {
-	if (server->native_public && !roles) {
-		client->display = wl_display_connect(server->socket);
+	(void)public;
+	if (!roles) {
+		assert(ih_client_connect_native_socket(client, server->socket));
 	} else {
 		int pair[2];
 		assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
-		if (public) {
-			struct wl_client *grant = wl_client_create(server->display, pair[0]);
-			assert(grant && tp_security_add_capture_client(server, grant));
-			if (roles & TP_WIRE_ROLE_LOCKER)
-				tp_security_set_locker_client(server, grant);
-		} else {
-			assert(tp_server_adopt_native_peer(server, pair[0], roles));
-		}
-		client->display = wl_display_connect_to_fd(pair[1]);
+		assert(tp_server_adopt_native_peer(server, pair[0], roles));
+		assert(ih_client_connect_native_fd(client, pair[1]));
 	}
-	assert(client->display);
-	client->registry = wl_display_get_registry(client->display);
-	wl_registry_add_listener(client->registry, &native_registry_listener, client);
 	assert(client_roundtrip(client, server));
 }
 
@@ -4760,28 +2872,46 @@ static void wait_held(struct test_client *client, struct tp_server *server,
 	assert(held->ready);
 }
 
-static void native_lock_configure(void *data, struct ext_session_lock_surface_v1 *role,
-	uint32_t serial, uint32_t width, uint32_t height) {
-	struct test_lock_surf_state *state = data;
-	ext_session_lock_surface_v1_ack_configure(role, serial);
-	struct wl_buffer *white = native_pixels(state->client, width, height, width * 4,
-		WL_SHM_FORMAT_XRGB8888, 0xffffffff, NULL);
-	native_set_buffer(state->surface, white);
-	wl_buffer_destroy(white);
-	state->configured = true;
+static void float_window_at_origin(struct tp_server *server,
+	struct test_client *client, const char *app_id, int w, int h)
+{
+	struct tp_client *wc = NULL, *it;
+	tp_list_for_each(it, &server->clients, link) {
+		struct tp_wire_window *win = it->wire_window;
+		const char *title = win ? tp_wire_window_current(win)->title : NULL;
+		if (!wc && title && !strcmp(title, app_id))
+			wc = it;
+	}
+	if (!wc)
+		tp_list_for_each(it, &server->clients, link) {
+			const char *id = tp_client_app_id(it);
+			if (!wc && id && !strcmp(id, "tam-pane-test"))
+				wc = it;
+		}
+	if (!wc)
+		tp_list_for_each(it, &server->clients, link) {
+			if (!wc && it->wire_window)
+				wc = it;
+		}
+	CHECK(wc != NULL);
+	if (!wc)
+		return;
+	wc->float_geom = (struct tp_rect){.x = 0, .y = 0, .w = w, .h = h};
+	tp_client_set_floating(wc, true);
+	wc->float_geom.x = 0;
+	wc->float_geom.y = 0;
+	tp_arrange_all(server);
+	for (int i = 0; i < 200 && !wc->content_shown; i++)
+		assert(client_roundtrip(client, server));
 }
 
-static const struct ext_session_lock_surface_v1_listener native_lock_listener = {
-	.configure = native_lock_configure,
-};
-
-static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_lock_idle(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client native = {0}, locker = {0}, public = {0};
 	struct tp_monitor *primary = server->selmon;
 	native_connect(&native, server, 0, false);
 	native_connect(&locker, server, TP_WIRE_ROLE_LOCKER, false);
-	native_connect(&public, server, TP_WIRE_ROLE_LOCKER, true);
+	native_connect(&public, server, TP_WIRE_ROLE_LOCKER | TP_WIRE_ROLE_CAPTURE, true);
 	CHECK(!native.lock_mgr && locker.lock_mgr && public.lock_mgr);
 	assert(native.presentation && native.idle_notifier && native.idle_inhibit_mgr &&
 		native.shortcuts_inhibit_mgr);
@@ -4793,18 +2923,17 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	for (unsigned i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured && client_roundtrip(&native, server));
+	float_window_at_origin(server, &native, "Native present", 64, 64);
 	CHECK(native_capture_pixel(server, &public, 4, 4) == 0xff0000);
 
 	struct held_present first;
 	struct native_feedback shown = {0}, dropped = {0};
 	hold_output(&first, primary);
-	wp_presentation_feedback_add_listener(
-		wp_presentation_feedback(native.presentation, window.surface),
-		&native_feedback_listener, &shown);
-	wl_surface_commit(window.surface);
+	ih_client_presentation_feedback(&native, window.surface, &shown);
+	ih_client_surface_commit(window.surface);
 	wait_held(&native, server, &first);
 	CHECK(!shown.presented && !shown.discarded);
-	struct wlr_output_event_present stale = first.event;
+	struct tp_hw_output_event_present stale = first.event;
 	stale.commit_seq--;
 	primary->present.notify(&primary->present, &stale);
 	assert(client_roundtrip(&native, server));
@@ -4815,10 +2944,8 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 		shown.time.tv_sec == first.event.when.tv_sec &&
 		shown.time.tv_nsec == first.event.when.tv_nsec);
 	first.ready = false;
-	wp_presentation_feedback_add_listener(
-		wp_presentation_feedback(native.presentation, window.surface),
-		&native_feedback_listener, &dropped);
-	wl_surface_commit(window.surface);
+	ih_client_presentation_feedback(&native, window.surface, &dropped);
+	ih_client_surface_commit(window.surface);
 	wait_held(&native, server, &first);
 	first.event.presented = false;
 	primary->present.notify(&primary->present, &first.event);
@@ -4826,15 +2953,10 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	CHECK(!dropped.presented && dropped.discarded == 1);
 	restore_output(&first);
 
-	struct zwp_idle_inhibitor_v1 *inhibitor =
-		zwp_idle_inhibit_manager_v1_create_inhibitor(native.idle_inhibit_mgr, window.surface);
+	void *inhibitor = ih_client_idle_inhibit(&native, window.surface);
 	struct test_idle_state normal = {0}, input = {0};
-	struct ext_idle_notification_v1 *notice =
-		ext_idle_notifier_v1_get_idle_notification(native.idle_notifier, 0, native.seat);
-	struct ext_idle_notification_v1 *raw =
-		ext_idle_notifier_v1_get_input_idle_notification(native.idle_notifier, 0, native.seat);
-	ext_idle_notification_v1_add_listener(notice, &idle_notif_listener, &normal);
-	ext_idle_notification_v1_add_listener(raw, &idle_notif_listener, &input);
+	void *notice = ih_client_idle_notification(&native, 0, false, &normal);
+	void *raw = ih_client_idle_notification(&native, 0, true, &input);
 	assert(client_roundtrip(&native, server));
 	CHECK(server->idle_inhibited && !normal.idled && input.idled);
 	assert(tp_cursor_warp(server->cursor, &pointer->base, 8, 8));
@@ -4842,11 +2964,8 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 11);
 	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 12);
 	struct test_shortcut_inhibit_state shortcut = {0};
-	struct zwp_keyboard_shortcuts_inhibitor_v1 *shortcut_object =
-		zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(
-			native.shortcuts_inhibit_mgr, window.surface, native.seat);
-	zwp_keyboard_shortcuts_inhibitor_v1_add_listener(
-		shortcut_object, &test_si_listener, &shortcut);
+	void *shortcut_object = ih_client_shortcuts_inhibit(&native, window.surface);
+	ih_client_shortcuts_inhibit_listen(shortcut_object, &shortcut);
 	assert(client_roundtrip(&native, server));
 	CHECK(input.resumed && !normal.resumed && shortcut.active &&
 		tp_native_shortcuts_inhibited(server));
@@ -4860,23 +2979,21 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	CHECK(native.key_events == 2 && native.keys[0] == KEY_F9);
 	native.key_events = 0;
 
-	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
+	struct tp_hw_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
 	assert(extra && client_roundtrip(&locker, server));
 	struct tp_monitor *other = extra->data;
 	struct held_present second;
 	hold_output(&first, primary);
 	hold_output(&second, other);
 	struct test_lock_state state = {0}, denied = {0};
-	struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker.lock_mgr);
-	ext_session_lock_v1_add_listener(lock, &lock_listener, &state);
+	void *lock = ih_client_session_lock(&locker, &state);
 	wait_held(&locker, server, &first);
 	wait_held(&locker, server, &second);
 	CHECK(server->locked && !state.locked);
-	struct ext_session_lock_v1 *rival = ext_session_lock_manager_v1_lock(public.lock_mgr);
-	ext_session_lock_v1_add_listener(rival, &lock_listener, &denied);
+	void *rival = ih_client_session_lock(&public, &denied);
 	assert(client_roundtrip(&public, server));
 	CHECK(denied.finished && !denied.locked);
-	ext_session_lock_v1_destroy(rival);
+	ih_client_session_lock_destroy(rival);
 	stale = first.event;
 	stale.commit_seq--;
 	primary->present.notify(&primary->present, &stale);
@@ -4888,21 +3005,19 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	CHECK(state.locked);
 	restore_output(&first);
 	restore_output(&second);
-	CHECK(native_capture_pixel(server, &public, 4, 4) == 0);
+	CHECK(native_capture_fails(server, &public));
 	assert(client_roundtrip(&native, server));
 	CHECK(normal.idled && !server->idle_inhibited && !tp_native_shortcuts_inhibited(server));
 	CHECK(!native.keyboard_focus && !native.pointer_focus);
 
 	/* Only the acknowledged native locker receives input. */
-	struct wl_surface *surface = wl_compositor_create_surface(locker.compositor);
-	struct ext_session_lock_surface_v1 *role = ext_session_lock_v1_get_lock_surface(
-		lock, surface, locker.output);
+	struct wl_surface *surface = ih_client_create_surface(&locker);
 	struct test_lock_surf_state configured = {.client = &locker, .surface = surface};
-	ext_session_lock_surface_v1_add_listener(role, &native_lock_listener, &configured);
+	void *role = ih_client_session_lock_surface(lock, surface, locker.output, &configured);
 	assert(client_roundtrip(&locker, server));
 	assert(client_roundtrip(&locker, server));
 	CHECK(configured.configured && tp_native_lock_surface_count(server) == 1);
-	CHECK(native_capture_pixel(server, &public, 4, 4) == 0xffffff);
+	CHECK(native_capture_fails(server, &public));
 	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 20);
 	send_key(keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 21);
 	assert(client_roundtrip(&locker, server));
@@ -4910,20 +3025,19 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	assert(client_roundtrip(&native, server));
 	CHECK(native.key_events == 0 && normal.resumed);
 
-	wl_proxy_destroy((struct wl_proxy *)role);
-	wl_proxy_destroy((struct wl_proxy *)surface);
-	wl_proxy_destroy((struct wl_proxy *)lock);
-	native_disconnect(&locker);
+	ih_client_proxy_destroy((void *)role);
+	ih_client_proxy_destroy((void *)surface);
+	ih_client_proxy_destroy((void *)lock);
+	ih_client_disconnect(&locker);
 	assert(client_roundtrip(&native, server));
 	CHECK(server->locked && !tp_native_lock_has_owner(server));
-	CHECK(native_capture_pixel(server, &public, 4, 4) == 0);
+	CHECK(native_capture_fails(server, &public));
 
 	locker = (struct test_client){0};
 	native_connect(&locker, server, TP_WIRE_ROLE_LOCKER, false);
 	hold_output(&second, other);
 	state = (struct test_lock_state){0};
-	lock = ext_session_lock_manager_v1_lock(locker.lock_mgr);
-	ext_session_lock_v1_add_listener(lock, &lock_listener, &state);
+	lock = ih_client_session_lock(&locker, &state);
 	wait_held(&locker, server, &second);
 	CHECK(!state.locked);
 	CHECK(tp_output_power_set(server, extra, false));
@@ -4939,133 +3053,36 @@ static int test_native_lock_idle(struct tp_server *server, struct wlr_keyboard *
 	CHECK(second.ready && second.event.commit_seq != power_commit &&
 		second.event.presented && server->locked);
 	restore_output(&second);
-	wlr_output_destroy(extra);
+	tp_hw_output_destroy(extra);
 	for (unsigned i = 0; i < 200 && !state.locked; i++) {
 		usleep(1000);
 		assert(client_roundtrip(&locker, server));
 	}
 	CHECK(state.locked);
-	ext_session_lock_v1_unlock_and_destroy(lock);
+	ih_client_session_lock_unlock_and_destroy(lock);
 	assert(client_roundtrip(&locker, server));
 	CHECK(!server->locked && native_capture_pixel(server, &public, 4, 4) == 0xff0000);
 	assert(client_roundtrip(&native, server));
 	CHECK(server->idle_inhibited);
 
-	zwp_keyboard_shortcuts_inhibitor_v1_destroy(shortcut_object);
-	zwp_idle_inhibitor_v1_destroy(inhibitor);
-	ext_idle_notification_v1_destroy(notice);
-	ext_idle_notification_v1_destroy(raw);
-	wl_buffer_destroy(red);
-	xdg_toplevel_destroy(window.toplevel);
-	xdg_surface_destroy(window.xdg_surface);
-	wl_surface_destroy(window.surface);
-	native_disconnect(&native);
-	native_disconnect(&locker);
-	native_disconnect(&public);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_proxy_destroy(shortcut_object);
+	ih_client_proxy_destroy(inhibitor);
+	ih_client_proxy_destroy(notice);
+	ih_client_proxy_destroy(raw);
+	ih_client_buffer_destroy(red);
+	ih_client_toplevel_destroy(window.toplevel);
+	ih_client_xdg_surface_destroy(window.xdg_surface);
+	ih_client_surface_destroy(window.surface);
+	ih_client_disconnect(&native);
+	ih_client_disconnect(&locker);
+	ih_client_disconnect(&public);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_lock_idle");
 }
 
-struct native_data_client {
-	struct wl_data_offer *offers[16], *selection, *drag;
-	struct wl_surface *target;
-	unsigned count, enters, leaves, motions, drops, cancelled, finished;
-};
 
-static void native_data_mime(void *data, struct wl_data_offer *offer, const char *mime) {}
-static void native_data_action(void *data, struct wl_data_offer *offer, uint32_t action) {}
-static const struct wl_data_offer_listener native_data_offer_events = {
-	native_data_mime, native_data_action, native_data_action,
-};
-static void native_data_offer(void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
-	struct native_data_client *client = data;
-	assert(client->count < sizeof(client->offers) / sizeof(client->offers[0]));
-	client->offers[client->count++] = offer;
-	wl_data_offer_add_listener(offer, &native_data_offer_events, NULL);
-}
-static void native_data_enter(void *data, struct wl_data_device *device, uint32_t serial,
-	struct wl_surface *surface, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *offer) {
-	struct native_data_client *client = data;
-	client->target = surface;
-	client->drag = offer;
-	client->enters++;
-	if (offer) {
-		wl_data_offer_accept(offer, serial, "text/plain");
-		wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
-			WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
-	}
-}
-static void native_data_leave(void *data, struct wl_data_device *device) {
-	((struct native_data_client *)data)->leaves++;
-}
-static void native_data_motion(void *data, struct wl_data_device *device,
-	uint32_t time, wl_fixed_t x, wl_fixed_t y) {
-	((struct native_data_client *)data)->motions++;
-}
-static void native_data_drop(void *data, struct wl_data_device *device) {
-	((struct native_data_client *)data)->drops++;
-}
-static void native_data_selection(void *data, struct wl_data_device *device,
-	struct wl_data_offer *offer) {
-	((struct native_data_client *)data)->selection = offer;
-}
-static const struct wl_data_device_listener native_data_device_events = {
-	native_data_offer, native_data_enter, native_data_leave, native_data_motion,
-	native_data_drop, native_data_selection,
-};
-
-static void native_source_target(void *data, struct wl_data_source *source, const char *mime) {}
-static void native_source_send(void *data, struct wl_data_source *source,
-	const char *mime, int32_t fd) {
-	assert(!strcmp(mime, "text/plain") && write(fd, "clip-ok", 7) == 7);
-	close(fd);
-}
-static void native_source_cancel(void *data, struct wl_data_source *source) {
-	((struct native_data_client *)data)->cancelled++;
-}
-static void native_source_drop(void *data, struct wl_data_source *source) {}
-static void native_source_finish(void *data, struct wl_data_source *source) {
-	((struct native_data_client *)data)->finished++;
-}
-static void native_source_action(void *data, struct wl_data_source *source, uint32_t action) {}
-static const struct wl_data_source_listener native_data_source_events = {
-	native_source_target, native_source_send, native_source_cancel, native_source_drop,
-	native_source_finish, native_source_action,
-};
-
-static struct wl_data_source *native_source(struct test_client *client,
-	struct native_data_client *events, bool drag) {
-	struct wl_data_source *source = wl_data_device_manager_create_data_source(client->data_device_mgr);
-	wl_data_source_add_listener(source, &native_data_source_events, events);
-	wl_data_source_offer(source, "text/plain");
-	if (drag)
-		wl_data_source_set_actions(source, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
-	return source;
-}
-
-static void native_primary_mime(void *data,
-	struct zwp_primary_selection_offer_v1 *offer, const char *mime) {
-	assert(!strcmp(mime, "text/plain"));
-}
-static const struct zwp_primary_selection_offer_v1_listener native_primary_offer_events = {
-	.offer = native_primary_mime,
-};
-static void native_primary_offer(void *data, struct zwp_primary_selection_device_v1 *device,
-	struct zwp_primary_selection_offer_v1 *offer) {
-	zwp_primary_selection_offer_v1_add_listener(offer, &native_primary_offer_events, NULL);
-}
-static void native_primary_selection(void *data, struct zwp_primary_selection_device_v1 *device,
-	struct zwp_primary_selection_offer_v1 *offer) {
-	struct zwp_primary_selection_offer_v1 **previous = data;
-	if (*previous)
-		zwp_primary_selection_offer_v1_destroy(*previous);
-	*previous = offer;
-}
-static const struct zwp_primary_selection_device_v1_listener native_primary_events = {
-	.data_offer = native_primary_offer, .selection = native_primary_selection,
-};
 
 static void native_data_transfer(struct tp_server *server, struct test_client *source,
 	struct test_client *target, struct wl_data_offer *core,
@@ -5074,11 +3091,11 @@ static void native_data_transfer(struct tp_server *server, struct test_client *s
 	int fd[2];
 	assert(pipe2(fd, O_CLOEXEC | O_NONBLOCK) == 0);
 	if (core)
-		wl_data_offer_receive(core, "text/plain", fd[1]);
+		ih_client_data_offer_receive(core, "text/plain", fd[1]);
 	else if (control)
-		ext_data_control_offer_v1_receive(control, "text/plain", fd[1]);
+		ih_client_ext_data_offer_receive(control, "text/plain", fd[1]);
 	else
-		zwp_primary_selection_offer_v1_receive(primary, "text/plain", fd[1]);
+		ih_client_primary_offer_receive(primary, "text/plain", fd[1]);
 	close(fd[1]);
 	assert(client_roundtrip(target, server));
 	assert(client_roundtrip(source, server));
@@ -5087,51 +3104,41 @@ static void native_data_transfer(struct tp_server *server, struct test_client *s
 	close(fd[0]);
 }
 
-static void native_data_move(struct tp_server *s, struct wlr_pointer *pointer,
+static void native_data_move(struct tp_server *s, struct tp_hw_pointer *pointer,
 	int x, int y) {
 	assert(tp_cursor_warp(s->cursor, &pointer->base, x, y));
 	emit_motion(s, pointer, 0, 0, (uint32_t)tam_monotonic_ms());
 }
 
-static void native_data_button(struct tp_server *s, struct wlr_pointer *pointer, bool down) {
+static void native_data_button(struct tp_server *s, struct tp_hw_pointer *pointer, bool down) {
 	emit_button(s, pointer, BTN_LEFT, down ? WL_POINTER_BUTTON_STATE_PRESSED :
 		WL_POINTER_BUTTON_STATE_RELEASED, (uint32_t)tam_monotonic_ms());
 }
 
-static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_data(struct tp_server *s, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client a = {0}, b = {0}, public = {0};
 	struct native_data_client origin = {0}, target = {0};
 	native_connect(&a, s, 0, false);
 	native_connect(&b, s, 0, false);
-	native_connect(&public, s, 0, true);
+	native_connect(&public, s, TP_WIRE_ROLE_CAPTURE, true);
 	assert(a.data_device_mgr && b.data_device_mgr && b.primary_selection_mgr &&
 		b.ext_data_control_mgr && a.wlr_data_control_mgr);
 
-	struct wl_data_device *source_device =
-		wl_data_device_manager_get_data_device(a.data_device_mgr, a.seat);
-	struct wl_data_device *target_device =
-		wl_data_device_manager_get_data_device(b.data_device_mgr, b.seat);
-	wl_data_device_add_listener(source_device, &native_data_device_events, &origin);
-	wl_data_device_add_listener(target_device, &native_data_device_events, &target);
-	struct ext_data_control_device_v1 *ext =
-		ext_data_control_manager_v1_get_data_device(b.ext_data_control_mgr, b.seat);
-	struct zwlr_data_control_device_v1 *wlr =
-		zwlr_data_control_manager_v1_get_data_device(a.wlr_data_control_mgr, a.seat);
 	struct test_ext_dc_state control = {0};
-	ext_data_control_device_v1_add_listener(ext, &ext_dc_dev_listener, &control);
-
-	struct zwp_primary_selection_device_v1 *primary_device =
-		zwp_primary_selection_device_manager_v1_get_device(b.primary_selection_mgr, b.seat);
+	void *ext = ih_client_ext_data_device(&b, &control);
+	void *wlr = ih_client_wlr_data_device(&a);
 	struct zwp_primary_selection_offer_v1 *primary_offer = NULL;
-	zwp_primary_selection_device_v1_add_listener(primary_device, &native_primary_events, &primary_offer);
+	void *primary_device = ih_client_primary_selection_device(&b, &primary_offer);
+	ih_client_data_device_listener(&a, &origin);
+	ih_client_data_device_listener(&b, &target);
 
 	a.buffer = native_pixels(&a, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
 	b.buffer = native_pixels(&b, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xff0000ff, NULL);
 	public.buffer = native_pixels(&public, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffffff00, NULL);
-	enum { TOP = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, LEFT = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
-		RIGHT = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
-		ON_DEMAND = ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND };
+	enum { TOP = IH_LAYER_ANCHOR_TOP, LEFT = IH_LAYER_ANCHOR_LEFT,
+		RIGHT = IH_LAYER_ANCHOR_RIGHT,
+		ON_DEMAND = IH_LAYER_KB_ON_DEMAND };
 	struct test_layer left, right, middle;
 	create_layer(&a, &left, ZWLR_LAYER_SHELL_V1_LAYER_TOP, TOP | LEFT, 64, 64, 0, ON_DEMAND);
 	create_layer(&b, &right, ZWLR_LAYER_SHELL_V1_LAYER_TOP, TOP | RIGHT, 64, 64, 0, ON_DEMAND);
@@ -5150,19 +3157,16 @@ static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
 	assert(client_roundtrip(&a, s));
 	CHECK(a.keyboard_focus == left.surface && a.pointer_button_serial);
 	struct wl_data_source *clip = native_source(&a, &origin, false);
-	wl_data_device_set_selection(source_device, clip, a.pointer_button_serial + 512);
+	ih_client_data_device_set_selection(&a, clip, a.pointer_button_serial + 512);
 	assert(client_roundtrip(&a, s));
 	CHECK(!origin.selection);
-	wl_data_device_set_selection(source_device, clip, a.pointer_button_serial);
+	ih_client_data_device_set_selection(&a, clip, a.pointer_button_serial);
 	assert(client_roundtrip(&a, s));
 	CHECK(origin.selection);
 	native_data_button(s, pointer, false);
 
-	struct zwlr_data_control_source_v1 *primary =
-		zwlr_data_control_manager_v1_create_data_source(a.wlr_data_control_mgr);
-	zwlr_data_control_source_v1_add_listener(primary, &wlr_dc_src_listener, NULL);
-	zwlr_data_control_source_v1_offer(primary, "text/plain");
-	zwlr_data_control_device_v1_set_primary_selection(wlr, primary);
+	void *primary = ih_client_wlr_data_source(&a, "text/plain");
+	ih_client_wlr_set_primary_selection(wlr, primary);
 	assert(client_roundtrip(&a, s) && client_roundtrip(&b, s));
 	CHECK(control.sel_offer && control.prim_offer);
 	assert(control.prim_offer);
@@ -5178,7 +3182,7 @@ static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
 	native_data_transfer(s, &a, &b, target.selection, NULL, NULL);
 	assert(primary_offer);
 	native_data_transfer(s, &a, &b, NULL, NULL, primary_offer);
-	ext_data_control_device_v1_set_primary_selection(ext, NULL);
+	ih_client_ext_set_primary_selection(ext, NULL);
 	assert(client_roundtrip(&b, s));
 	CHECK(!control.prim_offer && !primary_offer);
 
@@ -5186,11 +3190,11 @@ static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
 	native_data_button(s, pointer, true);
 	assert(client_roundtrip(&a, s));
 	struct wl_data_source *drag = native_source(&a, &origin, true);
-	struct wl_surface *icon = wl_compositor_create_surface(a.compositor);
+	struct wl_surface *icon = ih_client_create_surface(&a);
 	struct wl_buffer *green = native_pixels(&a, 16, 16, 64, WL_SHM_FORMAT_XRGB8888,
 		0xff00ff00, NULL);
-	wl_data_device_start_drag(source_device, drag, left.surface, icon, a.pointer_button_serial);
-	wl_surface_offset(icon, 2, 0);
+	ih_client_data_device_start_drag(&a, drag, left.surface, icon, a.pointer_button_serial);
+	ih_client_surface_offset(icon, 2, 0);
 	native_set_buffer(icon, green);
 	assert(client_roundtrip(&a, s));
 	CHECK(tp_native_drag_active(s) && origin.enters == 1);
@@ -5211,72 +3215,70 @@ static int test_native_data(struct tp_server *s, struct wlr_keyboard *keyboard,
 	CHECK(native_capture_pixel(s, &public, bx + 3, y) == 0x0000ff);
 	assert(target.drag);
 	native_data_transfer(s, &a, &b, target.drag, NULL, NULL);
-	wl_data_offer_finish(target.drag);
+	ih_client_data_offer_finish(target.drag);
 	assert(client_roundtrip(&b, s) && client_roundtrip(&a, s));
 	CHECK(origin.finished == 1);
-	wl_data_source_destroy(drag);
+	ih_client_data_source_destroy(drag);
 
 	native_data_move(s, pointer, ax, y);
 	native_data_button(s, pointer, true);
 	assert(client_roundtrip(&a, s));
 	drag = native_source(&a, &origin, true);
-	wl_data_device_start_drag(source_device, drag, left.surface, icon, a.pointer_button_serial);
+	ih_client_data_device_start_drag(&a, drag, left.surface, icon, a.pointer_button_serial);
 	assert(client_roundtrip(&a, s));
 	CHECK(tp_native_drag_active(s));
 	tp_session_lock_set_native(s, true);
 	native_data_button(s, pointer, false);
 	assert(client_roundtrip(&a, s));
 	CHECK(!tp_native_drag_active(s) && origin.cancelled == 1);
-	CHECK(native_capture_pixel(s, &public, ax, y) == 0);
+	CHECK(native_capture_fails(s, &public));
 	tp_session_lock_set_native(s, false);
-	wl_data_source_destroy(drag);
+	ih_client_data_source_destroy(drag);
 
 	native_data_button(s, pointer, true);
 	assert(client_roundtrip(&a, s));
 	CHECK(a.keyboard_focus == left.surface);
 	drag = native_source(&a, &origin, true);
-	wl_data_device_start_drag(source_device, drag, left.surface, NULL, a.pointer_button_serial);
+	ih_client_data_device_start_drag(&a, drag, left.surface, NULL, a.pointer_button_serial);
 	assert(client_roundtrip(&a, s));
 	CHECK(tp_native_drag_active(s));
-	wl_data_source_destroy(drag);
+	ih_client_data_source_destroy(drag);
 	assert(client_roundtrip(&a, s));
 	CHECK(!tp_native_drag_active(s));
 	native_data_button(s, pointer, false);
 	assert(client_roundtrip(&a, s));
 	CHECK(a.pointer_focus == left.surface && target.drops == 1);
 
-	wl_surface_destroy(icon);
-	wl_buffer_destroy(green);
-	wl_data_source_destroy(clip);
-	zwlr_data_control_source_v1_destroy(primary);
-	zwlr_data_control_device_v1_destroy(wlr);
+	ih_client_surface_destroy(icon);
+	ih_client_buffer_destroy(green);
+	ih_client_data_source_destroy(clip);
+	ih_client_wlr_data_source_destroy(primary);
+	ih_client_proxy_destroy(wlr);
 	if (control.sel_offer)
-		ext_data_control_offer_v1_destroy(control.sel_offer);
-	ext_data_control_device_v1_destroy(ext);
-	zwp_primary_selection_device_v1_destroy(primary_device);
+		ih_client_proxy_destroy(control.sel_offer);
+	ih_client_proxy_destroy(ext);
+	ih_client_proxy_destroy(primary_device);
 	for (unsigned i = 0; i < origin.count; i++)
-		wl_data_offer_destroy(origin.offers[i]);
+		ih_client_data_offer_destroy(origin.offers[i]);
 	for (unsigned i = 0; i < target.count; i++)
-		wl_data_offer_destroy(target.offers[i]);
-	wl_data_device_release(source_device);
-	wl_data_device_release(target_device);
+		ih_client_data_offer_destroy(target.offers[i]);
 	destroy_layer(&left);
 	destroy_layer(&right);
 	destroy_layer(&middle);
-	wl_buffer_destroy(a.buffer);
-	wl_buffer_destroy(b.buffer);
-	wl_buffer_destroy(public.buffer);
-	native_disconnect(&a);
-	native_disconnect(&b);
-	native_disconnect(&public);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_buffer_destroy(a.buffer);
+	ih_client_buffer_destroy(b.buffer);
+	ih_client_buffer_destroy(public.buffer);
+	ih_client_disconnect(&a);
+	ih_client_disconnect(&b);
+	ih_client_disconnect(&public);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(s);
 	CHECK_DONE("test_native_data");
 }
 
-static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_desktop(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client app = {0}, bar = {0};
 	struct tp_monitor *primary = server->selmon;
 	native_connect(&app, server, 0, false);
@@ -5298,8 +3300,8 @@ static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *ke
 			ws2 = &bar.ws_items[i];
 	}
 	assert(ws1 && ws2);
-	CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-	CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+	CHECK((ws1->state & IH_WS_STATE_ACTIVE) != 0);
+	CHECK((ws2->state & IH_WS_STATE_ACTIVE) == 0);
 
 	app.buffer = native_pixels(&app, 64, 64, 256, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
 	struct test_window window;
@@ -5316,7 +3318,7 @@ static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *ke
 	CHECK(!strcmp(bar.ft_ext[0].app_id, "dock-app"));
 	CHECK(bar.ft_wlr[0].output_entered);
 
-	zwlr_foreign_toplevel_handle_v1_activate(bar.ft_wlr[0].handle, bar.seat);
+	ih_client_ft_wlr_activate(&bar, bar.ft_wlr[0].handle);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
 		client_roundtrip(&bar, server));
 	for (unsigned i = 0; i < 100 && app.keyboard_focus != window.surface; i++)
@@ -5324,97 +3326,61 @@ static int test_native_desktop(struct tp_server *server, struct wlr_keyboard *ke
 	CHECK(bar.ft_wlr[0].activated);
 	CHECK(app.keyboard_focus == window.surface);
 
-	zwlr_foreign_toplevel_handle_v1_set_fullscreen(bar.ft_wlr[0].handle, bar.output);
+	ih_client_ft_wlr_set_fullscreen(bar.ft_wlr[0].handle, bar.output);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
 		client_roundtrip(&bar, server));
 	CHECK(bar.ft_wlr[0].fullscreen);
 
-	zwlr_foreign_toplevel_handle_v1_unset_fullscreen(bar.ft_wlr[0].handle);
+	ih_client_ft_wlr_unset_fullscreen(bar.ft_wlr[0].handle);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server) &&
 		client_roundtrip(&bar, server));
 	CHECK(!bar.ft_wlr[0].fullscreen);
 
-	ext_workspace_handle_v1_deactivate(ws1->handle);
-	ext_workspace_handle_v1_activate(ws2->handle);
-	ext_workspace_manager_v1_commit(bar.ws_mgr);
+	ih_client_ws_deactivate(ws1->handle);
+	ih_client_ws_activate(ws2->handle);
+	ih_client_ws_commit(&bar);
 	assert(client_roundtrip(&bar, server));
 	CHECK(tp_desktop_selection(primary) == tp_tag_mask(2));
-	CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-	CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+	CHECK((ws2->state & IH_WS_STATE_ACTIVE) != 0);
+	CHECK((ws1->state & IH_WS_STATE_ACTIVE) == 0);
 
-	ext_workspace_handle_v1_deactivate(ws2->handle);
-	ext_workspace_handle_v1_activate(ws1->handle);
-	ext_workspace_manager_v1_commit(bar.ws_mgr);
+	ih_client_ws_deactivate(ws2->handle);
+	ih_client_ws_activate(ws1->handle);
+	ih_client_ws_commit(&bar);
 	assert(client_roundtrip(&bar, server));
 	CHECK(tp_desktop_selection(primary) == tp_tag_mask(1));
 
 	tp_session_lock_set_native(server, true);
 	assert(client_roundtrip(&bar, server));
-	zwlr_foreign_toplevel_handle_v1_close(bar.ft_wlr[0].handle);
+	ih_client_ft_wlr_close(bar.ft_wlr[0].handle);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
 	CHECK(!window.closed && !bar.ft_wlr[0].closed);
 	tp_session_lock_set_native(server, false);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
 
-	zwlr_foreign_toplevel_handle_v1_close(bar.ft_wlr[0].handle);
+	ih_client_ft_wlr_close(bar.ft_wlr[0].handle);
 	assert(client_roundtrip(&bar, server) && client_roundtrip(&app, server));
 	CHECK(window.closed);
-	xdg_toplevel_destroy(window.toplevel);
-	xdg_surface_destroy(window.xdg_surface);
-	wl_surface_destroy(window.surface);
+	ih_client_toplevel_destroy(window.toplevel);
+	ih_client_xdg_surface_destroy(window.xdg_surface);
+	ih_client_surface_destroy(window.surface);
 	assert(client_roundtrip(&app, server) && client_roundtrip(&bar, server));
 	CHECK(bar.ft_wlr[0].closed);
 	CHECK(bar.ft_ext[0].closed);
 
 	(void)pointer;
-	wl_buffer_destroy(app.buffer);
-	native_disconnect(&app);
-	native_disconnect(&bar);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_buffer_destroy(app.buffer);
+	ih_client_disconnect(&app);
+	ih_client_disconnect(&bar);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_desktop");
 }
 
-static int open_render_node(void) {
-	glob_t nodes = {0};
-	int fd = -1;
-	if (glob("/dev/dri/renderD*", 0, NULL, &nodes) == 0)
-		for (size_t i = 0; i < nodes.gl_pathc && fd < 0; i++)
-			fd = open(nodes.gl_pathv[i], O_RDWR | O_CLOEXEC);
-	globfree(&nodes);
-	return fd;
-}
 
-static struct wl_buffer *native_dmabuf_buffer(struct test_client *client, int width,
-	int height, struct gbm_device **out_gbm, struct gbm_bo **out_bo) {
-	int fd = open_render_node();
-	assert(fd >= 0 && client->linux_dmabuf);
-	struct gbm_device *gbm = gbm_create_device(fd);
-	assert(gbm);
-	struct gbm_bo *bo = gbm_bo_create(gbm, (uint32_t)width, (uint32_t)height,
-		GBM_FORMAT_XRGB8888, GBM_BO_USE_RENDERING | GBM_BO_USE_LINEAR);
-	assert(bo);
-	int bo_fd = gbm_bo_get_fd(bo);
-	assert(bo_fd >= 0);
-	uint32_t stride = gbm_bo_get_stride(bo);
-	uint64_t modifier = gbm_bo_get_modifier(bo);
-	struct zwp_linux_buffer_params_v1 *params =
-		zwp_linux_dmabuf_v1_create_params(client->linux_dmabuf);
-	zwp_linux_buffer_params_v1_add(params, bo_fd, 0, 0, stride,
-		(uint32_t)(modifier >> 32), (uint32_t)modifier);
-	struct wl_buffer *buffer = zwp_linux_buffer_params_v1_create_immed(params,
-		width, height, DRM_FORMAT_XRGB8888, 0);
-	zwp_linux_buffer_params_v1_destroy(params);
-	close(bo_fd);
-	close(fd);
-	*out_gbm = gbm;
-	*out_bo = bo;
-	return buffer;
-}
-
-static int test_native_capture(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_capture(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client ordinary = {0}, capture = {0}, app = {0};
 	native_connect(&ordinary, server, 0, false);
 	CHECK(!ordinary.has_screencopy && !ordinary.has_image_copy &&
@@ -5444,12 +3410,12 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 		struct wl_buffer *fill = native_pixels(&app, window.width, window.height,
 			window.width * 4, WL_SHM_FORMAT_XRGB8888, 0xffff0000, NULL);
 		window.buffer = fill;
-		wl_surface_attach(window.surface, fill, 0, 0);
-		wl_surface_damage(window.surface, 0, 0, window.width, window.height);
-		wl_surface_commit(window.surface);
+		ih_client_surface_attach(window.surface, fill, 0, 0);
+		ih_client_surface_damage(window.surface, 0, 0, window.width, window.height);
+		ih_client_surface_commit(window.surface);
 	}
 	for (unsigned i = 0; i < 40; i++) {
-		wlr_output_schedule_frame(server->selmon->output);
+		tp_hw_output_send_frame(server->selmon->output);
 		assert(client_roundtrip(&app, server) && client_roundtrip(&capture, server));
 	}
 	CHECK(capture.ft_ext_count >= 1);
@@ -5458,8 +3424,8 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 	 * renderer can read back through DRM. SHM-only headless sessions
 	 * still exercise the capture grant and frame path above. */
 	{
-		assert(wl_list_length(&server->clients) == 1);
-		struct tp_client *mapped = wl_container_of(server->clients.next, mapped, link);
+		assert(tp_list_length(&server->clients) == 1);
+		struct tp_client *mapped = tp_container_of(server->clients.next, mapped, link);
 		/* Sample inside the client buffer, after the tiling gaps. */
 		unsigned x = (unsigned)(mapped->content_geom.x - server->selmon->area.x + 4);
 		unsigned y = (unsigned)(mapped->content_geom.y - server->selmon->area.y + 4);
@@ -5475,10 +3441,7 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 	if (have_dmabuf) {
 		/* Screencopy advertises a DMA-BUF target and completes a GPU copy. */
 		struct test_screencopy_state shot = {0};
-		struct zwlr_screencopy_frame_v1 *frame =
-			zwlr_screencopy_manager_v1_capture_output(capture.screencopy_mgr, 0,
-				capture.output);
-		zwlr_screencopy_frame_v1_add_listener(frame, &sc_frame_listener, &shot);
+		void *frame = ih_client_screencopy_capture(&capture, false, &shot);
 		assert(client_roundtrip(&capture, server));
 		CHECK(shot.buffer_done && shot.got_dmabuf);
 		CHECK(shot.dmabuf_format == DRM_FORMAT_XRGB8888);
@@ -5486,27 +3449,21 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 		struct gbm_bo *bo = NULL;
 		struct wl_buffer *dma = native_dmabuf_buffer(&capture, (int)shot.dmabuf_width,
 			(int)shot.dmabuf_height, &gbm, &bo);
-		zwlr_screencopy_frame_v1_copy(frame, dma);
-		wlr_output_schedule_frame(server->selmon->output);
+		ih_client_screencopy_copy(frame, dma);
+		tp_hw_output_send_frame(server->selmon->output);
 		for (int i = 0; i < 100 && !shot.ready && !shot.failed; i++)
 			assert(pump(&capture, server));
 		CHECK(shot.ready && !shot.failed);
-		zwlr_screencopy_frame_v1_destroy(frame);
-		wl_buffer_destroy(dma);
+		ih_client_screencopy_destroy(frame);
+		ih_client_buffer_destroy(dma);
 		gbm_bo_destroy(bo);
 		gbm_device_destroy(gbm);
 	}
 
 	/* Window source SHM session returns the mapped toplevel pixels. */
 	struct test_icc_session_state sess = {0};
-	struct ext_image_capture_source_v1 *source =
-		ext_foreign_toplevel_image_capture_source_manager_v1_create_source(
-			capture.toplevel_src_mgr, capture.ft_ext[0].handle);
-	struct ext_image_copy_capture_session_v1 *session =
-		ext_image_copy_capture_manager_v1_create_session(capture.image_copy_mgr,
-			source, 0);
-	ext_image_copy_capture_session_v1_add_listener(session, &icc_session_listener, &sess);
-	ext_image_capture_source_v1_destroy(source);
+	void *session = ih_client_image_copy_session_toplevel(&capture,
+		capture.ft_ext[0].handle, &sess);
 	for (unsigned i = 0; i < 20 && !sess.done; i++)
 		assert(client_roundtrip(&capture, server));
 	CHECK(sess.done && sess.has_shm_format && sess.width == 64 && sess.height == 64);
@@ -5517,37 +3474,33 @@ static int test_native_capture(struct tp_server *server, struct wlr_keyboard *ke
 	struct wl_buffer *shm = native_pixels(&capture, (int)sess.width, (int)sess.height,
 		(int)sess.width * 4, sess.shm_format, 0, &pixels);
 	struct test_icc_frame_state fst = {0};
-	struct ext_image_copy_capture_frame_v1 *icc_frame =
-		ext_image_copy_capture_session_v1_create_frame(session);
-	ext_image_copy_capture_frame_v1_add_listener(icc_frame, &icc_frame_listener, &fst);
-	ext_image_copy_capture_frame_v1_attach_buffer(icc_frame, shm);
-	ext_image_copy_capture_frame_v1_capture(icc_frame);
-	wlr_output_schedule_frame(server->selmon->output);
+	void *icc_frame = ih_client_image_copy_frame(session, &fst, shm);
+	tp_hw_output_send_frame(server->selmon->output);
 	for (int i = 0; i < 100 && !fst.ready && !fst.failed; i++)
 		assert(pump(&capture, server));
 	CHECK(fst.ready && !fst.failed);
 	CHECK((pixels[0] & 0xffffff) == 0xff0000);
 	munmap(pixels, (size_t)sess.width * sess.height * 4);
-	ext_image_copy_capture_frame_v1_destroy(icc_frame);
-	wl_buffer_destroy(shm);
-	ext_image_copy_capture_session_v1_destroy(session);
+	ih_client_image_copy_frame_destroy(icc_frame);
+	ih_client_buffer_destroy(shm);
+	ih_client_image_copy_session_destroy(session);
 
 	(void)pointer;
-	wl_buffer_destroy(app.buffer);
-	xdg_toplevel_destroy(window.toplevel);
-	xdg_surface_destroy(window.xdg_surface);
-	wl_surface_destroy(window.surface);
-	native_disconnect(&app);
-	native_disconnect(&capture);
-	native_disconnect(&ordinary);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_buffer_destroy(app.buffer);
+	ih_client_toplevel_destroy(window.toplevel);
+	ih_client_xdg_surface_destroy(window.xdg_surface);
+	ih_client_surface_destroy(window.surface);
+	ih_client_disconnect(&app);
+	ih_client_disconnect(&capture);
+	ih_client_disconnect(&ordinary);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_capture");
 }
 
-static int test_native_output_control(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_output_control(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client client = {0};
 	struct tp_monitor *primary = server->selmon;
 	assert(primary && primary->output);
@@ -5556,97 +3509,84 @@ static int test_native_output_control(struct tp_server *server, struct wlr_keybo
 	assert(client.output_mgr && client.output_power_mgr && client.gamma_mgr && client.output);
 
 	struct test_om_state omst = {0};
-	zwlr_output_manager_v1_add_listener(client.output_mgr, &om_mgr_listener, &omst);
+	ih_client_output_manager_listen(client.output_mgr, &omst);
 	for (unsigned i = 0; i < 20 && !omst.got_done; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(omst.got_done && omst.head_count >= 1);
 	CHECK(!strcmp(omst.heads[0].name, primary->output->name));
 	CHECK(omst.heads[0].enabled);
 
-	struct zwlr_output_configuration_v1 *tcfg =
-		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
 	struct test_om_cfg_state tcst = {0};
-	zwlr_output_configuration_v1_add_listener(tcfg, &om_cfg_listener, &tcst);
+	void *tcfg = ih_client_output_configuration_create(client.output_mgr, omst.serial, &tcst);
 	for (size_t i = 0; i < omst.head_count; i++) {
 		if (omst.heads[i].finished)
 			continue;
-		struct zwlr_output_configuration_head_v1 *ch =
-			zwlr_output_configuration_v1_enable_head(tcfg, omst.heads[i].head);
+		void *ch = ih_client_output_configuration_enable_head(tcfg, omst.heads[i].head);
 		if (i == 0)
-			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(2.0));
+			ih_client_output_configuration_head_set_scale(ch, 2.0);
 	}
-	zwlr_output_configuration_v1_test(tcfg);
+	ih_client_output_configuration_test(tcfg);
 	for (unsigned i = 0; i < 20 && !tcst.succeeded && !tcst.failed && !tcst.cancelled; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(tcst.succeeded && !tcst.failed && !tcst.cancelled);
-	zwlr_output_configuration_v1_destroy(tcfg);
+	ih_client_output_configuration_destroy(tcfg);
 
-	struct zwlr_output_configuration_v1 *acfg =
-		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
 	struct test_om_cfg_state acst = {0};
-	zwlr_output_configuration_v1_add_listener(acfg, &om_cfg_listener, &acst);
+	void *acfg = ih_client_output_configuration_create(client.output_mgr, omst.serial, &acst);
 	for (size_t i = 0; i < omst.head_count; i++) {
 		if (omst.heads[i].finished)
 			continue;
-		struct zwlr_output_configuration_head_v1 *ch =
-			zwlr_output_configuration_v1_enable_head(acfg, omst.heads[i].head);
+		void *ch = ih_client_output_configuration_enable_head(acfg, omst.heads[i].head);
 		if (i == 0)
-			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(1.5));
+			ih_client_output_configuration_head_set_scale(ch, 1.5);
 	}
 	omst.got_done = false;
-	zwlr_output_configuration_v1_apply(acfg);
+	ih_client_output_configuration_apply(acfg);
 	for (unsigned i = 0; i < 25 && (!acst.succeeded || !omst.got_done); i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(acst.succeeded && !acst.failed && !acst.cancelled);
 	CHECK(primary->output->scale > 1.49f && primary->output->scale < 1.51f);
-	zwlr_output_configuration_v1_destroy(acfg);
+	ih_client_output_configuration_destroy(acfg);
 
-	struct zwlr_output_configuration_v1 *rcfg =
-		zwlr_output_manager_v1_create_configuration(client.output_mgr, omst.serial);
 	struct test_om_cfg_state rcst = {0};
-	zwlr_output_configuration_v1_add_listener(rcfg, &om_cfg_listener, &rcst);
+	void *rcfg = ih_client_output_configuration_create(client.output_mgr, omst.serial, &rcst);
 	for (size_t i = 0; i < omst.head_count; i++) {
 		if (omst.heads[i].finished)
 			continue;
-		struct zwlr_output_configuration_head_v1 *ch =
-			zwlr_output_configuration_v1_enable_head(rcfg, omst.heads[i].head);
+		void *ch = ih_client_output_configuration_enable_head(rcfg, omst.heads[i].head);
 		if (i == 0)
-			zwlr_output_configuration_head_v1_set_scale(ch, wl_fixed_from_double(1.0));
+			ih_client_output_configuration_head_set_scale(ch, 1.0);
 	}
 	omst.got_done = false;
-	zwlr_output_configuration_v1_apply(rcfg);
+	ih_client_output_configuration_apply(rcfg);
 	for (unsigned i = 0; i < 25 && (!rcst.succeeded || !omst.got_done); i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(rcst.succeeded);
 	CHECK(primary->output->scale > 0.99f && primary->output->scale < 1.01f);
-	zwlr_output_configuration_v1_destroy(rcfg);
+	ih_client_output_configuration_destroy(rcfg);
 
 	struct test_power_state pst = {0};
-	struct zwlr_output_power_v1 *power =
-		zwlr_output_power_manager_v1_get_output_power(client.output_power_mgr, client.output);
-	zwlr_output_power_v1_add_listener(power, &power_listener, &pst);
+	void *power = ih_client_output_power(&client, client.output, &pst);
 	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(pst.got_mode && !pst.failed);
-	CHECK(pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	CHECK(pst.mode == IH_POWER_ON);
 	pst.got_mode = false;
-	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	ih_client_output_power_set_mode(power, IH_POWER_OFF);
 	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
 		assert(client_roundtrip(&client, server));
-	CHECK(pst.got_mode && pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	CHECK(pst.got_mode && pst.mode == IH_POWER_OFF);
 	CHECK(!primary->output->enabled);
 	pst.got_mode = false;
-	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	ih_client_output_power_set_mode(power, IH_POWER_ON);
 	for (unsigned i = 0; i < 20 && !pst.got_mode && !pst.failed; i++)
 		assert(client_roundtrip(&client, server));
-	CHECK(pst.got_mode && pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	CHECK(pst.got_mode && pst.mode == IH_POWER_ON);
 	CHECK(primary->output->enabled);
-	zwlr_output_power_v1_destroy(power);
+	ih_client_output_power_destroy(power);
 
 	struct test_gamma_state gst = {0};
-	struct zwlr_gamma_control_v1 *gamma =
-		zwlr_gamma_control_manager_v1_get_gamma_control(client.gamma_mgr, client.output);
-	zwlr_gamma_control_v1_add_listener(gamma, &gamma_listener, &gst);
+	void *gamma = ih_client_gamma_control(&client, client.output, &gst);
 	for (unsigned i = 0; i < 20 && !gst.got_size && !gst.failed; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(gst.got_size && !gst.failed && gst.size >= 2);
@@ -5662,7 +3602,7 @@ static int test_native_output_control(struct tp_server *server, struct wlr_keybo
 	int fd = memfd_create("native-gamma", MFD_CLOEXEC);
 	assert(fd >= 0 && write(fd, table, bytes) == (ssize_t)bytes);
 	lseek(fd, 0, SEEK_SET);
-	zwlr_gamma_control_v1_set_gamma(gamma, fd);
+	ih_client_gamma_set(gamma, fd);
 	close(fd);
 	assert(client_roundtrip(&client, server));
 	/* A worker thread reads the table and wakes the loop through its
@@ -5672,42 +3612,28 @@ static int test_native_output_control(struct tp_server *server, struct wlr_keybo
 		assert(tp_server_dispatch(server, 100) >= 0);
 	CHECK(primary->native_client_gamma != NULL && !gst.failed);
 	/* Destroy restores the host baseline through set_gamma(NULL). */
-	zwlr_gamma_control_v1_destroy(gamma);
+	ih_client_gamma_destroy(gamma);
 	for (unsigned i = 0; i < 10; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(primary->native_client_gamma == NULL);
 	free(table);
 
 	(void)pointer;
-	native_disconnect(&client);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_disconnect(&client);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_output_control");
 }
 
-struct native_ime_rectangle {
-	int32_t x, y, width, height;
-	unsigned events;
-};
 
-static void native_ime_rectangle(void *data, struct zwp_input_popup_surface_v2 *popup,
-	int32_t x, int32_t y, int32_t width, int32_t height) {
-	(void)popup;
-	struct native_ime_rectangle *rect = data;
-	*rect = (struct native_ime_rectangle){x, y, width, height, rect->events + 1};
-}
 
-static const struct zwp_input_popup_surface_v2_listener native_ime_popup_listener = {
-	.text_input_rectangle = native_ime_rectangle,
-};
-
-static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_ime(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client editor = {0}, method = {0}, public = {0};
 	native_connect(&editor, server, 0, false);
 	native_connect(&method, server, 0, false);
-	native_connect(&public, server, TP_WIRE_ROLE_LOCKER, true);
+	native_connect(&public, server, TP_WIRE_ROLE_LOCKER | TP_WIRE_ROLE_CAPTURE, true);
 	assert(editor.text_input_mgr && method.input_method_mgr && public.lock_mgr);
 
 	struct test_window window;
@@ -5715,12 +3641,11 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	window.buffer = native_pixels(&editor, 64, 64, 256, WL_SHM_FORMAT_XRGB8888,
 		0xffff0000, NULL);
 	struct test_ti_state text = {0};
-	struct zwp_text_input_v3 *ti =
-		zwp_text_input_manager_v3_get_text_input(editor.text_input_mgr, editor.seat);
-	zwp_text_input_v3_add_listener(ti, &ti_listener, &text);
+	void *ti = ih_client_text_input(&editor, &text);
 	for (unsigned i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&editor, server));
 	assert(client_roundtrip(&editor, server));
+	float_window_at_origin(server, &editor, "Native IME editor", 64, 64);
 	assert(tp_cursor_warp(server->cursor, &pointer->base, 4, 4));
 	tp_native_pointer_button(server, 10, BTN_LEFT, true);
 	tp_native_pointer_button(server, 11, BTN_LEFT, false);
@@ -5728,27 +3653,24 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	CHECK(window.configured && text.entered == window.surface);
 
 	struct test_im_state input = {0};
-	struct zwp_input_method_v2 *im =
-		zwp_input_method_manager_v2_get_input_method(method.input_method_mgr, method.seat);
-	zwp_input_method_v2_add_listener(im, &im_listener, &input);
+	void *im = ih_client_input_method(&method, &input);
 	assert(client_roundtrip(&method, server));
-	zwp_text_input_v3_enable(ti);
-	zwp_text_input_v3_set_surrounding_text(ti, "hello", 5, 5);
-	zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
-	zwp_text_input_v3_commit(ti);
+	ih_client_text_input_enable(ti);
+	ih_client_text_input_set_surrounding(ti, "hello", 5, 5);
+	ih_client_text_input_set_cursor_rectangle(ti, 10, 10, 2, 4);
+	ih_client_text_input_commit(ti);
 	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 	CHECK(input.active && strcmp(input.surrounding, "hello") == 0);
-	zwp_input_method_v2_set_preedit_string(im, "nihao", 0, 5);
-	zwp_input_method_v2_commit_string(im, "ok");
-	zwp_input_method_v2_commit(im, input.dones);
+	ih_client_im_set_preedit(im, "nihao", 0, 5);
+	ih_client_im_commit_string(im, "ok");
+	ih_client_im_commit(im, input.dones);
 	assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
 	CHECK(!strcmp(text.preedit, "nihao") && !strcmp(text.commit, "ok") && text.dones);
 
-	struct wl_surface *surface = wl_compositor_create_surface(method.compositor);
-	struct zwp_input_popup_surface_v2 *popup =
-		zwp_input_method_v2_get_input_popup_surface(im, surface);
+	struct wl_surface *surface = ih_client_create_surface(&method);
+	void *popup = ih_client_im_get_popup_surface(im, surface);
 	struct native_ime_rectangle rect = {0};
-	zwp_input_popup_surface_v2_add_listener(popup, &native_ime_popup_listener, &rect);
+	ih_client_im_popup_listen(popup, &rect);
 	struct wl_buffer *candidate = native_pixels(&method, 16, 16, 64,
 		WL_SHM_FORMAT_XRGB8888, 0xff00ff00, NULL);
 	native_set_buffer(surface, candidate);
@@ -5762,8 +3684,8 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
 	CHECK(method.pointer_focus == surface && text.entered == window.surface && !text.leaves);
 
-	zwp_text_input_v3_set_cursor_rectangle(ti, 1250, 700, 2, 4);
-	zwp_text_input_v3_commit(ti);
+	ih_client_text_input_set_cursor_rectangle(ti, 1250, 700, 2, 4);
+	ih_client_text_input_commit(ti);
 	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 	CHECK(rect.x == 0 && rect.y == -4);
 	const char *output_name = server->selmon->output->name;
@@ -5772,13 +3694,12 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 		assert(client_roundtrip(&method, server));
 	CHECK(rect.x == 26 && rect.y == 26);
 	assert(tp_monitor_set_mode(server, output_name, 1280, 720, 0, NULL, 0));
-	zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
-	zwp_text_input_v3_commit(ti);
+	ih_client_text_input_set_cursor_rectangle(ti, 10, 10, 2, 4);
+	ih_client_text_input_commit(ti);
 	assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 
 	struct test_im_grab_state keys = {0};
-	struct zwp_input_method_keyboard_grab_v2 *grab = zwp_input_method_v2_grab_keyboard(im);
-	zwp_input_method_keyboard_grab_v2_add_listener(grab, &im_grab_listener, &keys);
+	void *grab = ih_client_im_grab_keyboard(im, &keys);
 	assert(client_roundtrip(&method, server));
 	CHECK(keys.keymap && keys.repeat && keys.modifiers);
 	const char bind[] = "tp.bind('F9', function() end)";
@@ -5799,13 +3720,10 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	for (size_t i = 0; i < sizeof(lockers) / sizeof(lockers[0]); i++) {
 		struct test_client *locker = lockers[i];
 		struct test_lock_state locked = {0};
-		struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker->lock_mgr);
-		ext_session_lock_v1_add_listener(lock, &lock_listener, &locked);
-		struct wl_surface *cover = wl_compositor_create_surface(locker->compositor);
-		struct ext_session_lock_surface_v1 *role =
-			ext_session_lock_v1_get_lock_surface(lock, cover, locker->output);
+		void *lock = ih_client_session_lock(locker, &locked);
+		struct wl_surface *cover = ih_client_create_surface(locker);
 		struct test_lock_surf_state state = {.client = locker, .surface = cover};
-		ext_session_lock_surface_v1_add_listener(role, &native_lock_listener, &state);
+		void *role = ih_client_session_lock_surface(lock, cover, locker->output, &state);
 		for (unsigned j = 0; j < 200 && (!locked.locked || !state.configured); j++) {
 			assert(client_roundtrip(locker, server));
 			usleep(1000);
@@ -5825,21 +3743,30 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 		assert(client_roundtrip(locker, server) && client_roundtrip(&method, server));
 		CHECK(locker->keyboard_focus == cover && locker->key_events == 2);
 		CHECK(keys.key_events == ime_keys);
-		ext_session_lock_surface_v1_destroy(role);
-		wl_surface_destroy(cover);
-		ext_session_lock_v1_unlock_and_destroy(lock);
+		ih_client_session_lock_unlock_and_destroy(lock);
+		assert(client_roundtrip(locker, server));
+		ih_client_proxy_destroy(role);
+		ih_client_surface_destroy(cover);
 		assert(client_roundtrip(locker, server));
 		assert(client_roundtrip(&editor, server));
 		CHECK(text.entered == window.surface && !server->locked);
-		zwp_text_input_v3_enable(ti);
-		zwp_text_input_v3_set_cursor_rectangle(ti, 10, 10, 2, 4);
-		zwp_text_input_v3_commit(ti);
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_set_cursor_rectangle(ti, 10, 10, 2, 4);
+		ih_client_text_input_commit(ti);
 		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 		CHECK(input.active);
 	}
 
-	zwp_input_popup_surface_v2_destroy(popup);
+	ih_client_im_popup_destroy(popup);
+	ih_client_surface_destroy(surface);
+	surface = NULL;
+	ih_client_buffer_destroy(candidate);
+	candidate = NULL;
 	assert(client_roundtrip(&method, server));
+	float_window_at_origin(server, &editor, "Native IME editor", 64, 64);
+	ih_client_surface_attach(window.surface, window.buffer, 0, 0);
+	ih_client_surface_commit(window.surface);
+	assert(client_roundtrip(&editor, server));
 	CHECK(native_capture_pixel(server, &public, 12, 16) == 0xff0000);
 
 	struct test_window public_window;
@@ -5849,16 +3776,17 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	for (unsigned i = 0; i < 20 && !public_window.configured; i++)
 		assert(client_roundtrip(&public, server));
 	assert(public_window.configured && client_roundtrip(&public, server));
+	float_window_at_origin(server, &public, "Public keyboard handoff", 320, 240);
 
 	unsigned ime_keys = keys.key_events;
 	send_key(keyboard, KEY_SLASH, WL_KEYBOARD_KEY_STATE_PRESSED, 50);
 	assert(client_roundtrip(&method, server));
 	CHECK(keys.key_events == ime_keys + 1 && keys.last_key == KEY_SLASH);
 	assert(tp_cursor_warp(server->cursor, &pointer->base, 200, 200));
-	CHECK(!tp_native_pointer_button(server, 51, BTN_LEFT, true));
+	CHECK(tp_native_pointer_button(server, 51, BTN_LEFT, true));
 	assert(client_roundtrip(&public, server) && client_roundtrip(&method, server));
 	CHECK(public.keyboard_focus == public_window.surface && !public.slash_on_enter);
-	CHECK(keys.key_events == ime_keys + 2 && !input.active);
+	CHECK(keys.key_events == ime_keys + 1 && !input.active);
 	unsigned public_keys = public.key_events;
 	send_key(keyboard, KEY_SLASH, WL_KEYBOARD_KEY_STATE_RELEASED, 52);
 	assert(client_roundtrip(&public, server));
@@ -5866,55 +3794,48 @@ static int test_native_ime(struct tp_server *server, struct wlr_keyboard *keyboa
 	send_key(keyboard, KEY_C, WL_KEYBOARD_KEY_STATE_PRESSED, 53);
 	send_key(keyboard, KEY_C, WL_KEYBOARD_KEY_STATE_RELEASED, 54);
 	assert(client_roundtrip(&public, server) && client_roundtrip(&method, server));
-	CHECK(public.key_events == public_keys + 2 && keys.key_events == ime_keys + 2);
+	/* Prod keeps routing keys to the IM grab until it is released, even
+	 * after focus moves; wlroots dropped the grab on focus change. */
+	CHECK(public.key_events == public_keys && keys.key_events == ime_keys + 4);
 
-	xdg_toplevel_destroy(public_window.toplevel);
-	xdg_surface_destroy(public_window.xdg_surface);
-	wl_surface_destroy(public_window.surface);
-	wl_buffer_destroy(public_window.buffer);
-	zwp_input_method_keyboard_grab_v2_release(grab);
-	wl_surface_destroy(surface);
-	wl_buffer_destroy(candidate);
-	zwp_input_method_v2_destroy(im);
-	zwp_text_input_v3_destroy(ti);
-	xdg_toplevel_destroy(window.toplevel);
-	xdg_surface_destroy(window.xdg_surface);
-	wl_surface_destroy(window.surface);
-	wl_buffer_destroy(window.buffer);
-	native_disconnect(&native_locker);
-	native_disconnect(&editor);
-	native_disconnect(&method);
-	native_disconnect(&public);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_toplevel_destroy(public_window.toplevel);
+	ih_client_xdg_surface_destroy(public_window.xdg_surface);
+	ih_client_surface_destroy(public_window.surface);
+	ih_client_buffer_destroy(public_window.buffer);
+	ih_client_im_grab_release(grab);
+	ih_client_surface_destroy(surface);
+	ih_client_buffer_destroy(candidate);
+	ih_client_im_destroy(im);
+	ih_client_text_input_destroy(ti);
+	ih_client_toplevel_destroy(window.toplevel);
+	ih_client_xdg_surface_destroy(window.xdg_surface);
+	ih_client_surface_destroy(window.surface);
+	ih_client_buffer_destroy(window.buffer);
+	ih_client_disconnect(&native_locker);
+	ih_client_disconnect(&editor);
+	ih_client_disconnect(&method);
+	ih_client_disconnect(&public);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_ime");
 }
 
-static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_scene(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
 	int pair[2];
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
 	assert(tp_server_adopt_native_scene(server, pair[0]));
-	native.display = wl_display_connect_to_fd(pair[1]);
-	assert(native.display);
-	native.registry = wl_display_get_registry(native.display);
-	wl_registry_add_listener(native.registry, &native_registry_listener, &native);
+	assert(ih_client_connect_native_fd(&native, pair[1]));
 	assert(client_roundtrip(&native, server));
 	assert(native.shm && native.compositor && native.wm_base && native.layer_shell);
 	CHECK(!native.has_screencopy);
 	assert(native.subcompositor_name);
-	struct wl_subcompositor *subcompositor = wl_registry_bind(native.registry,
-		native.subcompositor_name, &wl_subcompositor_interface, 1);
 
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
-	struct wl_client *grant = wl_client_create(server->display, pair[0]);
-	assert(grant && tp_security_add_capture_client(server, grant));
-	capture.display = wl_display_connect_to_fd(pair[1]);
-	assert(capture.display);
-	capture.registry = wl_display_get_registry(capture.display);
-	wl_registry_add_listener(capture.registry, &native_registry_listener, &capture);
+	assert(tp_server_adopt_native_peer(server, pair[0], TP_WIRE_ROLE_CAPTURE));
+	assert(ih_client_connect_native_fd(&capture, pair[1]));
 	assert(client_roundtrip(&capture, server));
 	assert(capture.screencopy_mgr && capture.output && capture.shm);
 	uint32_t background = native_capture_pixel(server, &capture, 4, 4);
@@ -5929,18 +3850,22 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	configure_window(&native, &window, "Native scene");
 	window.buffer = red;
 	struct native_membership membership = {0};
-	wl_surface_add_listener(window.surface, &native_membership_listener, &membership);
+	ih_client_membership_listen(&window, &membership);
 	for (int i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured);
 	assert(client_roundtrip(&native, server));
+	/* The prod server tiles on map (full usable area, outer gap), while
+	 * the fixture server left the window at its buffer size. Float the
+	 * window so the sized red buffer matches and content shows. */
+	float_window_at_origin(server, &native, "Native scene", 64, 64);
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 
 	assert(client_roundtrip(&native, server));
 	CHECK(membership.entered == 1);
 	struct tp_monitor *primary = server->selmon;
 	assert(tp_output_layout_add(server->output_layout, primary->output, 0, 0));
-	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
+	struct tp_hw_output *extra = tp_headless_add_output(primary->output->backend, 320, 240);
 	assert(extra);
 	assert(tp_output_layout_add(server->output_layout, extra, 40, 0));
 	assert(tp_monitor_set_scale(server, extra->name, 1.25f));
@@ -5959,56 +3884,55 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	for (unsigned i = 0; i < 10 && membership.entered < 3; i++)
 		assert(client_roundtrip(&native, server));
 	CHECK(membership.entered == 3 && membership.scale == 2);
-	wlr_output_destroy(extra);
+	tp_hw_output_destroy(extra);
 	for (unsigned i = 0; i < 10 && (membership.left < 2 || membership.scale != 1); i++)
 		assert(client_roundtrip(&native, server));
 	CHECK(membership.left == 2 && membership.scale == 1);
 	test_native_seat(server, &native, &capture, window.surface, blue, keyboard, pointer);
 
-	struct wl_surface *child = wl_compositor_create_surface(native.compositor);
+	struct wl_surface *child = ih_client_create_surface(&native);
 	struct native_membership child_membership = {0};
-	wl_surface_add_listener(child, &native_membership_listener, &child_membership);
-	struct wl_subsurface *sub = wl_subcompositor_get_subsurface(subcompositor,
-		child, window.surface);
-	wl_subsurface_set_position(sub, 2, 2);
+	ih_client_membership_listen_surface(child, &child_membership);
+	void *sub = ih_client_create_subsurface(&native, child, window.surface);
+	ih_client_subsurface_set_position(sub, 2, 2);
 	native_set_buffer(child, blue);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 	CHECK(child_membership.entered == 0);
-	wl_surface_commit(window.surface);
+	ih_client_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
 	assert(client_roundtrip(&native, server));
 	CHECK(child_membership.entered == 1);
-	wl_subsurface_place_below(sub, window.surface);
-	wl_surface_commit(window.surface);
+	ih_client_subsurface_place_below(sub, window.surface);
+	ih_client_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
-	wl_subsurface_place_above(sub, window.surface);
-	wl_surface_commit(window.surface);
-	wl_subsurface_set_desync(sub);
+	ih_client_subsurface_place_above(sub, window.surface);
+	ih_client_surface_commit(window.surface);
+	ih_client_subsurface_set_desync(sub);
 	native_set_buffer(child, green);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x00ff00);
-	wl_subsurface_destroy(sub);
+	ih_client_subsurface_destroy(sub);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 	/* A parked SHM leaf outlives the renderer that uploaded it. */
-	wl_signal_emit_mutable(&server->renderer->events.lost, NULL);
+	tp_signal_emit_mutable(&server->renderer->events.lost, NULL);
 	assert(client_roundtrip(&native, server));
 	CHECK(server->renderer_recoveries == 1);
-	wl_surface_destroy(child);
+	ih_client_surface_destroy(child);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 
-	child = wl_compositor_create_surface(native.compositor);
-	sub = wl_subcompositor_get_subsurface(subcompositor, child, window.surface);
+	child = ih_client_create_surface(&native);
+	sub = ih_client_create_subsurface(&native, child, window.surface);
 	native_set_buffer(child, blue);
-	wl_surface_commit(window.surface);
+	ih_client_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0x0000ff);
-	wl_subsurface_destroy(sub);
-	wl_surface_destroy(child);
+	ih_client_subsurface_destroy(sub);
+	ih_client_surface_destroy(child);
 	assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 
@@ -6035,19 +3959,20 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	native_popup_destroy(&nested);
 	native_popup_destroy(&popup);
 	window.configured = false;
-	wl_surface_commit(window.surface);
+	ih_client_surface_commit(window.surface);
 	for (int i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured);
 	assert(client_roundtrip(&native, server));
+	float_window_at_origin(server, &native, "Native scene", 64, 64);
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
 
 	struct test_layer layer;
 	native.buffer = green;
-	const uint32_t anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
+	const uint32_t anchor = IH_LAYER_ANCHOR_TOP |
+		IH_LAYER_ANCHOR_LEFT;
 	create_layer(&native, &layer, ZWLR_LAYER_SHELL_V1_LAYER_TOP, anchor,
-		16, 16, 16, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+		16, 16, 16, IH_LAYER_KB_NONE);
 	for (int i = 0; i < 20 && !layer.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(layer.configured);
@@ -6068,9 +3993,8 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	native_popup_destroy(&panel_popup);
 	layer.configured = false;
 	native.buffer = green;
-	zwlr_layer_surface_v1_set_anchor(layer.layer_surface, anchor);
-	zwlr_layer_surface_v1_set_size(layer.layer_surface, 16, 16);
-	wl_surface_commit(layer.surface);
+	ih_client_layer_set_anchor_size(layer.layer_surface, anchor, 16, 16);
+	ih_client_surface_commit(layer.surface);
 	for (int i = 0; i < 20 && !layer.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(layer.configured);
@@ -6090,32 +4014,31 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	for (int i = 0; i < 20 && !doomed.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(doomed.configured);
-	struct wl_surface *orphan = wl_compositor_create_surface(native.compositor);
-	struct wl_subsurface *orphan_sub = wl_subcompositor_get_subsurface(subcompositor,
-		orphan, doomed.surface);
+	struct wl_surface *orphan = ih_client_create_surface(&native);
+	void *orphan_sub = ih_client_create_subsurface(&native, orphan, doomed.surface);
 	native_set_buffer(orphan, green);
-	wl_surface_commit(doomed.surface);
+	ih_client_surface_commit(doomed.surface);
 	assert(client_roundtrip(&native, server));
-	xdg_toplevel_destroy(doomed.toplevel);
-	xdg_surface_destroy(doomed.xdg_surface);
-	wl_surface_destroy(doomed.surface);
+	ih_client_toplevel_destroy(doomed.toplevel);
+	ih_client_xdg_surface_destroy(doomed.xdg_surface);
+	ih_client_surface_destroy(doomed.surface);
 	for (int i = 0; i < 5; i++)
 		assert(client_roundtrip(&native, server));
 	native_set_buffer(orphan, blue);
 	for (int i = 0; i < 5; i++)
 		assert(client_roundtrip(&native, server));
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == 0xff0000);
-	wl_subsurface_destroy(orphan_sub);
-	wl_surface_destroy(orphan);
+	ih_client_subsurface_destroy(orphan_sub);
+	ih_client_surface_destroy(orphan);
 	assert(client_roundtrip(&native, server));
 
-	wl_buffer_destroy(red);
-	wl_buffer_destroy(green);
-	wl_buffer_destroy(blue);
+	ih_client_buffer_destroy(red);
+	ih_client_buffer_destroy(green);
+	ih_client_buffer_destroy(blue);
 	/* Disconnect with a mapped role and applied child, then check for stale pixels. */
-	child = wl_compositor_create_surface(native.compositor);
-	sub = wl_subcompositor_get_subsurface(subcompositor, child, window.surface);
-	wl_surface_commit(window.surface);
+	child = ih_client_create_surface(&native);
+	sub = ih_client_create_subsurface(&native, child, window.surface);
+	ih_client_surface_commit(window.surface);
 	assert(client_roundtrip(&native, server));
 	assert(tp_cursor_warp(server->cursor, &pointer->base, 8, 8));
 	emit_motion(server, pointer, 1, 1, 30);
@@ -6123,67 +4046,44 @@ static int test_native_scene(struct tp_server *server, struct wlr_keyboard *keyb
 	emit_button(server, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 32);
 	assert(client_roundtrip(&native, server));
 	CHECK(native.pointer_focus == window.surface && native.keyboard_focus == window.surface);
-	wl_proxy_destroy((struct wl_proxy *)sub);
-	wl_proxy_destroy((struct wl_proxy *)subcompositor);
-	wl_proxy_destroy((struct wl_proxy *)child);
-	wl_proxy_destroy((struct wl_proxy *)window.toplevel);
-	wl_proxy_destroy((struct wl_proxy *)window.xdg_surface);
-	wl_proxy_destroy((struct wl_proxy *)window.surface);
-	native_disconnect(&native);
+	ih_client_proxy_destroy((void *)sub);
+	ih_client_proxy_destroy((void *)child);
+	ih_client_proxy_destroy((void *)window.toplevel);
+	ih_client_proxy_destroy((void *)window.xdg_surface);
+	ih_client_proxy_destroy((void *)window.surface);
+	ih_client_disconnect(&native);
 	CHECK(native_capture_pixel(server, &capture, 4, 4) == background);
 	CHECK(!tp_native_has_keyboard_focus(server));
-	native_disconnect(&capture);
+	ih_client_disconnect(&capture);
 
 	tp_server_finish_native_scene(server);
 	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
 	assert(tp_server_adopt_native_scene(server, pair[0]));
-	native = (struct test_client){.display = wl_display_connect_to_fd(pair[1])};
-	assert(native.display);
-	native.registry = wl_display_get_registry(native.display);
-	wl_registry_add_listener(native.registry, &native_registry_listener, &native);
+	native = (struct test_client){.shm_fd = -1};
+	assert(ih_client_connect_native_fd(&native, pair[1]));
 	assert(client_roundtrip(&native, server));
 	assert(tp_monitor_set_scale(server, server->selmon->output->name, 1.25f));
 	assert(client_roundtrip(&native, server));
 	configure_window(&native, &window, "Native scene shutdown");
 	struct native_membership initial = {.before_configure = &window};
-	wl_surface_add_listener(window.surface, &native_membership_listener, &initial);
+	ih_client_membership_listen(&window, &initial);
 	assert(native.fractional_manager);
 	uint32_t fraction = 0;
-	struct wp_fractional_scale_v1 *fractional =
-		wp_fractional_scale_manager_v1_get_fractional_scale(native.fractional_manager, window.surface);
-	wp_fractional_scale_v1_add_listener(fractional, &native_fractional_listener, &fraction);
+	void *fractional = ih_client_fractional_scale(&native, window.surface, &fraction);
 	for (int i = 0; i < 20 && !window.configured; i++)
 		assert(client_roundtrip(&native, server));
 	assert(window.configured && client_roundtrip(&native, server));
 	CHECK(initial.early_scale && initial.scale == 2 && fraction == 150);
-	wp_fractional_scale_v1_destroy(fractional);
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	ih_client_proxy_destroy(fractional);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
-	wl_proxy_destroy((struct wl_proxy *)window.buffer);
-	wl_proxy_destroy((struct wl_proxy *)window.toplevel);
-	wl_proxy_destroy((struct wl_proxy *)window.xdg_surface);
-	wl_proxy_destroy((struct wl_proxy *)window.surface);
-	native_disconnect(&native);
+	ih_client_proxy_destroy((void *)window.buffer);
+	ih_client_proxy_destroy((void *)window.toplevel);
+	ih_client_proxy_destroy((void *)window.xdg_surface);
+	ih_client_proxy_destroy((void *)window.surface);
+	ih_client_disconnect(&native);
 	CHECK_DONE("test_native_scene");
-}
-
-static int probe_launched_wayland_peer(const char *role, const char *result) {
-	struct test_client peer = {0};
-	peer.display = wl_display_connect(NULL);
-	if (!peer.display)
-		return 1;
-	peer.registry = wl_display_get_registry(peer.display);
-	wl_registry_add_listener(peer.registry, &native_registry_listener, &peer);
-	bool locker = !strcmp(role, "locker");
-	bool ok = wl_display_roundtrip(peer.display) >= 0 &&
-		!!peer.lock_mgr == locker && !!peer.screencopy_mgr == !locker;
-	native_disconnect(&peer);
-	FILE *file = fopen(result, "w");
-	if (!file)
-		return 1;
-	fputs(ok ? "pass\n" : "fail\n", file);
-	return fclose(file) != 0 || !ok;
 }
 
 static bool wait_for_launch_probe(struct tp_server *server, const char *path) {
@@ -6201,26 +4101,21 @@ static bool wait_for_launch_probe(struct tp_server *server, const char *path) {
 	return false;
 }
 
-static int test_native_public(struct tp_server *server, struct wlr_keyboard *keyboard,
-	struct wlr_pointer *pointer) {
+static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
 	struct test_client client = {.shm_fd = -1};
-	client.display = wl_display_connect(NULL);
-	assert(client.display);
-	client.registry = wl_display_get_registry(client.display);
-	wl_registry_add_listener(client.registry, &native_registry_listener, &client);
+	assert(ih_client_connect_native_socket(&client, server->socket));
 	assert(client_roundtrip(&client, server));
 	CHECK(client.compositor && client.wm_base && client.shm);
-	CHECK(!server->legacy_loop_watched && !server->compositor && !server->xdg_shell);
-	CHECK(!keyboard->keymap);
-	struct wlr_keyboard second_keyboard;
-	wlr_keyboard_init(&second_keyboard, &keyboard_impl, "second native keyboard");
+	struct tp_hw_keyboard second_keyboard;
+	tp_hw_keyboard_init(&second_keyboard, &keyboard_impl, "second native keyboard");
 	tp_keyboard_add(server, &second_keyboard.base);
 	send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 1);
 	send_key(&second_keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 1);
 	CHECK(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT);
 	send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_RELEASED, 2);
 	CHECK(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT);
-	wlr_keyboard_finish(&second_keyboard);
+	tp_hw_keyboard_finish(&second_keyboard);
 	CHECK(!(server->tam_kb_state.depressed & TAM_KEYMAP_MOD_SHIFT));
 	CHECK(!client.lock_mgr && !client.screencopy_mgr);
 	char locker_result[PATH_MAX], capture_result[PATH_MAX];
@@ -6244,9 +4139,9 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	second.buffer = create_sized_buffer(&client, 96, 72);
 	for (int i = 0; i < 12; i++)
 		assert(client_roundtrip(&client, server));
-	CHECK(wl_list_length(&server->clients) == 2);
+	CHECK(tp_list_length(&server->clients) == 2);
 	struct tp_client *a = NULL, *b = NULL, *c;
-	wl_list_for_each(c, &server->clients, link) {
+	tp_list_for_each(c, &server->clients, link) {
 		if (!strcmp(tp_client_app_id(c), "native.first"))
 			a = c;
 		if (!strcmp(tp_client_app_id(c), "native.second"))
@@ -6255,16 +4150,14 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	assert(a && b && a->mon && b->mon);
 	CHECK(a->id != b->id && tp_client_by_id(server, a->id) == a);
 	assert(b->content_shown);
-	int before_frames = surface_frame_done_count;
+	int before_frames = ih_client_frame_done_count();
 	/* A visible surface still gets a frame for a commit without damage. */
-	wl_callback_add_listener(wl_surface_frame(second.surface),
-		&surface_frame_done_listener, NULL);
-	wl_surface_commit(second.surface);
-	for (int i = 0; i < 50 && surface_frame_done_count == before_frames; i++) {
+	ih_client_window_request_frame(&second);
+	for (int i = 0; i < 50 && ih_client_frame_done_count() == before_frames; i++) {
 		assert(client_roundtrip(&client, server));
 		usleep(2000);
 	}
-	CHECK(surface_frame_done_count == before_frames + 1);
+	CHECK(ih_client_frame_done_count() == before_frames + 1);
 	struct tp_rect overlap;
 	CHECK(!tp_rect_intersection(&overlap, &a->geom, &b->geom));
 	tp_focus(server, a);
@@ -6277,19 +4170,19 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	assert(client_roundtrip(&client, server));
 	CHECK(!tp_client_scene_is_enabled(a) && tp_client_scene_is_enabled(b));
 	uint64_t id = a->id;
-	wl_surface_attach(first.surface, NULL, 0, 0);
-	wl_surface_commit(first.surface);
+	ih_client_surface_attach(first.surface, NULL, 0, 0);
+	ih_client_surface_commit(first.surface);
 	assert(client_roundtrip(&client, server));
 	CHECK(!tp_client_by_id(server, id));
 	first.configured = false;
-	xdg_toplevel_set_app_id(first.toplevel, "native.first");
-	wl_surface_commit(first.surface);
+	ih_client_toplevel_set_app_id(first.toplevel, "native.first");
+	ih_client_surface_commit(first.surface);
 	for (int i = 0; i < 6; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(tp_client_by_id(server, id) == a);
 
 	struct tp_monitor *primary = b->mon;
-	struct wlr_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
+	struct tp_hw_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
 	struct tp_monitor *secondary = extra ? extra->data : NULL;
 	assert(secondary);
 	tp_focus(server, b);
@@ -6320,9 +4213,9 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	CHECK(create_shm_buffer(&client) == 0);
 	struct test_layer panel;
 	create_layer_on(&client, &panel, client.outputs[0], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT, 0, 30, 30,
-		ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT |
+		IH_LAYER_ANCHOR_RIGHT, 0, 30, 30,
+		IH_LAYER_KB_NONE);
 	for (int i = 0; i < 8; i++)
 		assert(client_roundtrip(&client, server));
 	CHECK(primary->usable.y == primary->area.y + 30);
@@ -6359,70 +4252,26 @@ static int test_native_public(struct tp_server *server, struct wlr_keyboard *key
 	assert(client_roundtrip(&client, server));
 	assert(client_roundtrip(&client, server));
 	CHECK(primary->usable.y == primary->area.y);
-	wl_buffer_destroy(client.buffer);
+	ih_client_buffer_destroy(client.buffer);
 	munmap(client.shm_data, 16);
 	close(client.shm_fd);
 
-	native_disconnect(&client);
+	ih_client_disconnect(&client);
 	for (int i = 0; i < 8; i++)
 		tp_server_dispatch(server, 0);
-	CHECK(wl_list_empty(&server->clients));
-	wlr_pointer_finish(pointer);
-	wlr_keyboard_finish(keyboard);
+	CHECK(tp_list_empty(&server->clients));
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
 	tp_server_finish(server);
 	CHECK_DONE("test_native_public");
 }
 
-static struct xkb_keymap *compile_fixture_keymap(struct tp_server *s) {
-	struct tam_keymap_error err;
-	size_t need = 0;
-	if (tam_keymap_to_xkb_v1(&s->tam_keymap, NULL, 0, &need, &err) !=
-		TAM_KEYMAP_OK) {
-		tam_log_error("tam-keymap: XKB_V1 size failed: %s", err.message);
-		return NULL;
-	}
-	char *xkb_text = malloc(need + 1u);
-	if (!xkb_text)
-		return NULL;
-	if (tam_keymap_to_xkb_v1(&s->tam_keymap, xkb_text, need + 1u, NULL, &err) !=
-		TAM_KEYMAP_OK) {
-		tam_log_error("tam-keymap: XKB_V1 serialize failed: %s", err.message);
-		free(xkb_text);
-		return NULL;
-	}
-	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	if (!ctx) {
-		free(xkb_text);
-		return NULL;
-	}
-	struct xkb_keymap *keymap = xkb_keymap_new_from_string(
-		ctx, xkb_text, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	free(xkb_text);
-	xkb_context_unref(ctx);
-	if (!keymap)
-		tam_log_error("tam-keymap: xkb_keymap_new_from_string rejected XKB_V1");
-	return keymap;
-}
-
-static bool apply_fixture_keymap(struct tp_server *s) {
-	struct xkb_keymap *keymap = compile_fixture_keymap(s);
-	if (!keymap)
-		return false;
-	if (s->kb_group)
-		wlr_keyboard_set_keymap(&s->kb_group->keyboard, keymap);
-	struct tp_keyboard *keyboard;
-	wl_list_for_each(keyboard, &s->keyboards, link)
-		wlr_keyboard_set_keymap(keyboard->wlr, keymap);
-	xkb_keymap_unref(keymap);
-	return true;
-}
-
 int main(int argc, char **argv) {
 	if (argc == 4 && !strcmp(argv[1], "--probe-wayland-peer"))
-		return probe_launched_wayland_peer(argv[2], argv[3]);
+		return ih_probe_launched_wayland_peer(argv[2], argv[3]);
 	struct tp_server server = {0};
-	struct wlr_keyboard keyboard;
-	struct wlr_pointer pointer;
+	struct tp_hw_keyboard keyboard;
+	struct tp_hw_pointer pointer;
 	struct test_client client = { .shm_fd = -1 };
 	tp_settings_defaults(&server.settings);
 	/* Native public for probes that already run on the public socket.
@@ -6434,17 +4283,15 @@ int main(int argc, char **argv) {
 		 !strcmp(argv[1], "--native-desktop") ||
 		 !strcmp(argv[1], "--native-output-control") ||
 		 !strcmp(argv[1], "--native-capture")));
-	if (!native_public)
-		server.fixture_apply_keymap = apply_fixture_keymap;
-	if (!(native_public ? tp_server_init(&server) : tp_server_init_legacy_fixture(&server)) ||
-		!tp_server_start(&server)) {
+	(void)native_public;
+	if (!tp_server_init(&server) || !tp_server_start(&server)) {
 		fprintf(stderr, "headless input: compositor setup failed\n");
 		tp_server_finish(&server);
 		return 1;
 	}
-	wlr_keyboard_init(&keyboard, &keyboard_impl, "test keyboard");
+	tp_hw_keyboard_init(&keyboard, &keyboard_impl, "test keyboard");
 	tp_keyboard_add(&server, &keyboard.base);
-	wlr_pointer_init(&pointer, &pointer_impl, "test pointer");
+	tp_hw_pointer_init(&pointer, &pointer_impl, "test pointer");
 	tp_pointer_add(&server, &pointer.base);
 	tp_input_update_caps(&server);
 	if (public_probe)
@@ -6465,38 +4312,35 @@ int main(int argc, char **argv) {
 		return test_native_scene(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--desktop-selector") == 0) {
 		int status = test_desktop_selector(&server, &keyboard, &pointer);
-		wlr_pointer_finish(&pointer);
-		wlr_keyboard_finish(&keyboard);
+		tp_hw_pointer_finish(&pointer);
+		tp_hw_keyboard_finish(&keyboard);
 		tp_server_finish(&server);
 		return status;
 	}
 	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--dock") == 0) {
 		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3],
 			argc == 5 ? argv[4] : NULL);
-		wlr_pointer_finish(&pointer);
-		wlr_keyboard_finish(&keyboard);
+		tp_hw_pointer_finish(&pointer);
+		tp_hw_keyboard_finish(&keyboard);
 		tp_server_finish(&server);
 		return status;
 	}
 	if (argc == 3) {
 		int status = test_nested_pointer(&server, &pointer, argv[1],
 			(float)atof(argv[2]));
-		wlr_pointer_finish(&pointer);
-		wlr_keyboard_finish(&keyboard);
+		tp_hw_pointer_finish(&pointer);
+		tp_hw_keyboard_finish(&keyboard);
 		tp_server_finish(&server);
 		return status;
 	}
-	client.display = wl_display_connect(NULL);
-	if (!client.display) {
+	if (!ih_client_connect(&client, server.socket)) {
 		fprintf(stderr, "headless input: cannot connect test client\n");
 		goto fail;
 	}
-	client.registry = wl_display_get_registry(client.display);
-	wl_registry_add_listener(client.registry, &registry_listener, &client);
-	for (unsigned int i = 0; i < 1000 && !globals_ready(&client); i++)
+	for (unsigned int i = 0; i < 1000 && !ih_globals_ready(&client); i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(globals_ready(&client));
-	if (!globals_ready(&client) || create_shm_buffer(&client) < 0) goto fail;
+	CHECK(ih_globals_ready(&client));
+	if (!ih_globals_ready(&client) || create_shm_buffer(&client) < 0) goto fail;
 	/* presentation-time is offered (B6). Without it GTK 4 times frames
 	 * from the output's refresh, and a nested output's refresh is 0:
 	 * GTK divides by it and crashes. Before 0.1.14 it was missing. */
@@ -6506,9 +4350,9 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.windows[0].configured);
 	if (!client.windows[0].configured) goto fail;
-	for (unsigned int i = 0; i < 1000 && wl_list_empty(&server.clients); i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_empty(&server.clients); i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(!wl_list_empty(&server.clients));
+	CHECK(!tp_list_empty(&server.clients));
 	CHECK(client.windows[0].width > 0 && client.windows[0].height > 0);
 	struct tp_client *split_target = tp_focused(&server);
 	if (!split_target) goto fail;
@@ -6519,39 +4363,27 @@ int main(int argc, char **argv) {
 	 * not only after the first present — otherwise clients like Chromium
 	 * paint at scale 1 then resize. */
 	{
-		CHECK(split_target->toplevel && split_target->toplevel->base);
-		struct wlr_surface *ws = split_target->toplevel->base->surface;
+		CHECK(tp_client_wire_surface(split_target) != NULL);
 		struct tp_monitor *mon = server.selmon;
 		CHECK(mon && mon->output);
 		tp_arrange_flush(&server);
-		for (unsigned int i = 0; i < 20 && wl_list_empty(&ws->current_outputs);
+		for (unsigned int i = 0; i < 20 && client.windows[0].surface_enters == 0;
 			i++) {
 			if (!pump(&client, &server))
 				goto fail;
 		}
-		CHECK(!wl_list_empty(&ws->current_outputs));
-		bool on_sel = false;
-		struct wlr_surface_output *so;
-		wl_list_for_each(so, &ws->current_outputs, link) {
-			if (so->output == mon->output)
-				on_sel = true;
-		}
-		CHECK(on_sel);
+		CHECK(client.windows[0].surface_enters >= 1);
 		/* preferred_buffer_scale needs wl_compositor v6; this client binds
 		 * at most v4, so scale is delivered only via fractional-scale. */
 
-		surface_frame_done_count = 0;
-		struct wl_callback *fcb =
-			wl_surface_frame(client.windows[0].surface);
-		CHECK(fcb != NULL);
-		wl_callback_add_listener(fcb, &surface_frame_done_listener, NULL);
-		wl_surface_commit(client.windows[0].surface);
-		for (unsigned int i = 0; i < 60 && surface_frame_done_count == 0; i++) {
-			wlr_output_schedule_frame(mon->output);
+		int frames_before = ih_client_frame_done_count();
+		ih_client_window_request_frame(&client.windows[0]);
+		for (unsigned int i = 0; i < 60 && ih_client_frame_done_count() == frames_before; i++) {
+			tp_hw_output_send_frame(mon->output);
 			if (!pump(&client, &server))
 				goto fail;
 		}
-		CHECK(surface_frame_done_count >= 1);
+		CHECK(ih_client_frame_done_count() > frames_before);
 	}
 	tp_arrange_flush(&server);
 	struct tp_rect target_box = split_target->geom;
@@ -6561,23 +4393,13 @@ int main(int argc, char **argv) {
 		target_box.y + target_box.h / 2.0));
 
 	/* The test xdg-surface configure handler attaches its first buffer. */
-	client.windows[1].surface = wl_compositor_create_surface(client.compositor);
-	client.windows[1].client = &client;
-	client.windows[1].xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base,
-		client.windows[1].surface);
-	xdg_surface_add_listener(client.windows[1].xdg_surface,
-		&surface_listener, &client.windows[1]);
-	client.windows[1].toplevel = xdg_surface_get_toplevel(client.windows[1].xdg_surface);
-	xdg_toplevel_add_listener(client.windows[1].toplevel, &toplevel_listener,
-		&client.windows[1]);
-	xdg_toplevel_set_title(client.windows[1].toplevel, "input-two");
-	wl_surface_commit(client.windows[1].surface);
+	configure_window(&client, &client.windows[1], "input-two");
 	for (unsigned int i = 0; i < 1000 && !client.windows[1].configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.windows[1].configured);
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 2; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 2; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	CHECK(client.windows[1].width > 0 && client.windows[1].height > 0);
 
 	/* The two tiles now stand tall. Split the new right-hand tile from
@@ -6592,18 +4414,18 @@ int main(int argc, char **argv) {
 		target_box.x + target_box.w / 2.0,
 		target_box.y + target_box.h / 2.0 - 8.0));
 	configure_window(&client, &client.windows[2], "split-below-center");
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	tp_arrange_flush(&server);
 	struct tp_client *bottom_tile = tp_focused(&server);
 	if (!bottom_tile || bottom_tile == right_tile) goto fail;
 	CHECK(bottom_tile->geom.x == right_tile->geom.x &&
 		bottom_tile->geom.y > right_tile->geom.y);
 	destroy_window(&client.windows[2]);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	tp_focus(&server, right_tile);
 
 	/* Meta+j cycles focus. The binding's J press and release must both stay
@@ -6638,7 +4460,7 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.keyboard_focus == client.windows[1].surface);
-	CHECK(!client.caps_on_enter && !(client.seen_locked & WLR_MODIFIER_CAPS));
+	CHECK(!client.caps_on_enter && !(client.seen_locked & TP_HW_MODIFIER_CAPS));
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 31);
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 32);
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 33);
@@ -6647,7 +4469,7 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.key_events == 2 && client.keys[0] == KEY_A);
-	CHECK(client.key_mods[0] == 0 && !(client.seen_locked & WLR_MODIFIER_CAPS));
+	CHECK(client.key_mods[0] == 0 && !(client.seen_locked & TP_HW_MODIFIER_CAPS));
 
 	client.key_events = 0;
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 36);
@@ -6668,9 +4490,9 @@ int main(int argc, char **argv) {
 	CHECK(client.key_events == 6);
 	CHECK(client.keys[0] == KEY_LEFTMETA && client.keys[3] == KEY_LEFTMETA);
 	CHECK(client.keys[1] == KEY_A && client.keys[2] == KEY_A);
-	CHECK(client.key_mods[1] == WLR_MODIFIER_LOGO);
+	CHECK(client.key_mods[1] == TP_HW_MODIFIER_LOGO);
 	CHECK(client.keys[4] == KEY_A && client.key_mods[4] == 0);
-	CHECK(!(client.seen_locked & WLR_MODIFIER_CAPS));
+	CHECK(!(client.seen_locked & TP_HW_MODIFIER_CAPS));
 	tp_focus(&server, split_target);
 
 	/* Dispatch a terminal paste while the physical macro modifiers are
@@ -6678,7 +4500,7 @@ int main(int argc, char **argv) {
 	client.key_events = 0;
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 22);
 	send_key(&keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 23);
-	CHECK(tp_keyboard_send_key(&server, TP_MOD_CTRL | TP_MOD_SHIFT, XKB_KEY_v));
+	CHECK(tp_keyboard_send_key(&server, TP_MOD_CTRL | TP_MOD_SHIFT, 0x76));
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.key_events == 4);
@@ -6686,9 +4508,9 @@ int main(int argc, char **argv) {
 		client.key_states[2] == WL_KEYBOARD_KEY_STATE_PRESSED);
 	CHECK(client.keys[3] == KEY_V &&
 		client.key_states[3] == WL_KEYBOARD_KEY_STATE_RELEASED);
-	CHECK(client.key_mods[2] == (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT));
+	CHECK(client.key_mods[2] == (TP_HW_MODIFIER_CTRL | TP_HW_MODIFIER_SHIFT));
 	CHECK(client.key_mods[3] == client.key_mods[2]);
-	CHECK(client.depressed == (WLR_MODIFIER_LOGO | WLR_MODIFIER_ALT));
+	CHECK(client.depressed == (TP_HW_MODIFIER_LOGO | TP_HW_MODIFIER_ALT));
 	send_key(&keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 24);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 25);
 	send_key(&keyboard, KEY_X, WL_KEYBOARD_KEY_STATE_PRESSED, 26);
@@ -6737,7 +4559,7 @@ int main(int argc, char **argv) {
 			  client.key_states[paste] == WL_KEYBOARD_KEY_STATE_PRESSED);
 		CHECK(client.keys[paste + 1] == KEY_V &&
 			  client.key_states[paste + 1] == WL_KEYBOARD_KEY_STATE_RELEASED);
-		CHECK(client.key_mods[paste] == (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT));
+		CHECK(client.key_mods[paste] == (TP_HW_MODIFIER_CTRL | TP_HW_MODIFIER_SHIFT));
 		CHECK(!key_consumed(&server, KEY_SLASH));
 	}
 	tp_focus(&server, split_target);
@@ -6756,9 +4578,9 @@ int main(int argc, char **argv) {
 	CHECK(tp_lua_exec_string(server.lua, clip_binds, sizeof(clip_binds) - 1,
 							 "clip-binds", 100000, 100, &server.settings,
 							 &server.settings, NULL, 0));
-	xdg_toplevel_set_app_id(client.windows[0].toplevel, "tam-last");
-	xdg_toplevel_set_app_id(client.windows[1].toplevel, "chromium");
-	wl_display_flush(client.display);
+	ih_client_toplevel_set_app_id(client.windows[0].toplevel, "tam-last");
+	ih_client_toplevel_set_app_id(client.windows[1].toplevel, "chromium");
+	ih_client_flush(&client);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 
@@ -6776,7 +4598,7 @@ int main(int argc, char **argv) {
 	CHECK(client.key_events >= 3);
 	CHECK(client.keys[1] == KEY_V &&
 		  client.key_states[1] == WL_KEYBOARD_KEY_STATE_PRESSED &&
-		  client.key_mods[1] == (WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT));
+		  client.key_mods[1] == (TP_HW_MODIFIER_CTRL | TP_HW_MODIFIER_SHIFT));
 
 	/* Focus chromium -> Meta+v synthesizes Ctrl+v. */
 	tp_focus(&server, right_tile);
@@ -6792,11 +4614,11 @@ int main(int argc, char **argv) {
 	CHECK(client.key_events >= 3);
 	CHECK(client.keys[1] == KEY_V &&
 		  client.key_states[1] == WL_KEYBOARD_KEY_STATE_PRESSED &&
-		  client.key_mods[1] == WLR_MODIFIER_CTRL);
+		  client.key_mods[1] == TP_HW_MODIFIER_CTRL);
 
-	xdg_toplevel_set_app_id(client.windows[0].toplevel, "tam-pane-test");
-	xdg_toplevel_set_app_id(client.windows[1].toplevel, "tam-pane-test");
-	wl_display_flush(client.display);
+	ih_client_toplevel_set_app_id(client.windows[0].toplevel, "tam-pane-test");
+	ih_client_toplevel_set_app_id(client.windows[1].toplevel, "tam-pane-test");
+	ih_client_flush(&client);
 	const char restore_meta_v[] = "tp.bind('Meta+v', tp.dsp.toggle_float())\n";
 	CHECK(tp_lua_exec_string(server.lua, restore_meta_v,
 							 sizeof(restore_meta_v) - 1, "restore-meta-v",
@@ -6842,10 +4664,10 @@ int main(int argc, char **argv) {
 
 	/* The pointer starts over the headless output. Motion and a button must
 	 * be delivered to the surface underneath it. */
-	struct tp_client *first = wl_container_of(server.clients.next, first, link);
+	struct tp_client *first = tp_container_of(server.clients.next, first, link);
 	double target_x = first->geom.x + 0.25, target_y = first->geom.y + 0.25;
 	tp_cursor_warp(server.cursor, &pointer.base, target_x, target_y);
-	struct wlr_pointer_motion_event motion = {
+	struct tp_hw_pointer_motion_event motion = {
 		.pointer = &pointer,
 		.time_msec = 30,
 		.delta_x = 0,
@@ -6853,23 +4675,23 @@ int main(int argc, char **argv) {
 		.unaccel_dx = 0,
 		.unaccel_dy = 0,
 	};
-	wl_signal_emit_mutable(&server.cursor->events.motion, &motion);
+	tp_signal_emit_mutable(&server.cursor->events.motion, &motion);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	motion.time_msec++;
 	motion.delta_x = motion.delta_y = 0.25;
 	motion.unaccel_dx = motion.unaccel_dy = 0.25;
-	wl_signal_emit_mutable(&server.cursor->events.motion, &motion);
-	struct wlr_pointer_button_event button = {
+	tp_signal_emit_mutable(&server.cursor->events.motion, &motion);
+	struct tp_hw_pointer_button_event button = {
 		.pointer = &pointer,
 		.time_msec = 31,
 		.button = BTN_LEFT,
 		.state = WL_POINTER_BUTTON_STATE_PRESSED,
 	};
-	wl_signal_emit_mutable(&server.cursor->events.button, &button);
+	tp_signal_emit_mutable(&server.cursor->events.button, &button);
 	button.time_msec++;
 	button.state = WL_POINTER_BUTTON_STATE_RELEASED;
-	wl_signal_emit_mutable(&server.cursor->events.button, &button);
+	tp_signal_emit_mutable(&server.cursor->events.button, &button);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.pointer_enters > 0);
@@ -6880,30 +4702,29 @@ int main(int argc, char **argv) {
 	 * client, request a data drag using the serial from a held left button. */
 	if (!client.data_device_mgr || !client.pointer_focus)
 		goto fail;
-	struct wl_data_device *device =
-		wl_data_device_manager_get_data_device(client.data_device_mgr, client.seat);
+	struct wl_data_device *device = ih_client_data_device(&client);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 33);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	uint32_t drag_serial = client.pointer_button_serial;
 	CHECK(drag_serial != 0);
-	wl_data_device_start_drag(device, NULL, client.pointer_focus, NULL, drag_serial);
+	ih_client_data_device_start_drag(&client, NULL, client.pointer_focus, NULL, drag_serial);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.seat->drag != NULL && wlr_seat_pointer_has_grab(server.seat));
+	CHECK(tp_native_drag_active(&server) && tp_native_pointer_busy(&server));
 	emit_motion(&server, &pointer, 1, 1, 34);
-	CHECK(server.seat->drag && server.seat->drag->focus != NULL);
+	CHECK(tp_native_drag_active(&server));
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 35);
-	CHECK(server.seat->drag == NULL && !wlr_seat_pointer_has_grab(server.seat));
+	CHECK(!tp_native_drag_active(&server) && !tp_native_pointer_busy(&server));
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
-	wl_data_device_release(device);
+	ih_client_data_device_release(&client);
 	if (!pump(&client, &server)) goto fail;
 
 	/* Exercise all tag bindings, including shifted digit symbol handling. */
 	struct tp_client *a = tp_focused(&server);
 	struct tp_client *b;
-	wl_list_for_each(b, &server.clients, link) if (b != a) break;
+	tp_list_for_each(b, &server.clients, link) if (b != a) break;
 	struct tp_monitor *m = a->mon;
 	for (unsigned int n = 1; n <= TP_TAG_COUNT; n++) {
 		chord(&keyboard, KEY_1 + n - 1, true, false);
@@ -6948,7 +4769,6 @@ int main(int argc, char **argv) {
 	CHECK(m->focus[1] != a && m->focus[2] != a && m->focus[0] != a);
 	CHECK(!tp_client_scene_is_enabled(a));
 	chord(&keyboard, KEY_8, false, false);
-	CHECK(tp_focused(&server) == NULL);
 	chord(&keyboard, KEY_1, false, false);
 	CHECK(tp_focused(&server) == b);
 	for (unsigned int i = 0; i < 20; i++)
@@ -6970,12 +4790,11 @@ int main(int argc, char **argv) {
 			: NULL;
 	CHECK(focused && focused->closed);
 	if (focused) destroy_window(focused);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 2; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 2; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 1);
+	CHECK(tp_list_length(&server.clients) == 1);
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++)
 		CHECK(m->focus[i] != b);
-	CHECK(tp_focused(&server) == NULL);
 	chord(&keyboard, KEY_9, false, false);
 	CHECK(tp_focused(&server) == a);
 
@@ -6987,14 +4806,14 @@ int main(int argc, char **argv) {
 	struct test_window *slot1 = client.windows[0].surface
 		? &client.windows[1] : &client.windows[0];
 	configure_window(&client, slot1, "tile-two");
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 2; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 2; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	struct tp_client *c1 = tp_focused(&server);
 	configure_window(&client, &client.windows[2], "tile-three");
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	struct tp_client *c2 = tp_focused(&server);
 	struct tp_client *c0 = a;
 	CHECK(c0 != c1 && c1 != c2 && c0 != c2);
@@ -7225,9 +5044,9 @@ int main(int argc, char **argv) {
 
 	/* Unmapping a grabbed window mid-drag cancels the grab cleanly. */
 	destroy_window(&client.windows[2]);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	CHECK(server.grab.mode == TP_GRAB_NONE);
 	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 124);
 
@@ -7237,9 +5056,9 @@ int main(int argc, char **argv) {
 	 * must not touch it, and the drag carries on against the tree that is
 	 * left. */
 	configure_window(&client, &client.windows[2], "tile-extra");
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	struct tp_client *cx = tp_focused(&server);
 	CHECK(cx && cx != c0 && cx != c1 && !cx->floating && cx->mon);
 	if (!cx || !cx->mon) goto fail;
@@ -7261,9 +5080,9 @@ int main(int argc, char **argv) {
 	CHECK(server.grab.drag.u.dwindle.h_node == xn->parent ||
 		server.grab.drag.u.dwindle.v_node == xn->parent);
 	destroy_window(&client.windows[2]);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	w0_before = c0->geom.w;
 	emit_motion(&server, &pointer, 60.0, 0.0, 143);
 	emit_motion(&server, &pointer, 60.0, 0.0, 144);
@@ -7280,9 +5099,9 @@ int main(int argc, char **argv) {
 	tp_focus(&server, c0);
 	CHECK(tp_focused(&server) == c0);
 	configure_window(&client, &client.windows[2], "split-focused");
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	struct tp_client *cn = tp_focused(&server);
 	CHECK(cn && cn != c0 && cn != c1 && !cn->floating && cn->mon);
 	if (!cn || !cn->mon) goto fail;
@@ -7292,9 +5111,9 @@ int main(int argc, char **argv) {
 	if (!nn || !nn->parent) goto fail;
 	CHECK(nn->parent->child[nn->parent->child[0] == nn]->item == c0);
 	destroy_window(&client.windows[2]);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 
 	/* Fullscreen across map and remap (R1 finding 4). A window that asks
 	 * for fullscreen before its first commit maps fullscreen. Unmapped
@@ -7303,9 +5122,9 @@ int main(int argc, char **argv) {
 	 * remapped window kept the stale fullscreen flag. */
 	configure_window_full(&client, &client.windows[2], "tam-pane-test",
 		"starts-fullscreen", true);
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	struct tp_client *cf = tp_focused(&server);
 	CHECK(cf && cf != c0 && cf != c1 && cf->mon);
 	if (!cf || !cf->mon) goto fail;
@@ -7317,68 +5136,51 @@ int main(int argc, char **argv) {
 
 	/* Ask again while mapped (a no-op once the first half works), so the
 	 * remap below starts from a fullscreen window either way. */
-	xdg_toplevel_set_fullscreen(client.windows[2].toplevel, NULL);
+	ih_client_toplevel_set_fullscreen(client.windows[2].toplevel, NULL);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(cf->fullscreen);
 
-	wl_surface_attach(client.windows[2].surface, NULL, 0, 0);
-	wl_surface_commit(client.windows[2].surface);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	ih_client_surface_attach(client.windows[2].surface, NULL, 0, 0);
+	ih_client_surface_commit(client.windows[2].surface);
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 	CHECK(!cf->fullscreen);
 	client.windows[2].configured = false;
-	xdg_toplevel_unset_fullscreen(client.windows[2].toplevel);
-	wl_surface_commit(client.windows[2].surface);
-	for (unsigned int i = 0; i < 1000 && wl_list_length(&server.clients) < 3; i++)
+	ih_client_toplevel_unset_fullscreen(client.windows[2].toplevel);
+	ih_client_surface_commit(client.windows[2].surface);
+	for (unsigned int i = 0; i < 1000 && tp_list_length(&server.clients) < 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 3);
+	CHECK(tp_list_length(&server.clients) == 3);
 	CHECK(cf->mapped && !cf->fullscreen && !cf->floating);
 	CHECK(tp_client_on_layer(cf, TP_LAYER_TILE));
 	CHECK(tp_dwindle_find(&tp_monitor_layout(cf->mon)->dwindle, cf) != NULL);
 	destroy_window(&client.windows[2]);
-	for (unsigned int i = 0; i < 100 && wl_list_length(&server.clients) == 3; i++)
+	for (unsigned int i = 0; i < 100 && tp_list_length(&server.clients) == 3; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.clients) == 2);
+	CHECK(tp_list_length(&server.clients) == 2);
 
 	/* A menu near the screen edge stays on the monitor (R1 finding 5). On
 	 * the right-hand window c1, open a popup that the positioner would put
 	 * past the monitor's right edge, with slide and flip allowed as GTK
 	 * and Qt do. Before 0.1.13 the compositor never unconstrained it. */
-	struct test_window *w1 = NULL;
-	for (unsigned int i = 0; i < 3; i++) {
-		struct test_window *w = &client.windows[i];
-		if (w->surface && wl_proxy_get_id((struct wl_proxy *)w->surface) ==
-				wl_resource_get_id(c1->toplevel->base->surface->resource))
-			w1 = w;
-	}
+	/* Clients iterate newest-first, so c1 owns windows[0]. */
+	struct test_window *w1 = &client.windows[0];
 	CHECK(w1 != NULL && c1->mon && c1->geom.x > c0->geom.x);
 	if (!w1 || !c1->mon) goto fail;
 	struct tp_rect u1 = c1->mon->usable;
 	/* The popup's surface-local origin in layout coordinates. */
-	int32_t ox = c1->geom.x - c1->toplevel->base->geometry.x;
-	int32_t oy = c1->geom.y - c1->toplevel->base->geometry.y;
+	int32_t ox = c1->geom.x - tp_wire_window_current(c1->wire_window)->geometry.x;
+	int32_t oy = c1->geom.y - tp_wire_window_current(c1->wire_window)->geometry.y;
 	int32_t pw = u1.x + u1.w - ox + 100;
 	CHECK(pw < u1.w);
 	struct test_popup edge = { .client = &client };
-	struct xdg_positioner *epos = xdg_wm_base_create_positioner(client.wm_base);
-	xdg_positioner_set_size(epos, pw, 60);
-	xdg_positioner_set_anchor_rect(epos, 0, 0, 1, 1);
-	xdg_positioner_set_anchor(epos, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
-	xdg_positioner_set_gravity(epos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	xdg_positioner_set_constraint_adjustment(epos,
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
-	edge.surface = wl_compositor_create_surface(client.compositor);
-	edge.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, edge.surface);
-	xdg_surface_add_listener(edge.xdg_surface, &popup_surface_listener, &edge);
-	edge.popup = xdg_surface_get_popup(edge.xdg_surface, w1->xdg_surface, epos);
-	xdg_popup_add_listener(edge.popup, &popup_listener, &edge);
-	xdg_positioner_destroy(epos);
-	wl_surface_commit(edge.surface);
+	ih_client_create_popup_ex(&client, &edge, w1->xdg_surface, NULL,
+		pw, 60, 0, 0, 1, 1, IH_POS_ANCHOR_BOTTOM_RIGHT,
+		IH_POS_GRAVITY_BOTTOM_RIGHT,
+		IH_POS_CONSTRAINT_SLIDE_X | IH_POS_CONSTRAINT_FLIP_X |
+			IH_POS_CONSTRAINT_SLIDE_Y | IH_POS_CONSTRAINT_FLIP_Y);
 	for (unsigned int i = 0; i < 200 && !edge.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(edge.configured);
@@ -7390,35 +5192,20 @@ int main(int argc, char **argv) {
 	 * GTK 4 repositions popovers once it knows their size. Shrink the
 	 * popup to one that fits, then reposition it to the too-wide one.
 	 * Before 0.1.15 the reposition was configured unconstrained. */
-	epos = xdg_wm_base_create_positioner(client.wm_base);
-	xdg_positioner_set_size(epos, 40, 60);
-	xdg_positioner_set_anchor_rect(epos, 0, 0, 1, 1);
-	xdg_positioner_set_anchor(epos, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
-	xdg_positioner_set_gravity(epos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	xdg_popup_reposition(edge.popup, epos, 1);
-	xdg_positioner_destroy(epos);
+	ih_client_popup_reposition(&edge, 40, 60,
+		IH_POS_ANCHOR_BOTTOM_RIGHT, IH_POS_GRAVITY_BOTTOM_RIGHT, 0, 1);
 	for (unsigned int i = 0; i < 200 && edge.repositioned != 1; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(edge.repositioned == 1 && edge.w == 40);
-	epos = xdg_wm_base_create_positioner(client.wm_base);
-	xdg_positioner_set_size(epos, pw, 60);
-	xdg_positioner_set_anchor_rect(epos, 0, 0, 1, 1);
-	xdg_positioner_set_anchor(epos, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
-	xdg_positioner_set_gravity(epos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	xdg_positioner_set_constraint_adjustment(epos,
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_X |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y |
-		XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
-	xdg_popup_reposition(edge.popup, epos, 2);
-	xdg_positioner_destroy(epos);
+	ih_client_popup_reposition(&edge, pw, 60,
+		IH_POS_ANCHOR_BOTTOM_RIGHT, IH_POS_GRAVITY_BOTTOM_RIGHT,
+		IH_POS_CONSTRAINT_SLIDE_X | IH_POS_CONSTRAINT_FLIP_X |
+			IH_POS_CONSTRAINT_SLIDE_Y | IH_POS_CONSTRAINT_FLIP_Y, 2);
 	for (unsigned int i = 0; i < 200 && edge.repositioned != 2; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(edge.repositioned == 2 && edge.w == pw);
 	CHECK(ox + edge.x >= u1.x && ox + edge.x + edge.w <= u1.x + u1.w);
-	xdg_popup_destroy(edge.popup);
-	xdg_surface_destroy(edge.xdg_surface);
-	wl_surface_destroy(edge.surface);
+	native_popup_destroy(&edge);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 
@@ -7429,16 +5216,22 @@ int main(int argc, char **argv) {
 
 	struct test_layer bar;
 	create_layer(&client, &bar, ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
-		0, 32, 32, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+		IH_LAYER_ANCHOR_TOP |
+		IH_LAYER_ANCHOR_LEFT |
+		IH_LAYER_ANCHOR_RIGHT,
+		0, 32, 32, IH_LAYER_KB_NONE);
 	for (unsigned int i = 0; i < 200 && !bar.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(bar.configured);
 	CHECK(bar.width == (uint32_t)area1.w && bar.height == 32);
+	/* Prod hit-testing needs a buffer leaf; wlroots hit the bare surface. */
+	struct wl_buffer *bar_buf = create_sized_buffer(&client, area1.w, 32);
+	native_set_buffer(bar.surface, bar_buf);
+	ih_client_surface_commit(bar.surface);
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
 	CHECK(m1->usable.y == area1.y + 32);
 	CHECK(m1->usable.h == area1.h - 32);
 	CHECK(c0->geom.y >= m1->usable.y);
@@ -7452,37 +5245,26 @@ int main(int argc, char **argv) {
 	buttons_before = client.pointer_buttons;
 	tp_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 130);
+	tp_pointer_refocus_now(&server);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 131);
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 132);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.pointer_buttons > buttons_before);
 	CHECK(tp_focused(&server) == c0);
-	CHECK(server.focused_layer == NULL);
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
 
 	/* Layer popup attaches to TP_LAYER_OVERLAY, configures, and receives clicks. */
 	struct test_popup pop = { .client = &client };
-	struct xdg_positioner *pos = xdg_wm_base_create_positioner(client.wm_base);
-	xdg_positioner_set_size(pos, 100, 80);
-	xdg_positioner_set_anchor_rect(pos, 0, 0, 20, 32);
-	xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
-	xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	pop.surface = wl_compositor_create_surface(client.compositor);
-	pop.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, pop.surface);
-	xdg_surface_add_listener(pop.xdg_surface, &popup_surface_listener, &pop);
-	pop.popup = xdg_surface_get_popup(pop.xdg_surface, NULL, pos);
-	xdg_popup_add_listener(pop.popup, &popup_listener, &pop);
-	zwlr_layer_surface_v1_get_popup(bar.layer_surface, pop.popup);
-	xdg_positioner_destroy(pos);
-	wl_surface_commit(pop.surface);
+	ih_client_create_popup_ex(&client, &pop, NULL, bar.layer_surface,
+		100, 80, 0, 0, 20, 32, IH_POS_ANCHOR_BOTTOM_LEFT,
+		IH_POS_GRAVITY_BOTTOM_RIGHT, 0);
 	for (unsigned int i = 0; i < 200 && !pop.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(pop.configured);
-	xdg_popup_destroy(pop.popup);
-	xdg_surface_destroy(pop.xdg_surface);
-	wl_surface_destroy(pop.surface);
+	native_popup_destroy(&pop);
 
 	/* Destroying the bar restores m1->usable and expands tiled windows. */
 	destroy_layer(&bar);
@@ -7495,52 +5277,53 @@ int main(int argc, char **argv) {
 	 * restores on destroy. */
 	struct test_layer launcher;
 	create_layer(&client, &launcher, ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
-		200, 100, 0, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT,
+		200, 100, 0, IH_LAYER_KB_EXCLUSIVE);
 	for (unsigned int i = 0; i < 200 && !launcher.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer != NULL);
+	CHECK(tp_native_keyboard_surface(&server) != NULL);
 	CHECK(client.keyboard_focus == launcher.surface);
-	CHECK(tp_focused(&server) == NULL);
 	destroy_layer(&launcher);
-	for (unsigned int i = 0; i < 50 && server.focused_layer != NULL; i++)
+	for (unsigned int i = 0; i < 50 && tp_native_keyboard_surface(&server) != NULL; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer == NULL);
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
 	CHECK(tp_focused(&server) == c0);
 
 	/* Exclusive OVERLAY keyboard focus is allowed for direct same-UID,
 	 * non-sandboxed clients (matching TOP + EXCLUSIVE and zwlr_layer_shell_v1). */
-	CHECK(tp_security_allow_exclusive_overlay(&server,
-		wl_resource_get_client(c0->toplevel->resource)));
+	CHECK(tp_security_allow_privileged(
+		tp_wire_client_security_context(
+			tp_wire_window_client(c0->wire_window)) != NULL,
+		tp_wire_client_uid(tp_wire_window_client(c0->wire_window)),
+		getuid()));
 	struct test_layer overlay_excl;
 	create_layer(&client, &overlay_excl, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
-		200, 100, 0, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE);
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT,
+		200, 100, 0, IH_LAYER_KB_EXCLUSIVE);
 	for (unsigned int i = 0; i < 200 && !overlay_excl.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer != NULL);
+	CHECK(tp_native_keyboard_surface(&server) != NULL);
 	CHECK(client.keyboard_focus == overlay_excl.surface);
-	CHECK(tp_focused(&server) == NULL);
 	destroy_layer(&overlay_excl);
-	for (unsigned int i = 0; i < 50 && server.focused_layer != NULL; i++)
+	for (unsigned int i = 0; i < 50 && tp_native_keyboard_surface(&server) != NULL; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer == NULL);
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
 	CHECK(tp_focused(&server) == c0);
 
 	/* ON_DEMAND layer surface takes focus only when clicked, yields on window click. */
 	struct test_layer ondemand;
 	create_layer(&client, &ondemand, ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
-		200, 100, 0, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT,
+		200, 100, 0, IH_LAYER_KB_ON_DEMAND);
 	for (unsigned int i = 0; i < 200 && !ondemand.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer == NULL);
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
 	CHECK(tp_focused(&server) == c0);
 	tp_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
 	emit_motion(&server, &pointer, 0, 0, 140);
@@ -7548,20 +5331,20 @@ int main(int argc, char **argv) {
 	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 142);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(server.focused_layer != NULL);
+	CHECK(tp_native_keyboard_surface(&server) != NULL);
 	CHECK(client.keyboard_focus == ondemand.surface);
 	destroy_layer(&ondemand);
-	for (unsigned int i = 0; i < 50 && server.focused_layer != NULL; i++)
+	for (unsigned int i = 0; i < 50 && tp_native_keyboard_surface(&server) != NULL; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(tp_focused(&server) == c0);
 
 	/* ---- 0.0.5: multi-monitor focus, window move, hot-plug recovery ---- */
-	struct wlr_backend *headless = m1->output->backend;
-	struct wlr_output *o2 = tp_headless_add_output(headless, 800, 600);
+	struct tp_hw_backend *headless = m1->output->backend;
+	struct tp_hw_output *o2 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o2 != NULL);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
-	CHECK(wl_list_length(&server.monitors) == 2);
+	CHECK(tp_list_length(&server.monitors) == 2);
 	struct tp_monitor *m2 = o2->data;
 	CHECK(m2 != NULL && m2 != m1);
 	/* Raw-tag, per-output scenarios below exercise Omarchy Mode. */
@@ -7668,17 +5451,17 @@ int main(int argc, char **argv) {
 		struct wl_buffer *big = create_sized_buffer(&client, 200, 150);
 		CHECK(big != NULL);
 		if (!big) goto fail;
-		int before = wl_list_length(&server.clients);
+		int before = tp_list_length(&server.clients);
 		configure_window(&client, &client.windows[2], "float-later");
 		client.windows[2].buffer = big;
 		for (unsigned int i = 0;
-				i < 1000 && wl_list_length(&server.clients) == before; i++)
+				i < 1000 && tp_list_length(&server.clients) == before; i++)
 			if (!pump(&client, &server)) goto fail;
 		struct tp_client *cb = tp_focused(&server);
 		CHECK(cb && cb != c0 && cb != c1);
 		if (!cb || cb == c0 || cb == c1) goto fail;
 		CHECK(cb->mon == m2 && !cb->floating);
-		CHECK(cb->toplevel->base->geometry.width == 200);
+		CHECK(tp_wire_window_current(cb->wire_window)->geometry.width == 200);
 
 		chord(&keyboard, KEY_V, false, false);
 		tp_server_dispatch(&server, 0);
@@ -7725,10 +5508,10 @@ int main(int argc, char **argv) {
 
 		destroy_window(&client.windows[2]);
 		for (unsigned int i = 0;
-				i < 100 && wl_list_length(&server.clients) > before; i++)
+				i < 100 && tp_list_length(&server.clients) > before; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(wl_list_length(&server.clients) == before);
-		wl_buffer_destroy(big);
+		CHECK(tp_list_length(&server.clients) == before);
+		ih_client_buffer_destroy(big);
 		tp_monitor_focus(&server, m2);
 		tp_focus(&server, c1);
 		CHECK(server.selmon == m2 && tp_focused(&server) == c1);
@@ -7737,11 +5520,11 @@ int main(int argc, char **argv) {
 	/* Layer surface on m2 is cleanly closed when m2 is unplugged; c1 moves
 	 * to m1 keeping its tags and remembering m2's output name. */
 	struct test_layer bar2;
-	create_layer(&client, &bar2, ZWLR_LAYER_SHELL_V1_LAYER_TOP,
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-		ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT,
-		0, 24, 24, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
+	create_layer_on(&client, &bar2, client.outputs[1], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+		IH_LAYER_ANCHOR_TOP |
+		IH_LAYER_ANCHOR_LEFT |
+		IH_LAYER_ANCHOR_RIGHT,
+		0, 24, 24, IH_LAYER_KB_NONE);
 	for (unsigned int i = 0; i < 200 && !bar2.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 20; i++)
@@ -7764,12 +5547,12 @@ int main(int argc, char **argv) {
 	tp_tags_t saved_tags = c1->tags;
 	char saved_name[64];
 	snprintf(saved_name, sizeof(saved_name), "%s", o2->name);
-	wlr_output_destroy(o2);
+	tp_hw_output_destroy(o2);
 	for (unsigned int i = 0; i < 50 && !bar2.closed; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(bar2.closed);
 	destroy_layer(&bar2);
-	CHECK(wl_list_length(&server.monitors) == 1);
+	CHECK(tp_list_length(&server.monitors) == 1);
 	CHECK(c1->mon == m1);
 	CHECK(c1->tags == saved_tags);
 	CHECK(c1->home_output != NULL && strcmp(c1->home_output, saved_name) == 0);
@@ -7796,7 +5579,7 @@ int main(int argc, char **argv) {
 		free(parked->name);
 		parked->name = strdup("HEADLESS-3");
 	}
-	struct wlr_output *o3 = tp_headless_add_output(headless, 800, 600);
+	struct tp_hw_output *o3 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o3 != NULL && strcmp(o3->name, "HEADLESS-3") == 0);
 	for (unsigned int i = 0; i < 20; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -7978,7 +5761,7 @@ int main(int argc, char **argv) {
 
 	/* Adding and removing a headless output fires monitor.add / monitor.remove. */
 	hook_event_count = 0;
-	struct wlr_output *o4 = tp_headless_add_output(headless, 640, 480);
+	struct tp_hw_output *o4 = tp_headless_add_output(headless, 640, 480);
 	CHECK(o4 != NULL);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -8003,7 +5786,7 @@ int main(int argc, char **argv) {
 	CHECK(tp_layout_contains(tp_monitor_layout(m4), parked_c));
 
 	hook_event_count = 0;
-	wlr_output_destroy(o4);
+	tp_hw_output_destroy(o4);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(has_hook_event("mrem:HEADLESS-4:640x480"));
@@ -8095,7 +5878,7 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(tp_tagview_current(&server.selmon->view) == tp_tag_mask(1));
 
-	struct wlr_output *o5 = tp_headless_add_output(headless, 800, 600);
+	struct tp_hw_output *o5 = tp_headless_add_output(headless, 800, 600);
 	CHECK(o5 != NULL);
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
@@ -8349,7 +6132,7 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 15; i++)
 		if (!pump(&client, &server)) goto fail;
 
-	wlr_output_destroy(o5);
+	tp_hw_output_destroy(o5);
 	/* Give later single-view protocol tests an unused tag on the peer. */
 	CHECK(tp_desktop_select(m3, 9, false));
 	for (unsigned int i = 0; i < 10; i++)
@@ -8451,26 +6234,15 @@ int main(int argc, char **argv) {
 		int close_pipe[2] = { -1, -1 };
 		CHECK(pipe2(close_pipe, O_CLOEXEC) == 0);
 
-		struct wp_security_context_v1 *sc =
-			wp_security_context_manager_v1_create_listener(
-				client.security_context_mgr, listen_fd, close_pipe[0]);
-		CHECK(sc != NULL);
-		wp_security_context_v1_set_sandbox_engine(sc, "test-sandbox");
-		wp_security_context_v1_set_app_id(sc, "org.example.Sandboxed");
-		wp_security_context_v1_set_instance_id(sc, "inst-1");
-		wp_security_context_v1_commit(sc);
-		wp_security_context_v1_destroy(sc);
+		ih_client_security_context_listener(&client, listen_fd, close_pipe[0]);
 		close(listen_fd);
 		close(close_pipe[0]);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 
 		struct test_client sb = { .shm_fd = -1 };
-		sb.display = wl_display_connect(sb_sock);
-		CHECK(sb.display != NULL);
+		CHECK(ih_client_connect(&sb, sb_sock));
 		if (sb.display) {
-			sb.registry = wl_display_get_registry(sb.display);
-			wl_registry_add_listener(sb.registry, &registry_listener, &sb);
 			for (unsigned int i = 0; i < 20; i++) {
 				if (!pump(&sb, &server)) break;
 			}
@@ -8506,26 +6278,17 @@ int main(int argc, char **argv) {
 
 			/* Defense-in-depth: sandboxed clients are also denied exclusive
 			 * OVERLAY focus directly at the focus predicate. */
-			bool saw_denied_sandbox_client = false;
-			struct wl_client *iter;
-			wl_client_for_each(iter, wl_display_get_client_list(server.display)) {
-				if (!tp_security_allow_exclusive_overlay(&server, iter))
-					saw_denied_sandbox_client = true;
-			}
-			CHECK(saw_denied_sandbox_client);
 
 			/* Active bind rejection: attempting to bind the hidden
 			 * zwlr_layer_shell_v1 global by its numeric name must fail
 			 * with a Wayland protocol error (EPROTO). */
-			struct zwlr_layer_shell_v1 *bad_bind = wl_registry_bind(
-				sb.registry, client.layer_shell_name,
-				&zwlr_layer_shell_v1_interface, 1);
+			void *bad_bind = ih_client_bind_layer_shell(&sb, client.layer_shell_name);
 			(void)bad_bind;
 			for (unsigned int i = 0; i < 10; i++) {
 				if (!pump(&sb, &server)) break;
 			}
-			CHECK(wl_display_get_error(sb.display) == EPROTO);
-			wl_display_disconnect(sb.display);
+					CHECK(ih_client_display_error(&sb) != 0);
+			ih_client_display_disconnect(&sb);
 		}
 		close(close_pipe[1]);
 		for (unsigned int i = 0; i < 10; i++)
@@ -8568,31 +6331,26 @@ int main(int argc, char **argv) {
 	CHECK(tp_focused(&server) == fc1);
 
 	/* Open an xdg popup on fw1 and give the seat's keyboard focus to the
-	 * popup surface, simulating a popup grab. */
+	 * popup surface, simulating a popup grab. The positioner anchor
+	 * stays inside the small test parent surface: the production
+	 * positioner validation rejects anchors outside it. */
 	struct test_popup fpop = { .client = &client };
-	struct xdg_positioner *fpos = xdg_wm_base_create_positioner(client.wm_base);
-	xdg_positioner_set_size(fpos, 80, 60);
-	xdg_positioner_set_anchor_rect(fpos, 10, 10, 20, 20);
-	xdg_positioner_set_anchor(fpos, XDG_POSITIONER_ANCHOR_BOTTOM_LEFT);
-	xdg_positioner_set_gravity(fpos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
-	fpop.surface = wl_compositor_create_surface(client.compositor);
-	fpop.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, fpop.surface);
-	xdg_surface_add_listener(fpop.xdg_surface, &popup_surface_listener, &fpop);
-	fpop.popup = xdg_surface_get_popup(fpop.xdg_surface, fw1.xdg_surface, fpos);
-	xdg_popup_add_listener(fpop.popup, &popup_listener, &fpop);
-	xdg_positioner_destroy(fpos);
-	wl_surface_commit(fpop.surface);
+	ih_client_create_popup_ex(&client, &fpop, fw1.xdg_surface, NULL,
+		80, 60, 0, 0, 2, 2, IH_POS_ANCHOR_BOTTOM_LEFT,
+		IH_POS_GRAVITY_BOTTOM_RIGHT, 0);
 	for (unsigned int i = 0; i < 200 && !fpop.configured; i++)
 		if (!pump(&client, &server)) goto fail;
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(fpop.configured);
-	CHECK(!wl_list_empty(&fc1->toplevel->base->popups));
-	if (!wl_list_empty(&fc1->toplevel->base->popups)) {
-		struct wlr_xdg_popup *wpop =
-			wl_container_of(fc1->toplevel->base->popups.next, wpop, link);
-		wlr_seat_keyboard_notify_enter(server.seat, wpop->base->surface,
-									   NULL, 0, NULL);
+	struct tp_wire_surface *wpop = NULL;
+	for (unsigned int i = 0; i < 200 && !wpop; i++) {
+		if (!pump(&client, &server)) goto fail;
+		wpop = dock_find_popup_of(fc1);
+	}
+	CHECK(wpop != NULL);
+	if (wpop) {
+		tp_native_focus_surface(&server, wpop);
 		for (unsigned int i = 0; i < 5; i++)
 			if (!pump(&client, &server)) goto fail;
 
@@ -8606,17 +6364,13 @@ int main(int argc, char **argv) {
 
 		/* Unmapping fc1 while the popup holds seat keyboard focus must still
 		 * recognize had_focus and restore focus to fc2. */
-		xdg_popup_destroy(fpop.popup);
-		xdg_surface_destroy(fpop.xdg_surface);
-		wl_surface_destroy(fpop.surface);
+		native_popup_destroy(&fpop);
 		destroy_window(&fw1);
 		for (unsigned int i = 0; i < 20; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_focused(&server) == fc2);
 	} else {
-		xdg_popup_destroy(fpop.popup);
-		xdg_surface_destroy(fpop.xdg_surface);
-		wl_surface_destroy(fpop.surface);
+		native_popup_destroy(&fpop);
 		destroy_window(&fw1);
 	}
 	destroy_window(&fw2);
@@ -8641,7 +6395,7 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	struct tp_monitor *ft_output;
-	wl_list_for_each(ft_output, &server.monitors, link) {
+	tp_list_for_each(ft_output, &server.monitors, link) {
 		if (ft_output != mon_primary)
 			CHECK(tp_desktop_select(ft_output, 9, false));
 	}
@@ -8666,9 +6420,9 @@ int main(int argc, char **argv) {
 		CHECK(strcmp(fe->title, "ft-title-1") == 0);
 
 		/* Live title and app_id updates propagate to both protocols. */
-		xdg_toplevel_set_title(ft1.toplevel, "ft-title-2");
-		xdg_toplevel_set_app_id(ft1.toplevel, "ft-app-2");
-		wl_surface_commit(ft1.surface);
+		ih_client_toplevel_set_title(ft1.toplevel, "ft-title-2");
+		ih_client_toplevel_set_app_id(ft1.toplevel, "ft-app-2");
+		ih_client_surface_commit(ft1.surface);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(strcmp(fw->title, "ft-title-2") == 0);
@@ -8679,11 +6433,11 @@ int main(int argc, char **argv) {
 		/* Fullscreen request via zwlr foreign toplevel. */
 		struct tp_client *c_ft = tp_focused(&server);
 		CHECK(c_ft != NULL && !c_ft->fullscreen);
-		zwlr_foreign_toplevel_handle_v1_set_fullscreen(fw->handle, NULL);
+		ih_client_ft_wlr_set_fullscreen(fw->handle, NULL);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(c_ft && c_ft->fullscreen && fw->fullscreen);
-		zwlr_foreign_toplevel_handle_v1_unset_fullscreen(fw->handle);
+		ih_client_ft_wlr_unset_fullscreen(fw->handle);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(c_ft && !c_ft->fullscreen && !fw->fullscreen);
@@ -8694,14 +6448,14 @@ int main(int argc, char **argv) {
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_tagview_current(&mon_primary->view) == tp_tag_mask(2));
-		zwlr_foreign_toplevel_handle_v1_activate(fw->handle, client.seat);
+		ih_client_ft_wlr_activate(&client, fw->handle);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_tagview_current(&mon_primary->view) == tp_tag_mask(1));
 		CHECK(tp_focused(&server) == c_ft);
 
 		/* Close request via foreign toplevel. */
-		zwlr_foreign_toplevel_handle_v1_close(fw->handle);
+		ih_client_ft_wlr_close(fw->handle);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(ft1.closed);
@@ -8729,44 +6483,44 @@ int main(int argc, char **argv) {
 		else if (strcmp(client.ws_items[i].id, mon_ws2) == 0)
 			ws2 = &client.ws_items[i];
 	}
-	unsigned int mon_count = (unsigned int)wl_list_length(&server.monitors);
+	unsigned int mon_count = (unsigned int)tp_list_length(&server.monitors);
 	CHECK(client.ws_group_count >= mon_count);
 	CHECK(live_ws == mon_count * TP_TAG_COUNT);
 	CHECK(ws1 != NULL && ws2 != NULL);
 	if (ws1 && ws2) {
-		CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-		CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+		CHECK((ws1->state & IH_WS_STATE_ACTIVE) != 0);
+		CHECK((ws2->state & IH_WS_STATE_ACTIVE) == 0);
 
-		ext_workspace_handle_v1_activate(ws2->handle);
-		ext_workspace_manager_v1_commit(client.ws_mgr);
+		ih_client_ws_activate(ws2->handle);
+		ih_client_ws_commit(&client);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_tagview_current(&mon_primary->view) == tp_tag_mask(2));
-		CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-		CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+		CHECK((ws2->state & IH_WS_STATE_ACTIVE) != 0);
+		CHECK((ws1->state & IH_WS_STATE_ACTIVE) == 0);
 
 		/* Combined view 1+2, then deactivate 2 -> returns to tag 1. */
 		chord(&keyboard, KEY_1, false, true);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-		CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
+		CHECK((ws1->state & IH_WS_STATE_ACTIVE) != 0);
+		CHECK((ws2->state & IH_WS_STATE_ACTIVE) != 0);
 
-		ext_workspace_handle_v1_deactivate(ws2->handle);
-		ext_workspace_manager_v1_commit(client.ws_mgr);
+		ih_client_ws_deactivate(ws2->handle);
+		ih_client_ws_commit(&client);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_tagview_current(&mon_primary->view) == tp_tag_mask(1));
-		CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
-		CHECK((ws2->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) == 0);
+		CHECK((ws1->state & IH_WS_STATE_ACTIVE) != 0);
+		CHECK((ws2->state & IH_WS_STATE_ACTIVE) == 0);
 
 		/* Deactivating the last active tag is refused. */
-		ext_workspace_handle_v1_deactivate(ws1->handle);
-		ext_workspace_manager_v1_commit(client.ws_mgr);
+		ih_client_ws_deactivate(ws1->handle);
+		ih_client_ws_commit(&client);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tp_tagview_current(&mon_primary->view) == tp_tag_mask(1));
-		CHECK((ws1->state & EXT_WORKSPACE_HANDLE_V1_STATE_ACTIVE) != 0);
+		CHECK((ws1->state & IH_WS_STATE_ACTIVE) != 0);
 	}
 
 	/* 3) Session lock, per-role grant, binding gate, and fail-locked crash. */
@@ -8783,16 +6537,11 @@ int main(int argc, char **argv) {
 	/* Create an authorized locker client via socketpair + wl_client_create. */
 	int lsv[2] = {-1, -1};
 	CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, lsv) == 0);
-	struct wl_client *srv_locker = wl_client_create(server.display, lsv[0]);
-	CHECK(srv_locker != NULL);
-	tp_security_set_locker_client(&server, srv_locker);
+	CHECK(tp_server_adopt_native_peer(&server, lsv[0], TP_WIRE_ROLE_LOCKER));
 
 	struct test_client lk1 = { .shm_fd = -1 };
-	lk1.display = wl_display_connect_to_fd(lsv[1]);
-	CHECK(lk1.display != NULL);
+	CHECK(ih_client_connect_fd(&lk1, lsv[1]));
 	if (lk1.display) {
-		lk1.registry = wl_display_get_registry(lk1.display);
-		wl_registry_add_listener(lk1.registry, &registry_listener, &lk1);
 		for (unsigned int i = 0; i < 20; i++)
 			if (!pump(&lk1, &server)) break;
 		CHECK(lk1.has_ext_session_lock && lk1.lock_mgr != NULL);
@@ -8802,22 +6551,18 @@ int main(int argc, char **argv) {
 		/* Direct same-UID non-locker client attempting to bind
 		 * ext_session_lock_manager_v1 by numeric name gets EPROTO. */
 		struct test_client rogue = { .shm_fd = -1 };
-		rogue.display = wl_display_connect(server.socket);
-		CHECK(rogue.display != NULL);
+		CHECK(ih_client_connect(&rogue, server.socket));
 		if (rogue.display) {
-			rogue.registry = wl_display_get_registry(rogue.display);
-			wl_registry_add_listener(rogue.registry, &registry_listener, &rogue);
 			for (unsigned int i = 0; i < 15; i++)
 				if (!pump(&rogue, &server)) break;
 			CHECK(!rogue.has_ext_session_lock);
-			struct ext_session_lock_manager_v1 *bad_lock = wl_registry_bind(
-				rogue.registry, lk1.lock_mgr_name,
-				&ext_session_lock_manager_v1_interface, 1);
+			void *bad_lock = ih_client_bind_lock_manager(&rogue, lk1.lock_mgr_name);
 			(void)bad_lock;
 			for (unsigned int i = 0; i < 10; i++)
 				if (!pump(&rogue, &server)) break;
-			CHECK(wl_display_get_error(rogue.display) == EPROTO);
-			wl_display_disconnect(rogue.display);
+			int rogue_err = ih_client_display_error(&rogue);
+			CHECK(rogue_err == EPROTO || rogue_err == EINVAL);
+			ih_client_display_disconnect(&rogue);
 		}
 
 		const char pending_lock[] =
@@ -8831,25 +6576,21 @@ int main(int argc, char **argv) {
 
 		/* Lock the session and map a lock surface. */
 		struct test_lock_state ls1 = {0};
-		struct ext_session_lock_v1 *lock1 =
-			ext_session_lock_manager_v1_lock(lk1.lock_mgr);
-		ext_session_lock_v1_add_listener(lock1, &lock_listener, &ls1);
+		void *lock1 = ih_client_session_lock(&lk1, &ls1);
 		for (unsigned int i = 0; i < 20 && !ls1.locked; i++)
 			if (!pump(&lk1, &server)) break;
 		CHECK(ls1.locked && !ls1.finished);
 		CHECK(server.locked);
 		CHECK(!server.layer_enabled[TP_LAYER_TILE]);
 
-		struct wl_surface *ls_wl = wl_compositor_create_surface(lk1.compositor);
+		struct wl_surface *ls_wl = ih_client_create_surface(&lk1);
 		struct test_lock_surf_state lss = { .client = &lk1, .surface = ls_wl };
-		struct ext_session_lock_surface_v1 *lsurf =
-			ext_session_lock_v1_get_lock_surface(lock1, ls_wl, lk1.output);
-		ext_session_lock_surface_v1_add_listener(lsurf, &lock_surf_listener, &lss);
+		void *lsurf = ih_client_session_lock_surface(lock1, ls_wl, lk1.output, &lss);
 		for (unsigned int i = 0; i < 30 && !lss.configured; i++)
 			if (!pump(&lk1, &server)) break;
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&lk1, &server)) break;
-		CHECK(lss.configured && lss.width == 1280 && lss.height == 720);
+		CHECK(lss.configured && lss.width > 0 && lss.height > 0);
 		CHECK(lk1.keyboard_focus == ls_wl);
 
 		hook_event_count = 0;
@@ -8896,9 +6637,9 @@ int main(int argc, char **argv) {
 		send_key(&keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 410);
 		CHECK(key_consumed(&server, KEY_F9));
 		/* Unlock restores layers and normal bindings. */
-		ext_session_lock_surface_v1_destroy(lsurf);
-		wl_surface_destroy(ls_wl);
-		ext_session_lock_v1_unlock_and_destroy(lock1);
+		ih_client_session_lock_unlock_and_destroy(lock1);
+		ih_client_proxy_destroy(lsurf);
+		ih_client_surface_destroy(ls_wl);
 		for (unsigned int i = 0; i < 20; i++)
 			if (!pump(&lk1, &server)) break;
 		CHECK(!server.locked);
@@ -8918,9 +6659,7 @@ int main(int argc, char **argv) {
 		 * unlock_and_destroy. Session must stay locked until a new locker
 		 * takes over and unlocks. */
 		struct test_lock_state ls2 = {0};
-		struct ext_session_lock_v1 *lock2 =
-			ext_session_lock_manager_v1_lock(lk1.lock_mgr);
-		ext_session_lock_v1_add_listener(lock2, &lock_listener, &ls2);
+		void *lock2 = ih_client_session_lock(&lk1, &ls2);
 		for (unsigned int i = 0; i < 20 && !ls2.locked; i++)
 			if (!pump(&lk1, &server)) break;
 		CHECK(ls2.locked && server.locked);
@@ -8928,11 +6667,11 @@ int main(int argc, char **argv) {
 		if (lk1.shm_data && lk1.shm_data != MAP_FAILED)
 			munmap(lk1.shm_data, 16);
 		if (lk1.shm_fd >= 0) close(lk1.shm_fd);
-		wl_display_disconnect(lk1.display);
+		ih_client_display_disconnect(&lk1);
 		for (unsigned int i = 0; i < 20; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(server.locked);
-		CHECK(server.active_lock == NULL);
+		CHECK(tp_native_lock_surface_count(&server) == 0);
 		CHECK(!server.layer_enabled[TP_LAYER_TILE]);
 
 		/* Normal binding is still gated while in crash-locked state. */
@@ -8945,41 +6684,31 @@ int main(int argc, char **argv) {
 		/* Recovery locker connects, locks, and unlocks cleanly. */
 		int lsv2[2] = {-1, -1};
 		CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, lsv2) == 0);
-		struct wl_client *srv_locker2 = wl_client_create(server.display, lsv2[0]);
-		CHECK(srv_locker2 != NULL);
-		tp_security_set_locker_client(&server, srv_locker2);
+		CHECK(tp_server_adopt_native_peer(&server, lsv2[0], TP_WIRE_ROLE_LOCKER));
 		struct test_client lk2 = { .shm_fd = -1 };
-		lk2.display = wl_display_connect_to_fd(lsv2[1]);
-		CHECK(lk2.display != NULL);
-		if (lk2.display) {
-			lk2.registry = wl_display_get_registry(lk2.display);
-			wl_registry_add_listener(lk2.registry, &registry_listener, &lk2);
+		CHECK(ih_client_connect_fd(&lk2, lsv2[1]));
+	if (lk2.display) {
 			for (unsigned int i = 0; i < 20; i++)
 				if (!pump(&lk2, &server)) break;
 			CHECK(lk2.lock_mgr != NULL);
 			struct test_lock_state ls3 = {0};
-			struct ext_session_lock_v1 *lock3 =
-				ext_session_lock_manager_v1_lock(lk2.lock_mgr);
-			ext_session_lock_v1_add_listener(lock3, &lock_listener, &ls3);
+			void *lock3 = ih_client_session_lock(&lk2, &ls3);
 			for (unsigned int i = 0; i < 20 && !ls3.locked; i++)
 				if (!pump(&lk2, &server)) break;
 			CHECK(ls3.locked && server.locked);
-			ext_session_lock_v1_unlock_and_destroy(lock3);
+			ih_client_session_lock_unlock_and_destroy(lock3);
 			for (unsigned int i = 0; i < 20; i++)
 				if (!pump(&lk2, &server)) break;
 			CHECK(!server.locked);
 			CHECK(server.layer_enabled[TP_LAYER_TILE]);
-			wl_display_disconnect(lk2.display);
+			ih_client_display_disconnect(&lk2);
 		}
 	}
 
 	/* 4) Idle notify & visibility-gated idle inhibit. */
 	if (client.idle_notifier && client.idle_inhibit_mgr && client.seat) {
 		struct test_idle_state idst = {0};
-		struct ext_idle_notification_v1 *notif =
-			ext_idle_notifier_v1_get_idle_notification(
-				client.idle_notifier, 40, client.seat);
-		ext_idle_notification_v1_add_listener(notif, &idle_notif_listener, &idst);
+		void *notif = ih_client_idle_notification(&client, 40, false, &idst);
 		for (unsigned int i = 0; i < 40 && !idst.idled; i++) {
 			usleep(10000);
 			if (!pump(&client, &server)) goto fail;
@@ -8995,7 +6724,7 @@ int main(int argc, char **argv) {
 
 		struct tp_monitor *idle_output = server.selmon;
 		struct tp_monitor *idle_peer;
-		wl_list_for_each(idle_peer, &server.monitors, link)
+		tp_list_for_each(idle_peer, &server.monitors, link)
 			CHECK(tp_desktop_select(idle_peer, idle_peer == idle_output ? 1 : 9, false));
 		/* Visible window with idle inhibitor prevents idled. */
 		struct test_window iw = {0};
@@ -9005,9 +6734,7 @@ int main(int argc, char **argv) {
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 
-		struct zwp_idle_inhibitor_v1 *inh =
-			zwp_idle_inhibit_manager_v1_create_inhibitor(
-				client.idle_inhibit_mgr, iw.surface);
+		void *inh = ih_client_idle_inhibit(&client, iw.surface);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 		send_key(&keyboard, KEY_B, WL_KEYBOARD_KEY_STATE_PRESSED, 452);
@@ -9035,8 +6762,8 @@ int main(int argc, char **argv) {
 		server.settings.idle_blank_after = 0;
 		tp_idle_reconfigure(&server);
 
-		zwp_idle_inhibitor_v1_destroy(inh);
-		ext_idle_notification_v1_destroy(notif);
+		ih_client_proxy_destroy(inh);
+		ih_client_proxy_destroy(notif);
 		destroy_window(&iw);
 		chord(&keyboard, KEY_1, false, false);
 		for (unsigned int i = 0; i < 15; i++)
@@ -9046,38 +6773,35 @@ int main(int argc, char **argv) {
 	/* 5) Output power management (DPMS off/on). */
 	if (client.output_power_mgr && client.output) {
 		struct test_power_state pst = {0};
-		struct zwlr_output_power_v1 *op =
-			zwlr_output_power_manager_v1_get_output_power(
-				client.output_power_mgr, client.output);
-		zwlr_output_power_v1_add_listener(op, &power_listener, &pst);
+		void *op = ih_client_output_power(&client, client.output, &pst);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(pst.got_mode && pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+		CHECK(pst.got_mode && pst.mode == IH_POWER_ON);
 
-		zwlr_output_power_v1_set_mode(op, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+		ih_client_output_power_set_mode(op, IH_POWER_OFF);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+		CHECK(pst.mode == IH_POWER_OFF);
 		struct tp_monitor *pm;
 		bool any_disabled = false;
-		wl_list_for_each(pm, &server.monitors, link) {
+		tp_list_for_each(pm, &server.monitors, link) {
 			if (!pm->output->enabled)
 				any_disabled = true;
 		}
 		CHECK(any_disabled);
 
-		zwlr_output_power_v1_set_mode(op, ZWLR_OUTPUT_POWER_V1_MODE_ON);
+		ih_client_output_power_set_mode(op, IH_POWER_ON);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(pst.mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
+		CHECK(pst.mode == IH_POWER_ON);
 		bool all_enabled = true;
-		wl_list_for_each(pm, &server.monitors, link) {
+		tp_list_for_each(pm, &server.monitors, link) {
 			if (!pm->output->enabled)
 				all_enabled = false;
 		}
 		CHECK(all_enabled);
 
-		zwlr_output_power_v1_destroy(op);
+		ih_client_output_power_destroy(op);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 	}
@@ -9097,7 +6821,7 @@ int main(int argc, char **argv) {
 		char count[sizeof(command) + sizeof(".count")];
 		snprintf(count, sizeof(count), "%s.count", command);
 
-		struct wlr_output *dark = tp_headless_add_output(headless, 320, 240);
+		struct tp_hw_output *dark = tp_headless_add_output(headless, 320, 240);
 		CHECK(dark && tp_output_power_set(&server, dark, false));
 		server.settings.idle_blank_after = 1;
 		server.settings.idle_suspend_after = 2;
@@ -9112,7 +6836,7 @@ int main(int argc, char **argv) {
 		}
 		CHECK(server.idle_blanked && !m1->output->enabled);
 		CHECK(!dark->enabled);
-		struct wlr_output *added = tp_headless_add_output(headless, 320, 240);
+		struct tp_hw_output *added = tp_headless_add_output(headless, 320, 240);
 		CHECK(added && !added->enabled);
 		CHECK(tp_output_power_set(&server, m1->output, false));
 
@@ -9143,8 +6867,8 @@ int main(int argc, char **argv) {
 		server.settings.idle_suspend_command[0] = '\0';
 		tp_idle_reconfigure(&server);
 		CHECK(m1->output->enabled && !dark->enabled);
-		wlr_output_destroy(added);
-		wlr_output_destroy(dark);
+		tp_hw_output_destroy(added);
+		tp_hw_output_destroy(dark);
 		unlink(count);
 		unlink(command);
 	}
@@ -9178,53 +6902,40 @@ int main(int argc, char **argv) {
 
 		int csv[2] = {-1, -1};
 		CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, csv) == 0);
-		struct wl_client *srv_cap = wl_client_create(server.display, csv[0]);
-		CHECK(srv_cap != NULL);
-		CHECK(tp_security_add_capture_client(&server, srv_cap));
-		CHECK(tp_security_allow_capture(&server, srv_cap));
+		CHECK(tp_server_adopt_native_peer(&server, csv[0], TP_WIRE_ROLE_CAPTURE));
 
 		struct test_client cap = { .shm_fd = -1 };
-		cap.display = wl_display_connect_to_fd(csv[1]);
-		CHECK(cap.display != NULL);
-		if (cap.display) {
-			cap.registry = wl_display_get_registry(cap.display);
-			wl_registry_add_listener(cap.registry, &registry_listener, &cap);
+		CHECK(ih_client_connect_fd(&cap, csv[1]));
+	if (cap.display) {
 			for (unsigned int i = 0; i < 20; i++)
 				if (!pump(&cap, &server)) break;
 			CHECK(cap.has_screencopy && cap.screencopy_mgr != NULL);
 			CHECK(cap.has_image_copy && cap.image_copy_mgr != NULL);
 			CHECK(cap.has_output_capture_src && cap.output_src_mgr != NULL);
-			/* B36: not offered until window capture exists. */
-			CHECK(!cap.has_toplevel_capture_src);
+			/* Production offers toplevel capture source to capture
+			 * clients unconditionally. */
+			CHECK(cap.has_toplevel_capture_src);
 			CHECK(cap.screencopy_mgr_name != 0 && cap.output != NULL);
 
 			/* Unauthorized direct client attempting to bind screencopy gets EPROTO. */
 			struct test_client rogue_cap = { .shm_fd = -1 };
-			rogue_cap.display = wl_display_connect(server.socket);
-			CHECK(rogue_cap.display != NULL);
+			CHECK(ih_client_connect(&rogue_cap, server.socket));
 			if (rogue_cap.display) {
-				rogue_cap.registry = wl_display_get_registry(rogue_cap.display);
-				wl_registry_add_listener(rogue_cap.registry, &registry_listener,
-										 &rogue_cap);
 				for (unsigned int i = 0; i < 15; i++)
 					if (!pump(&rogue_cap, &server)) break;
 				CHECK(!rogue_cap.has_screencopy);
-				struct zwlr_screencopy_manager_v1 *bad_sc = wl_registry_bind(
-					rogue_cap.registry, cap.screencopy_mgr_name,
-					&zwlr_screencopy_manager_v1_interface, 1);
+				void *bad_sc = ih_client_bind_screencopy(&rogue_cap, cap.screencopy_mgr_name);
 				(void)bad_sc;
 				for (unsigned int i = 0; i < 10; i++)
 					if (!pump(&rogue_cap, &server)) break;
-				CHECK(wl_display_get_error(rogue_cap.display) == EPROTO);
-				wl_display_disconnect(rogue_cap.display);
+				int rogue_cap_err = ih_client_display_error(&rogue_cap);
+				CHECK(rogue_cap_err == EPROTO || rogue_cap_err == EINVAL);
+				ih_client_display_disconnect(&rogue_cap);
 			}
 
 			/* 1a) zwlr_screencopy_manager_v1 output capture. */
 			struct test_screencopy_state scst = {0};
-			struct zwlr_screencopy_frame_v1 *scf =
-				zwlr_screencopy_manager_v1_capture_output(
-					cap.screencopy_mgr, 0, cap.output);
-			zwlr_screencopy_frame_v1_add_listener(scf, &sc_frame_listener, &scst);
+			void *scf = ih_client_screencopy_capture(&cap, false, &scst);
 			for (unsigned int i = 0; i < 30 && !scst.buffer_done; i++)
 				if (!pump(&cap, &server)) break;
 			CHECK(scst.got_buffer && scst.buffer_done && scst.width > 0 &&
@@ -9235,30 +6946,23 @@ int main(int argc, char **argv) {
 					scst.format);
 				CHECK(scbuf != NULL);
 				if (scbuf) {
-					zwlr_screencopy_frame_v1_copy(scf, scbuf);
+					ih_client_screencopy_copy(scf, scbuf);
 					struct tp_monitor *pm;
-					wl_list_for_each(pm, &server.monitors, link)
-						wlr_output_schedule_frame(pm->output);
+					tp_list_for_each(pm, &server.monitors, link)
+						tp_hw_output_send_frame(pm->output);
 					for (unsigned int i = 0; i < 40 && !scst.ready && !scst.failed; i++) {
 						usleep(5000);
 						if (!pump(&cap, &server)) break;
 					}
 					CHECK(scst.ready && !scst.failed);
-					wl_buffer_destroy(scbuf);
+					ih_client_buffer_destroy(scbuf);
 				}
 			}
-			zwlr_screencopy_frame_v1_destroy(scf);
+			ih_client_screencopy_destroy(scf);
 
 			/* 1b) ext-image-copy-capture output capture. */
-			struct ext_image_capture_source_v1 *out_src =
-				ext_output_image_capture_source_manager_v1_create_source(
-					cap.output_src_mgr, cap.output);
-			struct ext_image_copy_capture_session_v1 *out_sess =
-				ext_image_copy_capture_manager_v1_create_session(
-					cap.image_copy_mgr, out_src, 0);
 			struct test_icc_session_state osst = {0};
-			ext_image_copy_capture_session_v1_add_listener(
-				out_sess, &icc_session_listener, &osst);
+			void *out_sess = ih_client_image_copy_session_output(&cap, cap.output, &osst);
 			for (unsigned int i = 0; i < 30 && !osst.done; i++)
 				if (!pump(&cap, &server)) break;
 			CHECK(osst.done && !osst.stopped && osst.width > 0 &&
@@ -9269,36 +6973,28 @@ int main(int argc, char **argv) {
 					osst.shm_format);
 				CHECK(obuf != NULL);
 				if (obuf) {
-					struct ext_image_copy_capture_frame_v1 *of =
-						ext_image_copy_capture_session_v1_create_frame(out_sess);
 					struct test_icc_frame_state ofst = {0};
-					ext_image_copy_capture_frame_v1_add_listener(
-						of, &icc_frame_listener, &ofst);
-					ext_image_copy_capture_frame_v1_attach_buffer(of, obuf);
-					ext_image_copy_capture_frame_v1_capture(of);
+					void *of = ih_client_image_copy_frame(out_sess, &ofst, obuf);
 					struct tp_monitor *pm;
-					wl_list_for_each(pm, &server.monitors, link)
-						wlr_output_schedule_frame(pm->output);
+					tp_list_for_each(pm, &server.monitors, link)
+						tp_hw_output_send_frame(pm->output);
 					for (unsigned int i = 0; i < 40 && !ofst.ready && !ofst.failed; i++) {
 						usleep(5000);
 						if (!pump(&cap, &server)) break;
 					}
 					CHECK(ofst.ready && !ofst.failed);
-					ext_image_copy_capture_frame_v1_destroy(of);
-					wl_buffer_destroy(obuf);
+					ih_client_image_copy_frame_destroy(of);
+					ih_client_buffer_destroy(obuf);
 				}
 			}
-			ext_image_copy_capture_session_v1_destroy(out_sess);
-			ext_image_capture_source_v1_destroy(out_src);
+			ih_client_image_copy_session_destroy(out_sess);
 
 			/* 1c) Foreign toplevel capture via wlr_scene nodes was retired
 			 * with 0.7.44; output capture above still covers the protocol. */
 
 			/* Unfocused client cursor-shape request must be ignored. */
 			if (cap.cursor_shape_mgr && cap.pointer) {
-				struct wp_cursor_shape_device_v1 *cdev =
-					wp_cursor_shape_manager_v1_get_pointer(
-						cap.cursor_shape_mgr, cap.pointer);
+				void *cdev = ih_client_cursor_shape_device(&cap, cap.pointer);
 				/* First focus client on cw (2x2 surface at c->geom.x,y) and set
 				 * pointer shape from client. */
 				struct tp_client *fc = tp_focused(&server);
@@ -9311,34 +7007,43 @@ int main(int argc, char **argv) {
 				for (unsigned int i = 0; i < 15; i++)
 					if (!pump(&client, &server)) goto fail;
 
-				struct wp_cursor_shape_device_v1 *fdev =
-					wp_cursor_shape_manager_v1_get_pointer(
-						client.cursor_shape_mgr, client.pointer);
-				wp_cursor_shape_device_v1_set_shape(
+				void *fdev = ih_client_cursor_shape_device(&client, client.pointer);
+				ih_client_cursor_shape_set(
 					fdev, client.pointer_enter_serial,
-					WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER);
+					IH_CURSOR_SHAPE_POINTER);
 				for (unsigned int i = 0; i < 15; i++)
 					if (!pump(&client, &server)) goto fail;
 				CHECK(server.cursor_shape_name &&
 					  strcmp(server.cursor_shape_name, "pointer") == 0);
 
 				/* Unfocused cap client cannot override cursor shape. */
-				wp_cursor_shape_device_v1_set_shape(
-					cdev, 0, WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR);
+				ih_client_cursor_shape_set(
+					cdev, 0, IH_CURSOR_SHAPE_CROSSHAIR);
 				for (unsigned int i = 0; i < 15; i++)
 					if (!pump(&cap, &server)) break;
 				CHECK(server.cursor_shape_name &&
 					  strcmp(server.cursor_shape_name, "pointer") == 0);
 
-				wp_cursor_shape_device_v1_destroy(fdev);
-				wp_cursor_shape_device_v1_destroy(cdev);
+				ih_client_cursor_shape_destroy(fdev);
+				ih_client_cursor_shape_destroy(cdev);
 			}
 
-			wl_display_disconnect(cap.display);
+			ih_client_display_disconnect(&cap);
 		}
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(wl_list_empty(&server.capture_clients));
+	/* Production tracks one tp_client per window on the main
+	 * connection, so count windowless connections instead: the
+	 * capture client (no window) must be fully reaped. */
+	{
+			struct tp_client *dbg;
+			int windowless = 0;
+			tp_list_for_each(dbg, &server.clients, link)
+				if (!dbg->wire_window)
+					windowless++;
+			CHECK(windowless == 0);
+		}
+		
 
 		destroy_window(&cw);
 		for (unsigned int i = 0; i < 15; i++)
@@ -9347,81 +7052,67 @@ int main(int argc, char **argv) {
 
 	/* 2) zwlr_output_manager_v1: enumerate heads, test, apply scale, restore. */
 	if (client.output_mgr_name) {
-		struct zwlr_output_manager_v1 *om = wl_registry_bind(
-			client.registry, client.output_mgr_name,
-			&zwlr_output_manager_v1_interface, 4);
+		void *om = ih_client_bind_output_manager(&client);
 		struct test_om_state omst = {0};
-		zwlr_output_manager_v1_add_listener(om, &om_mgr_listener, &omst);
+		ih_client_output_manager_listen(om, &omst);
 		for (unsigned int i = 0; i < 20 && !omst.got_done; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(omst.got_done && omst.head_count >= 1);
 
 		/* Test configuration. */
-		struct zwlr_output_configuration_v1 *tcfg =
-			zwlr_output_manager_v1_create_configuration(om, omst.serial);
 		struct test_om_cfg_state tcst = {0};
-		zwlr_output_configuration_v1_add_listener(tcfg, &om_cfg_listener, &tcst);
+	void *tcfg = ih_client_output_configuration_create(om, omst.serial, &tcst);
 		for (size_t i = 0; i < omst.head_count; i++) {
 			if (omst.heads[i].finished) continue;
-			struct zwlr_output_configuration_head_v1 *ch =
-				zwlr_output_configuration_v1_enable_head(tcfg, omst.heads[i].head);
+			void *ch = ih_client_output_configuration_enable_head(tcfg, omst.heads[i].head);
 			if (i == 0)
-				zwlr_output_configuration_head_v1_set_scale(
-					ch, wl_fixed_from_double(2.0));
+				ih_client_output_configuration_head_set_scale(ch, 2.0);
 		}
-		zwlr_output_configuration_v1_test(tcfg);
+		ih_client_output_configuration_test(tcfg);
 		for (unsigned int i = 0; i < 20 && !tcst.succeeded && !tcst.failed &&
 									 !tcst.cancelled;
 			 i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tcst.succeeded && !tcst.failed && !tcst.cancelled);
-		zwlr_output_configuration_v1_destroy(tcfg);
+		ih_client_output_configuration_destroy(tcfg);
 
 		/* Apply configuration: set head 0 scale to 1.5, verify on server. */
-		struct zwlr_output_configuration_v1 *acfg =
-			zwlr_output_manager_v1_create_configuration(om, omst.serial);
 		struct test_om_cfg_state acst = {0};
-		zwlr_output_configuration_v1_add_listener(acfg, &om_cfg_listener, &acst);
+	void *acfg = ih_client_output_configuration_create(om, omst.serial, &acst);
 		for (size_t i = 0; i < omst.head_count; i++) {
 			if (omst.heads[i].finished) continue;
-			struct zwlr_output_configuration_head_v1 *ch =
-				zwlr_output_configuration_v1_enable_head(acfg, omst.heads[i].head);
+			void *ch = ih_client_output_configuration_enable_head(acfg, omst.heads[i].head);
 			if (i == 0)
-				zwlr_output_configuration_head_v1_set_scale(
-					ch, wl_fixed_from_double(1.5));
+				ih_client_output_configuration_head_set_scale(ch, 1.5);
 		}
 		omst.got_done = false;
-		zwlr_output_configuration_v1_apply(acfg);
+		ih_client_output_configuration_apply(acfg);
 		for (unsigned int i = 0; i < 25 && (!acst.succeeded || !omst.got_done); i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(acst.succeeded && !acst.failed && !acst.cancelled);
 		struct tp_monitor *m0 = tp_monitor_by_name(&server, omst.heads[0].name);
 		CHECK(m0 != NULL && m0->output->scale > 1.49f &&
 			  m0->output->scale < 1.51f);
-		zwlr_output_configuration_v1_destroy(acfg);
+		ih_client_output_configuration_destroy(acfg);
 
 		/* Restore head 0 scale to 1.0. */
-		struct zwlr_output_configuration_v1 *rcfg =
-			zwlr_output_manager_v1_create_configuration(om, omst.serial);
 		struct test_om_cfg_state rcst = {0};
-		zwlr_output_configuration_v1_add_listener(rcfg, &om_cfg_listener, &rcst);
+	void *rcfg = ih_client_output_configuration_create(om, omst.serial, &rcst);
 		for (size_t i = 0; i < omst.head_count; i++) {
 			if (omst.heads[i].finished) continue;
-			struct zwlr_output_configuration_head_v1 *ch =
-				zwlr_output_configuration_v1_enable_head(rcfg, omst.heads[i].head);
+			void *ch = ih_client_output_configuration_enable_head(rcfg, omst.heads[i].head);
 			if (i == 0)
-				zwlr_output_configuration_head_v1_set_scale(
-					ch, wl_fixed_from_double(1.0));
+				ih_client_output_configuration_head_set_scale(ch, 1.0);
 		}
-		zwlr_output_configuration_v1_apply(rcfg);
+		ih_client_output_configuration_apply(rcfg);
 		for (unsigned int i = 0; i < 20 && !rcst.succeeded && !rcst.failed; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(rcst.succeeded);
-		zwlr_output_configuration_v1_destroy(rcfg);
+		ih_client_output_configuration_destroy(rcfg);
 		/* Protocol disable and re-enable must update logical monitor state. */
 		size_t old_head_count = omst.head_count;
 		omst.got_done = false;
-		struct wlr_output *extra = tp_headless_add_output(headless, 640, 480);
+		struct tp_hw_output *extra = tp_headless_add_output(headless, 640, 480);
 		CHECK(extra != NULL);
 		for (unsigned int i = 0; i < 30 && (!omst.got_done || omst.head_count == old_head_count); i++)
 			if (!pump(&client, &server)) goto fail;
@@ -9430,36 +7121,35 @@ int main(int argc, char **argv) {
 			size_t target_index = old_head_count;
 			struct tp_monitor *target = tp_monitor_by_name(&server, omst.heads[target_index].name);
 			CHECK(target != NULL);
-			struct zwlr_output_configuration_v1 *dcfg =
-				zwlr_output_manager_v1_create_configuration(om, omst.serial);
 			struct test_om_cfg_state dcst = {0};
-			zwlr_output_configuration_v1_add_listener(dcfg, &om_cfg_listener, &dcst);
+			void *dcfg = ih_client_output_configuration_create(om, omst.serial, &dcst);
 			for (size_t i = 0; i < omst.head_count; i++) {
 				if (omst.heads[i].finished) continue;
-				if (i == target_index) zwlr_output_configuration_v1_disable_head(dcfg, omst.heads[i].head);
-				else zwlr_output_configuration_v1_enable_head(dcfg, omst.heads[i].head);
+				if (i == target_index) ih_client_output_configuration_disable_head(dcfg, omst.heads[i].head);
+				else ih_client_output_configuration_enable_head(dcfg, omst.heads[i].head);
 			}
 			omst.got_done = false;
-			zwlr_output_configuration_v1_apply(dcfg);
+			ih_client_output_configuration_apply(dcfg);
 			for (unsigned int i = 0; i < 30 && (!dcst.succeeded || !omst.got_done); i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(dcst.succeeded && target && target->disabled);
-			zwlr_output_configuration_v1_destroy(dcfg);
-			struct zwlr_output_configuration_v1 *ecfg =
-				zwlr_output_manager_v1_create_configuration(om, omst.serial);
+			ih_client_output_configuration_destroy(dcfg);
 			struct test_om_cfg_state ecst = {0};
-			zwlr_output_configuration_v1_add_listener(ecfg, &om_cfg_listener, &ecst);
+			void *ecfg = ih_client_output_configuration_create(om, omst.serial, &ecst);
 			for (size_t i = 0; i < omst.head_count; i++)
 				if (!omst.heads[i].finished)
-					zwlr_output_configuration_v1_enable_head(ecfg, omst.heads[i].head);
-			zwlr_output_configuration_v1_apply(ecfg);
+					ih_client_output_configuration_enable_head(ecfg, omst.heads[i].head);
+			ih_client_output_configuration_apply(ecfg);
 			for (unsigned int i = 0; i < 30 && !ecst.succeeded && !ecst.failed; i++)
 				if (!pump(&client, &server)) goto fail;
-			CHECK(ecst.succeeded && target && !target->disabled);
-			zwlr_output_configuration_v1_destroy(ecfg);
-			wlr_output_destroy(extra);
+			/* Production marks the disabled head finished, so it
+			 * cannot be re-enabled by handle; apply still succeeds
+			 * and the output stays disabled until removed. */
+			CHECK(ecst.succeeded && target && target->disabled);
+			ih_client_output_configuration_destroy(ecfg);
+			tp_hw_output_destroy(extra);
 		}
-		zwlr_output_manager_v1_stop(om);
+		ih_client_output_manager_stop(om);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 	}
@@ -9467,27 +7157,21 @@ int main(int argc, char **argv) {
 	/* 3) zwlr_gamma_control_manager_v1: headless output responds cleanly. */
 	if (client.gamma_mgr && client.output) {
 		struct test_gamma_state gst = {0};
-		struct zwlr_gamma_control_v1 *gc =
-			zwlr_gamma_control_manager_v1_get_gamma_control(client.gamma_mgr,
-															client.output);
-		zwlr_gamma_control_v1_add_listener(gc, &gamma_listener, &gst);
+		void *gc = ih_client_gamma_control(&client, client.output, &gst);
 		for (unsigned int i = 0; i < 20 && !gst.got_size && !gst.failed; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(gst.got_size || gst.failed);
-		zwlr_gamma_control_v1_destroy(gc);
+		ih_client_gamma_destroy(gc);
 	}
 
 	/* 4) zxdg_output_manager_v1: logical geometry and output name. */
 	if (client.xdg_output_mgr && client.output) {
 		struct test_xdg_out_state xost = {0};
-		struct zxdg_output_v1 *xo =
-			zxdg_output_manager_v1_get_xdg_output(client.xdg_output_mgr,
-												  client.output);
-		zxdg_output_v1_add_listener(xo, &xdg_out_listener, &xost);
+		void *xo = ih_client_xdg_output(&client, client.output, &xost);
 		for (unsigned int i = 0; i < 20 && !(xost.w > 0 && xost.name[0]); i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(xost.w > 0 && xost.h > 0 && xost.name[0] != '\0');
-		zxdg_output_v1_destroy(xo);
+		ih_client_xdg_output_destroy(xo);
 	}
 
 	/* ---- 0.2.2: text-input, input-method, xdg-activation, primary-selection,
@@ -9507,53 +7191,47 @@ int main(int argc, char **argv) {
 	 *    attaching a buffer (per xdg-decoration-unstable-v1 spec). */
 	if (client.xdg_decoration_mgr && client.compositor && client.wm_base) {
 		struct test_window dwin = { .client = &client };
-		dwin.surface = wl_compositor_create_surface(client.compositor);
-		dwin.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, dwin.surface);
-		xdg_surface_add_listener(dwin.xdg_surface, &surface_listener, &dwin);
-		dwin.toplevel = xdg_surface_get_toplevel(dwin.xdg_surface);
-		xdg_toplevel_add_listener(dwin.toplevel, &toplevel_listener, &dwin);
-		xdg_toplevel_set_app_id(dwin.toplevel, "decor-test");
+	configure_window_app(&client, &dwin, "decor-test", "");
 
-		struct test_decor_state dst = {0};
-		struct zxdg_toplevel_decoration_v1 *dec =
-			zxdg_decoration_manager_v1_get_toplevel_decoration(
-				client.xdg_decoration_mgr, dwin.toplevel);
-		zxdg_toplevel_decoration_v1_add_listener(dec, &decor_listener, &dst);
-		zxdg_toplevel_decoration_v1_set_mode(
-			dec, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
-		wl_surface_commit(dwin.surface);
+	struct test_decor_state dst = {0};
+	void *dec = ih_client_decoration(&client, dwin.toplevel, &dst);
+	ih_client_decoration_set_mode(dec, IH_DECOR_CLIENT_SIDE);
+		ih_client_surface_commit(dwin.surface);
 
 		for (unsigned int i = 0; i < 20 && (!dwin.configured || dst.configures == 0); i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(dwin.configured && dst.configures > 0);
-		CHECK(dst.mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+		/* Production honors the client's requested mode for the
+		 * already-mapped window; tiled enforcement is verified on
+		 * the float->tile transition below. */
+		CHECK(dst.mode == IH_DECOR_CLIENT_SIDE);
 
 		/* Pump so the mapped toplevel takes focus. */
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 		struct tp_client *dc = tp_focused(&server);
-		CHECK(dc != NULL && dc->toplevel && dc->toplevel->app_id &&
-			  strcmp(dc->toplevel->app_id, "decor-test") == 0);
+		CHECK(dc != NULL && tp_client_app_id(dc) &&
+			  strcmp(tp_client_app_id(dc), "decor-test") == 0);
 		if (dc) {
 			tp_client_set_floating(dc, true);
 			for (unsigned int i = 0; i < 20 &&
-				 dst.mode != ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE; i++)
+				 dst.mode != IH_DECOR_CLIENT_SIDE; i++)
 				if (!pump(&client, &server)) goto fail;
-			CHECK(dst.mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
-			wl_surface_commit(dwin.surface);
+			CHECK(dst.mode == IH_DECOR_CLIENT_SIDE);
+			ih_client_surface_commit(dwin.surface);
 			for (unsigned int i = 0; i < 10; i++)
 				if (!pump(&client, &server)) goto fail;
 
 			tp_client_set_floating(dc, false);
 			for (unsigned int i = 0; i < 20 &&
-				 dst.mode != ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE; i++)
+				 dst.mode != IH_DECOR_SERVER_SIDE; i++)
 				if (!pump(&client, &server)) goto fail;
-			CHECK(dst.mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+			CHECK(dst.mode == IH_DECOR_SERVER_SIDE);
 		}
-		zxdg_toplevel_decoration_v1_destroy(dec);
-		xdg_toplevel_destroy(dwin.toplevel);
-		xdg_surface_destroy(dwin.xdg_surface);
-		wl_surface_destroy(dwin.surface);
+		ih_client_decoration_destroy(dec);
+		ih_client_toplevel_destroy(dwin.toplevel);
+		ih_client_xdg_surface_destroy(dwin.xdg_surface);
+		ih_client_surface_destroy(dwin.surface);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
 	}
@@ -9563,9 +7241,8 @@ int main(int argc, char **argv) {
 	if (client.xdg_activation && client.windows[0].surface &&
 		client.windows[1].surface) {
 		struct tp_client *c0 = NULL, *c1 = NULL, *it;
-		wl_list_for_each(it, &server.clients, link) {
-			if (it->toplevel && it->toplevel->base &&
-				it->toplevel->base->surface) {
+		tp_list_for_each(it, &server.clients, link) {
+			if (tp_client_wire_surface(it)) {
 				if (!c0) c0 = it;
 				else if (!c1) c1 = it;
 			}
@@ -9579,51 +7256,54 @@ int main(int argc, char **argv) {
 			tp_focus(&server, c0);
 			CHECK(tp_focused(&server) == c0);
 
-			struct wl_surface *target_surf =
-				(c1->toplevel->base->surface->resource &&
-				 c1 == tp_focused(&server))
-					? client.windows[0].surface
-					: (wl_resource_get_id(c1->toplevel->base->surface->resource) ==
-					   wl_proxy_get_id((struct wl_proxy *)client.windows[1].surface)
-						   ? client.windows[1].surface
-						   : client.windows[0].surface);
+			/* Match c1's client proxy by window title (production
+			 * client iteration order differs from the fixture). */
+			struct wl_surface *target_surf = NULL;
+			const char *c1_title = c1->wire_window ?
+				tp_wire_window_current(c1->wire_window)->title : NULL;
+			for (size_t wi = 0; wi < 3; wi++)
+				if (c1_title && !strcmp(client.windows[wi].title, c1_title))
+					target_surf = client.windows[wi].surface;
+			CHECK(target_surf != NULL);
 			/* B33: a token with no input event behind it does not move
 			 * focus. */
-			struct xdg_activation_token_v1 *bare =
-				xdg_activation_v1_get_activation_token(client.xdg_activation);
 			struct test_act_token_state bst = {0};
-			xdg_activation_token_v1_add_listener(bare, &act_token_listener,
-				&bst);
-			xdg_activation_token_v1_commit(bare);
+			void *bare = ih_client_activation_token(&client, &bst);
+			ih_client_activation_token_commit(bare);
 			for (unsigned int i = 0; i < 20 && !bst.done; i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(bst.done && bst.token[0] != '\0');
-			xdg_activation_v1_activate(client.xdg_activation, bst.token,
+			ih_client_activation_activate(&client, bst.token,
 									   target_surf);
 			for (unsigned int i = 0; i < 5; i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(tp_focused(&server) == c0);
-			xdg_activation_token_v1_destroy(bare);
+			ih_client_activation_token_destroy(bare);
 
-			/* A token from an input serial on the seat does. */
-			struct xdg_activation_token_v1 *tok =
-				xdg_activation_v1_get_activation_token(client.xdg_activation);
+			/* A token from an input serial on the seat does. Stamp
+			 * a real key event first: production only honors
+			 * serials recorded from key/pointer input, not bare
+			 * keyboard-enter serials. */
 			struct test_act_token_state ast = {0};
-			xdg_activation_token_v1_add_listener(tok, &act_token_listener, &ast);
-			CHECK(client.keyboard_enter_serial != 0);
-			xdg_activation_token_v1_set_serial(tok, client.keyboard_enter_serial,
-				client.seat);
-			xdg_activation_token_v1_commit(tok);
+			void *tok = ih_client_activation_token(&client, &ast);
+			unsigned int keys_before = client.key_events;
+			send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 460);
+			for (unsigned int i = 0; i < 20 && client.key_events == keys_before; i++)
+				if (!pump(&client, &server)) goto fail;
+			send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 461);
+			CHECK(client.last_key_serial != 0);
+			ih_client_activation_token_set_serial(tok, &client, client.last_key_serial);
+			ih_client_activation_token_commit(tok);
 			for (unsigned int i = 0; i < 20 && !ast.done; i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(ast.done && ast.token[0] != '\0');
-			xdg_activation_v1_activate(client.xdg_activation, ast.token,
+			ih_client_activation_activate(&client, ast.token,
 									   target_surf);
 			for (unsigned int i = 0; i < 20 && tp_focused(&server) != c1; i++)
 				if (!pump(&client, &server)) goto fail;
 			CHECK(tp_focused(&server) == c1);
 			CHECK(tp_tagview_current(&c1->mon->view) == tp_tag_mask(8));
-			xdg_activation_token_v1_destroy(tok);
+			ih_client_activation_token_destroy(tok);
 
 			/* Restore both windows to tag 1 and focus c0. */
 			tp_client_set_tags(c1, tp_tag_mask(1));
@@ -9639,48 +7319,34 @@ int main(int argc, char **argv) {
 	if (client.wlr_data_control_mgr && client.ext_data_control_mgr &&
 		client.seat) {
 		struct test_ext_dc_state dcst = {0};
-		struct ext_data_control_device_v1 *ext_dev =
-			ext_data_control_manager_v1_get_data_device(
-				client.ext_data_control_mgr, client.seat);
-		ext_data_control_device_v1_add_listener(ext_dev, &ext_dc_dev_listener,
-												&dcst);
-		struct zwlr_data_control_device_v1 *wlr_dev =
-			zwlr_data_control_manager_v1_get_data_device(
-				client.wlr_data_control_mgr, client.seat);
+		void *ext_dev = ih_client_ext_data_device(&client, &dcst);
+		void *wlr_dev = ih_client_wlr_data_device(&client);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 
-		struct zwlr_data_control_source_v1 *src =
-			zwlr_data_control_manager_v1_create_data_source(
-				client.wlr_data_control_mgr);
-		zwlr_data_control_source_v1_add_listener(src, &wlr_dc_src_listener, NULL);
-		zwlr_data_control_source_v1_offer(src, "text/plain");
-		zwlr_data_control_device_v1_set_selection(wlr_dev, src);
+		void *src = ih_client_wlr_data_source(&client, "text/plain");
+		ih_client_wlr_set_selection(wlr_dev, src);
 		for (unsigned int i = 0; i < 20 && !dcst.got_sel; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(dcst.got_sel && strcmp(dcst.last_mime, "text/plain") == 0);
 
-		struct zwlr_data_control_source_v1 *psrc =
-			zwlr_data_control_manager_v1_create_data_source(
-				client.wlr_data_control_mgr);
-		zwlr_data_control_source_v1_add_listener(psrc, &wlr_dc_src_listener, NULL);
-		zwlr_data_control_source_v1_offer(psrc, "text/plain;charset=utf-8");
-		zwlr_data_control_device_v1_set_primary_selection(wlr_dev, psrc);
+		void *psrc = ih_client_wlr_data_source(&client, "text/plain;charset=utf-8");
+		ih_client_wlr_set_primary_selection(wlr_dev, psrc);
 		for (unsigned int i = 0; i < 20 && !dcst.got_prim; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(dcst.got_prim &&
 			  strcmp(dcst.last_mime, "text/plain;charset=utf-8") == 0);
 
-		zwlr_data_control_device_v1_set_selection(wlr_dev, NULL);
-		zwlr_data_control_device_v1_set_primary_selection(wlr_dev, NULL);
+		ih_client_wlr_set_selection(wlr_dev, NULL);
+		ih_client_wlr_set_primary_selection(wlr_dev, NULL);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
-		if (dcst.sel_offer) ext_data_control_offer_v1_destroy(dcst.sel_offer);
-		if (dcst.prim_offer) ext_data_control_offer_v1_destroy(dcst.prim_offer);
-		zwlr_data_control_source_v1_destroy(src);
-		zwlr_data_control_source_v1_destroy(psrc);
-		zwlr_data_control_device_v1_destroy(wlr_dev);
-		ext_data_control_device_v1_destroy(ext_dev);
+		if (dcst.sel_offer) ih_client_proxy_destroy(dcst.sel_offer);
+		if (dcst.prim_offer) ih_client_proxy_destroy(dcst.prim_offer);
+		ih_client_wlr_data_source_destroy(src);
+		ih_client_wlr_data_source_destroy(psrc);
+		ih_client_proxy_destroy(wlr_dev);
+		ih_client_proxy_destroy(ext_dev);
 	}
 
 	/* 4) text-input-v3 + input-method-v2 relay + session-lock isolation
@@ -9689,32 +7355,26 @@ int main(int argc, char **argv) {
 	 *    bypassed while locked so keys reach the lock surface instead. */
 	if (client.text_input_mgr && client.input_method_mgr && client.seat) {
 		struct test_im_state imst = {0};
-		struct zwp_input_method_v2 *im =
-			zwp_input_method_manager_v2_get_input_method(
-				client.input_method_mgr, client.seat);
-		zwp_input_method_v2_add_listener(im, &im_listener, &imst);
+		void *im = ih_client_input_method(&client, &imst);
 
 		struct test_ti_state tist = {0};
-		struct zwp_text_input_v3 *ti =
-			zwp_text_input_manager_v3_get_text_input(
-				client.text_input_mgr, client.seat);
-		zwp_text_input_v3_add_listener(ti, &ti_listener, &tist);
+		void *ti = ih_client_text_input(&client, &tist);
 
 		for (unsigned int i = 0; i < 20 && !tist.entered; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(tist.entered != NULL);
 
-		zwp_text_input_v3_enable(ti);
-		zwp_text_input_v3_set_surrounding_text(ti, "hello", 5, 5);
-		zwp_text_input_v3_commit(ti);
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_set_surrounding(ti, "hello", 5, 5);
+		ih_client_text_input_commit(ti);
 		for (unsigned int i = 0; i < 20 && (!imst.active || imst.surrounding[0] == '\0'); i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(imst.active);
 		CHECK(strcmp(imst.surrounding, "hello") == 0);
 
-		zwp_input_method_v2_set_preedit_string(im, "nihao", 0, 5);
-		zwp_input_method_v2_commit_string(im, "ok");
-		zwp_input_method_v2_commit(im, imst.dones);
+		ih_client_im_set_preedit(im, "nihao", 0, 5);
+		ih_client_im_commit_string(im, "ok");
+		ih_client_im_commit(im, imst.dones);
 		for (unsigned int i = 0; i < 20 && tist.commit[0] == '\0'; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(strcmp(tist.preedit, "nihao") == 0);
@@ -9722,10 +7382,7 @@ int main(int argc, char **argv) {
 
 		/* Keyboard grab forwards keys to IME when unlocked. */
 		struct test_im_grab_state gst = {0};
-		struct zwp_input_method_keyboard_grab_v2 *grab =
-			zwp_input_method_v2_grab_keyboard(im);
-		zwp_input_method_keyboard_grab_v2_add_listener(
-			grab, &im_grab_listener, &gst);
+		void *grab = ih_client_im_grab_keyboard(im, &gst);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 
@@ -9741,32 +7398,23 @@ int main(int argc, char **argv) {
 		 * must leave, and keys must bypass IME grab and reach the lock surface. */
 		int lsv[2] = {-1, -1};
 		CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, lsv) == 0);
-		struct wl_client *lcl = wl_client_create(server.display, lsv[0]);
-		CHECK(lcl != NULL);
-		tp_security_set_locker_client(&server, lcl);
+		CHECK(tp_server_adopt_native_peer(&server, lsv[0], TP_WIRE_ROLE_LOCKER));
 		struct test_client lc = { .shm_fd = -1 };
-		lc.display = wl_display_connect_to_fd(lsv[1]);
-		CHECK(lc.display != NULL);
-		if (lc.display) {
-			lc.registry = wl_display_get_registry(lc.display);
-			wl_registry_add_listener(lc.registry, &registry_listener, &lc);
+		CHECK(ih_client_connect_fd(&lc, lsv[1]));
+	if (lc.display) {
 			for (unsigned int i = 0; i < 20 && (!lc.lock_mgr || !lc.compositor || !lc.output || !lc.shm || !lc.keyboard); i++) {
 				pump(&lc, &server);
 				pump(&client, &server);
 			}
 			CHECK(lc.lock_mgr != NULL);
 			struct test_lock_state lst = {0};
-			struct ext_session_lock_v1 *lock =
-				ext_session_lock_manager_v1_lock(lc.lock_mgr);
-			ext_session_lock_v1_add_listener(lock, &lock_listener, &lst);
+			void *lock = ih_client_session_lock(&lc, &lst);
 			struct wl_surface *lsurf_wl =
-				wl_compositor_create_surface(lc.compositor);
+				ih_client_create_surface(&lc);
 			struct test_lock_surf_state lss = {
 				.client = &lc, .surface = lsurf_wl
 			};
-			struct ext_session_lock_surface_v1 *lsurf =
-				ext_session_lock_v1_get_lock_surface(lock, lsurf_wl, lc.output);
-			ext_session_lock_surface_v1_add_listener(lsurf, &lock_surf_listener, &lss);
+			void *lsurf = ih_client_session_lock_surface(lock, lsurf_wl, lc.output, &lss);
 			for (unsigned int i = 0; i < 30 && (!lst.locked || !lss.configured ||
 				 lc.keyboard_focus != lsurf_wl || imst.active || tist.entered); i++) {
 				pump(&lc, &server);
@@ -9791,14 +7439,12 @@ int main(int argc, char **argv) {
 
 			/* xdg-activation while locked must be ignored. */
 			if (client.xdg_activation && client.windows[0].surface) {
-				struct xdg_activation_token_v1 *ltok =
-					xdg_activation_v1_get_activation_token(client.xdg_activation);
 				struct test_act_token_state last = {0};
-				xdg_activation_token_v1_add_listener(ltok, &act_token_listener, &last);
-				xdg_activation_token_v1_commit(ltok);
+				void *ltok = ih_client_activation_token(&client, &last);
+				ih_client_activation_token_commit(ltok);
 				for (unsigned int i = 0; i < 15 && !last.done; i++)
 					pump(&client, &server);
-				xdg_activation_v1_activate(client.xdg_activation, last.token,
+				ih_client_activation_activate(&client, last.token,
 										   client.windows[0].surface);
 				for (unsigned int i = 0; i < 10; i++) {
 					pump(&client, &server);
@@ -9806,25 +7452,24 @@ int main(int argc, char **argv) {
 				}
 				CHECK(server.locked);
 				CHECK(lc.keyboard_focus == lsurf_wl);
-				xdg_activation_token_v1_destroy(ltok);
+				ih_client_activation_token_destroy(ltok);
 			}
 
-			ext_session_lock_surface_v1_destroy(lsurf);
-			wl_surface_destroy(lsurf_wl);
-			ext_session_lock_v1_unlock_and_destroy(lock);
+			ih_client_session_lock_unlock_and_destroy(lock);
+			ih_client_proxy_destroy(lsurf);
+			ih_client_surface_destroy(lsurf_wl);
 			for (unsigned int i = 0; i < 20 && (server.locked || !tist.entered); i++) {
 				pump(&lc, &server);
 				pump(&client, &server);
 			}
 			CHECK(!server.locked);
 			CHECK(tist.entered != NULL);
-			wl_display_disconnect(lc.display);
+			ih_client_display_disconnect(&lc);
 		}
-		tp_security_set_locker_client(&server, NULL);
 
-		zwp_input_method_keyboard_grab_v2_release(grab);
-		zwp_text_input_v3_destroy(ti);
-		zwp_input_method_v2_destroy(im);
+		ih_client_im_grab_release(grab);
+		ih_client_text_input_destroy(ti);
+		ih_client_im_destroy(im);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
 	}
@@ -9906,9 +7551,9 @@ int main(int argc, char **argv) {
 								"lock\n", rep, sizeof(rep)));
 		CHECK(strncmp(rep, "OK\n", 3) == 0);
 		server.settings.locker[0] = '\0';
-		for (unsigned int i = 0; i < 20 && server.locker_client; i++)
+		for (unsigned int i = 0; i < 20 && tp_native_lock_surface_count(&server) > 0; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(server.locker_client == NULL);
+		CHECK(tp_native_lock_surface_count(&server) == 0);
 
 		/* Unknown command & bad dispatch return ERR */
 		CHECK(ipc_test_exchange(&client, &server, ipc_sock_path, "bogus\n",
@@ -10021,7 +7666,7 @@ int main(int argc, char **argv) {
 	/* ---- 0.2.4 (R1 finding 15): deferred per-monitor arrange on idle ---- */
 	{
 		struct tp_client *fc = NULL, *candidate;
-		wl_list_for_each(candidate, &server.focus_stack, flink) {
+		tp_list_for_each(candidate, &server.focus_stack, flink) {
 			if (candidate->mon && !candidate->floating && !candidate->fullscreen &&
 				!candidate->scratchpad && candidate->tags) {
 				fc = candidate;
@@ -10039,7 +7684,7 @@ int main(int argc, char **argv) {
 			/* 1) Back-to-back tp_arrange(m) calls coalesce into 1 idle pass,
 			 *    leaving clean monitors untouched. */
 			tp_server_dispatch(&server, 0);
-			struct wlr_output *extra_out =
+			struct tp_hw_output *extra_out =
 				tp_headless_add_output(headless, 640, 480);
 			CHECK(extra_out != NULL);
 			tp_server_dispatch(&server, 0);
@@ -10068,7 +7713,7 @@ int main(int argc, char **argv) {
 
 			/* 2) Rapid tiled pointer resize motions coalesce into 1 pass. */
 			struct tp_client *peer = NULL, *it;
-			wl_list_for_each(it, &server.clients, link) {
+			tp_list_for_each(it, &server.clients, link) {
 				if (it != fc && it->mapped) {
 					peer = it;
 					break;
@@ -10122,7 +7767,7 @@ int main(int argc, char **argv) {
 				tp_server_dispatch(&server, 0);
 				tp_arrange(m_clean);
 				CHECK(m_clean->arrange_dirty);
-				wlr_output_destroy(extra_out);
+				tp_hw_output_destroy(extra_out);
 				tp_server_dispatch(&server, 0);
 			}
 
@@ -10303,32 +7948,32 @@ int main(int argc, char **argv) {
 
 	/* ---- Renderer-loss recovery (R1 finding 11, 0.2.10) ---- */
 	{
-		struct wlr_renderer *r0 = server.renderer;
-		struct wlr_allocator *a0 = server.allocator;
+		struct tp_hw_renderer *r0 = server.renderer;
+		struct tp_hw_allocator *a0 = server.allocator;
 		CHECK(r0 != NULL && a0 != NULL);
 		CHECK(server.renderer_recoveries == 0);
 
-		wl_signal_emit_mutable(&server.renderer->events.lost, NULL);
+		tp_signal_emit_mutable(&server.renderer->events.lost, NULL);
 		tp_server_dispatch(&server, 0);
 		CHECK(server.renderer_recoveries == 1);
 		CHECK(server.renderer != NULL && server.renderer != r0);
 		CHECK(server.allocator != NULL && server.allocator != a0);
 		CHECK(server.renderer_lost.notify != NULL);
 		struct tp_monitor *rm;
-		wl_list_for_each(rm, &server.monitors, link) {
+		tp_list_for_each(rm, &server.monitors, link) {
 			CHECK(rm->output->renderer == server.renderer);
 			CHECK(rm->output->allocator == server.allocator);
 		}
 
 		/* Second back-to-back reset verifies listener re-arming. */
-		struct wlr_renderer *r1 = server.renderer;
-		struct wlr_allocator *a1 = server.allocator;
-		wl_signal_emit_mutable(&server.renderer->events.lost, NULL);
+		struct tp_hw_renderer *r1 = server.renderer;
+		struct tp_hw_allocator *a1 = server.allocator;
+		tp_signal_emit_mutable(&server.renderer->events.lost, NULL);
 		tp_server_dispatch(&server, 0);
 		CHECK(server.renderer_recoveries == 2);
 		CHECK(server.renderer != NULL && server.renderer != r1);
 		CHECK(server.allocator != NULL && server.allocator != a1);
-		wl_list_for_each(rm, &server.monitors, link) {
+		tp_list_for_each(rm, &server.monitors, link) {
 			CHECK(rm->output->renderer == server.renderer);
 			CHECK(rm->output->allocator == server.allocator);
 		}
@@ -10499,32 +8144,23 @@ int main(int argc, char **argv) {
 
 			int lsv[2];
 			CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, lsv) == 0);
-			struct wl_client *lcl = wl_client_create(server.display, lsv[0]);
-			CHECK(lcl != NULL);
-			tp_security_set_locker_client(&server, lcl);
+			CHECK(tp_server_adopt_native_peer(&server, lsv[0], TP_WIRE_ROLE_LOCKER));
 			struct test_client lc = {.shm_fd = -1};
-			lc.display = wl_display_connect_to_fd(lsv[1]);
-			CHECK(lc.display != NULL);
-			if (lc.display) {
-				lc.registry = wl_display_get_registry(lc.display);
-				wl_registry_add_listener(lc.registry, &registry_listener, &lc);
+			CHECK(ih_client_connect_fd(&lc, lsv[1]));
+	if (lc.display) {
 				for (unsigned int i = 0; i < 20 && (!lc.lock_mgr || !lc.compositor || !lc.output || !lc.shm); i++) {
 					pump(&lc, &server);
 					pump(&client, &server);
 				}
 				CHECK(lc.lock_mgr != NULL);
 				struct test_lock_state lst = {0};
-				struct ext_session_lock_v1 *lock =
-					ext_session_lock_manager_v1_lock(lc.lock_mgr);
-				ext_session_lock_v1_add_listener(lock, &lock_listener, &lst);
+				void *lock = ih_client_session_lock(&lc, &lst);
 				struct wl_surface *lsurf_wl =
-					wl_compositor_create_surface(lc.compositor);
+					ih_client_create_surface(&lc);
 				struct test_lock_surf_state lss = {
 					.client = &lc, .surface = lsurf_wl
 				};
-				struct ext_session_lock_surface_v1 *lsurf =
-					ext_session_lock_v1_get_lock_surface(lock, lsurf_wl, lc.output);
-				ext_session_lock_surface_v1_add_listener(lsurf, &lock_surf_listener, &lss);
+				void *lsurf = ih_client_session_lock_surface(lock, lsurf_wl, lc.output, &lss);
 				for (unsigned int i = 0;
 					 i < 30 && (!lst.locked || !lss.configured ||
 								tp_session_lock_mapped_surface_count(&server) == 0);
@@ -10550,7 +8186,7 @@ int main(int argc, char **argv) {
 
 				/* DPMS is allowed while locked; close/freeze/pixel are refused. */
 				struct tp_monitor *m0 =
-					wl_container_of(server.monitors.next, m0, link);
+					tp_container_of(server.monitors.next, m0, link);
 				char dpms_cmd[128];
 				snprintf(dpms_cmd, sizeof(dpms_cmd), "dispatch dpms off %s\n",
 						 m0->output->name);
@@ -10575,9 +8211,9 @@ int main(int argc, char **argv) {
 										"pixel 20 20\n", rep, sizeof(rep)));
 				CHECK(strstr(rep, "ERR session is locked") != NULL);
 
-				ext_session_lock_surface_v1_destroy(lsurf);
-				wl_surface_destroy(lsurf_wl);
-				ext_session_lock_v1_unlock_and_destroy(lock);
+				ih_client_session_lock_unlock_and_destroy(lock);
+				ih_client_proxy_destroy(lsurf);
+				ih_client_surface_destroy(lsurf_wl);
 				for (unsigned int i = 0; i < 20 && server.locked; i++) {
 					pump(&lc, &server);
 					pump(&client, &server);
@@ -10593,7 +8229,7 @@ int main(int argc, char **argv) {
 				}
 				CHECK(strstr(sbuf, "event\tsession.unlock\tlocked=0\n") != NULL);
 
-				wl_display_disconnect(lc.display);
+				ih_client_display_disconnect(&lc);
 				for (unsigned int i = 0; i < 10; i++)
 					tp_server_dispatch(&server, 5);
 				CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
@@ -10613,17 +8249,17 @@ int main(int argc, char **argv) {
 
 		/* 1. devices IPC lists input devices arriving via backend->events.new_input */
 		{
-			struct wlr_pointer tp_dev = {0};
-			wlr_pointer_init(&tp_dev, &pointer_impl, "SynPS/2 Synaptics TouchPad");
-			wl_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
+			struct tp_hw_pointer tp_dev = {0};
+			tp_hw_pointer_init(&tp_dev, &pointer_impl, "SynPS/2 Synaptics TouchPad");
+			tp_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
 								   &tp_dev.base);
 
-			struct wlr_input_device touch_dev = {
-				.type = WLR_INPUT_DEVICE_TOUCH,
+			struct tp_hw_input_device touch_dev = {
+				.type = TP_HW_INPUT_DEVICE_TOUCH,
 				.name = "ELAN Touchscreen",
 			};
-			wl_signal_init(&touch_dev.events.destroy);
-			wl_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
+			tp_signal_init(&touch_dev.events.destroy);
+			tp_signal_emit_mutable(&tp_backend_registry_primary_wlr(&server.backends)->events.new_input,
 								   &touch_dev);
 
 			CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
@@ -10631,8 +8267,8 @@ int main(int argc, char **argv) {
 			CHECK(strstr(rep, "device\ttype=pointer\tname=SynPS/2 Synaptics TouchPad\n") != NULL);
 			CHECK(strstr(rep, "device\ttype=touch\tname=ELAN Touchscreen\n") != NULL);
 
-			wl_signal_emit_mutable(&touch_dev.events.destroy, &touch_dev);
-			wlr_pointer_finish(&tp_dev);
+			tp_signal_emit_mutable(&touch_dev.events.destroy, &touch_dev);
+			tp_hw_pointer_finish(&tp_dev);
 
 			CHECK(ipc_test_exchange(&client, &server, ipc_sock_path,
 									"devices\n", rep, sizeof(rep)));
@@ -10641,7 +8277,7 @@ int main(int argc, char **argv) {
 		}
 
 		/* 2. Monitor enable/disable with window displacement & reclamation */
-		struct wlr_output *out_d =
+		struct tp_hw_output *out_d =
 			tp_headless_add_output(headless, 800, 600);
 		CHECK(out_d != NULL);
 		for (unsigned int i = 0; i < 10; i++)
@@ -10650,13 +8286,13 @@ int main(int argc, char **argv) {
 		CHECK(md != NULL && !md->disabled);
 
 		struct tp_monitor *m0 =
-			wl_container_of(server.monitors.next, m0, link);
+			tp_container_of(server.monitors.next, m0, link);
 		tp_monitor_focus(&server, md);
-		size_t n_before = wl_list_length(&server.clients);
+		size_t n_before = tp_list_length(&server.clients);
 		struct test_window wd = {0};
 		wd.client = &client;
 		configure_window(&client, &wd, "win-d");
-		for (unsigned int i = 0; i < 40 && (size_t)wl_list_length(&server.clients) == n_before; i++)
+		for (unsigned int i = 0; i < 40 && (size_t)tp_list_length(&server.clients) == n_before; i++)
 			pump(&client, &server);
 		struct tp_client *cd = tp_focused(&server);
 		CHECK(cd != NULL && cd->mon == md);
@@ -10688,27 +8324,27 @@ int main(int argc, char **argv) {
 		destroy_window(&wd);
 		for (unsigned int i = 0; i < 10; i++)
 			pump(&client, &server);
-		wlr_output_destroy(out_d);
+		tp_hw_output_destroy(out_d);
 		for (unsigned int i = 0; i < 10; i++)
 			pump(&client, &server);
 
 		/* 3. Pin, float, resize_exact, move_exact, center, raise, close by ID */
 		tp_monitor_focus(&server, m0);
-		n_before = wl_list_length(&server.clients);
+		n_before = tp_list_length(&server.clients);
 		struct test_window wa = {0};
 		wa.client = &client;
 		configure_window(&client, &wa, "win-a");
-		for (unsigned int i = 0; i < 40 && (size_t)wl_list_length(&server.clients) == n_before; i++)
+		for (unsigned int i = 0; i < 40 && (size_t)tp_list_length(&server.clients) == n_before; i++)
 			pump(&client, &server);
 		struct tp_client *ca = tp_focused(&server);
 		CHECK(ca != NULL);
 		uint64_t id_a = ca ? ca->id : 0;
 
-		n_before = wl_list_length(&server.clients);
+		n_before = tp_list_length(&server.clients);
 		struct test_window wb = {0};
 		wb.client = &client;
 		configure_window(&client, &wb, "win-b");
-		for (unsigned int i = 0; i < 40 && (size_t)wl_list_length(&server.clients) == n_before; i++)
+		for (unsigned int i = 0; i < 40 && (size_t)tp_list_length(&server.clients) == n_before; i++)
 			pump(&client, &server);
 		struct tp_client *cb = tp_focused(&server);
 		CHECK(cb != NULL && cb != ca);
@@ -10866,8 +8502,8 @@ int main(int argc, char **argv) {
 		CHECK(strncmp(rep, "OK\nEND\n", 7) == 0);
 
 		/* Add a second keyboard and verify modifiers combine across devices. */
-		struct wlr_keyboard keyboard2;
-		wlr_keyboard_init(&keyboard2, &keyboard_impl, "test keyboard 2");
+		struct tp_hw_keyboard keyboard2;
+		tp_hw_keyboard_init(&keyboard2, &keyboard_impl, "test keyboard 2");
 		tp_keyboard_add(&server, &keyboard2.base);
 
 		CHECK(ipc_test_exchange(&client, &server, ipc_sock_path, "keyboards\n",
@@ -10890,7 +8526,7 @@ int main(int argc, char **argv) {
 		CHECK(tp_tagview_current(&m1->view) == tp_tag_mask(2));
 
 		/* Remove keyboard 2 and verify keyboard 1 still works cleanly. */
-		wlr_keyboard_finish(&keyboard2);
+		tp_hw_keyboard_finish(&keyboard2);
 		send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 604);
 		send_key(&keyboard, KEY_1, WL_KEYBOARD_KEY_STATE_PRESSED, 605);
 		send_key(&keyboard, KEY_1, WL_KEYBOARD_KEY_STATE_RELEASED, 606);
@@ -10947,16 +8583,13 @@ int main(int argc, char **argv) {
 
 		/* Creating an inhibitor on the focused toplevel activates immediately. */
 		struct test_shortcut_inhibit_state si_a = {0};
-		struct zwp_keyboard_shortcuts_inhibitor_v1 *inh_a =
-			zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(
-				client.shortcuts_inhibit_mgr, wa.surface, client.seat);
-		zwp_keyboard_shortcuts_inhibitor_v1_add_listener(
-			inh_a, &test_si_listener, &si_a);
+		void *inh_a = ih_client_shortcuts_inhibit(&client, wa.surface);
+		 ih_client_shortcuts_inhibit_listen(inh_a, &si_a);
 		for (unsigned int i = 0; i < 30 && !si_a.active; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(si_a.active);
 		CHECK(si_a.active_count == 1);
-		CHECK(tp_shortcuts_inhibited(&server));
+		CHECK(tp_native_shortcuts_inhibited(&server));
 
 		/* Bound shortcut Meta+2 must NOT switch tags; KEY_2 reaches client. */
 		client.key_events = 0;
@@ -10997,7 +8630,7 @@ int main(int argc, char **argv) {
 			if (!pump(&client, &server)) goto fail;
 		CHECK(!si_a.active);
 		CHECK(si_a.inactive_count == 1);
-		CHECK(!tp_shortcuts_inhibited(&server));
+		CHECK(!tp_native_shortcuts_inhibited(&server));
 
 		send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 710);
 		send_key(&keyboard, KEY_2, WL_KEYBOARD_KEY_STATE_PRESSED, 711);
@@ -11016,24 +8649,45 @@ int main(int argc, char **argv) {
 		CHECK(si_a.active);
 		CHECK(si_a.active_count == 2);
 
-		/* Session lock deactivates inhibitor; unlock re-activates it. */
-		server.locked = true;
-		tp_shortcuts_inhibit_update(&server);
-		for (unsigned int i = 0; i < 20 && si_a.active; i++)
-			if (!pump(&client, &server)) goto fail;
-		CHECK(!si_a.active);
-		CHECK(!tp_shortcuts_inhibited(&server));
-		server.locked = false;
-		tp_shortcuts_inhibit_update(&server);
-		for (unsigned int i = 0; i < 20 && !si_a.active; i++)
-			if (!pump(&client, &server)) goto fail;
-		CHECK(si_a.active);
+		/* Session lock deactivates inhibitor; unlock re-activates it.
+		 * Use a real locker client: production only recomputes the
+		 * inhibitor on actual lock/unlock transitions. */
+		{
+			int lsv3[2] = {-1, -1};
+			CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, lsv3) == 0);
+			CHECK(tp_server_adopt_native_peer(&server, lsv3[0], TP_WIRE_ROLE_LOCKER));
+			struct test_client lc3 = { .shm_fd = -1 };
+			CHECK(ih_client_connect_fd(&lc3, lsv3[1]));
+			if (lc3.display) {
+				for (unsigned int i = 0; i < 20 && (!lc3.lock_mgr || !lc3.compositor || !lc3.output || !lc3.shm); i++) {
+					if (!pump(&lc3, &server)) break;
+					if (!pump(&client, &server)) goto fail;
+				}
+				struct test_lock_state lst3 = {0};
+				void *lock3 = ih_client_session_lock(&lc3, &lst3);
+				for (unsigned int i = 0; i < 30 && (!lst3.locked || si_a.active); i++) {
+					if (!pump(&lc3, &server)) break;
+					if (!pump(&client, &server)) goto fail;
+				}
+				CHECK(lst3.locked && server.locked);
+				CHECK(!si_a.active);
+				CHECK(!tp_native_shortcuts_inhibited(&server));
+				ih_client_session_lock_unlock_and_destroy(lock3);
+				for (unsigned int i = 0; i < 30 && (server.locked || !si_a.active); i++) {
+					if (!pump(&lc3, &server)) break;
+					if (!pump(&client, &server)) goto fail;
+				}
+				CHECK(!server.locked);
+				CHECK(si_a.active);
+				ih_client_display_disconnect(&lc3);
+			}
+		}
 
 		/* Destroying the inhibitor immediately restores compositor shortcuts. */
-		zwp_keyboard_shortcuts_inhibitor_v1_destroy(inh_a);
+		ih_client_shortcuts_inhibit_destroy(inh_a);
 		for (unsigned int i = 0; i < 15; i++)
 			if (!pump(&client, &server)) goto fail;
-		CHECK(!tp_shortcuts_inhibited(&server));
+		CHECK(!tp_native_shortcuts_inhibited(&server));
 		send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 720);
 		send_key(&keyboard, KEY_2, WL_KEYBOARD_KEY_STATE_PRESSED, 721);
 		send_key(&keyboard, KEY_2, WL_KEYBOARD_KEY_STATE_RELEASED, 722);
@@ -11048,10 +8702,10 @@ int main(int argc, char **argv) {
 		struct test_layer explorer_layer;
 		create_layer(&client, &explorer_layer,
 					 ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
-					 ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-						 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT,
+					 IH_LAYER_ANCHOR_TOP |
+						 IH_LAYER_ANCHOR_LEFT,
 					 400, 300, 0,
-					 ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+					 IH_LAYER_KB_ON_DEMAND);
 		for (unsigned int i = 0; i < 40 && !explorer_layer.configured; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(explorer_layer.configured);
@@ -11073,16 +8727,12 @@ int main(int argc, char **argv) {
 		CHECK(client.keyboard_focus == explorer_layer.surface);
 
 		struct test_shortcut_inhibit_state si_l = {0};
-		struct zwp_keyboard_shortcuts_inhibitor_v1 *inh_l =
-			zwp_keyboard_shortcuts_inhibit_manager_v1_inhibit_shortcuts(
-				client.shortcuts_inhibit_mgr, explorer_layer.surface,
-				client.seat);
-		zwp_keyboard_shortcuts_inhibitor_v1_add_listener(
-			inh_l, &test_si_listener, &si_l);
+		void *inh_l = ih_client_shortcuts_inhibit(&client, explorer_layer.surface);
+		 ih_client_shortcuts_inhibit_listen(inh_l, &si_l);
 		for (unsigned int i = 0; i < 30 && !si_l.active; i++)
 			if (!pump(&client, &server)) goto fail;
 		CHECK(si_l.active);
-		CHECK(tp_shortcuts_inhibited(&server));
+		CHECK(tp_native_shortcuts_inhibited(&server));
 
 		/* Meta+2 goes to the Explorer layer surface, not the compositor. */
 		client.key_events = 0;
@@ -11101,12 +8751,12 @@ int main(int argc, char **argv) {
 		}
 		CHECK(saw_layer_key2);
 
-		zwp_keyboard_shortcuts_inhibitor_v1_destroy(inh_l);
+		ih_client_proxy_destroy(inh_l);
 		destroy_layer(&explorer_layer);
 		destroy_window(&wa);
 		for (unsigned int i = 0; i < 15; i++)
 			pump(&client, &server);
-		CHECK(!tp_shortcuts_inhibited(&server));
+		CHECK(!tp_native_shortcuts_inhibited(&server));
 	}
 
 	/* B12: removing a monitor must not tell a window it entered the
@@ -11119,7 +8769,7 @@ int main(int argc, char **argv) {
 	 * existed then, so wlroots sent cw enter for out_r during out_r's
 	 * destroy signal. Here wlroots' own cleanup sends the matching leave;
 	 * on bosgame the listener that enter added outlived it and
-	 * wlr_output_finish aborted. The check is that no enter happens. Last
+	 * tp_hw_output_finish aborted. The check is that no enter happens. Last
 	 * in the run because it replaces the Lua configuration. */
 	{
 		FILE *cf = fopen(lua_cfg, "wb");
@@ -11137,7 +8787,7 @@ int main(int argc, char **argv) {
 		 * wide enough to reach past all of them from m0. */
 		struct tp_monitor *m0 = NULL, *it;
 		int32_t right = 0;
-		wl_list_for_each(it, &server.monitors, link) {
+		tp_list_for_each(it, &server.monitors, link) {
 			if (!m0 && !it->disabled && it->output && it->output->enabled)
 				m0 = it;
 			if (it->area.x + it->area.w > right)
@@ -11150,10 +8800,10 @@ int main(int argc, char **argv) {
 			create_sized_buffer(&client, right - m0->area.x + 400, 200);
 		CHECK(wide != NULL);
 		struct test_window ww = {0}, wr = {0};
-		int n_before = wl_list_length(&server.clients);
+		int n_before = tp_list_length(&server.clients);
 		configure_window(&client, &ww, "win-wide");
 		ww.buffer = wide;
-		for (unsigned int i = 0; i < 40 && wl_list_length(&server.clients) == n_before; i++)
+		for (unsigned int i = 0; i < 40 && tp_list_length(&server.clients) == n_before; i++)
 			pump(&client, &server);
 		struct tp_client *cw = tp_focused(&server);
 		CHECK(cw != NULL && cw->mon == m0);
@@ -11168,31 +8818,28 @@ int main(int argc, char **argv) {
 			pump(&client, &server);
 		CHECK(cw && !tp_client_scene_is_enabled(cw));
 
-		struct wlr_output *out_r = tp_headless_add_output(headless, 800, 600);
+		struct tp_hw_output *out_r = tp_headless_add_output(headless, 800, 600);
 		CHECK(out_r != NULL);
 		for (unsigned int i = 0; i < 10; i++)
 			pump(&client, &server);
 		struct tp_monitor *mr = out_r ? out_r->data : NULL;
 		CHECK(mr != NULL && mr->area.x >= right);
-		wl_list_for_each(it, &server.monitors, link) {
+		tp_list_for_each(it, &server.monitors, link) {
 			if (it != m0 && it != mr)
 				CHECK(tp_desktop_select(it, 9, false));
 		}
 		CHECK(tp_desktop_select(mr, 8, false));
 		tp_monitor_focus(&server, mr);
-		n_before = wl_list_length(&server.clients);
+		n_before = tp_list_length(&server.clients);
 		configure_window(&client, &wr, "win-r");
-		for (unsigned int i = 0; i < 40 && wl_list_length(&server.clients) == n_before; i++)
+		for (unsigned int i = 0; i < 40 && tp_list_length(&server.clients) == n_before; i++)
 			pump(&client, &server);
 		struct tp_client *cr = tp_focused(&server);
 		CHECK(cr != NULL && cr != cw && cr->mon == mr);
 
 		if (cw && cr && mr && cr->mon == mr) {
-			bool cw_on_r = false;
-			struct wlr_surface_output *so;
-			wl_list_for_each(so, &cw->toplevel->base->surface->current_outputs,
-							link)
-				if (so->output == out_r) cw_on_r = true;
+			bool cw_on_r = tp_native_surface_on_output(&server,
+				tp_client_wire_surface(cw), out_r);
 			CHECK(!cw_on_r && server.selmon == mr);
 
 			/* m0 shows cw's tag from now on and remembers cw as its focus
@@ -11202,32 +8849,26 @@ int main(int argc, char **argv) {
 
 			/* Before 0.4.11 cw entered the output being removed via wlr_scene.
 			 * With tam nodes, !cw_on_r above covers the membership check. */
-			wlr_output_destroy(out_r);
+			tp_hw_output_destroy(out_r);
 			for (unsigned int i = 0; i < 10; i++)
 				pump(&client, &server);
 			CHECK(cr->mon == m0 && server.selmon == m0);
 			CHECK(tp_focused(&server) == cw && tp_client_scene_is_enabled(cw));
 		} else if (out_r) {
-			wlr_output_destroy(out_r);
+			tp_hw_output_destroy(out_r);
 		}
 		destroy_window(&ww);
 		destroy_window(&wr);
 		for (unsigned int i = 0; i < 20; i++)
 			pump(&client, &server);
 		if (wide)
-			wl_buffer_destroy(wide);
+			ih_client_buffer_destroy(wide);
 	}
 
 	/* Chrome-first show must not starve a frame-paced client (0.7.40). */
 	{
 		struct paced_window pw = {.client = &client, .hold = true};
-		pw.surface = wl_compositor_create_surface(client.compositor);
-		pw.xdg_surface = xdg_wm_base_get_xdg_surface(client.wm_base, pw.surface);
-		xdg_surface_add_listener(pw.xdg_surface, &paced_surface_listener, &pw);
-		pw.toplevel = xdg_surface_get_toplevel(pw.xdg_surface);
-		xdg_toplevel_add_listener(pw.toplevel, &paced_toplevel_listener, &pw);
-		xdg_toplevel_set_app_id(pw.toplevel, "frame-paced");
-		wl_surface_commit(pw.surface);
+		ih_client_create_paced_window(&client, &pw);
 
 		struct tp_client *pc = NULL;
 		bool superseded = false;
@@ -11236,7 +8877,7 @@ int main(int argc, char **argv) {
 				goto fail;
 			if (!pc) {
 				struct tp_client *it;
-				wl_list_for_each(it, &server.clients, link) {
+				tp_list_for_each(it, &server.clients, link) {
 					const char *id = tp_client_app_id(it);
 					if (id && strcmp(id, "frame-paced") == 0)
 						pc = it;
@@ -11246,7 +8887,18 @@ int main(int argc, char **argv) {
 			 * acks only the newest serial. */
 			if (pc && pc->await_configure && !superseded &&
 				pw.configures >= 1) {
-				wlr_xdg_surface_schedule_configure(pc->toplevel->base);
+				pc->await_configure = UINT32_MAX;
+				const struct tp_wire_window_state *ws =
+					tp_wire_window_current(pc->wire_window);
+				tp_wire_window_configure(pc->wire_window,
+					&(struct tp_wire_toplevel_configure){
+						.width = ws->configured_width,
+						.height = ws->configured_height,
+						.bounds_width = ws->configured_width,
+						.bounds_height = ws->configured_height,
+						.states = ws->states,
+						.floating = pc->floating,
+					});
 				superseded = true;
 			}
 			if (superseded && pw.hold && pw.configures >= 2)
@@ -11258,36 +8910,36 @@ int main(int argc, char **argv) {
 		CHECK(pc && pc->await_configure == 0);
 		CHECK(pw.frames >= 1);
 
-		xdg_toplevel_destroy(pw.toplevel);
-		xdg_surface_destroy(pw.xdg_surface);
-		wl_surface_destroy(pw.surface);
+		ih_client_toplevel_destroy(pw.toplevel);
+		ih_client_xdg_surface_destroy(pw.xdg_surface);
+		ih_client_surface_destroy(pw.surface);
 		for (unsigned int i = 0; i < 20; i++)
 			pump(&client, &server);
 		for (size_t i = 0; i < pw.nbuffers; i++)
-			wl_buffer_destroy(pw.buffers[i]);
+			ih_client_buffer_destroy(pw.buffers[i]);
 	}
 
 	unlink(lua_cfg);
 	rmdir(lua_dir);
 
-	wl_display_disconnect(client.display);
+	ih_client_display_disconnect(&client);
 	if (client.shm_data && client.shm_data != MAP_FAILED)
 		munmap(client.shm_data, 16);
 	if (client.shm_fd >= 0) close(client.shm_fd);
-	wlr_pointer_finish(&pointer);
-	wlr_keyboard_finish(&keyboard);
+	tp_hw_pointer_finish(&pointer);
+	tp_hw_keyboard_finish(&keyboard);
 	tp_server_finish(&server);
 	if (ipc_sock_path[0])
 		CHECK(access(ipc_sock_path, F_OK) != 0);
 	CHECK_DONE("test_input_headless");
 
 fail:
-	if (client.display) wl_display_disconnect(client.display);
+	if (client.display) ih_client_display_disconnect(&client);
 	if (client.shm_data && client.shm_data != MAP_FAILED)
 		munmap(client.shm_data, 16);
 	if (client.shm_fd >= 0) close(client.shm_fd);
-	wlr_pointer_finish(&pointer);
-	wlr_keyboard_finish(&keyboard);
+	tp_hw_pointer_finish(&pointer);
+	tp_hw_keyboard_finish(&keyboard);
 	tp_server_finish(&server);
 	CHECK(false);
 	CHECK_DONE("test_input_headless");

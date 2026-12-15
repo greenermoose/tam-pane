@@ -68,6 +68,10 @@ struct tp_wire_shell_options {
 bool tp_wire_shell_enable(struct tp_wire_display *, const struct tp_wire_shell_options *);
 const struct tp_wire_window_state *tp_wire_window_current(const struct tp_wire_window *);
 struct tp_wire_surface *tp_wire_window_surface(const struct tp_wire_window *);
+/* The xdg window owning a surface, or NULL for non-window surfaces. */
+struct tp_wire_window *tp_wire_surface_window(const struct tp_wire_surface *);
+/* The client connection owning a window, or NULL. */
+struct tp_wire_client *tp_wire_window_client(const struct tp_wire_window *);
 bool tp_wire_window_configure(struct tp_wire_window *, const struct tp_wire_toplevel_configure *);
 void tp_wire_window_close(struct tp_wire_window *);
 int tp_wire_window_pid(const struct tp_wire_window *);

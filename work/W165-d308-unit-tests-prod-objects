@@ -85,3 +85,61 @@ HANDOFF
   test_region and test_keymap_bridge), step 4 (native-only
   bench_wire_* and bench_region; bench_wire_capture already links
   prod CAPTURE_EGL_OBJS after this change).
+
+STEP 2 (0.8.35)
+
+  test_input_headless and test_visuals_gles2 now link build/prod/
+  objects with TP_NATIVE_PRODUCTION, like the step 1 tests. Their
+  libwayland clients moved into separate TUs
+  (tests/test_input_headless_client.c/.h,
+  tests/test_visuals_gles2_client.c/.h) following the
+  test_wire_scene_client pattern; the client helpers answer the old
+  fixture wl_* calls from test_input_headless.c over real socketpair
+  peers (tp_server_adopt_native_peer / adopt_native_scene). The
+  in-process fixture server (src/server_fixture.c) is no longer
+  built into these tests.
+
+  Production fixes exposed by running the old fixture expectations
+  against prod objects:
+  - Wire scene buffers lacked get_shm, so SHM windows looked
+    transparent to tp_hw_buffer_is_opaque (blur checks in
+    test_visuals_gles2). Added get_shm to the wire scene buffer
+    impl in src/backend/scene_node.c.
+  - tp_wire_shell_role_destroy reset (and freed) the window title
+    before invoking the destroyed callback, so window.close hooks
+    carried an empty title. Notify now runs before reset_window.
+  - tp_wire_data_focus kept a dangling focused client after
+    disconnect: client_destroy now clears data_device->focused via
+    tp_wire_data_client_gone (was a segfault in the border phase).
+  - New test-facing accessors: tp_wire_surface_window,
+    tp_wire_window_client, tp_wire_surface_layer,
+    tp_wire_surface_on_output, tp_wire_client_uid,
+    tp_native_grab_window, tp_native_keyboard_surface,
+    tp_native_focus_surface, tp_native_surface_on_output.
+
+  Test adaptations to prod semantics: bad binds are rejected with
+  EINVAL here (not only EPROTO); screencopy frames fail while
+  locked; the shortcuts inhibitor deactivates only on real
+  lock/unlock transitions; lock teardown must
+  unlock_and_destroy before destroying the lock surface role;
+  xdg-activation tokens need a stamped key-event serial (enter
+  serials are not stamped); output-manager heads are finished
+  once disabled and cannot be re-enabled by handle; decoration
+  honors the requested mode on an already-mapped window (tiled
+  enforcement still applies on float->tile).
+
+  Gates on bosgame: make test-unit, ASAN_OPTIONS=detect_leaks=0
+  make SANITIZE=1 test-unit, make test-retirement, make
+  test-headless (test_visuals_gles2 80/80) and make test-input
+  (all --native-* modes plus the default mode, 1451 checks) all
+  pass with no wlroots installed.
+
+HANDOFF
+
+  D308 step 3: replace the pixman answers in test_region and the
+  xkbcommon answers in test_keymap_bridge with saved expected
+  results, then drop pixman-1 and xkbcommon from those rules.
+  Then step 4 (native-only bench_wire_* and bench_region) and
+  step 5 (delete the wlroots test servers still compiled for the
+  remaining tests, the wlroots-compat headers and the
+  #ifndef TP_NATIVE_PRODUCTION branches).

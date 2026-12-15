@@ -558,6 +558,36 @@ bool tp_native_drag_active(const struct tp_server *s) {
 	return s->native_scene && s->native_scene->dragging;
 }
 
+bool tp_native_surface_on_output(const struct tp_server *s,
+	struct tp_wire_surface *surface, const struct tp_hw_output *output) {
+	struct tp_native_scene *scene = s->native_scene;
+	struct native_output *entry;
+	if (!scene || !surface || !output)
+		return false;
+	tp_list_for_each(entry, &scene->outputs, link)
+		if (entry->monitor && entry->monitor->output == output)
+			return tp_wire_surface_on_output(surface, entry->wire);
+	return false;
+}
+
+struct tp_wire_window *tp_native_grab_window(const struct tp_server *s) {
+	return s->native_scene ? s->native_scene->grab : NULL;
+}
+
+void tp_native_focus_surface(struct tp_server *s, struct tp_wire_surface *surface) {
+	struct tp_native_scene *scene = s->native_scene;
+	if (!scene || scene->finishing)
+		return;
+	scene->keyboard = surface;
+	schedule_sync(scene);
+}
+
+struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *s) {
+	if (!s->native_scene || !s->native_scene->owns_keyboard)
+		return NULL;
+	return s->native_scene->keyboard;
+}
+
 static void window_initial(struct tp_wire_window *window, void *data) {
 	struct tp_native_scene *scene = data;
 	const struct tp_wire_window_state *state = tp_wire_window_current(window);
@@ -701,6 +731,11 @@ static void window_request(struct tp_wire_window *window,
 static void window_destroyed(struct tp_wire_window *window, void *data) {
 	struct tp_wire_surface *surface = tp_wire_window_surface(window);
 	if (surface) {
+		struct surface_tree *pre_tree = tp_wire_surface_data(surface);
+		/* Unmap (and emit window.close with the live title) before
+		 * detach discards the window state. */
+		if (pre_tree && pre_tree->client && pre_tree->client->mapped)
+			tp_client_apply_unmap(pre_tree->client);
 		detach(surface, data);
 		struct surface_tree *tree = tp_wire_surface_data(surface);
 		if (tree) {

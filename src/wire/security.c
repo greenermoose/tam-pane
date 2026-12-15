@@ -58,6 +58,10 @@ tp_wire_client_security_context(const struct tp_wire_client *client) {
 	return client->context ? &client->context->metadata : NULL;
 }
 
+uid_t tp_wire_client_uid(const struct tp_wire_client *client) {
+	return client ? client->uid : (uid_t)-1;
+}
+
 void tp_wire_listener_stop(struct tp_wire_context *context) {
 	tam_loop_t *loop = context->listener.display->loop;
 	tam_loop_unwatch(loop, context->close_fd);

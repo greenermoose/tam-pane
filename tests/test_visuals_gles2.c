@@ -14,8 +14,7 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/renderer.h"
 #include "tam-pane/visuals_math.h"
-#include "wlr-layer-shell-unstable-v1-client-protocol.h"
-#include "xdg-shell-client-protocol.h"
+#include "test_visuals_gles2_client.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <errno.h>
@@ -27,24 +26,19 @@
 #include <tam.h>
 #include <time.h>
 #include <unistd.h>
-#include <wayland-client.h>
-#include <wlr/backend/headless.h>
-#include <wlr/render/egl.h>
-#include <wlr/render/gles2.h>
-#include <wlr/types/wlr_output.h>
 
 struct pixel_capture {
 	struct tp_server *server;
-	struct wl_listener commit;
+	struct tp_listener commit;
 	uint8_t *rgba;
 	int w, h;
 	int commits;
 };
 
-static void on_capture_commit(struct wl_listener *l, void *data) {
-	struct pixel_capture *cap = wl_container_of(l, cap, commit);
-	struct wlr_output_event_commit *ev = data;
-	if (!ev || !ev->state || !(ev->state->committed & WLR_OUTPUT_STATE_BUFFER) ||
+static void on_capture_commit(struct tp_listener *l, void *data) {
+	struct pixel_capture *cap = tp_container_of(l, cap, commit);
+	struct tp_hw_output_event_commit *ev = data;
+	if (!ev || !ev->state || !(ev->state->committed & TP_HW_OUTPUT_STATE_BUFFER) ||
 		!ev->state->buffer)
 		return;
 	cap->commits++;
@@ -52,7 +46,7 @@ static void on_capture_commit(struct wl_listener *l, void *data) {
 	if (!s || !s->renderer || !tp_renderer_is_gl2(s->renderer))
 		return;
 
-	struct wlr_buffer *buf = ev->state->buffer;
+	struct tp_hw_buffer *buf = ev->state->buffer;
 	EGLDisplay dpy = tp_renderer_egl_display(s->renderer);
 	EGLContext ctx = tp_renderer_egl_context(s->renderer);
 	if (dpy == EGL_NO_DISPLAY || ctx == EGL_NO_CONTEXT)
@@ -94,155 +88,11 @@ static void get_px(const struct pixel_capture *cap, int x, int y, uint8_t out[4]
 	memcpy(out, p, 4);
 }
 
-/* ---- Minimal Wayland client ---- */
-
-struct vis_client {
-	struct wl_display *dpy;
-	struct wl_registry *reg;
-	struct wl_compositor *comp;
-	struct wl_shm *shm;
-	struct xdg_wm_base *wm_base;
-	struct zwlr_layer_shell_v1 *layer_shell;
-	struct wl_surface *surface;
-	struct xdg_surface *xdg_surf;
-	struct xdg_toplevel *toplevel;
-	struct wl_buffer *buf;
-	struct wl_surface *panel_surface;
-	struct zwlr_layer_surface_v1 *panel_layer;
-	struct wl_buffer *panel_buf;
-	bool configured;
-	bool panel_configured;
-};
-
-static void layer_configure(void *data, struct zwlr_layer_surface_v1 *ls,
-							uint32_t serial, uint32_t w, uint32_t h) {
-	struct vis_client *vc = data;
-	(void)w;
-	(void)h;
-	zwlr_layer_surface_v1_ack_configure(ls, serial);
-	vc->panel_configured = true;
-}
-static void layer_closed(void *data, struct zwlr_layer_surface_v1 *ls) {
-	(void)data;
-	(void)ls;
-}
-static const struct zwlr_layer_surface_v1_listener layer_listener = {
-	.configure = layer_configure,
-	.closed = layer_closed,
-};
-
-static void wm_ping(void *data, struct xdg_wm_base *wm, uint32_t serial) {
-	(void)data;
-	xdg_wm_base_pong(wm, serial);
-}
-static const struct xdg_wm_base_listener wm_listener = {.ping = wm_ping};
-
-static void xdg_surf_configure(void *data, struct xdg_surface *xs,
-							   uint32_t serial) {
-	struct vis_client *vc = data;
-	xdg_surface_ack_configure(xs, serial);
-	vc->configured = true;
-	/* Commit after ack so first-show await-configure can clear. Keep the
-	 * current buffer; do not re-attach vc->buf (later steps swap buffers). */
-	if (vc->surface)
-		wl_surface_commit(vc->surface);
-}
-static const struct xdg_surface_listener xdg_surf_listener = {
-	.configure = xdg_surf_configure,
-};
-
-static void toplevel_configure(void *data, struct xdg_toplevel *tl, int32_t w,
-							   int32_t h, struct wl_array *states) {
-	(void)data;
-	(void)tl;
-	(void)w;
-	(void)h;
-	(void)states;
-}
-static void toplevel_close(void *data, struct xdg_toplevel *tl) {
-	(void)data;
-	(void)tl;
-}
-static const struct xdg_toplevel_listener toplevel_listener = {
-	.configure = toplevel_configure,
-	.close = toplevel_close,
-};
-
-static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
-					   const char *iface, uint32_t ver) {
-	struct vis_client *vc = data;
-	(void)ver;
-	if (strcmp(iface, wl_compositor_interface.name) == 0)
-		vc->comp = wl_registry_bind(reg, name, &wl_compositor_interface, 4);
-	else if (strcmp(iface, wl_shm_interface.name) == 0)
-		vc->shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
-	else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
-		vc->wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, 1);
-		xdg_wm_base_add_listener(vc->wm_base, &wm_listener, vc);
-	} else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
-		vc->layer_shell =
-			wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, 1);
-	}
-}
-static void reg_remove(void *data, struct wl_registry *reg, uint32_t name) {
-	(void)data;
-	(void)reg;
-	(void)name;
-}
-static const struct wl_registry_listener reg_listener = {
-	.global = reg_global,
-	.global_remove = reg_remove,
-};
-
-static struct wl_buffer *create_solid_shm_fmt(struct wl_shm *shm, int w, int h,
-											  uint32_t pixel, uint32_t fmt) {
-	int stride = w * 4;
-	size_t size = (size_t)stride * (size_t)h;
-	int fd = memfd_create("tp-vis-test", MFD_CLOEXEC);
-	if (fd < 0)
-		return NULL;
-	if (ftruncate(fd, (off_t)size) < 0) {
-		close(fd);
-		return NULL;
-	}
-	uint32_t *px = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-	if (px == MAP_FAILED) {
-		close(fd);
-		return NULL;
-	}
-	for (size_t i = 0; i < (size_t)w * (size_t)h; i++)
-		px[i] = pixel;
-	munmap(px, size);
-
-	struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)size);
-	struct wl_buffer *buf =
-		wl_shm_pool_create_buffer(pool, 0, w, h, stride, fmt);
-	wl_shm_pool_destroy(pool);
-	close(fd);
-	return buf;
-}
-
-static struct wl_buffer *create_solid_shm(struct wl_shm *shm, int w, int h,
-										  uint32_t argb) {
-	return create_solid_shm_fmt(shm, w, h, argb, WL_SHM_FORMAT_ARGB8888);
-}
-
-static void pump(struct tp_server *s, struct vis_client *vc, int iters) {
+static void pump(struct tp_server *s, struct vg_client *vc, int iters) {
 	for (int i = 0; i < iters; i++) {
-		if (vc && vc->dpy) {
-			wl_display_flush(vc->dpy);
-			wl_display_dispatch_pending(vc->dpy);
-		}
+		vg_client_pump(vc);
 		tp_server_dispatch(s, 5);
-		wl_display_flush_clients(s->display);
-		if (vc && vc->dpy) {
-			struct pollfd pfd = {
-				.fd = wl_display_get_fd(vc->dpy),
-				.events = POLLIN,
-			};
-			if (poll(&pfd, 1, 2) > 0)
-				wl_display_dispatch(vc->dpy);
-		}
+		vg_client_pump(vc);
 	}
 }
 
@@ -261,21 +111,21 @@ int main(void) {
 	}
 
 	pump(&s, NULL, 10);
-	CHECK(!wl_list_empty(&s.monitors));
-	struct tp_monitor *m = wl_container_of(s.monitors.next, m, link);
+	CHECK(!tp_list_empty(&s.monitors));
+	struct tp_monitor *m = tp_container_of(s.monitors.next, m, link);
 	CHECK(m != NULL && m->output != NULL);
 
 	/* Ensure known 640x480 mode on the headless output. */
-	struct wlr_output_state mode_state;
-	wlr_output_state_init(&mode_state);
-	wlr_output_state_set_custom_mode(&mode_state, 640, 480, 60000);
-	CHECK(wlr_output_commit_state(m->output, &mode_state));
-	wlr_output_state_finish(&mode_state);
+	struct tp_hw_output_state mode_state;
+	tp_hw_output_state_init(&mode_state);
+	tp_hw_output_state_set_custom_mode(&mode_state, 640, 480, 60000);
+	CHECK(tp_hw_output_commit_state(m->output, &mode_state));
+	tp_hw_output_state_finish(&mode_state);
 	pump(&s, NULL, 10);
 
 	struct pixel_capture cap = {.server = &s};
 	cap.commit.notify = on_capture_commit;
-	wl_signal_add(&m->output->events.commit, &cap.commit);
+	tp_signal_add(&m->output->events.commit, &cap.commit);
 
 	/* 1. Default settings: plain scene path, zero visual frames. */
 	tp_monitor_schedule_frame(m);
@@ -297,32 +147,26 @@ int main(void) {
 	CHECK(bg != NULL);
 
 	/* Connect a Wayland client and map a bright red floating window. */
-	struct vis_client vc = {0};
-	vc.dpy = wl_display_connect(s.socket);
-	CHECK(vc.dpy != NULL);
-	vc.reg = wl_display_get_registry(vc.dpy);
-	wl_registry_add_listener(vc.reg, &reg_listener, &vc);
-	pump(&s, &vc, 10);
-	CHECK(vc.comp && vc.shm && vc.wm_base);
+	struct vg_client *vc = vg_client_connect(s.socket);
+	CHECK(vc != NULL);
+	pump(&s, vc, 10);
+	CHECK(vg_client_state(vc)->ready);
 
-	vc.surface = wl_compositor_create_surface(vc.comp);
-	vc.xdg_surf = xdg_wm_base_get_xdg_surface(vc.wm_base, vc.surface);
-	xdg_surface_add_listener(vc.xdg_surf, &xdg_surf_listener, &vc);
-	vc.toplevel = xdg_surface_get_toplevel(vc.xdg_surf);
-	xdg_toplevel_add_listener(vc.toplevel, &toplevel_listener, &vc);
-	wl_surface_commit(vc.surface);
-	pump(&s, &vc, 10);
-	CHECK(vc.configured);
+	void *surface = vg_client_create_window(vc);
+	CHECK(surface != NULL);
+	pump(&s, vc, 10);
+	CHECK(vg_client_state(vc)->configured);
 
 	/* 192x152 content inside 200x160 geom with 4px border. */
-	vc.buf = create_solid_shm(vc.shm, 192, 152, 0xFFFF0000u);
-	CHECK(vc.buf != NULL);
-	wl_surface_attach(vc.surface, vc.buf, 0, 0);
-	wl_surface_commit(vc.surface);
-	pump(&s, &vc, 10);
+	void *buf = vg_client_make_buffer(vc, 192, 152, 0xFFFF0000u,
+					  VG_SHM_FORMAT_ARGB8888);
+	CHECK(buf != NULL);
+	vg_client_surface_attach(surface, buf);
+	vg_client_surface_commit(surface);
+	pump(&s, vc, 10);
 
-	CHECK(!wl_list_empty(&s.clients));
-	struct tp_client *c = wl_container_of(s.clients.next, c, link);
+	CHECK(!tp_list_empty(&s.clients));
+	struct tp_client *c = tp_container_of(s.clients.next, c, link);
 	CHECK(c->mapped);
 	CHECK(c->tp_tree != NULL);
 	CHECK(c->tp_content != NULL);
@@ -344,7 +188,7 @@ int main(void) {
 	CHECK(c->geom.x == 100 && c->geom.y == 100 && c->geom.w == 200 &&
 		  c->geom.h == 160);
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 12);
+	pump(&s, vc, 12);
 
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active);
@@ -405,7 +249,7 @@ int main(void) {
 	s.settings.shadow_enabled = false;
 	uint64_t plain_before = st.frames_plain;
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(!st.active);
 	CHECK(st.frames_visual == vis_before);
@@ -415,11 +259,11 @@ int main(void) {
 	s.settings.corner_radius = 12;
 	s.settings.shadow_enabled = true;
 	uint64_t vis_pre_reset = st.frames_visual;
-	wl_signal_emit_mutable(&s.renderer->events.lost, NULL);
-	pump(&s, &vc, 15);
+	tp_signal_emit_mutable(&s.renderer->events.lost, NULL);
+	pump(&s, vc, 15);
 	CHECK(s.renderer_recoveries == 1);
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.frames_visual > vis_pre_reset);
 
@@ -437,13 +281,13 @@ int main(void) {
 	tp_scene_node_set_position(bg_right, 200, 0, NULL, NULL);
 
 	/* 50% alpha dark grey window straddling x=200. */
-	struct wl_buffer *trans_buf =
-		create_solid_shm_fmt(vc.shm, 200, 160, 0x80202020u,
-							 WL_SHM_FORMAT_ARGB8888);
+	void *trans_buf =
+		vg_client_make_buffer(vc, 200, 160, 0x80202020u,
+				      VG_SHM_FORMAT_ARGB8888);
 	CHECK(trans_buf != NULL);
-	wl_surface_attach(vc.surface, trans_buf, 0, 0);
-	wl_surface_damage_buffer(vc.surface, 0, 0, 200, 160);
-	wl_surface_commit(vc.surface);
+	vg_client_surface_attach(surface, trans_buf);
+	vg_client_surface_damage_buffer(surface, 0, 0, 200, 160);
+	vg_client_surface_commit(surface);
 
 	s.settings.border_width = 0;
 	s.settings.corner_radius = 0;
@@ -456,7 +300,7 @@ int main(void) {
 	tp_client_place(c, c->float_geom);
 	tp_arrange_flush(&s);
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 12);
+	pump(&s, vc, 12);
 
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active);
@@ -475,48 +319,40 @@ int main(void) {
 	CHECK(px[2] > 240 && px[0] < 10);
 
 	/* 7. Fully opaque (XRGB8888) window skips blur completely. */
-	struct wl_buffer *opaque_buf =
-		create_solid_shm_fmt(vc.shm, 200, 140, 0xFF303030u,
-							 WL_SHM_FORMAT_XRGB8888);
+	void *opaque_buf =
+		vg_client_make_buffer(vc, 200, 140, 0xFF303030u,
+				      VG_SHM_FORMAT_XRGB8888);
 	CHECK(opaque_buf != NULL);
 	c->float_geom = (struct tp_rect){100, 300, 200, 140};
 	tp_client_place(c, c->float_geom);
 	tp_arrange_flush(&s);
-	wl_surface_attach(vc.surface, opaque_buf, 0, 0);
-	wl_surface_damage_buffer(vc.surface, 0, 0, 200, 140);
-	wl_surface_commit(vc.surface);
-	pump(&s, &vc, 10);
+	vg_client_surface_attach(surface, opaque_buf);
+	vg_client_surface_damage_buffer(surface, 0, 0, 200, 140);
+	vg_client_surface_commit(surface);
+	pump(&s, vc, 10);
 
 	tp_visuals_get_stats(&s, &st);
 	uint64_t blur_before_opaque = st.blur_ops;
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.blur_ops == blur_before_opaque);
 
 	/* 8. Semi-transparent TOP layer-shell panel blur (blur_panels true vs false). */
-	CHECK(vc.layer_shell != NULL);
-	vc.panel_surface = wl_compositor_create_surface(vc.comp);
-	vc.panel_layer = zwlr_layer_shell_v1_get_layer_surface(
-		vc.layer_shell, vc.panel_surface, NULL,
-		ZWLR_LAYER_SHELL_V1_LAYER_TOP, "test-panel");
-	zwlr_layer_surface_v1_set_size(vc.panel_layer, 640, 40);
-	zwlr_layer_surface_v1_set_anchor(vc.panel_layer,
-									 ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
-										 ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
-										 ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-	zwlr_layer_surface_v1_add_listener(vc.panel_layer, &layer_listener, &vc);
-	wl_surface_commit(vc.panel_surface);
-	pump(&s, &vc, 10);
-	CHECK(vc.panel_configured);
+	CHECK(vg_client_state(vc)->has_layer_shell);
+	vg_client_create_panel(vc);
+	void *panel_surface = vg_client_panel_surface(vc);
+	CHECK(panel_surface != NULL);
+	pump(&s, vc, 10);
+	CHECK(vg_client_state(vc)->panel_configured);
 
-	vc.panel_buf = create_solid_shm_fmt(vc.shm, 640, 40, 0x80202020u,
-										WL_SHM_FORMAT_ARGB8888);
-	CHECK(vc.panel_buf != NULL);
-	wl_surface_attach(vc.panel_surface, vc.panel_buf, 0, 0);
-	wl_surface_damage_buffer(vc.panel_surface, 0, 0, 640, 40);
-	wl_surface_commit(vc.panel_surface);
-	pump(&s, &vc, 12);
+	void *panel_buf = vg_client_make_buffer(vc, 640, 40, 0x80202020u,
+						VG_SHM_FORMAT_ARGB8888);
+	CHECK(panel_buf != NULL);
+	vg_client_surface_attach(panel_surface, panel_buf);
+	vg_client_surface_damage_buffer(panel_surface, 0, 0, 640, 40);
+	vg_client_surface_commit(panel_surface);
+	pump(&s, vc, 12);
 
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.blur_ops > blur_before_opaque);
@@ -527,42 +363,42 @@ int main(void) {
 	/* Disable blur_panels -> seam behind panel becomes sharp red (overlay B=32). */
 	s.settings.blur_panels = false;
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	get_px(&cap, 198, 20, px);
 	CHECK(px[0] > 100 && px[2] < 45);
 
 	/* 9. Damage tracking: damaging only the bottom opaque window skips panel blur. */
 	s.settings.blur_panels = true;
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	/* Warm all swapchain buffers with full-frame renders so damage ring is steady. */
 	for (int k = 0; k < 3; k++) {
 		tp_visuals_damage_all(&s);
-		pump(&s, &vc, 6);
+		pump(&s, vc, 6);
 	}
 	tp_visuals_get_stats(&s, &st);
 	uint64_t vis_pre_dmg = st.frames_visual;
 	uint64_t blur_pre_dmg = st.blur_ops;
 
-	wl_surface_damage_buffer(vc.surface, 10, 10, 20, 20);
-	wl_surface_commit(vc.surface);
-	pump(&s, &vc, 10);
+	vg_client_surface_damage_buffer(surface, 10, 10, 20, 20);
+	vg_client_surface_commit(surface);
+	pump(&s, vc, 10);
 
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.frames_visual > vis_pre_dmg);
 	CHECK(st.blur_ops == blur_pre_dmg);
 
 	/* 10. GPU renderer-loss recovery with blur active recreates FBO pyramid. */
-	wl_signal_emit_mutable(&s.renderer->events.lost, NULL);
-	pump(&s, &vc, 15);
+	tp_signal_emit_mutable(&s.renderer->events.lost, NULL);
+	pump(&s, vc, 15);
 	CHECK(s.renderer_recoveries == 2);
 	tp_visuals_get_stats(&s, &st);
 	uint64_t blur_pre_reset = st.blur_ops;
-	wl_surface_attach(vc.panel_surface, vc.panel_buf, 0, 0);
-	wl_surface_damage_buffer(vc.panel_surface, 0, 0, 640, 40);
-	wl_surface_commit(vc.panel_surface);
+	vg_client_surface_attach(panel_surface, panel_buf);
+	vg_client_surface_damage_buffer(panel_surface, 0, 0, 640, 40);
+	vg_client_surface_commit(panel_surface);
 	tp_visuals_damage_all(&s);
-	pump(&s, &vc, 12);
+	pump(&s, vc, 12);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.blur_ops > blur_pre_reset);
 	get_px(&cap, 198, 20, px);
@@ -581,7 +417,7 @@ int main(void) {
 	s.settings.animation_curve = TP_ANIM_CURVE_LINEAR;
 	tp_visuals_set_battery_override(&s, 0); /* AC power */
 	tp_visuals_on_config_reload(&s);
-	pump(&s, &vc, 8);
+	pump(&s, vc, 8);
 
 	/* 11a. Open animation: triggers on open + first place, settles to 0 active. */
 	tp_visuals_get_stats(&s, &st);
@@ -592,7 +428,7 @@ int main(void) {
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
 	for (int k = 0; k < 25; k++) {
-		pump(&s, &vc, 2);
+		pump(&s, vc, 2);
 		usleep(8000);
 	}
 	tp_visuals_get_stats(&s, &st);
@@ -608,7 +444,7 @@ int main(void) {
 	CHECK(tp_visuals_needs_render(&s));
 	/* Pump past 120ms so animation progresses and finishes. */
 	for (int k = 0; k < 25; k++) {
-		pump(&s, &vc, 2);
+		pump(&s, vc, 2);
 		usleep(8000);
 	}
 	tp_visuals_get_stats(&s, &st);
@@ -619,7 +455,7 @@ int main(void) {
 	/* Idle after animation: 0 frames drawn. */
 	uint64_t idle_vis = st.frames_visual;
 	uint64_t idle_plain = st.frames_plain;
-	pump(&s, &vc, 10);
+	pump(&s, vc, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.frames_visual == idle_vis);
 	CHECK(st.frames_plain == idle_plain);
@@ -629,7 +465,7 @@ int main(void) {
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
 	for (int k = 0; k < 25; k++) {
-		pump(&s, &vc, 2);
+		pump(&s, vc, 2);
 		usleep(8000);
 	}
 	tp_visuals_get_stats(&s, &st);
@@ -653,50 +489,36 @@ int main(void) {
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
 	for (int k = 0; k < 25; k++) {
-		pump(&s, &vc, 2);
+		pump(&s, vc, 2);
 		usleep(8000);
 	}
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations == 0);
 
 	/* 11d. Close animation (ghost snapshot) + GPU reset while ghost is active. */
-	wl_surface_attach(vc.surface, opaque_buf, 0, 0);
-	wl_surface_damage_buffer(vc.surface, 0, 0, 200, 150);
-	wl_surface_commit(vc.surface);
-	pump(&s, &vc, 8);
+	vg_client_surface_attach(surface, opaque_buf);
+	vg_client_surface_damage_buffer(surface, 0, 0, 200, 150);
+	vg_client_surface_commit(surface);
+	pump(&s, vc, 8);
 	tp_visuals_set_battery_override(&s, 0);
 	s.settings.animation_duration_ms = 200;
 	tp_visuals_notify_client_close(&s, c);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
-	pump(&s, &vc, 3);
+	pump(&s, vc, 3);
 	/* Trigger renderer loss mid-close-ghost to confirm clean GL teardown. */
-	wl_signal_emit_mutable(&s.renderer->events.lost, NULL);
-	pump(&s, &vc, 10);
+	tp_signal_emit_mutable(&s.renderer->events.lost, NULL);
+	pump(&s, vc, 10);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations == 0);
 	CHECK(s.renderer_recoveries == 3);
 
-	wl_list_remove(&cap.commit.link);
+	tp_list_remove(&cap.commit.link);
 	tp_scene_node_destroy(blur_root);
 	tp_scene_node_destroy(bg_root);
 	free(cap.rgba);
 
-	wl_buffer_destroy(vc.panel_buf);
-	zwlr_layer_surface_v1_destroy(vc.panel_layer);
-	wl_surface_destroy(vc.panel_surface);
-	zwlr_layer_shell_v1_destroy(vc.layer_shell);
-	wl_buffer_destroy(opaque_buf);
-	wl_buffer_destroy(trans_buf);
-	wl_buffer_destroy(vc.buf);
-	xdg_toplevel_destroy(vc.toplevel);
-	xdg_surface_destroy(vc.xdg_surf);
-	wl_surface_destroy(vc.surface);
-	xdg_wm_base_destroy(vc.wm_base);
-	wl_shm_destroy(vc.shm);
-	wl_compositor_destroy(vc.comp);
-	wl_registry_destroy(vc.reg);
-	wl_display_disconnect(vc.dpy);
+	vg_client_destroy(vc);
 
 	tp_server_finish(&s);
 	CHECK_DONE("test_visuals_gles2");

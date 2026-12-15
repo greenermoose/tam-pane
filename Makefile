@@ -678,30 +678,44 @@ build/tests/test_%: tests/test_%.c $(PROD_CORE_OBJS) tests/check.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) -lm
 
-build/tests/test_input_headless: tests/test_input_headless.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(CLIENT_PROTO_HEADERS) $(CLIENT_PROTO_SRCS) \
-	build/wire/client/linux-dmabuf-v1-client-protocol.h build/wire/client/linux-dmabuf-v1.o
+build/tests/test_input_headless_client.o: tests/test_input_headless_client.c \
+	tests/test_input_headless_client.h $(CLIENT_PROTO_HEADERS) \
+	build/wire/client/linux-dmabuf-v1-client-protocol.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) $(XKB_CFLAGS) -Ibuild/protocols -Ibuild/wire/client -o $@ $< \
-		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
-		$(XKB_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS) xkbcommon) -Ibuild/protocols -Ibuild/wire/client -c -o $@ $<
 
-build/tests/test_visuals_gles2: tests/test_visuals_gles2.c $(CORE_OBJS) \
-	$(LUA_HOST_OBJS) $(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) \
-	build/protocols/xdg-shell-client-protocol.h \
-	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h \
-	build/protocols/wlr-layer-shell-unstable-v1-protocol.c
+build/tests/test_input_headless: tests/test_input_headless.c build/tests/test_input_headless_client.o \
+	$(TEST_PROTO_OBJS) \
+	build/wire/client/linux-dmabuf-v1.o $(CLIENT_PROTO_SRCS) \
+	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PKG_CFLAGS) -Ibuild/protocols -o $@ $< \
-		build/protocols/wlr-layer-shell-unstable-v1-protocol.c \
-		$(CORE_OBJS) $(LUA_HOST_OBJS) \
-		$(TEST_WM_OBJS) $(WIRE_SERVER_OBJS) $(TEST_PROTO_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PKG_LIBS) \
-		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_input_headless_client.o \
+		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(TEST_PROTO_OBJS) \
+		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
+		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS) xkbcommon) -lm
+
+build/tests/test_visuals_gles2_client.o: tests/test_visuals_gles2_client.c \
+	tests/test_visuals_gles2_client.h \
+	build/protocols/xdg-shell-client-protocol.h \
+	build/protocols/wlr-layer-shell-unstable-v1-client-protocol.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -Ibuild/protocols -c -o $@ $<
+
+build/protocols/wlr-layer-shell-unstable-v1-protocol.o: build/protocols/wlr-layer-shell-unstable-v1-protocol.c
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -c -o $@ $<
+
+build/tests/test_visuals_gles2: tests/test_visuals_gles2.c build/tests/test_visuals_gles2_client.o \
+	$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
+	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_visuals_gles2_client.o \
+		$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
+		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
+		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/playpen/demo-locker: playpen/demo-locker.c \
 	build/protocols/ext-session-lock-v1-client-protocol.h \
@@ -730,8 +744,8 @@ DEMO_BINS = build/playpen/demo-locker
 TEST_BINS = $(TESTS) build/tests/test_input_headless \
 	build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
 
-# D308 step 2 still builds these two on the reference platform.
-build/tests/test_input_headless build/tests/test_visuals_gles2: private CFLAGS += $(FIXTURE_FLAGS)
+# D308 step 2 complete: test_input_headless and test_visuals_gles2 build
+# on build/prod/ objects like the rest of TESTS.
 
 test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
 	test-headless .WAIT test-input .WAIT test-wire-server

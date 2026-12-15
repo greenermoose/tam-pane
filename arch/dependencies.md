@@ -67,8 +67,13 @@ and libm, and neither binary defines or imports any `wl_`, `wlr_`,
 
 Since D308 step 1 (`0.8.33`, W165) the unit tests link `build/prod/`
 objects compiled with `-DTP_NATIVE_PRODUCTION` and need no wlroots
-or `wayland-server` packages. Still on the reference platform:
-`test_input_headless` and `test_visuals_gles2` (step 2), the Pixman
+or `wayland-server` packages. Step 2 (`0.8.35`, W165) moved
+`test_input_headless` and `test_visuals_gles2` onto `build/prod/`
+objects too: their libwayland clients live in separate test TUs
+(`test_input_headless_client.c`, `test_visuals_gles2_client.c`) and
+no longer use the in-process fixture server. `make test-unit`,
+`test-headless` and `test-input` all pass on bosgame with no wlroots
+installed. Still on the reference platform: the Pixman
 answers in `test_region` and the xkbcommon answers in
 `test_keymap_bridge` (step 3), the `bench_wire_*` and `bench_region`
 comparisons (step 4), and the in-process wlroots test servers with

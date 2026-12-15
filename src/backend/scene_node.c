@@ -868,9 +868,22 @@ static void wire_scene_buffer_end(struct tp_hw_buffer *base) {
 	(void)base;
 }
 
+static bool wire_scene_buffer_shm(struct tp_hw_buffer *base,
+				  struct tp_hw_shm_attributes *out) {
+	struct wire_scene_buffer *buffer = tp_container_of(base, buffer, base);
+	if (buffer->dmabuf)
+		return false;
+	*out = (struct tp_hw_shm_attributes){
+		.fd = -1, .width = base->width, .height = base->height,
+		.format = buffer->format, .offset = 0, .stride = buffer->stride,
+	};
+	return true;
+}
+
 static const struct tp_hw_buffer_impl wire_scene_buffer_impl = {
 	.destroy = wire_scene_buffer_destroy,
 	.get_dmabuf = wire_scene_buffer_dmabuf,
+	.get_shm = wire_scene_buffer_shm,
 	.begin_data_ptr_access = wire_scene_buffer_begin,
 	.end_data_ptr_access = wire_scene_buffer_end,
 };

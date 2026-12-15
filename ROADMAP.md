@@ -53,6 +53,9 @@ Fred decided this on 2026-12-14 (D308):
      (Done in `0.8.33`, W165; `test_scene_surface` followed in
      `0.8.34` on the native buffer/wire bind.)
   2. Do the same for `test_input_headless` and `test_visuals_gles2`.
+     (Done in `0.8.35`, W165: libwayland clients split into their
+     own test TUs; the in-process fixture server is no longer used
+     by these tests.)
   3. Replace the pixman and xkbcommon reference answers in `test_region`
      and `test_keymap_bridge` with saved expected results.
   4. Make `bench_wire_*` and `bench_region` native-only.

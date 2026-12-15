@@ -57,6 +57,7 @@ struct tp_wire_data {
 };
 
 void tp_wire_data_focus(struct tp_wire_display *, struct tp_wire_client *);
+void tp_wire_data_client_gone(struct tp_wire_client *);
 bool tp_wire_seat_has_resource(struct tp_wire_client *, uint32_t);
 bool tp_wire_seat_selection_serial(struct tp_wire_client *, uint32_t);
 bool tp_wire_seat_drag_begin(struct tp_wire_surface *, uint32_t, uint32_t *,

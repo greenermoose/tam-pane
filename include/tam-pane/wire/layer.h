@@ -30,6 +30,8 @@ struct tp_wire_layer_options {
 bool tp_wire_layer_enable(struct tp_wire_display *, const struct tp_wire_layer_options *);
 const struct tp_wire_layer_state *tp_wire_layer_current(const struct tp_wire_layer *);
 struct tp_wire_surface *tp_wire_layer_surface(const struct tp_wire_layer *);
+/* The layer-shell role owning a surface, or NULL. */
+struct tp_wire_layer *tp_wire_surface_layer(const struct tp_wire_surface *);
 void tp_wire_layer_selected_output(struct tp_wire_display *, struct tp_wire_output *);
 void tp_wire_layer_output_enabled(struct tp_wire_output *, bool);
 /* Resolve host-requested keyboard focus, including a popup chosen by the

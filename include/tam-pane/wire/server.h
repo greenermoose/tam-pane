@@ -2,6 +2,7 @@
 #ifndef TP_WIRE_SERVER_H
 #define TP_WIRE_SERVER_H
 
+#include <sys/types.h>
 #include <tam_loop.h>
 #include <tam_wire.h>
 
@@ -40,6 +41,7 @@ void tp_wire_display_drop_locker(struct tp_wire_display *);
 
 const struct tp_wire_security_context *
 tp_wire_client_security_context(const struct tp_wire_client *client);
+uid_t tp_wire_client_uid(const struct tp_wire_client *client);
 
 struct tp_wire_handlers {
 	void (*request)(struct tp_wire_client *, struct tam_wire_closure *, void *);

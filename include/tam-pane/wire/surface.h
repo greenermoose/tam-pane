@@ -81,6 +81,9 @@ void tp_wire_surface_preferred(struct tp_wire_surface *, int32_t scale,
 							   uint32_t transform, uint32_t fractional_scale);
 bool tp_wire_surface_output(struct tp_wire_surface *, struct tp_wire_output *,
 							bool enter);
+/* Read-only membership query (tp_wire_surface_output with enter=false
+ * drops the membership instead). */
+bool tp_wire_surface_on_output(const struct tp_wire_surface *, const struct tp_wire_output *);
 
 /* Retain/release a compositor use. A client may destroy its protocol
  * object while the surface or renderer still holds the storage. */

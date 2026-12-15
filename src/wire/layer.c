@@ -36,6 +36,10 @@ struct tp_wire_surface *tp_wire_layer_surface(const struct tp_wire_layer *l) {
 	return l->surface;
 }
 
+struct tp_wire_layer *tp_wire_surface_layer(const struct tp_wire_surface *surface) {
+	return surface ? surface->layer : NULL;
+}
+
 static struct tp_wire_layer_output **output_link(struct tp_wire_layers *layers,
 	struct tp_wire_output *output) {
 	struct tp_wire_layer_output **link = &layers->outputs;
