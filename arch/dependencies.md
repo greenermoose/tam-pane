@@ -82,8 +82,7 @@ neither test links `pixman-1` or `xkbcommon` now. Step 4
 (`0.8.37`, W165) made every `bench_wire_*` and `bench_region`
 native-only: the wlroots/pixman reference servers are deleted from
 the benches and their rules link no wlroots, wayland-server,
-pixman or xkbcommon. Still on the
-reference platform. Step 5 (`0.8.38`, W165) deleted the in-process
+pixman or xkbcommon. Step 5 (`0.8.38`, W165) deleted the in-process
 wlroots test servers (`server_fixture`, `xdg_output`, the wlroots
 subsystem implementations in `src/decoration.c`,
 `src/xdg_activation.c`, `src/foreign_toplevel.c`, `src/text_input.c`,
@@ -98,13 +97,18 @@ wlroots absent.
 ## Build-time only
 
 - **make, a C17 compiler, pkg-config.** Plain Make; no other build system.
+- **Linux DRM UAPI headers** (Arch's `linux-api-headers`) supply DRM
+  formats and kernel interface definitions.
 - **wayland-scanner** (from wayland) generates headers for the test
   fixtures and reference tables for `make check-protocols` only. The
   production build has not used it since 0.8.28; it uses the checked-in
   `libtam-wire` tables.
-- **wayland-protocols** supplies the transitional xdg-shell, viewporter,
-  and fractional-scale header inputs. Other extension XMLs are pinned
-  under `protocols/` as of 0.8.1.
+- **libwayland-client** drives the interop and headless test clients.
+- **libxkbcommon** parses the compositor's exported keymap in the
+  headless input client.
+- **libdbus** marshals fake logind messages in the session adapter test.
+- **Protocol XMLs** for the test clients, including xdg-shell, viewporter,
+  and fractional-scale, are pinned under `protocols/`.
 - **libtam source checkout** supplies `tools/gen-wire-protocol.c` and
   the three shared extension XMLs to `make regen-protocols` and
   `make check-protocols`. The installed libtam headers and archives
@@ -155,26 +159,24 @@ compositor's build requirements from the pinned tam-pane revision.
 
 The 0.8.5 native window shell adds no runtime dependency. It uses the
 checked-in wire tables and the existing libtam-wire and tam_loop.
-The interop test uses libwayland-client. Only the comparative shell
-benchmark links wlroots and libwayland-server for its reference run.
+The interop test and shell benchmark use libwayland-client.
 
 ## Output control client (0.8.10)
 
 `tam-pane-output` links libtam-wire statically and has no dependency on
 libwayland-client. The native output-control server uses libtam-wire,
 tam_loop, and a lazy libc worker for gamma file reads. Interop tests
-still use libwayland-client and the benchmark links wlroots as its
-reference server. See [wire-output-control.md](wire-output-control.md).
+and the benchmark use libwayland-client. See
+[wire-output-control.md](wire-output-control.md).
 
 ## Native regions (0.8.13)
 
 Pixman remained a direct dependency for transitional wlroots surface,
-output and render ABI use until 0.8.29. Only the region tests and
-benchmarks link it now, as a reference. See [region.md](region.md).
+output and render ABI use until 0.8.29. The region tests now use a
+bitmap model and saved reference answers. See [region.md](region.md).
 
 ## Native text input and input methods (0.8.12)
 
 The private display uses the existing libtam-wire and libtam-keymap
 archives and borrows the seat keymap descriptor. libwayland-client
-drives the interop test. The comparative benchmark alone links the
-reference IME libraries. See [wire-ime.md](wire-ime.md).
+drives the interop test and benchmark. See [wire-ime.md](wire-ime.md).

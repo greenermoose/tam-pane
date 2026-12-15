@@ -66,16 +66,16 @@ HOW IT IS BUILT
 
 BUILDING
 
-  Needs a C17 compiler, make, pkg-config, wlroots 0.20 development
-  headers, Wayland server, Mesa EGL/GLES2/GBM, libinput, and libtam
-  installed under LIBTAM_PREFIX (default $HOME/.local). The reference
-  clients and fixture tests also use wayland-scanner, wayland-protocols,
-  libwayland-client, Pixman, and libxkbcommon.
+  Needs a C17 compiler, make, pkg-config, Linux DRM UAPI headers,
+  Mesa EGL/GLES2/GBM, libinput, and libtam installed under LIBTAM_PREFIX
+  (default $HOME/.local). The tests also use wayland-scanner,
+  libwayland-client, libxkbcommon, and libdbus. Protocol XMLs for the
+  test clients are in protocols/.
 
     make              build build/tam-pane
     make test         unit, headless, and native server interop checks
-    make bench-wire-surface  native vs wlroots SHM protocol benchmark
-    make bench-wire-seat     native vs wlroots pointer protocol benchmark
+    make bench-wire-surface  native SHM protocol benchmark
+    make bench-wire-seat     native pointer protocol benchmark
     make install      install to PREFIX (default $HOME/.local)
     make uninstall    remove the installed binary
     make clean        remove build/

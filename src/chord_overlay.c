@@ -21,8 +21,9 @@ struct tp_pixel_buf {
 	size_t stride;
 };
 
-static void pixel_buf_destroy(struct tp_hw_buffer *wlr_buf) {
-	struct tp_pixel_buf *pb = tp_container_of(wlr_buf, pb, base);
+static void pixel_buf_destroy(struct tp_hw_buffer *buffer) {
+	struct tp_pixel_buf *pb = tp_container_of(buffer, pb, base);
+	tp_hw_buffer_finish(buffer);
 	free(pb->pixels);
 	free(pb);
 }

@@ -1,0 +1,35 @@
+W166 DEPENDENCY AUDIT
+
+Date: 2026-12-15
+AI harness: Codex 0.177.4
+AI model: gpt-6.2-sol
+Continues: W165
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "muse removed dependencies. Check its work and make sure tam-pane
+  has no bugs."
+
+DONE
+
+  - Moved the EGL test object list before Make expands prerequisites.
+    A fresh parallel build had linked tests before those objects existed.
+  - Finished the chord overlay's buffer before freeing it. The stale
+    EGL cache entry corrupted memory during renderer recovery, which
+    surfaced as a crash during later clipboard focus updates.
+  - Freed the cursor test's output layout and corrected build docs.
+  - Built production with only EGL, GLES2, GBM, and libinput available
+    through pkg-config. The direct-link and symbol checks passed.
+  - Ran the clean test suite, 87-interface protocol parity, output
+    client, real GPU capture, and the native-only benchmarks.
+
+FAILED
+
+  - LeakSanitizer reported Mesa EGL allocations during wire-scene and
+    real GPU capture tests. The full ASan/UBSan suite passed with leak
+    reporting off.
+
+HANDOFF
+
+  Hardware session acceptance is separate from the automated checks.

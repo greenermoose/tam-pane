@@ -344,6 +344,7 @@ static void test_motion_no_redundant_set_buffer_and_hotspot_scale(void) {
 	tp_cursor_destroy(cur);
 	tp_hw_buffer_drop(buf);
 	tp_output_layout_remove(layout, &out);
+	tp_output_layout_destroy(layout);
 	tp_hw_output_finish(&out);
 	tp_hw_backend_finish(&backend);
 }

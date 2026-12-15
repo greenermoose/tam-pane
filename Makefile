@@ -507,6 +507,11 @@ build/tests/test_visuals: tests/test_visuals.c $(PROD_CORE_OBJS) build/prod/sett
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) build/prod/settings.o -lm
 
+CAPTURE_EGL_OBJS = build/prod/backend/capture_egl.o build/prod/backend/egl_platform.o \
+	build/prod/backend/egl_renderer.o build/prod/backend/egl_texture.o build/prod/backend/egl_pass.o \
+	build/prod/backend/egl_format.o build/prod/backend/tp_buffer.o build/prod/backend/gbm_allocator.o \
+	build/prod/backend/shm_allocator.o
+
 build/tests/test_kms_backend: tests/test_kms_backend.c \
 	build/prod/backend/session.o build/prod/color_transform.o \
 	build/prod/backend/kms_backend.o build/prod/backend/kms_output.o build/prod/backend/kms_state.o $(PLATFORM_PROD_OBJS) $(CAPTURE_EGL_OBJS) build/prod/backend/swapchain.o build/prod/region.o \
@@ -564,11 +569,6 @@ build/tests/test_egl_format: tests/test_egl_format.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -Isrc/backend -o $@ $< \
 		build/prod/backend/egl_format.o build/prod/platform/storage.o build/prod/platform/events.o $(LIBTAM) $(PROD_LIBS) -lm
-
-CAPTURE_EGL_OBJS = build/prod/backend/capture_egl.o build/prod/backend/egl_platform.o \
-	build/prod/backend/egl_renderer.o build/prod/backend/egl_texture.o build/prod/backend/egl_pass.o \
-	build/prod/backend/egl_format.o build/prod/backend/tp_buffer.o build/prod/backend/gbm_allocator.o \
-	build/prod/backend/shm_allocator.o
 
 build/tests/test_xcursor: tests/test_xcursor.c \
 	build/prod/backend/xcursor.o build/prod/backend/cursor.o $(CAPTURE_EGL_OBJS) build/prod/region.o \

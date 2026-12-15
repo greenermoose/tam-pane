@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-14, with D308 step 5 (W165) — D308 complete
+Updated: 2026-12-15, with the dependency audit (W166)
 
 
 STATE
+
+  0.8.39 in Develop (W166): fixed clean parallel test builds and a
+  freed chord-overlay buffer that left an EGL cache entry behind.
+  The production link check and native test suite pass. See W166
+  for sanitizer results.
 
   Northern Torch is closing at Tamlinux 0.7.27 and Bear Swamp (0.8.0)
   preparation has started. Upcoming Bear Swamp hardware trials will test
@@ -960,28 +965,13 @@ STATE
   NEEDED) and XWAYLAND=1 (764 headless input including real Xwayland +
   demo-x11 + OR popup, nm -D symbol check, tests/test_nested_input.lua).
 
-  Dependencies today: wlroots 0.20, wayland-server, xkbcommon, Mesa
-  GLESv2 and EGL, libinput (direct since 0.6.0), libtam and libtam-kms
-  (static), and Lua 5.5.1 (vendored in third_party/lua/, one patch).
-  Opt-in XWAYLAND=1 adds temporary xcb and xcb-icccm.
-
-
 NEXT
 
-  1. D308 step 2 (W165 HANDOFF): move test_input_headless and
-     test_visuals_gles2 onto build/prod/ objects. Their in-process
-     fixture server (src/server_fixture.c) is the hard part; the
-     wlroots test servers themselves go in step 5. Until then
-     `make test` cannot pass on a host without wlroots. Then step 3
-     (saved pixman/xkbcommon answers), step 4 (native-only
-     benchmarks), step 5 (delete the wlroots test servers, compat
-     headers and TP_NATIVE_PRODUCTION branches). Retire wlroots0.20
-     from each host as a separate approved package step.
-  1a. 0.8.30: upload SHM at commit time from the client mapping and
+  1. Upload SHM at commit time from the client mapping and
      release the buffer afterwards, to beat wlroots on full repaints
      (PR21); limit deferred sync to changed surfaces; split
      native_scene.c and scene_node.c (R5 findings 8-9).
-   1b. B19: Chromium/Cursor small-then-correct-size first paint
+  1a. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
   2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
      tam-pane itself, a systemd user target, or UWSM temporarily. Record
