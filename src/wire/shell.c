@@ -300,15 +300,16 @@ void tp_wire_shell_role_destroy(void *data) {
 	struct tp_wire_window *w = data;
 	bool notify = w->announced;
 	w->role_id = 0;
-	/* Notify while title/app_id are still live: destroyed handlers may
-	 * emit events (window.close) that read the window state. */
+	/* Discard the content first, so the handler's scene update drops its
+	 * hold on the client's buffer. Notify while title/app_id are still
+	 * live: handlers may emit events (window.close) that read them. */
+	if (w->surface)
+		tp_wire_shell_discard_buffer(w->surface);
 	const struct tp_wire_shell_options *ops = &shell(w)->options;
 	if (notify && ops->destroyed)
 		ops->destroyed(w, ops->data);
 	reset_window(w);
 	w->dismissed = false;
-	if (w->surface)
-		tp_wire_shell_discard_buffer(w->surface);
 	w->announced = false;
 }
 

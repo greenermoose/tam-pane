@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-15, with the dependency audit (W166)
+Updated: 2026-12-15, with the D308 review (W167)
 
 
 STATE
+
+  0.8.40 in Develop (W167): reviewed D308. Fixed two faults it caused,
+  the dock proof it broke, and two older faults: lost keyboard focus
+  (B51) and reads of freed capture state (B52). Run tam-twig's
+  tests/smoke.lua after focus, layer or popup changes. Needs a trial
+  on real displays.
 
   0.8.39 in Develop (W166): fixed clean parallel test builds and a
   freed chord-overlay buffer that left an EGL cache entry behind.

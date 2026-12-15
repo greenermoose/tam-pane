@@ -1,0 +1,47 @@
+W167 REVIEW OF THE WLROOTS TEST REMOVAL (D308)
+
+Date: 2026-12-15
+AI harness: Claude Code 2.1.347
+AI model: claude-opus-5-5
+Commits: this commit.
+Continues: W166
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "continue checking muse's work and make sure tam-stem,
+  tam-twig, and tam-pane have no bugs."
+
+DONE (0.8.40)
+
+  Faults from the D308 change itself:
+
+  - A window that loses its role releases the client's buffer again.
+    The 0.8.35 reorder left the scene holding it.
+  - The nested backend refuses a buffer without a file descriptor for
+    direct scanout. Client buffers offer one since 0.8.35, and each
+    commit then failed.
+  - The dock part of test_input_headless could not pass. It runs only
+    from tam-twig's smoke test, so make test here did not show it. The
+    port read the keyboard owner under a popup instead of the surface
+    receiving keys, looked for tooltips under the pointer, read client
+    buffers already released, and took Go as open before it had the
+    keyboard. Each is corrected.
+
+  Older faults found on the way:
+
+  - B51: no window had the keyboard after a menu or panel closed. The
+    old proof ran on the wlroots test server and could not see this.
+  - B52: freed capture state was read when an output or window went
+    away.
+
+VERIFIED
+
+  make test, check-protocols, check-output-client and test-capture-egl
+  pass. The tam-twig dock proof passes on both edges, also with
+  SANITIZE=1 (leak detection off). Not tried on real displays.
+
+NEXT
+
+  Run tam-twig's tests/smoke.lua after any change to focus, layers or
+  popups.

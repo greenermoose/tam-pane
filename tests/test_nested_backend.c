@@ -420,6 +420,24 @@ static bool wait_flag(volatile bool *flag, int timeout_ms) {
 	return *flag;
 }
 
+static void no_fd_destroy(struct tp_hw_buffer *buffer) {
+	tp_hw_buffer_finish(buffer);
+}
+
+static bool no_fd_shm(struct tp_hw_buffer *buffer,
+	struct tp_hw_shm_attributes *out) {
+	*out = (struct tp_hw_shm_attributes){
+		.fd = -1, .width = buffer->width, .height = buffer->height,
+		.format = DRM_FORMAT_XRGB8888, .stride = buffer->width * 4,
+	};
+	return true;
+}
+
+static const struct tp_hw_buffer_impl no_fd_buffer_impl = {
+	.destroy = no_fd_destroy,
+	.get_shm = no_fd_shm,
+};
+
 static void test_fake_parent_session(void) {
 	int sv[2];
 	CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC,
@@ -502,6 +520,16 @@ static void test_fake_parent_session(void) {
 	CHECK(wait_flag(&fp.saw_frame, 2000));
 	CHECK(fp.pointers >= 1 && fp.keyboards >= 1);
 	CHECK(fp.binds >= 6);
+
+	/* A client SHM buffer has no fd to share with the parent. The test
+	 * must refuse it, or direct scanout only finds out at commit. */
+	struct tp_hw_buffer no_fd;
+	tp_hw_buffer_init(&no_fd, &no_fd_buffer_impl, 1280, 720);
+	tp_hw_output_state_init(&state);
+	tp_hw_output_state_set_buffer(&state, &no_fd);
+	CHECK(!tp_hw_output_test_state(output, &state));
+	tp_hw_output_state_finish(&state);
+	tp_hw_buffer_drop(&no_fd);
 
 	if (buffer)
 		tp_hw_buffer_drop(buffer);

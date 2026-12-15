@@ -50,8 +50,8 @@ bool tp_native_drag_active(const struct tp_server *);
 struct tp_hw_output;
 bool tp_native_surface_on_output(const struct tp_server *,
 	struct tp_wire_surface *, const struct tp_hw_output *);
-/* Test accessors: the grabbing popup window and the keyboard-focused
- * surface tree owner, or NULL. */
+/* Test accessors: the grabbing popup window and the surface that receives
+ * keys (a grabbing popup or layer before the focused window), or NULL. */
 struct tp_wire_window *tp_native_grab_window(const struct tp_server *);
 struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *);
 /* Give the named surface keyboard focus (test support). */

@@ -188,7 +188,8 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
 static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
 		uint32_t serial, struct wl_surface *surface) {
 	struct test_client *client = data;
-	if (client->keyboard_focus == surface) client->keyboard_focus = NULL;
+	/* libwayland passes NULL when this client already destroyed the surface. */
+	if (!surface || client->keyboard_focus == surface) client->keyboard_focus = NULL;
 }
 
 static void keyboard_key(void *data, struct wl_keyboard *keyboard,

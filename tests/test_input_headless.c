@@ -16,6 +16,7 @@
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
+#include "../src/native_scene_internal.h"
 #include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/shell.h"
 #include "tam-pane/wire/output.h"
@@ -443,30 +444,30 @@ static struct tp_wire_surface *dock_layer_ancestor(struct tp_wire_surface *w)
 	return NULL;
 }
 
+/* Copies the scene's own snapshot, which is what gets drawn. The server
+ * releases the client's buffer as soon as it has taken that snapshot. */
 static bool dock_surface_pixels(struct tp_wire_surface *w, uint32_t **out,
 	int *out_w, int *out_h, uint32_t *out_fmt)
 {
-	const struct tp_wire_surface_state *state = tp_wire_surface_current(w);
-	if (!state->buffer)
+	struct surface_tree *tree = w ? tp_wire_surface_data(w) : NULL;
+	struct tp_hw_buffer *buffer = tree ? tp_scene_node_buffer(tree->buffer) : NULL;
+	void *data = NULL;
+	uint32_t format = 0;
+	size_t stride = 0;
+	if (!buffer || !tp_hw_buffer_begin_data_ptr_access(buffer,
+			TP_HW_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride))
 		return false;
-	int32_t bw = 0, bh = 0;
-	tp_wire_buffer_size(state->buffer, &bw, &bh);
-	if (bw <= 0 || bh <= 0)
-		return false;
-	uint32_t *px = malloc((size_t)bw * (size_t)bh * 4);
+	size_t row = (size_t)buffer->width * 4;
+	uint32_t *px = malloc(row * (size_t)buffer->height);
+	for (int y = 0; px && y < buffer->height; y++)
+		memcpy((char *)px + row * (size_t)y, (const char *)data + stride * (size_t)y, row);
+	tp_hw_buffer_end_data_ptr_access(buffer);
 	if (!px)
 		return false;
-	uint32_t fmt = WL_SHM_FORMAT_ARGB8888;
-	struct tp_box32 dmg = {0};
-	if (!tp_wire_surface_snapshot_shm(w, px, (size_t)bw * (size_t)bh * 4,
-			&fmt, &dmg)) {
-		free(px);
-		return false;
-	}
 	*out = px;
-	*out_w = bw;
-	*out_h = bh;
-	*out_fmt = fmt;
+	*out_w = buffer->width;
+	*out_h = buffer->height;
+	*out_fmt = format;
 	return true;
 }
 
@@ -637,7 +638,10 @@ static struct tp_wire_surface *dock_open_at(struct tp_server *s,
 static bool dock_wait_dismissal(struct tp_server *s, struct test_client *client)
 {
 	for (int i = 0; i < 900; i++) {
-		if (!tp_native_grab_window(s) && client->keyboard_focus == client->windows[0].surface)
+		/* The client's view lags until it reads the leave event, so the
+		 * server must have handed the keyboard back as well. */
+		if (!tp_native_grab_window(s) && client->keyboard_focus == client->windows[0].surface &&
+		    tp_native_keyboard_surface(s) == tp_client_wire_surface(tp_focused(s)))
 			return true;
 		if (!pump(client, s))
 			break;
@@ -776,7 +780,7 @@ static bool dock_overlay_pixels(struct tp_wire_surface *layer)
 	if (!dock_surface_pixels(layer, &pixels, &w, &h, &format))
 		return false;
 	const uint32_t *row = pixels + (size_t)w * (h / 2);
-	bool ok = format == WL_SHM_FORMAT_ARGB8888 && row[0] == 0 &&
+	bool ok = format == DRM_FORMAT_ARGB8888 && row[0] == 0 &&
 		(row[w / 2] >> 24) == 255;
 	free(pixels);
 	return ok;
@@ -809,7 +813,7 @@ static struct tp_rect dock_card_vertical_bounds(struct tp_wire_surface *surface)
 	if (!dock_surface_pixels(surface, &pixels, &w, &h, &format))
 		return (struct tp_rect){0};
 	int top = h, end = 0;
-	if (format == WL_SHM_FORMAT_ARGB8888) {
+	if (format == DRM_FORMAT_ARGB8888) {
 		for (int y = 0; y < h; y++) {
 			const uint32_t *row = pixels + (size_t)w * y;
 			if ((row[w / 2] >> 24) == 255) {
@@ -1048,7 +1052,8 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 		struct tp_wire_surface *layer = NULL;
 		for (int i = 0; i < 500; i++) {
 			layer = dock_menu_layer(s);
-			if (layer)
+			/* It maps at work-area height, then settles at full height. */
+			if (layer && tp_wire_surface_current(layer)->height == m->area.h)
 				break;
 			if (!pump(client, s))
 				return false;
@@ -1468,17 +1473,42 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	return ok && dock_wait_dismissal(s, client);
 }
 
+struct dock_passive_search {
+	const struct tp_wire_layer *bar;
+	struct tp_wire_window *grab;
+	struct tp_wire_surface *found;
+};
+
+static void dock_passive_leaf(struct tp_scene_node *leaf, int lx, int ly, void *data)
+{
+	(void)lx;
+	(void)ly;
+	struct dock_passive_search *sr = data;
+	struct tp_wire_surface *w = tp_scene_node_wire_surface(leaf);
+	if (!w || !dock_wire_is_popup(w))
+		return;
+	struct tp_wire_window *win = tp_wire_surface_window(w);
+	const struct tp_wire_window_state *state = tp_wire_window_current(win);
+	if (state->mapped && state->layer_parent == sr->bar && win != sr->grab)
+		sr->found = w;
+}
+
+/* The tooltip of the bar under x,y. It opens beside the bar and takes no
+ * input, so hit-testing cannot find it. */
 static struct tp_wire_surface *dock_passive_at(struct tp_server *s, int x, int y)
 {
-	struct tp_wire_surface *w = dock_wire_at(s, x, y);
-	if (!w || !dock_wire_is_popup(w))
+	struct tp_wire_surface *bar = dock_layer_ancestor(dock_wire_at(s, x, y));
+	if (!bar)
 		return NULL;
-	if (!dock_layer_ancestor(tp_wire_surface_parent(w)) &&
-	    !tp_wire_surface_layer(tp_wire_surface_parent(w)))
-		return NULL;
-	if (tp_native_grab_window(s) == tp_wire_surface_window(w))
-		return NULL;
-	return w;
+	struct dock_passive_search sr = {
+		.bar = tp_wire_surface_layer(bar), .grab = tp_native_grab_window(s),
+	};
+	for (int layer = TP_LAYER_BACKGROUND; layer < TP_LAYER_COUNT; layer++)
+		for (int a = 0; a < 2; a++)
+			tp_scene_visit_anchored(s, layer,
+				a ? TP_SCENE_ANCHOR_BEFORE : TP_SCENE_ANCHOR_AFTER,
+				dock_passive_leaf, &sr);
+	return sr.found;
 }
 
 static bool version_popup_fits(struct tp_wire_surface *popup, struct tp_monitor *m, bool bottom)
@@ -2097,7 +2127,9 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 
 static bool dock_desktop_open(struct tp_server *s)
 {
-	return dock_find_layer_surface(s, "org.tamlinux.dock.go") != NULL;
+	/* Open means it holds the keyboard, not only that it is in the scene. */
+	struct tp_wire_surface *go = dock_find_layer_surface(s, "org.tamlinux.dock.go");
+	return go && tp_native_keyboard_surface(s) == go;
 }
 
 static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
@@ -5334,8 +5366,41 @@ int main(int argc, char **argv) {
 	CHECK(tp_native_keyboard_surface(&server) != NULL);
 	CHECK(client.keyboard_focus == ondemand.surface);
 	destroy_layer(&ondemand);
-	for (unsigned int i = 0; i < 50 && tp_native_keyboard_surface(&server) != NULL; i++)
+	for (unsigned int i = 0; i < 50; i++)
 		if (!pump(&client, &server)) goto fail;
+	CHECK(tp_focused(&server) == c0);
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
+
+	/* A click on a NONE layer while an exclusive layer holds the keyboard
+	 * (the dock's Go menu and its dismiss surface) must not leave the
+	 * keyboard with nobody once both close. */
+	struct test_layer menu, dismiss;
+	create_layer(&client, &dismiss, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT,
+		200, 100, -1, IH_LAYER_KB_NONE);
+	create_layer(&client, &menu, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
+		IH_LAYER_ANCHOR_BOTTOM | IH_LAYER_ANCHOR_LEFT,
+		200, 100, -1, IH_LAYER_KB_EXCLUSIVE);
+	for (unsigned int i = 0; i < 200 && !(menu.configured && dismiss.configured); i++)
+		if (!pump(&client, &server)) goto fail;
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(client.keyboard_focus == menu.surface);
+	tp_cursor_warp(server.cursor, &pointer.base, area1.x + 1.0, area1.y + 1.0);
+	emit_motion(&server, &pointer, 0, 0, 143);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 144);
+	emit_button(&server, &pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 145);
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(client.keyboard_focus == menu.surface);
+	destroy_layer(&menu);
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
+	destroy_layer(&dismiss);
+	for (unsigned int i = 0; i < 20; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(tp_native_keyboard_surface(&server) == tp_client_wire_surface(c0));
 	CHECK(tp_focused(&server) == c0);
 
 	/* ---- 0.0.5: multi-monitor focus, window move, hot-plug recovery ---- */
@@ -8910,8 +8975,26 @@ int main(int argc, char **argv) {
 		CHECK(pc && pc->await_configure == 0);
 		CHECK(pw.frames >= 1);
 
+		/* Losing the window role discards the content while the surface
+		 * lives on, so the client gets its buffer back. */
+		struct tp_wire_surface *roleless = pc ?
+			tp_wire_window_surface(pc->wire_window) : NULL;
+		CHECK(roleless != NULL);
+		struct surface_tree *roleless_tree = roleless ?
+			tp_wire_surface_data(roleless) : NULL;
+		CHECK(roleless_tree && tp_scene_node_buffer(roleless_tree->buffer));
 		ih_client_toplevel_destroy(pw.toplevel);
 		ih_client_xdg_surface_destroy(pw.xdg_surface);
+		for (unsigned int i = 0; i < 20; i++)
+			pump(&client, &server);
+		CHECK(roleless_tree && !roleless_tree->window);
+		CHECK(roleless_tree && !tp_scene_node_buffer(roleless_tree->buffer));
+		/* The window's capture target went with the role. A later commit
+		 * must not reach it (SANITIZE=1 reports the read). */
+		CHECK(roleless_tree && !roleless_tree->capture);
+		ih_client_surface_commit(pw.surface);
+		for (unsigned int i = 0; i < 20; i++)
+			pump(&client, &server);
 		ih_client_surface_destroy(pw.surface);
 		for (unsigned int i = 0; i < 20; i++)
 			pump(&client, &server);

@@ -178,7 +178,9 @@ static void buffer_handle_destroy(struct tp_listener *listener, void *data) {
 static bool test_shm_buffer(struct tp_nested_backend *backend,
 	struct tp_hw_buffer *tp_hw_buffer) {
 	struct tp_buffer view;
-	if (!tp_buffer_resolve(tp_hw_buffer, &view) || !view.has_shm)
+	/* Client SHM buffers report their format but have no fd to share. */
+	if (!tp_buffer_resolve(tp_hw_buffer, &view) || !view.has_shm ||
+			view.shm.fd < 0)
 		return false;
 	return tp_nested_shm_format_supported(backend, view.shm.format);
 }

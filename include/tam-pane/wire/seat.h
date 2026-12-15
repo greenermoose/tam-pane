@@ -44,6 +44,8 @@ bool tp_wire_seat_capabilities(struct tp_wire_seat *, unsigned);
 bool tp_wire_seat_keymap(struct tp_wire_seat *, const struct tam_keymap *,
 	int32_t repeat_rate, int32_t repeat_delay);
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *, struct tp_wire_surface *);
+/* The surface that receives keys now, or NULL. */
+struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *);
 /* Suspend a private seat's grab while another seat owns host keyboard input. */
 void tp_wire_seat_set_ime_routing(struct tp_wire_seat *, bool enabled);
 /* Includes held keys whose release must be swallowed after suspension. */

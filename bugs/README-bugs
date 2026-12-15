@@ -240,3 +240,9 @@ IN THIS REPOSITORY
     B50-electron-blank-on-native-frame-gap.md
                                       Cursor opens as an empty window:
                                       deferred content gets no frames
+    B51-keyboard-lost-after-layer-closes.md
+                                      no window has the keyboard after a
+                                      menu or panel closes
+    B52-freed-capture-target-read.md
+                                      freed capture state is read when an
+                                      output or window goes away

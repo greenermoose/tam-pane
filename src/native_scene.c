@@ -567,7 +567,8 @@ void tp_native_focus_surface(struct tp_server *s, struct tp_wire_surface *surfac
 struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *s) {
 	if (!s->native_scene || !s->native_scene->owns_keyboard)
 		return NULL;
-	return s->native_scene->keyboard;
+	/* A popup grab or an exclusive layer takes the keys from scene->keyboard. */
+	return tp_wire_seat_keyboard_focused(s->native_scene->display);
 }
 
 static void window_initial(struct tp_wire_window *window, void *data) {
@@ -726,6 +727,7 @@ static void window_destroyed(struct tp_wire_window *window, void *data) {
 				tree->client = NULL;
 			}
 			tree->window = NULL;
+			tree->capture = NULL; /* Freed when the window unmapped. */
 			tree->fullscreen = false;
 			update_buffer(tree, surface);
 		}
@@ -807,6 +809,9 @@ static void remove_output(struct tp_native_scene *scene, struct native_output *e
 		tp_list_remove(&tree->frame_link);
 		tp_list_init(&tree->frame_link);
 	}
+	/* Removal frees the capture target, then closes layers on the output.
+	 * Closing one under the pointer updates every capture cursor. */
+	entry->capture = NULL;
 	tp_wire_output_remove(entry->wire);
 	tp_list_remove(&entry->link);
 	free(entry);
@@ -1217,6 +1222,10 @@ static void keyboard_focus(struct tp_native_scene *scene) {
 	int x, y;
 	if (scene->grab && !surface_visible(target, &x, &y))
 		target = scene->keyboard;
+	/* A layer that held the keyboard has closed: return it to the window. */
+	if (!surface_visible(target, &x, &y))
+		target = scene->server->native_public ?
+			tp_client_wire_surface(tp_focused(scene->server)) : NULL;
 	if (!surface_visible(target, &x, &y))
 		target = NULL;
 	if (!scene->server->locked && !scene->finishing)
@@ -1385,8 +1394,12 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 	if (!dragging && pressed && !s->locked) {
 		struct surface_tree *tree = native ? tp_wire_surface_data(scene->pointer) : NULL;
 		struct tp_wire_surface *requested = tree ? tree->keyboard_owner : NULL;
-		if ((!native && !s->native_public) || (requested && !hits_ime_popup(scene, tree) &&
-			tp_wire_layer_keyboard_focus(scene->display, requested)))
+		/* An exclusive layer answers for any request. Another layer pressed
+		 * meanwhile must not be remembered as the keyboard's owner. */
+		struct tp_wire_surface *allowed = requested && !hits_ime_popup(scene, tree) ?
+			tp_wire_layer_keyboard_focus(scene->display, requested) : NULL;
+		if ((!native && !s->native_public) || (allowed &&
+			(allowed == requested || !tp_wire_surface_layer(requested))))
 			scene->keyboard = requested;
 		struct surface_tree *owner = tp_wire_surface_data(requested);
 		if (s->native_public && owner && owner->client && tp_client_visible(owner->client))

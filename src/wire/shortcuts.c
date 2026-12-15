@@ -2,6 +2,7 @@
 #include "lock_idle_internal.h"
 #include "shell_internal.h"
 #include "surface_state.h"
+#include "tam-pane/wire/seat.h"
 
 #include <stdlib.h>
 
