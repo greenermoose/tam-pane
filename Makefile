@@ -154,7 +154,7 @@ TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma bui
 	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
-	build/tests/test_scene_node build/tests/test_wire_scene \
+	build/tests/test_scene_node build/tests/test_scene_surface build/tests/test_wire_scene \
 	build/tests/test_scene_transform build/tests/test_headless_backend \
 	build/tests/test_nested_backend build/tests/test_output_layout \
 	build/tests/test_geom build/tests/test_color_transform \
@@ -624,12 +624,14 @@ build/tests/test_scene_node: tests/test_scene_node.c $(SCENE_NODE_OBJS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
 
-# D308 step 5: test_scene_surface exercises the reference-only
-# tp_scene_surface_bind over an in-process wlroots server; it has no
-# build/prod counterpart and left TESTS in step 1.
-build/tests/test_scene_surface: tests/test_scene_surface.c $(SCENE_NODE_OBJS)
+build/tests/test_scene_surface_client.o: tests/test_scene_surface_client.c \
+	tests/test_scene_surface_client.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS)
+	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS)) -c -o $@ $<
+
+build/tests/test_scene_surface: tests/test_scene_surface.c build/tests/test_scene_surface_client.o $(SCENE_NODE_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_scene_surface_client.o $(SCENE_NODE_OBJS) $(SCENE_NODE_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
 build/tests/test_scene_transform: tests/test_scene_transform.c \
 	build/prod/backend/scene_transform.o $(LIBTAM)

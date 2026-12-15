@@ -14,13 +14,14 @@ STATE
   and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
   Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
 
-  0.8.33 in Develop (W165): D308 step 1 done. The unit tests link
-  build/prod/ objects with TP_NATIVE_PRODUCTION and build and pass
-  on bosgame with no wlroots installed (make test-unit and
-  SANITIZE=1 test-unit). test_region (pixman) and
-  test_keymap_bridge (xkbcommon) keep their reference answers until
-  step 3. test_scene_surface left TESTS: its reference-only surface
-  bind has no prod counterpart and waits for step 5. The native
+  0.8.34 in Develop (W165): D308 step 1 complete, including
+  test_scene_surface rewritten on the native buffer/wire bind
+  (tp_scene_buffer_apply_wire over a socketpair; its reference-only
+  surface bind is not needed). The unit tests link build/prod/
+  objects with TP_NATIVE_PRODUCTION and build and pass on bosgame
+  with no wlroots installed (make test-unit and SANITIZE=1
+  test-unit). test_region (pixman) and test_keymap_bridge
+  (xkbcommon) keep their reference answers until step 3. The native
   output layer now drops an unchanged fixed mode like wlroots did
   (B16), exposed by test_kms_backend on prod objects.
 

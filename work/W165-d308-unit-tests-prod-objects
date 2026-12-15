@@ -38,10 +38,11 @@ DONE
     test_keymap_bridge against xkbcommon: both now link the prod
     region / libtam-keymap objects but keep their reference answers
     until D308 step 3.
-  - test_scene_surface left TESTS. It exercises the reference-only
-    tp_scene_surface_bind over an in-process wlroots server, which
-    has no build/prod counterpart; deletion or native rewrite is
-    D308 step 5. Its source and rule stay in the tree.
+  - test_scene_surface rewritten on the native path (0.8.34
+    correction below): it now binds wire surfaces to scene buffer
+    nodes through tp_scene_buffer_apply_wire over a socketpair,
+    with its libwayland client in tests/test_scene_surface_client.c.
+    No prod scene_node change was needed.
   - Two latent bugs the move exposed, both fixed:
     * src/platform/output.c prepare() now drops an unchanged fixed
       mode, as wlroots did, so an unchanged-mode commit applies no
@@ -60,6 +61,20 @@ FAILED
 
   Nothing failed. test_capture_egl builds and exits 77 (skip) with
   no DRM render node in the sandbox, as before.
+
+CORRECTION (0.8.34)
+
+  test_scene_surface is back in TESTS on build/prod/ objects. The
+  first version of step 1 left it out because tp_scene_surface_bind
+  is reference-only; the native equivalent is the buffer/wire bind
+  src/native_scene.c uses: tp_wire_surface_enable committed hooks
+  drive tp_scene_buffer_apply_wire per surface, and subsurface
+  offsets are read from the parent's child links
+  (tp_wire_surface_for_each_child) and applied with
+  tp_scene_node_set_position. All 20 checks pass, including the E1
+  damage cases (small client damage, frame-only commit, desynced
+  child damage, move rebuild). Gates rerun: make test-unit,
+  SANITIZE=1 test-unit, test-retirement.
 
 HANDOFF
 

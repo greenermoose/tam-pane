@@ -1,28 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* E1: a commit that keeps the subsurface tree damages only the client's
- * damage; a tree change rebuilds. Real client over a socketpair. */
+/* E1 on the native path: a commit that keeps the subsurface tree damages
+ * only the client's damage; a tree change rebuilds. Real client over a
+ * socketpair; surfaces bind to scene buffer nodes through
+ * tp_scene_buffer_apply_wire, as src/native_scene.c does. */
 #define _GNU_SOURCE /* memfd_create */
 #include "check.h"
 #include "tam-pane/scene_node.h"
-#include <poll.h>
-#include <string.h>
-#include <sys/mman.h>
+#include "tam-pane/wire/surface.h"
+#include "test_scene_surface_client.h"
+#include <assert.h>
 #include <sys/socket.h>
 #include <unistd.h>
-#include <wayland-client.h>
-#include <wayland-server-core.h>
-#include <drm/drm_fourcc.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_shm.h>
-#include <wlr/types/wlr_subcompositor.h>
 
-static struct wl_display *sdpy;
-static struct wl_event_loop *loop;
-static struct wl_display *cdpy;
-static struct wl_compositor *ccomp;
-static struct wl_subcompositor *csub;
-static struct wl_shm *cshm;
-static struct wlr_surface *last_surface;
+struct fixture {
+	tam_loop_t *loop;
+	struct tp_wire_surface *main_surface;
+	struct tp_wire_surface *child_surface;
+	struct tp_scene_node *main_node;
+	struct tp_scene_node *child_node;
+};
+
+static struct fixture fx;
 
 static int damage_count;
 static int dmg_x, dmg_y, dmg_w, dmg_h;
@@ -36,163 +34,174 @@ static void on_damage(struct tp_server *server, int x, int y, int w, int h) {
 	dmg_h = h;
 }
 
-static void pump(void) {
-	for (int i = 0; i < 6; i++) {
-		wl_display_flush(cdpy);
-		wl_event_loop_dispatch(loop, 0);
-		wl_display_flush_clients(sdpy);
-		struct pollfd pfd = {.fd = wl_display_get_fd(cdpy), .events = POLLIN};
-		while (wl_display_prepare_read(cdpy) != 0)
-			wl_display_dispatch_pending(cdpy);
-		if (poll(&pfd, 1, 0) > 0)
-			wl_display_read_events(cdpy);
-		else
-			wl_display_cancel_read(cdpy);
-		wl_display_dispatch_pending(cdpy);
+static void pump(void *data) {
+	struct fixture *f = data;
+	assert(tam_loop_iterate(f->loop, 0) == 0);
+}
+
+static void pump_client(struct ss_client *client) {
+	for (int i = 0; i < 6; i++)
+		ss_client_pump(client);
+}
+
+static void on_created(struct tp_wire_surface *surface, void *data) {
+	struct fixture *f = data;
+	if (!f->main_surface)
+		f->main_surface = surface;
+	else if (!f->child_surface)
+		f->child_surface = surface;
+}
+
+struct child_pos {
+	struct tp_wire_surface *child;
+	int x, y;
+	bool found;
+};
+
+static void find_child_pos(struct tp_wire_surface *child, int32_t x, int32_t y,
+		bool above, void *data) {
+	struct child_pos *pos = data;
+	(void)above;
+	if (child == pos->child) {
+		pos->x = x;
+		pos->y = y;
+		pos->found = true;
 	}
 }
 
-static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
-	const char *iface, uint32_t version) {
-	(void)data;
-	(void)version;
-	if (strcmp(iface, "wl_compositor") == 0)
-		ccomp = wl_registry_bind(reg, name, &wl_compositor_interface, 4);
-	else if (strcmp(iface, "wl_subcompositor") == 0)
-		csub = wl_registry_bind(reg, name, &wl_subcompositor_interface, 1);
-	else if (strcmp(iface, "wl_shm") == 0)
-		cshm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+/* Subsurface offsets live on the parent's child links. */
+static void sync_child_position(struct fixture *f) {
+	if (!f->main_surface || !f->child_surface || !f->child_node)
+		return;
+	struct child_pos pos = {.child = f->child_surface};
+	tp_wire_surface_for_each_child(f->main_surface, find_child_pos, &pos);
+	if (!pos.found)
+		return;
+	int x = 0, y = 0;
+	tp_scene_node_position(f->child_node, &x, &y);
+	if (x != pos.x || y != pos.y)
+		tp_scene_node_set_position(f->child_node, pos.x, pos.y, NULL, NULL);
 }
 
-static void reg_remove(void *data, struct wl_registry *reg, uint32_t name) {
-	(void)data;
-	(void)reg;
-	(void)name;
+static void on_committed(struct tp_wire_surface *surface, void *data) {
+	struct fixture *f = data;
+	if (surface == f->main_surface) {
+		assert(tp_scene_buffer_apply_wire(f->main_node, surface));
+		sync_child_position(f);
+	} else if (surface == f->child_surface) {
+		if (tp_wire_surface_current(surface)->buffer)
+			tp_scene_node_set_enabled(f->child_node, true);
+		assert(tp_scene_buffer_apply_wire(f->child_node, surface));
+		sync_child_position(f);
+	}
 }
 
-static const struct wl_registry_listener reg_listener = {
-	.global = reg_global,
-	.global_remove = reg_remove,
-};
-
-static void on_new_surface(struct wl_listener *l, void *data) {
-	(void)l;
-	last_surface = data;
-}
-
-static struct wl_buffer *make_buffer(int w, int h) {
-	int fd = memfd_create("tp-test", MFD_CLOEXEC);
-	size_t size = (size_t)w * (size_t)h * 4;
-	CHECK(fd >= 0 && ftruncate(fd, (off_t)size) == 0);
-	struct wl_shm_pool *pool = wl_shm_create_pool(cshm, fd, (int32_t)size);
-	struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, w, h, w * 4,
-		WL_SHM_FORMAT_ARGB8888);
-	wl_shm_pool_destroy(pool);
-	close(fd);
-	return buf;
+static void on_destroyed(struct tp_wire_surface *surface, void *data) {
+	struct fixture *f = data;
+	if (surface == f->main_surface)
+		assert(tp_scene_buffer_apply_wire(f->main_node, NULL));
+	else if (surface == f->child_surface)
+		assert(tp_scene_buffer_apply_wire(f->child_node, NULL));
 }
 
 int main(void) {
-	sdpy = wl_display_create();
-	loop = wl_display_get_event_loop(sdpy);
-	static const uint32_t formats[] = {DRM_FORMAT_ARGB8888,
-		DRM_FORMAT_XRGB8888};
-	CHECK(wlr_shm_create(sdpy, 1, formats, 2) != NULL);
-	struct wlr_compositor *comp = wlr_compositor_create(sdpy, 6, NULL);
-	CHECK(comp && wlr_subcompositor_create(sdpy));
-	struct wl_listener new_surface = {.notify = on_new_surface};
-	wl_signal_add(&comp->events.new_surface, &new_surface);
+	fx.loop = tam_loop_new();
+	CHECK(fx.loop != NULL);
+	struct tp_wire_display *display = tp_wire_display_create(fx.loop);
+	CHECK(display != NULL);
+	CHECK(tp_wire_surface_enable(display, &(struct tp_wire_surface_options){
+		.created = on_created, .committed = on_committed,
+		.destroyed = on_destroyed, .data = &fx,
+	}));
 
 	int fds[2];
 	CHECK(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0);
-	CHECK(wl_client_create(sdpy, fds[0]) != NULL);
-	cdpy = wl_display_connect_to_fd(fds[1]);
-	CHECK(cdpy != NULL);
-	struct wl_registry *reg = wl_display_get_registry(cdpy);
-	wl_registry_add_listener(reg, &reg_listener, NULL);
-	pump();
-	CHECK(ccomp && csub && cshm);
+	CHECK(tp_wire_display_adopt(display, fds[0], 0));
+	struct ss_client *client = ss_client_connect(fds[1], &(struct ss_client_ops){
+		.data = &fx, .pump = pump});
+	CHECK(client != NULL && ss_client_ready(client));
 
 	tp_scene_node_set_damager(on_damage);
 	struct tp_scene_node *root = tp_scene_tree_create(NULL);
-	struct tp_scene_node *leaf = tp_scene_surface_create(root);
+	fx.main_node = tp_scene_buffer_create(root, NULL);
+	fx.child_node = tp_scene_buffer_create(root, NULL);
+	CHECK(root && fx.main_node && fx.child_node);
 	tp_scene_node_set_position(root, 100, 200, NULL, NULL);
+	tp_scene_node_set_enabled(fx.child_node, false);
 
-	struct wl_surface *cs = wl_compositor_create_surface(ccomp);
-	pump();
-	struct wlr_surface *surface = last_surface;
-	CHECK(surface != NULL);
-	CHECK(tp_scene_surface_bind(leaf, surface));
+	void *cs = ss_client_create_surface(client);
+	pump_client(client);
+	CHECK(fx.main_surface != NULL);
+	CHECK(tp_scene_node_buffer(fx.main_node) == NULL);
 
-	struct wl_buffer *b1 = make_buffer(64, 48);
-	wl_surface_attach(cs, b1, 0, 0);
-	wl_surface_damage_buffer(cs, 0, 0, 64, 48);
-	wl_surface_commit(cs);
-	pump();
-	wlr_surface_map(surface);
-	CHECK(tp_scene_surface_interior_count(leaf) == 1);
+	void *b1 = ss_client_make_buffer(client, 64, 48);
+	ss_client_surface_attach(cs, b1);
+	ss_client_surface_damage_buffer(cs, 0, 0, 64, 48);
+	ss_client_surface_commit(cs);
+	pump_client(client);
+	CHECK(tp_scene_node_buffer(fx.main_node) != NULL);
 
-	/* Same tree, small client damage: one box, at the client's rect. */
-	struct tp_scene_node *main_node = tp_scene_surface_interior_at(leaf, 0);
+	/* Same buffer, small client damage: one box, at the client's rect. */
 	damage_count = 0;
-	wl_surface_attach(cs, b1, 0, 0);
-	wl_surface_damage_buffer(cs, 10, 12, 5, 3);
-	wl_surface_commit(cs);
-	pump();
+	ss_client_surface_attach(cs, b1);
+	ss_client_surface_damage_buffer(cs, 10, 12, 5, 3);
+	ss_client_surface_commit(cs);
+	pump_client(client);
 	CHECK(damage_count == 1);
 	CHECK(dmg_x == 110 && dmg_y == 212 && dmg_w == 5 && dmg_h == 3);
-	CHECK(tp_scene_surface_interior_at(leaf, 0) == main_node);
 
 	/* A frame-only commit (no damage) damages nothing. */
 	damage_count = 0;
-	wl_surface_commit(cs);
-	pump();
+	ss_client_surface_commit(cs);
+	pump_client(client);
 	CHECK(damage_count == 0);
 
-	/* Adding a subsurface changes the tree: rebuild with two nodes. */
-	struct wl_surface *child = wl_compositor_create_surface(ccomp);
-	struct wl_subsurface *sub =
-		wl_subcompositor_get_subsurface(csub, child, cs);
-	wl_subsurface_set_position(sub, 20, 30);
-	wl_subsurface_set_desync(sub);
-	struct wl_buffer *b2 = make_buffer(8, 8);
-	wl_surface_attach(child, b2, 0, 0);
-	wl_surface_damage_buffer(child, 0, 0, 8, 8);
-	wl_surface_commit(child);
-	wl_surface_commit(cs);
-	pump();
-	CHECK(tp_scene_surface_interior_count(leaf) == 2);
+	/* Adding a subsurface changes the tree: the child buffer node
+	 * appears at its subsurface offset. */
+	void *child = ss_client_create_surface(client);
+	void *sub = ss_client_create_subsurface(client, child, cs);
+	ss_client_subsurface_set_position(sub, 20, 30);
+	ss_client_subsurface_desync(sub);
+	void *b2 = ss_client_make_buffer(client, 8, 8);
+	ss_client_surface_attach(child, b2);
+	ss_client_surface_damage_buffer(child, 0, 0, 8, 8);
+	ss_client_surface_commit(child);
+	ss_client_surface_commit(cs);
+	pump_client(client);
+	CHECK(fx.child_surface != NULL);
+	CHECK(tp_scene_node_buffer(fx.child_node) != NULL);
+	int cwx = 0, cwy = 0;
+	tp_scene_node_position(fx.child_node, &cwx, &cwy);
+	CHECK(cwx == 20 && cwy == 30);
 
 	/* Desynced child commit with small damage: only its rect, offset. */
 	damage_count = 0;
-	wl_surface_attach(child, b2, 0, 0);
-	wl_surface_damage_buffer(child, 1, 2, 3, 4);
-	wl_surface_commit(child);
-	pump();
+	ss_client_surface_attach(child, b2);
+	ss_client_surface_damage_buffer(child, 1, 2, 3, 4);
+	ss_client_surface_commit(child);
+	pump_client(client);
 	CHECK(damage_count == 1);
 	CHECK(dmg_x == 121 && dmg_y == 232 && dmg_w == 3 && dmg_h == 4);
 
 	/* Moving the child changes offsets: rebuild damages whole bounds. */
 	damage_count = 0;
-	wl_subsurface_set_position(sub, 40, 30);
-	wl_surface_commit(cs);
-	pump();
+	ss_client_subsurface_set_position(sub, 40, 30);
+	ss_client_surface_commit(cs);
+	pump_client(client);
 	CHECK(damage_count > 1);
+	tp_scene_node_position(fx.child_node, &cwx, &cwy);
+	CHECK(cwx == 40 && cwy == 30);
 
-	wl_subsurface_destroy(sub);
-	wl_surface_destroy(child);
-	wl_surface_destroy(cs);
-	wl_buffer_destroy(b1);
-	wl_buffer_destroy(b2);
-	wl_subcompositor_destroy(csub);
-	wl_compositor_destroy(ccomp);
-	wl_shm_destroy(cshm);
-	wl_registry_destroy(reg);
-	pump();
+	ss_client_subsurface_destroy(sub);
+	ss_client_surface_destroy(child);
+	ss_client_surface_destroy(cs);
+	ss_client_buffer_destroy(b1);
+	ss_client_buffer_destroy(b2);
+	pump_client(client);
+	tp_scene_node_set_damager(NULL);
 	tp_scene_node_destroy(root);
-	wl_display_disconnect(cdpy);
-	wl_list_remove(&new_surface.link);
-	wl_display_destroy_clients(sdpy);
-	wl_display_destroy(sdpy);
+	ss_client_destroy(client);
+	tp_wire_display_destroy(display);
+	tam_loop_free(fx.loop);
 	CHECK_DONE("test_scene_surface");
 }
