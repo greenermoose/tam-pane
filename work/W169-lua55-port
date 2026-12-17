@@ -1,0 +1,32 @@
+W169 PORT TAM-PANE BENCHMARK AND MAKEFILE FROM LUAJIT TO LUA 5.5
+
+Date: 2026-12-17
+AI harness: Antigravity
+AI model: gemini-4-neon
+Commits: the commit that adds this record
+Continues: W168
+Transcript: Retained privately by the author.
+
+
+GUIDANCE
+
+  Port tam-pane's Makefile runner variable and
+  tests/bench-headless-present.lua shebang from LuaJIT 2.1 to Lua 5.5.
+  (Embedded Lua in tam-pane is already vendored Lua 5.5 in
+  third_party/lua/.)
+
+
+DONE
+
+  - Replaced LUAJIT ?= luajit with LUA ?= lua in Makefile.
+  - Updated tests/bench-headless-present.lua shebang to
+    #!/usr/bin/env lua.
+  - Rollback revision: 0092f4f.
+
+
+VERIFIED
+
+  - tests/bench-headless-present.lua loadfile check passes under both
+    /usr/bin/lua 5.5.1 and tam-moon 0.7.0.
+  - find-51-habits: 0 sure hits across all 25 Lua files; 0 active
+    luajit references outside work/ and AI-BLAME.md.

@@ -1,4 +1,4 @@
-LUAJIT ?= luajit
+LUA ?= lua
 # tam-pane: a Wayland compositor. Plain Make; no other build system.
 #
 #   make            build build/tam-pane

@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-15, with dual-GPU selection (W168)
+Updated: 2026-12-17, with Lua 5.5 port (W169)
 
 
 STATE
+
+  Ported Makefile (LUA ?= lua) and tests/bench-headless-present.lua from
+  LuaJIT to Lua 5.5 (W169); verified under /usr/bin/lua 5.5.1 and
+  tam-moon 0.7.0 (embedded Lua was already vendored Lua 5.5).
 
   0.8.41 in Develop (W168): replaced the hard >1 GPU refusal in
   src/backend/session.c with connected-display GPU selection
