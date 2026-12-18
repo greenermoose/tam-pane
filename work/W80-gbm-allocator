@@ -44,8 +44,7 @@ Verification
   `allocator: tam gbm (rendering, renderer fd)`.
 - `readelf -d build/tam-pane` shows only `libgbm.so.1` added to `NEEDED`.
 
-- `0.7.4`: verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`,
-  `20:08:27`-`20:09:12` EST, `tam-pane 0.7.3` SHA-256
+- `0.7.4`: verified live (`20:08:27`-`20:09:12` EST, `tam-pane 0.7.3` SHA-256
   `3ded69aaa22ffdc9dfb8cadf49a325be79d84efcc177ddb954bd868fc299d39b`:
   `allocator: tam gbm (scanout+rendering, backend fd)`, all 3 displays
   `HDMI-A-1`/`DP-1`/`DP-2`, visuals, VT switch, `init=50.7ms`,

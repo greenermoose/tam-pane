@@ -19,7 +19,7 @@ DONE
 
   - Recorded Fred's acceptance. The build is the session compositor on
     bosgame:
-      boot d881cd60-9245-4ff5-910c-e8ff8ea84dee, tty1, running since
+      tty1, running since
       2026-12-12 17:34:48 EST
       binary in the installed Tamlinux version tree, SHA-256
       f8809d12f190407eeac3389c32e391455cd91dcd62172fa0e87022baf887a0b5

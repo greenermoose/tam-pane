@@ -33,8 +33,7 @@ Verification
   `test_visuals_gles2`); `readelf -d build/tam-pane` has zero new
   `NEEDED` libraries.
 
-- `0.7.1`: verified live on `bosgame` (boot `d881cd60-9245-4ff5-910c-e8ff8ea84dee`,
-  `17:59:56`-`18:00:24` EST, `tam-pane 0.7.0` SHA-256
+- `0.7.1`: verified live (`17:59:56`-`18:00:24` EST, `tam-pane 0.7.0` SHA-256
   `9fcc395aff88baffa120f9fa8c9ef710f1fbf83e035df59ed556b933c5981e83`:
   `session: libtam-session (seat=seat0 vt=1 active=1)`, all 3 outputs,
   input, VT switch away/back, `init=58.1ms`, `total=589.7ms`) and

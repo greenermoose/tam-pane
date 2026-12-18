@@ -44,8 +44,7 @@ Next
   single `test_visuals_gles2` run, and cleaned up `~/rend-on.sh` /
   `~/rend-off.sh`.
 
-- `0.7.7`: verified live on `bosgame` (boot
-  `d881cd60-9245-4ff5-910c-e8ff8ea84dee`, `20:52:27` EST, `tam-pane
+- `0.7.7`: verified live (`20:52:27` EST, `tam-pane
   0.7.6` SHA-256 `61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45`:
   `renderer: tam gles2 (explicit, drm fd)`, all 3 displays
   `HDMI-A-1`/`DP-1`/`DP-2`, typing, Meta bindings, mouse/wheel, VT

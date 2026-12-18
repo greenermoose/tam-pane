@@ -40,8 +40,8 @@ DONE
     TAM_PANE_KEYMAP=tam.
   - Bumped VERSION to 0.6.3 and updated plans/P6-own-the-stack.md,
     ROADMAP.md, arch/dependencies.md, and work/WHATNOW.
-  - Verified live on bosgame (boot d881cd60-9245-4ff5-910c-e8ff8ea84dee,
-    16:20-16:23 EST, TAM_PANE_KEYMAP=tam). Flipped default to tam in
+  - Verified live (16:20-16:23 EST, TAM_PANE_KEYMAP=tam).
+    Flipped default to tam in
     0.6.4 (005f5a3).
   - Retired xkb_keymap_new_from_names in 0.6.5: rejected
     TAM_PANE_KEYMAP=xkb, removed all compositor-side xkb_state_* /

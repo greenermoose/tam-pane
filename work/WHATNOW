@@ -3,7 +3,7 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-18, with tam-idol 1.8.1 standard (W170)
+Updated: 2026-12-18, with W171
 
 
 STATE
@@ -17,30 +17,17 @@ STATE
   LuaJIT to Lua 5.5 (W169); verified under /usr/bin/lua 5.5.1 and
   tam-moon 0.7.0 (embedded Lua was already vendored Lua 5.5).
 
-  0.8.41 in Develop (W168): replaced the hard >1 GPU refusal in
-  src/backend/session.c with connected-display GPU selection
-  (tp_session_select_gpu_at) plus optional TAM_PANE_DRM_DEVICE override.
-  On dual-GPU machines such as MacBookPro11,3, tam-pane picks the GPU
-  that has connected display(s) instead of requiring
-  modprobe.blacklist=i915. make test passes; physical MacBookPro11,3
-  check waits for 0.8.5 packaging/test.
-
-  0.8.40 in Develop (W167): reviewed D308. Fixed two faults it caused,
-  the dock proof it broke, and two older faults: lost keyboard focus
-  (B51) and reads of freed capture state (B52). Run tam-twig's
-  tests/smoke.lua after focus, layer or popup changes. Needs a trial
-  on real displays.
+  Tamlinux 0.8.5 (Run) and 0.8.6 (Test) both carry tam-pane 0.8.41.
+  The dual-GPU MacBookPro11,3 trial passed with both drivers enabled
+  after the initramfs included the nouveau atomic setting. The
+  compositor selected the connected display (W168). All seven desktop
+  checks passed. The 0.8.4 hardware trial covered B51 and B52 (W167).
+  Run tam-twig's tests/smoke.lua after focus, layer or popup changes.
 
   0.8.39 in Develop (W166): fixed clean parallel test builds and a
   freed chord-overlay buffer that left an EGL cache entry behind.
   The production link check and native test suite pass. See W166
   for sanitizer results.
-
-  Northern Torch is closing at Tamlinux 0.7.27 and Bear Swamp (0.8.0)
-  preparation has started. Upcoming Bear Swamp hardware trials will test
-  tam-pane's native KMS/EGL/GLES2 backend across older Intel Macs (HD 4000
-  and HD 5000 `crocus`, 2880×1800 Retina HiDPI scaling, and dual-GPU
-  Intel Iris Pro + NVIDIA GT 750M on MacBookPro11,3).
 
   0.8.38 in Develop (W165): D308 step 5 complete; D308 is done.
   The wlroots test servers, compat headers and reference platform
@@ -643,8 +630,7 @@ STATE
 
   0.7.7 on dev (W81, P6 0.7.x Slice 3 default-flipped): direct Mesa
   GLES2 renderer selection defaults to tam after live hardware
-  acceptance on bosgame (boot d881cd60-9245-4ff5-910c-e8ff8ea84dee,
-  20:52:27 EST, tam-pane 0.7.6 SHA-256
+  acceptance (20:52:27 EST, tam-pane 0.7.6 SHA-256
   61d34a1d662cb4963127fcf871971c64cfd9aff7233d5a97290e3eb718c7ba45:
   renderer: tam gles2 (explicit, drm fd), all 3 displays, typing,
   Meta bindings, mouse/wheel, VT switch away/back, init=50.4ms,
@@ -661,8 +647,7 @@ STATE
 
   0.7.5 on dev (W80, P6 0.7.x Slice 2 complete): retired
   TAM_PANE_ALLOCATOR=wlr after live hardware acceptance of the direct
-  Mesa libgbm DMABUF allocator on bosgame (boot
-  d881cd60-9245-4ff5-910c-e8ff8ea84dee, 20:08:27-20:09:12 EST, tam-pane
+  Mesa libgbm DMABUF allocator (20:08:27-20:09:12 EST, tam-pane
   0.7.3 SHA-256 3ded69aaa22ffdc9dfb8cadf49a325be79d84efcc177ddb954bd868fc299d39b:
   allocator: tam gbm (scanout+rendering, backend fd), all 3 displays,
   visuals, VT switch, init=50.7ms, total=588.6ms). 0.7.4 flipped default
@@ -675,8 +660,8 @@ STATE
   libtam-wire.a + XML scanner).
 
   0.7.2 on dev (W79, P6 0.7.x Slice 1 complete): retired wlr_session
-  after live hardware acceptance of libtam-session.a on bosgame (boot
-  d881cd60-9245-4ff5-910c-e8ff8ea84dee, 17:59:56-18:00:24 EST, tam-pane
+  after live hardware acceptance of libtam-session.a
+  (17:59:56-18:00:24 EST, tam-pane
   0.7.0 SHA-256 9fcc395aff88baffa120f9fa8c9ef710f1fbf83e035df59ed556b933c5981e83:
   seat0 VT 1, all 3 displays, input, VT switch away/back, init=58.1ms).
   0.7.1 flipped default to tam; 0.7.2 removed <wlr/backend/session.h>
@@ -996,13 +981,8 @@ NEXT
      native_scene.c and scene_node.c (R5 findings 8-9).
   1a. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
-  2. Decide who owns tam-pane sessions (W54, arch/session-ownership.md):
-     tam-pane itself, a systemd user target, or UWSM temporarily. Record
-     the choice before starting any session-owner code slice.
-  3. Phase P4 (plans/P4-dogfood-tamlinux-0.7.md): complete physical-hardware
-     acceptance checks during Fred's Tamlinux 0.7 Test/Run, and record any
-     daily-use issues in bugs/.
-
+  2. Record daily-use issues in bugs/. The session owner is tam-twig.
+     Northern Torch hardware acceptance closed with 0.7.27.
 
 WAITING FOR FRED
 
