@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-17, with Lua 5.5 port (W169)
+Updated: 2026-12-18, with tam-idol 1.8.1 standard (W170)
 
 
 STATE
+
+  W170: brought tam-pane up to the tam-idol 1.8.1 standard (PH01–PH07
+  roadmap migration, P06-own-the-stack.md rename, arch/README-arch and
+  plans/README-plans preamble sync, tools/make-timer.lua, Makefile
+  TIMING wiring, README declaration). make -j4 test passed.
 
   Ported Makefile (LUA ?= lua) and tests/bench-headless-present.lua from
   LuaJIT to Lua 5.5 (W169); verified under /usr/bin/lua 5.5.1 and

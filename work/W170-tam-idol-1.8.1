@@ -1,0 +1,40 @@
+W170 TAM-IDOL 1.8.1 STANDARD
+
+Date: 2026-12-18
+AI harness: Antigravity 1.6.0
+AI model: Gemini 4 Neon
+Continues: W169
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Bring tam-pane up to the tam-idol 1.8.1 standard on branch dev without
+  bumping VERSION.
+
+DONE
+
+  - Migrated ROADMAP.md phase headings from P1–P5, P8, P6 to PH01–PH07
+    in milestone order (preserving "— Retired (in Git)" on retired
+    phases) and renamed plans/P6-own-the-stack.md to
+    plans/P06-own-the-stack.md via git mv, updating links in ROADMAP.md
+    and plans/README-plans.
+  - Synced arch/README-arch preamble above IN THIS REPOSITORY to match
+    tam-idol/arch/README-arch (moved the session-ownership.md description
+    below IN THIS REPOSITORY).
+  - Synced plans/README-plans preamble above IN THIS REPOSITORY to match
+    tam-idol/plans/README-plans.
+  - Copied tam-idol/tools/make-timer.lua to tools/make-timer.lua and
+    wired Makefile top-level developer targets (all, check-output-client,
+    test, test-unit, test-platform, test-retirement, test-headless,
+    test-input, test-wire-server, test-capture-egl, check-protocols,
+    install, uninstall, clean) with LUA ?= lua, TIMING ?= 1, export
+    TIMING, RUN_SESSION, and RUN_STAGE, preserving + jobserver and
+    SANITIZE=1.
+  - Updated README to "Follows the tam-idol 1.8.1 standard.".
+  - Verified with tam-idol/tools/idol-check (passed: follows the
+    tam-idol 1.8.1 standard), make -j4, make TIMING=0 test-retirement,
+    and full make -j4 test (all suites passed in 38.88s).
+
+HANDOFF
+
+  tam-pane follows the tam-idol 1.8.1 standard.

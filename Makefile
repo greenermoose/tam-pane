@@ -1,4 +1,11 @@
 LUA ?= lua
+TIMING ?= 1
+export TIMING
+
+MAKE_TIMER  := $(if $(wildcard $(CURDIR)/tools/make-timer.lua),$(LUA) $(CURDIR)/tools/make-timer.lua,)
+RUN_SESSION  = $(if $(MAKE_TIMER),$(MAKE_TIMER) session,sh -c 'shift; exec "$$@"' _)
+RUN_STAGE    = $(if $(MAKE_TIMER),$(MAKE_TIMER) run,sh -c 'shift; exec "$$@"' _)
+
 # tam-pane: a Wayland compositor. Plain Make; no other build system.
 #
 #   make            build build/tam-pane
@@ -215,13 +222,21 @@ CLIENT_PROTO_SRCS = \
 	build/protocols/ext-data-control-v1-protocol.c \
 	build/protocols/xdg-decoration-unstable-v1-protocol.c
 
-all: build/tam-pane build/tam-pane-output
+all:
+	+@$(RUN_SESSION) "tam-pane: all" $(MAKE) --no-print-directory _all
+
+_all:
+	@$(RUN_STAGE) "Build tam-pane" $(MAKE) --no-print-directory build/tam-pane
+	@$(RUN_STAGE) "Build tam-pane-output" $(MAKE) --no-print-directory build/tam-pane-output
 
 build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE) -lm
 
-check-output-client: build/tam-pane build/tam-pane-output
-	sh tests/output-client-headless.sh
+check-output-client:
+	+@$(RUN_SESSION) "tam-pane: check-output-client" $(MAKE) --no-print-directory _check-output-client
+
+_check-output-client: _all
+	@$(RUN_STAGE) "Check output client" sh tests/output-client-headless.sh
 
 build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
 	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
@@ -736,10 +751,24 @@ TEST_BINS = $(TESTS) build/tests/test_input_headless \
 # D308 step 2 complete: test_input_headless and test_visuals_gles2 build
 # on build/prod/ objects like the rest of TESTS.
 
-test: $(TEST_BINS) .WAIT test-unit .WAIT test-retirement .WAIT \
-	test-headless .WAIT test-input .WAIT test-wire-server
+test:
+	+@$(RUN_SESSION) "tam-pane: test" $(MAKE) --no-print-directory _test
 
-test-unit: test-platform $(TESTS)
+_test:
+	@$(RUN_STAGE) "Build test binaries" $(MAKE) --no-print-directory build/tam-pane build/tam-pane-output $(TEST_BINS)
+	+@$(MAKE) --no-print-directory _test-unit
+	+@$(MAKE) --no-print-directory _test-retirement
+	+@$(MAKE) --no-print-directory _test-headless
+	+@$(MAKE) --no-print-directory _test-input
+	+@$(MAKE) --no-print-directory _test-wire-server
+
+test-unit:
+	+@$(RUN_SESSION) "tam-pane: test-unit" $(MAKE) --no-print-directory _test-unit
+
+_test-unit: _test-platform
+	@$(RUN_STAGE) "Unit tests" $(MAKE) --no-print-directory _test-unit-run
+
+_test-unit-run: $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
 PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
@@ -749,7 +778,13 @@ build/tests/test_platform_output: tests/test_platform_output.c $(PLATFORM_TEST_O
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS) $(PROD_LIBS) -lm
 
-test-platform: build/tests/test_platform_input build/tests/test_platform_output
+test-platform:
+	+@$(RUN_SESSION) "tam-pane: test-platform" $(MAKE) --no-print-directory _test-platform
+
+_test-platform:
+	@$(RUN_STAGE) "Platform tests" $(MAKE) --no-print-directory _test-platform-run
+
+_test-platform-run: build/tests/test_platform_input build/tests/test_platform_output
 	@build/tests/test_platform_output
 	@build/tests/test_platform_input
 
@@ -757,17 +792,35 @@ build/tests/test_platform_input: tests/test_platform_input.c build/prod/platform
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< build/prod/platform/input.o build/prod/platform/events.o
 
-test-retirement: build/tam-pane build/tam-pane-output
+test-retirement:
+	+@$(RUN_SESSION) "tam-pane: test-retirement" $(MAKE) --no-print-directory _test-retirement
+
+_test-retirement:
+	@$(RUN_STAGE) "Retirement symbol checks" $(MAKE) --no-print-directory _test-retirement-run
+
+_test-retirement-run: build/tam-pane build/tam-pane-output
 	@sh tests/check-retirement.sh $(SANITIZE)
 
-test-headless: build/tam-pane build/tests/test_visuals_gles2 \
+test-headless:
+	+@$(RUN_SESSION) "tam-pane: test-headless" $(MAKE) --no-print-directory _test-headless
+
+_test-headless:
+	@$(RUN_STAGE) "Headless smoke and visuals" $(MAKE) --no-print-directory _test-headless-run
+
+_test-headless-run: build/tam-pane build/tests/test_visuals_gles2 \
 	build/tests/smoke-xdg-client $(DEMO_BINS)
 	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
 	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44)
 	@# and sole direct EGL renderer path (0.7.54).
 	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
 
-test-input: build/tam-pane build/tests/test_input_headless
+test-input:
+	+@$(RUN_SESSION) "tam-pane: test-input" $(MAKE) --no-print-directory _test-input
+
+_test-input:
+	@$(RUN_STAGE) "Headless input suites" $(MAKE) --no-print-directory _test-input-run
+
+_test-input-run: build/tam-pane build/tests/test_input_headless
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-public
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-scene
 	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-lock-idle
@@ -792,16 +845,31 @@ $(CORE_OBJS) $(WM_OBJS) $(PROD_OBJS) $(LUA_HOST_OBJS) $(TEST_PROTO_OBJS) $(LUA_O
 
 FORCE:
 
-install: build/tam-pane build/tam-pane-output
+install:
+	+@$(RUN_SESSION) "tam-pane: install" $(MAKE) --no-print-directory _install
+
+_install: _all
+	@$(RUN_STAGE) "Install tam-pane" $(MAKE) --no-print-directory _install-run
+
+_install-run:
 	install -Dm755 build/tam-pane $(DESTDIR)$(BINDIR)/tam-pane
 	install -Dm755 build/tam-pane-output $(DESTDIR)$(BINDIR)/tam-pane-output
 
 uninstall:
+	+@$(RUN_SESSION) "tam-pane: uninstall" $(MAKE) --no-print-directory _uninstall
+
+_uninstall:
+	@$(RUN_STAGE) "Uninstall tam-pane" $(MAKE) --no-print-directory _uninstall-run
+
+_uninstall-run:
 	rm -f $(DESTDIR)$(BINDIR)/tam-pane
 	rm -f $(DESTDIR)$(BINDIR)/tam-pane-output
 
 clean:
-	rm -rf build
+	+@$(RUN_SESSION) "tam-pane: clean" $(MAKE) --no-print-directory _clean
+
+_clean:
+	@$(RUN_STAGE) "Remove build output" rm -rf build
 
 # Native extension tables. Core Wayland and the nested client's three
 # extensions are supplied by libtam-wire. The reference objects below are
@@ -878,12 +946,26 @@ $(WIRE_TEST): tests/test_wire_protocol.c build/wire/interface-pairs.h \
 		$(WIRE_OBJS) $(WIRE_REF_OBJS) $(LIBTAM_WIRE) \
 		$(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
-check-protocols: check-generated-protocols .WAIT $(WIRE_TEST)
+check-protocols:
+	+@$(RUN_SESSION) "tam-pane: check-protocols" $(MAKE) --no-print-directory _check-protocols
+
+_check-protocols:
+	@$(RUN_STAGE) "Check generated protocols" $(MAKE) --no-print-directory check-generated-protocols
+	@$(RUN_STAGE) "Check wire protocol parity" $(MAKE) --no-print-directory _check-protocols-run
+
+_check-protocols-run: $(WIRE_TEST)
 	./$(WIRE_TEST)
 
-.PHONY: all test test-platform test-unit test-retirement test-headless test-input \
-	check-protocols check-generated-protocols regen-protocols \
-	install uninstall clean FORCE
+.PHONY: all _all check-output-client _check-output-client \
+	test _test test-platform _test-platform _test-platform-run \
+	test-unit _test-unit _test-unit-run \
+	test-retirement _test-retirement _test-retirement-run \
+	test-headless _test-headless _test-headless-run \
+	test-input _test-input _test-input-run \
+	check-protocols _check-protocols _check-protocols-run \
+	check-generated-protocols regen-protocols \
+	install _install _install-run uninstall _uninstall _uninstall-run \
+	clean _clean FORCE
 
 # Native Wayland server interop uses a real libwayland client and no
 # libwayland-server, wlroots, or Pixman symbols.
@@ -903,8 +985,17 @@ build/tests/test_wire_server: tests/test_wire_server.c $(WIRE_NATIVE_OBJS) \
 		$(WIRE_NATIVE_OBJS) build/security_policy.o build/wire/ref/security-context-v1.o \
 		$(LIBTAM_KEYMAP) $(LIBTAM_WIRE) $(LIBTAM) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS))
 
-.PHONY: test-wire-server
-test-wire-server: build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture build/tests/test_wire_ime
+WIRE_SERVER_TEST_BINS = build/tests/test_wire_server build/tests/test_wire_surface build/tests/test_wire_seat build/tests/test_wire_shell build/tests/test_wire_layer build/tests/test_wire_data build/tests/test_wire_desktop build/tests/test_wire_lock_idle build/tests/test_wire_output_control build/tests/test_wire_capture build/tests/test_wire_ime
+
+.PHONY: test-wire-server _test-wire-server _test-wire-server-run
+test-wire-server:
+	+@$(RUN_SESSION) "tam-pane: test-wire-server" $(MAKE) --no-print-directory _test-wire-server
+
+_test-wire-server:
+	@$(RUN_STAGE) "Build wire server tests" $(MAKE) --no-print-directory $(WIRE_SERVER_TEST_BINS)
+	@$(RUN_STAGE) "Native wire server interop" $(MAKE) --no-print-directory _test-wire-server-run
+
+_test-wire-server-run: $(WIRE_SERVER_TEST_BINS)
 	@if readelf -d $^ | grep -Eq "NEEDED.*(wlroots|wayland-server|xkbcommon|pixman)"; then \
 		echo "native Wayland tests link legacy server libraries"; exit 1; fi
 	./build/tests/test_wire_surface
@@ -1117,8 +1208,14 @@ build/tests/bench_wire_capture: tests/bench_wire_capture.c tests/test_wire_captu
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -Ibuild/wire/client -o $@ $< $(WIRE_CAPTURE_REFS) $(WIRE_SURFACE_REFS) $(WIRE_LOCK_IDLE_REFS) $(WIRE_DESKTOP_REFS) $(WIRE_SHELL_REFS) $(CAPTURE_EGL_OBJS) $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(WIRE_SURFACE_LINK) $(PROD_LIBS)
 
-.PHONY: test-capture-egl
-test-capture-egl: build/tests/test_capture_egl
+.PHONY: test-capture-egl _test-capture-egl _test-capture-egl-run
+test-capture-egl:
+	+@$(RUN_SESSION) "tam-pane: test-capture-egl" $(MAKE) --no-print-directory _test-capture-egl
+
+_test-capture-egl:
+	@$(RUN_STAGE) "EGL capture tests" $(MAKE) --no-print-directory _test-capture-egl-run
+
+_test-capture-egl-run: build/tests/test_capture_egl
 	./build/tests/test_capture_egl
 
 build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) build/prod/region.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM)

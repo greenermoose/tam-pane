@@ -4,7 +4,7 @@
 written in C17 on top of `libtam`.
 
 - **Current version:** `0.8.40` (branch `dev`)
-- **Progress:** All 8 phases retired (P1–P8). P6 closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
+- **Progress:** All phases retired (PH01–PH07; PH08 superseded). PH07 (P06) closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
 
@@ -12,14 +12,14 @@ written in C17 on top of `libtam`.
 
 | Phase | Versions | Goal | Plan | Status |
 | --- | --- | --- | --- | --- |
-| **P1** | 0.0.x | Foundation: headless/nested compositor, tags, dwindle tiling, layer-shell, multi-monitor | Retired (in Git) | Done |
-| **P2** | 0.1.x | Embedded Lua 5.5 config, bindings, hooks, window rules, live reload, and R1 hardening | Retired (in Git) | Done (2026-11-22) |
-| **P3** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
-| **P4** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
-| **P5** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
-| **P6** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P6-own-the-stack.md](plans/P6-own-the-stack.md) | Done (2026-12-14; `0.8.30` hardware-accepted) |
-| **P7** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
-| **P8** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
+| **PH01** | 0.0.x | Foundation: headless/nested compositor, tags, dwindle tiling, layer-shell, multi-monitor | Retired (in Git) | Done |
+| **PH02** | 0.1.x | Embedded Lua 5.5 config, bindings, hooks, window rules, live reload, and R1 hardening | Retired (in Git) | Done (2026-11-22) |
+| **PH03** | 0.2.x | Daily-driver parity: shell/capture/text protocols, IPC, layouts, chords, monitor/input polish | Retired (in Git) | Done (2026-11-26) |
+| **PH04** | 0.3.x | Dogfood in Tamlinux 0.7 (Quickshell and Hyprland fallback later retired under D287) | Retired (in Git) | Done / superseded (D287) |
+| **PH05** | 0.4.x | Own GLES visuals on Mesa: borders, rounded corners, shadows, blur, animations | Retired (in Git) | Done (2026-11-28) |
+| **PH06** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
+| **PH07** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P06-own-the-stack.md](plans/P06-own-the-stack.md) | Done (2026-12-14; `0.8.30` hardware-accepted) |
+| **PH08** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
 
 ## Decided
 
@@ -81,7 +81,7 @@ Fred decided this on 2026-12-14 (D308):
 
 ## Phases and milestones
 
-### Phase P1: Foundation (0.0.x) — Retired (in Git)
+### Phase PH01: Foundation (0.0.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -91,7 +91,7 @@ Fred decided this on 2026-12-14 (D308):
 | **0.0.4** | Dynamic dwindle tiling, keyboard/mouse resize, floating windows, fullscreen | Done |
 | **0.0.5** | `layer-shell` and multiple monitors (Quickshell bar and cross-monitor moves) | Done |
 
-### Phase P2: Lua and R1 hardening (0.1.x) — Retired (in Git)
+### Phase PH02: Lua and R1 hardening (0.1.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Fred decided this on 2026-12-14 (D308):
 | **0.1.4** | Live config reload with error reporting and last-good config preservation | Done |
 | **0.1.5–0.1.19** | Review R1 hardening (`reviews/R1-code-review-0.1.4.md`): B1–B9 fixes, privileged-protocol filter, explicit focused window | Done (2026-11-22) |
 
-### Phase P3: Daily-driver parity (0.2.x) — Retired (in Git)
+### Phase PH03: Daily-driver parity (0.2.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -125,14 +125,14 @@ Fred decided this on 2026-12-14 (D308):
 | **0.2.16** | `lock_state`/events, DPMS-while-locked, native gamma LUTs, screen freeze, and pixel sampling | Done (2026-11-27) |
 | **0.2.17** | Monitor enable/disable, `devices` IPC, window pinning/targeting/pop geometry, and themeable focused/unfocused borders | Done (2026-11-27) |
 
-### Phase P4: Dogfood in Tamlinux 0.7 (0.3.x) — Retired (in Git)
+### Phase PH04: Dogfood in Tamlinux 0.7 (0.3.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
 | **0.3.0** | P4 dogfood baseline & R1-17 hardening (keyboard grouping, full Lua pattern validation, UTF-8 truncation, async nested scale, NULL checks); packaged with login session entry in Tamlinux 0.7 | Done (2026-11-27) |
 | **0.3.1** | Replaced by native `tam-dock` over `tam-pane` IPC (Quickshell and Hyprland fallback retired under D287; `tam-pane` in daily Run across `bosgame`, `slowhp`, `toughbook`) | Done / superseded (D287) |
 
-### Phase P5: Visuals (0.4.x) — Retired (in Git)
+### Phase PH05: Visuals (0.4.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ Fred decided this on 2026-12-14 (D308):
 | **0.4.11** | Remove a monitor without aborting: take its scene output and layout place away before moving its windows (B12, W66) | On dev |
 | **0.4.12** | Configurable native idle blanking, input wake and suspend | Implemented |
 
-### Phase P8: Own the KMS output backend (0.5.x) — Retired (in Git)
+### Phase PH06: Own the KMS output backend (0.5.x) — Retired (in Git)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ Fred decided this on 2026-12-14 (D308):
 | **0.5.3** | K4: Hardware acceptance on bosgame (K0 CRTC-rotation, VT switches, night light, DPMS, hotplug, S3); `tam` default DRM backend | Done (2026-12-07) |
 | **0.5.4** | K5: Retire wlroots DRM path (`TAM_PANE_BACKEND=wlroots` and `WLR_BACKENDS=drm` rejected); DRM sessions unconditionally use `tam` KMS | Done (2026-12-07) |
 
-### Phase P6: Own the stack (0.6.x–0.8.x) — [P6-own-the-stack.md](plans/P6-own-the-stack.md)
+### Phase PH07: Own the stack (0.6.x–0.8.x) — [P06-own-the-stack.md](plans/P06-own-the-stack.md)
 
 | Version | Milestone | Status |
 | --- | --- | --- |
