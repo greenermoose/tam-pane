@@ -431,7 +431,37 @@ static void rejection(enum bad_case which, const struct wl_interface *expected, 
 	tam_loop_free(f.loop);
 }
 
+static void tooltip_placement(void) {
+	struct tp_wire_window parent = {.state.geometry = {0, 0, 869, 594}};
+	struct tp_wire_window popup = {.state.parent = &parent,
+		.rules = {.width = 214, .height = 47, .anchor = XDG_POSITIONER_ANCHOR_BOTTOM,
+			.gravity = XDG_POSITIONER_GRAVITY_BOTTOM, .adjustment = 9,
+			.anchor_rect = {-4, 85, 175, 44}},
+		.has_bounds = true, .bounds = {0, 0, 869, 594}};
+	struct tp_wire_shell_box box;
+	/* B53: GTK's file chooser sidebar tooltip slides onto the output. */
+	assert(tp_wire_positioner_place(&popup, &box));
+	assert(box.x == 0 && box.y == 129);
+	assert(popup.rules.anchor_rect.x == -4);
+
+	popup.configured = popup.reposition_pending = true;
+	popup.has_bounds = false;
+	popup.rules.anchor = XDG_POSITIONER_ANCHOR_NONE;
+	popup.rules.gravity = XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT;
+	popup.rules.width = popup.rules.height = 4;
+	assert(tp_wire_positioner_place(&popup, &box) && box.x == 85);
+	popup.rules.anchor_rect = (struct tp_wire_shell_box){860, -4, 20, 12};
+	assert(tp_wire_positioner_place(&popup, &box) && box.x == 864 && box.y == 4);
+	popup.rules.anchor_rect = (struct tp_wire_shell_box){0, 590, 10, INT32_MAX};
+	assert(tp_wire_positioner_place(&popup, &box) && box.y == 592);
+	popup.rules.anchor_rect = (struct tp_wire_shell_box){-10, 0, 10, 10};
+	assert(!tp_wire_positioner_place(&popup, &box));
+	popup.rules.anchor_rect = (struct tp_wire_shell_box){869, 0, INT32_MAX, 10};
+	assert(!tp_wire_positioner_place(&popup, &box));
+}
+
 int main(void) {
+	tooltip_placement();
 	success();
 	rejection(EARLY_ATTACH, &xdg_surface_interface, XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER);
 	rejection(NO_ACK, &xdg_surface_interface, XDG_SURFACE_ERROR_UNCONFIGURED_BUFFER);

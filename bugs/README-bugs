@@ -246,3 +246,6 @@ IN THIS REPOSITORY
     B52-freed-capture-target-read.md
                                       freed capture state is read when an
                                       output or window goes away
+    B53-gtk-sidebar-tooltip.md
+                                      GTK file chooser disappears when a
+                                      sidebar tooltip opens

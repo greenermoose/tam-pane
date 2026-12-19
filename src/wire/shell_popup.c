@@ -114,6 +114,20 @@ static void constrain(struct placement_axis *a, bool bounded, unsigned rules) {
 	}
 }
 
+/* GTK sidebar tooltips can extend a few pixels beyond the parent (B53).
+ * Use the overlapping part, retaining the original rules for later resizes. */
+static bool clip_anchor(int32_t *origin, int32_t *size, int32_t limit) {
+	int64_t end = (int64_t)*origin + *size;
+	if (limit && end > limit)
+		end = limit;
+	if (*origin < 0)
+		*origin = 0;
+	if (end <= *origin)
+		return false;
+	*size = (int32_t)(end - *origin);
+	return true;
+}
+
 bool tp_wire_positioner_place(struct tp_wire_window *w, struct tp_wire_shell_box *box) {
 	static const int align[9][2] = {
 		{0, 0}, {0, -1}, {0, 1}, {-1, 0}, {1, 0},
@@ -144,12 +158,19 @@ bool tp_wire_positioner_place(struct tp_wire_window *w, struct tp_wire_shell_box
 	}
 	struct tp_wire_shell_box anchor = p->anchor_rect, bounds = w->bounds;
 	if (!w->configured || w->reposition_pending) {
-		if (anchor.x < 0 || anchor.y < 0 ||
-			(width && (int64_t)anchor.x + anchor.width > width) ||
-			(height && (int64_t)anchor.y + anchor.height > height))
+		if (!clip_anchor(&anchor.x, &anchor.width, width) ||
+			!clip_anchor(&anchor.y, &anchor.height, height))
 			return false;
 	} else {
 		/* A reactive parent can shrink after accepting these rules. */
+		if (anchor.x < 0) {
+			anchor.width += anchor.x;
+			anchor.x = 0;
+		}
+		if (anchor.y < 0) {
+			anchor.height += anchor.y;
+			anchor.y = 0;
+		}
 		if (width && anchor.width > width) anchor.width = width;
 		if (height && anchor.height > height) anchor.height = height;
 		if (width && anchor.x > width - anchor.width) anchor.x = width - anchor.width;

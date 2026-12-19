@@ -1,0 +1,32 @@
+W173 KEEP GTK FILE CHOOSERS OPEN ON SIDEBAR HOVER
+
+Date: 2026-12-19
+AI harness: Codex 0.179.0
+AI model: gpt-6.3-astra
+
+GUIDANCE
+
+  Fred: "When I try Save As from chromium, a dialog pops up. But when I
+  select a folder for saving, it disappears before I can save the file.
+  Find the root cause of this bug and fix it."
+  Fred: "Clicking a sidebar folder such as Downloads"
+  Fred: "Implement the plan."
+
+DONE
+
+  - Reproduced B53 with GTK 3 on headless 0.8.42. The tooltip anchor
+    crossed the left edge by four pixels. The new test failed there.
+  - 0.8.43 clips overlapping popup anchors. The same chooser received
+    two popup configures and stayed open. make test and the tam-twig
+    dock smoke suite passed outside the sandbox.
+  - Chromium saved SidebarCheck.html in a disposable Downloads folder
+    after a sidebar click and hover. Verified the saved page text.
+
+FAILED
+
+  - The sandbox blocked the wire test's client adoption. The first
+    browser trial had no keyboard on its private headless seat.
+
+HANDOFF
+
+  - Check Save As on the next delivery carrying the fix.
