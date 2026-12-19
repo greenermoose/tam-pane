@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-18, with W171
+Updated: 2026-12-19, with W172
 
 
 STATE
+
+  0.8.42 in Develop (W172): output controls build on musl. The headless
+  compositor runs on Alpine. Next is a physical display there.
 
   W170: brought tam-pane up to the tam-idol 1.8.1 standard (PH01–PH07
   roadmap migration, P06-own-the-stack.md rename, arch/README-arch and

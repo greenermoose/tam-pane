@@ -1,0 +1,27 @@
+W172 BUILD OUTPUT CONTROLS ON MUSL
+
+Date: 2026-12-19
+AI harness: Codex 0.179.0, then Claude Code 2.1.353
+AI model: gpt-6.3-astra, then claude-opus-5-5
+
+GUIDANCE
+
+  Fred: "Approved. Proceed."
+  Fred: "codex ran out of tokens. Review its latest session, take over
+  its work claim, and continue working on Tamlinux 0.8.8."
+
+DONE
+
+  - 0.8.42: block signals around pthread_create in the gamma reader and
+    restore the mask afterwards. musl has no pthread_attr_setsigmask_np.
+    The worker still starts with every signal blocked.
+  - make test passes on Arch. The compositor builds on Alpine 3.25.1 and
+    runs headless there.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Test a physical display under Alpine. No delivery carries 0.8.42.

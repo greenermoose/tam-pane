@@ -299,10 +299,14 @@ static bool gamma_reader_start(struct tp_wire_output_control *control) {
 	sigset_t mask;
 	sigfillset(&mask);
 	int error = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	/* The worker inherits the creator's mask, including on musl. */
+	sigset_t previous;
 	if (!error)
-		error = pthread_attr_setsigmask_np(&attr, &mask);
-	if (!error)
+		error = pthread_sigmask(SIG_BLOCK, &mask, &previous);
+	if (!error) {
 		error = pthread_create(&thread, &attr, read_gamma, r);
+		pthread_sigmask(SIG_SETMASK, &previous, NULL);
+	}
 	pthread_attr_destroy(&attr);
 	if (error)
 		goto unwatch;
