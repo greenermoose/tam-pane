@@ -20,7 +20,7 @@ STATE
   LuaJIT to Lua 5.5 (W169); verified under /usr/bin/lua 5.5.1 and
   tam-moon 0.7.0 (embedded Lua was already vendored Lua 5.5).
 
-  Tamlinux 0.8.5 (Run) and 0.8.6 (Test) both carry tam-pane 0.8.41.
+  Tamlinux 0.8.7 (Run) carries tam-pane 0.8.41.
   The dual-GPU MacBookPro11,3 trial passed with both drivers enabled
   after the initramfs included the nouveau atomic setting. The
   compositor selected the connected display (W168). All seven desktop
