@@ -1,5 +1,7 @@
 # Hyprland
 
+*Notes from source: `~/Code/cf-compositors/hyprland`, read at commit `f3e0768` (refreshed 2026-12-19).*
+
 ## What it is
 
 - **Language and size:** C++, about 126,000 lines in `src/`.
@@ -8,36 +10,37 @@
   (hyprutils, hyprlang and others), no longer wlroots.
 - **Scope:** dynamic tiling with heavy visual effects. Since 0.56 it has a
   Lua configuration, and it has a C++ plugin system.
-- **Notes from source:** clone `~/Code/hyprland`, read at commit
-  `f3e0768`. Fred runs 0.56.2 every day.
+- **Notes from source:** clone `~/Code/cf-compositors/hyprland`, read at commit
+  `f3e0768`. *(Refreshed 2026-12-19 against `tam-pane 0.8.42`.)*
+- **Note:** Fred previously ran Hyprland 0.56.2 daily; Hyprland is now retired in Tamlinux (D287).
 
 ## Ideas worth taking
 
-- **Dwindle split rules.** adopt (P1, 0.0.1).
+- **Dwindle split rules.** `adopt` *(in `tam-pane`, 0.0.1)*.
   - Split along the longer side, with `split_width_multiplier` as a bias.
   - With `smart_split`, the pointer's direction from the window's centre
     picks the edge.
   - With `preserve_split`, a split keeps its first orientation.
   - Source: `src/layout/algorithm/tiled/dwindle/DwindleAlgorithm.cpp`.
-- **Lua dispatchers as values.** adopt (P2, 0.1.1).
+- **Lua dispatchers as values.** `adopt` *(in `tam-pane`, 0.1.1)*.
   - `hl.dsp.window.close()` returns a dispatcher that a binding stores, so
     a binding is either a dispatcher or a plain Lua function.
   - Source: `src/config/lua/bindings/LuaBindingsDispatchers.cpp`.
-- **Lua watchdog.** adopt (P2, 0.1.0).
+- **Lua watchdog.** `adopt` *(in `tam-pane`, 0.1.0; hardened 0.1.8)*.
   - `guardedPCall` installs a `lua_sethook` count hook every 10,000
     instructions, with a wall-clock deadline, so a runaway script errors
     out instead of hanging the compositor.
   - Source: `src/config/lua/ConfigManager.cpp`, around line 458.
-- **Event hooks.** adopt (P2, 0.1.2).
+- **Event hooks.** `adopt` *(in `tam-pane`, 0.1.2)*.
   - `hl.on("event", fn)`, with each callback run under the watchdog.
   - Source: `src/config/lua/LuaEventHandler.cpp`.
-- **Layouts written in Lua.** consider (after P2).
+- **Layouts written in Lua.** `consider` *(after 0.8.42)*.
   - `LuaLayoutProvider` lets a script place windows. Our dwindle tree is
     already pure, so a Lua layout could reuse it.
   - Source: `src/config/lua/layout/`.
-- **Special workspaces.** consider (P3, as the scratchpad).
+- **Special workspaces.** `consider` *(tam-pane already has a floating scratchpad since 0.2.5; evaluate per-monitor overlay parity if needed)*.
   - A per-monitor overlay workspace that you toggle.
-- **The `hyprctl` IPC.** adopt the idea (P3, 0.2.3).
+- **The `hyprctl` IPC.** `adopt` *(idea in `tam-pane`, 0.2.3)*.
   - A request socket plus an event socket. We use a line format rather
     than JSON, so no JSON library is needed.
 

@@ -1,0 +1,169 @@
+name,protocol,tiling_style,language_config,foundation,status,link_type,repository_or_project_url,notes
+Cagebreak,Wayland,manual,C / text,wlroots (Cage lineage),active,repository,https://github.com/project-repo/cagebreak,"ratpoison-inspired, keyboard-only"
+Cardboard,Wayland,scrolling,unknown,wlroots,unknown,repository,https://gitlab.com/cardboardwm/cardboard,PaperWM-inspired scrollable strip
+clotting,Wayland,hybrid,C / JSON,wlroots,unknown,repository,https://git.thromb.us/eve/clotting,"binary-tree tiling, floating, infinite canvas, dwm-style tags"
+CwC,Wayland,dynamic,"C, Lua / Lua",wlroots,active,repository,https://github.com/Cudiph/cwcwm,"AwesomeWM-inspired, highly configurable"
+Denial,Wayland,hybrid,Rust (unverified),Smithay + Flutter shell,unknown,repository,https://github.com/denialwm/denial,stacking/tiling/scrolling with a Flutter shell
+doors,Wayland,hybrid,C / Bash rc files,wlroots,active,repository,https://dawn.wine/CreeperFace/doors,"bspwm-inspired, doorsctl IPC; GitHub mirror exists"
+dwl,Wayland,dynamic,C / config.h recompile,wlroots,active,repository,https://codeberg.org/dwl/dwl,"dwm philosophy for Wayland; tags, patch ecosystem"
+dwl-guile,Wayland,dynamic,"C, Guile Scheme / Guile REPL",dwl/wlroots,unknown,repository,https://github.com/engstrand-config/dwl-guile,"programmable dwl fork, Guix-oriented"
+fenriz,Wayland,dynamic + scrolling,unknown / text,wlroots + SceneFX,active,repository,https://github.com/zackb/fenriz,"dwindle BSP, paired/flippable windows, IPC"
+fht-compositor,Wayland,dynamic,Rust,Smithay,active,repository,https://github.com/nferhat/fht-compositor,"dwm/Awesome/xmonad-inspired, 9 workspaces per output"
+Fireplace,Wayland,"dynamic, modular",Rust,wlc,historical (2017),repository,https://github.com/Drakulix/fireplace,"modular WM library + reference compositor, pre-Smithay era"
+foxwhale,Wayland,tiling,Zig,wlroots (uncertain),unknown,repository,https://github.com/malcolmstill/foxwhale,Zig tiling compositor
+G0wm,Wayland,dynamic,C,wlroots,unknown,repository,https://codeberg.org/frapank/G0wm,full-featured dwl fork
+HeroWM,Wayland,hybrid,Rust,fht-compositor/Smithay lineage,"unknown, in progress","project page, no public repo found",https://heroineos.github.io/,HeroineOS compositor; no public repo found
+hikari,Wayland,hybrid,C,wlroots,active continuation,repository,https://codeberg.org/thomasadam/hikari,"CalmWM/cwm-inspired; views, groups, sheets; original ended ~2022"
+Hyprland,Wayland,dynamic + scrolling,C++ / custom text,"Aquamarine (own), formerly wlroots",active,repository,https://github.com/hyprwm/Hyprland,"animations, blur, eye candy; largest Wayland tiler community"
+IonWL,Wayland,manual tabbed,"Rust, Python API / Python",Smithay,active,repository,https://codeberg.org/ideasman42/IonWL,"Ion3 frames: split frames, windows as tabs, no auto-rearrangement"
+japokwm,Wayland,dynamic,C / layout config,"wlroots, dwl fork",archived (2023),repository,https://github.com/itsjakobx/japokwm,layouts defined by a 3D array in config
+Jay,Wayland,manual,Rust / TOML or injected shared library,own,"unknown, likely active",repository,https://github.com/mahkoh/jay,i3 look and feel; HDR/color-management focus
+kiwmi,Wayland,programmable,C / Lua,wlroots,"unknown, slow",repository,https://github.com/buffet/kiwmi,"fully programmable modal WM; tiling is scripted, not built in"
+LabFyre,Wayland,hybrid,C / XML rc.xml,"wlroots, labwc soft fork",unknown,repository,https://github.com/FyreX-opensource-design/labFyre,modular labwc fork adding a tiling layout
+loliwm,Wayland,dynamic,unknown,wlc,historical (2014),repository,https://github.com/Cloudef/loliwm,"early Wayland tiler, predecessor to orbment"
+mahogany,Wayland,manual,"C, Common Lisp / Common Lisp",wlroots C backend,"unknown, pre-alpha",repository,https://github.com/stumpwm/mahogany,"StumpWM modeled on Wayland, module system"
+MangoWM,Wayland,dynamic + scrolling,C / text,"wlroots + SceneFX, dwl-based",active,repository,https://github.com/mangowm/mango,"formerly MangoWC; runtime config, animations, many layouts"
+Mezzaluna,Wayland,programmable dynamic,Zig / Lua,wlroots,unknown,repository,https://github.com/MezzalunaWM/Mezzaluna,"windowing behavior in Lua plugins, Neovim-like API"
+miquland,Wayland,dynamic,"unknown / text, hot-reload",wlroots + SceneFX,unknown,repository,https://github.com/miqu-project/miqu.git,"miqu desktop's compositor, Hyprland/Sway-inspired; monorepo"
+miracle-wm,Wayland,manual/hybrid,C++ / YAML hot-reload,Mir,active,repository,https://github.com/miracle-wm-org/miracle-wm,i3/Sway style with animations and Wasm plugins
+mwc,Wayland,dynamic,unknown / text,wlroots + SceneFX,unknown,repository,https://github.com/dqrk0jeste/mwc,"""master wayland compositor"", master-stack, optional blur"
+NeferWL,Wayland,dynamic + scrolling,"Go, no cgo / key=value text","own, Vulkan DRM/KMS","active, early alpha",repository,https://github.com/bnema/neferwl,"Vulkan renderer, direct scanout, VRR/HDR, overview"
+newm,Wayland,scrolling/grid,Python / Python,pywm/wlroots,"archived, unmaintained",repository,https://github.com/jbuchermn/newm,"laptop/touchpad-first, arbitrarily large 2D tiled wall"
+newm-atha,Wayland,scrolling/grid,Python / Python,pywm-atha/wlroots,unknown,repository,https://git.sr.ht/~atha/newm-atha,maintained-fork attempt of newm
+niri,Wayland,scrolling,Rust / KDL,Smithay,active,repository,https://github.com/niri-wm/niri,columns on an infinite horizontal strip; per-monitor dynamic workspaces
+orbment,Wayland,"dynamic, plugin-based",C / plugins,wlc,historical (2016),repository,https://github.com/Cloudef/orbment,"modular plugin compositor, loliwm lineage"
+Otto,Wayland,hybrid,Rust,Smithay + Skia,unknown,repository,https://github.com/nongio/otto,"gesture-driven desktop/compositor, optional per-workspace tiling"
+PeachWM,Wayland,dynamic,C23 / Lua,wlroots + SceneFX,unknown,repository,https://github.com/HuntedByTheIRS/peachwm,dwindle/master/monocle; formerly a swindle fork
+pinnacle,Wayland,dynamic,Rust / Lua or Rust,Smithay,active,repository,https://github.com/pinnacle-comp/pinnacle,AwesomeWM-inspired tags and layouts
+pudu,Wayland,tiling,C / text,wlroots,unknown,repository,https://github.com/vodkanull/pudu,"minimal, pure Wayland, intentionally no XWayland"
+radical,Wayland,scripted tiling,unknown / scripted,unknown,archived,"project page, no public repo found",https://undesktop.github.io/,Undesktop's scripted tiling compositor; no public repo found
+river,Wayland,dynamic,Zig / riverctl + init script,wlroots/zig-wlroots historically,active,repository,https://codeberg.org/river/river,now splits compositor from external WM via river-window-management-v1
+river-classic,Wayland,dynamic,Zig / Bash init + riverctl,wlroots,"active, early development",repository,https://codeberg.org/river/river-classic,preserves river 0.3 behavior
+scoot,Wayland,scrolling,Rust / TOML,Smithay fork,active,repository,https://github.com/scoot-sh/scoot,"niri-inspired columns, CPU or GPU renderer, IPC"
+scroll,Wayland,scrolling,C / Sway-compatible text + Lua,"Sway fork, modified wlroots",active,repository,https://github.com/dawsers/scroll,"PaperWM/niri-like single scrolling layout, overview"
+Softcore,Wayland,scrolling + floating,Rust / key=value,Smithay,"unknown, pre-release",repository,https://github.com/rivetsoft/apps,"Rivet desktop compositor, niri-like IPC; monorepo"
+somewm,Wayland,dynamic,"C, Lua / AwesomeWM rc.lua",wlroots,active,repository,https://github.com/trip-zip/somewm,AwesomeWM Lua API compatibility on Wayland
+stilch,Wayland,manual,unknown / unknown,Smithay,"unknown, alpha",repository,https://github.com/wegel/stilch,i3/Sway-compatible; virtual outputs spanning/subdividing monitors
+Sway,Wayland,manual,"C / text, i3-compatible",wlroots,active,repository,https://github.com/swaywm/sway,"i3 replacement, co-developed with wlroots"
+SwayFX,Wayland,manual,C / Sway text config,wlroots + SceneFX,"unknown, likely active",repository,https://github.com/WillPower3309/swayfx,Sway fork with eye candy
+swayward,Wayland,manual,unknown,"Smithay, niri fork",unknown,repository,https://github.com/swayward-wm/swayward,i3/Sway-compatible fork of niri
+swindle,Wayland,dynamic,C (unverified) / Lua,"dwl fork, wlroots",active,repository,https://scm.hgdump.net/aw/swindle,"dwindle only, ""poor man's Hyprland""; parent of PeachWM/vindle"
+Taiwins,Wayland,dynamic + floating,unknown / Lua,"libweston, later wlroots layer",historical (2020),repository,https://github.com/taiwins/taiwins,"built-in shell/widgets, Awesome-inspired"
+TideWM,Wayland,hybrid,unknown / Wave config + Lua (unverified),unknown,unknown,repository,https://github.com/Fi3w0/TideWM,live-switch Classic/Scroll/Ocean (infinite canvas) modes
+tileWin,Wayland,hybrid,C / Sway-compatible in tile mode,"Sway-based, wlroots",unknown,repository,https://github.com/KsmBl/tileWin,Sway-like tile mode plus Windows-like floating mode
+tiley,Wayland,tiling,C++,Louvre,unknown,repository,https://github.com/creamIcec/tiley,customizable Louvre tiling desktop manager
+turtile,Wayland,tiling,C / libconfig file,"wlroots, tinywl base",unknown,repository,https://github.com/migueldeoleiros/turtile,ttcli Unix-socket CLI with JSON output
+Umbriel,Wayland,hybrid,C++23 / TOML live-reload,wlroots + in-tree effects,active,repository,https://github.com/noctalia-dev/umbriel,"Noctalia compositor; dynamic/scrolling/stacking per workspace, HDR"
+UWWM,Wayland,hybrid,"C, Lua shell","wlroots, dwl-based",unknown,repository,https://git.succukitty.com/succucat/UWWM,"infinite canvas with tiling zones, 2.5D/3D spatial layout"
+vdwl,Wayland,dynamic,unknown,"wlroots, dwl fork",unknown,repository,https://codeberg.org/ionnix/vdwl,minimalist dwl-derived compositor
+Velox,Wayland,dynamic,C / text,swc,dormant,repository,https://github.com/michaelforney/velox,"dwm/xmonad-inspired, tag-based"
+vindle,Wayland,dynamic,"C, Lua / Lua","wlroots, swindle/dwl lineage",unknown,repository,https://github.com/tinyopsec/vindle,"swindle fork, dwindle, 9 tags"
+Vivarium,Wayland,dynamic,C / TOML,wlroots,unknown,repository,https://github.com/inclement/vivarium,"xmonad-inspired semantics, per-output workspaces"
+volare,Wayland,manual tabbed,C / Sway/i3-like text,"Sway branch, wlroots lineage","unknown, bootstrap",repository,https://codeberg.org/raboof/volare,"Notion-like static frames, new windows open as tabs"
+vwl,Wayland,dynamic + tabbed,C / config.def.h recompile,"wlroots, dwl fork",unknown,repository,https://github.com/wegel/vwl,"virtual outputs splitting monitors, vwlctl IPC"
+Way Cooler,Wayland,dynamic,"Rust / Lua, YAML","wlc, then wlroots attempt",archived (ended 2020),repository,https://github.com/way-cooler/way-cooler,"AwesomeWM replacement attempt, with a published postmortem"
+waymonad,Wayland,dynamic,Haskell / Haskell (unverified),unknown,unknown,repository,https://github.com/waymonad/waymonad,xmonad-inspired Haskell compositor
+Waysome,Wayland,programmable,C / scripted API,own,historical (2014),repository,https://github.com/waysome/waysome,tiling-WM framework; user scripts define behavior; never usable
+Yggdrasil,Wayland,hybrid,C++23 / TOML reload-on-save,wlroots,active,repository,https://lab.braxton.onl/braxton/yggdrasil,"scrolling/dwindle/master/stacking, tab groups, GLSL effects"
+Siemens RTL,X11,dynamic,unknown,unknown,historical (1988),no verified repo,,early automatic placement/sizing on SINIX; textbook example; no repo found
+Cambridge Window Manager,X11,tiling,unknown,unknown,historical (late 1980s),no verified repo,,IBM Academic Information System group; no repo found
+PWM,X11,manual tabbed,C (uncertain),Xlib (uncertain),historical (1999–2001),no verified repo,,first tabbed frames; Ion predecessor; no repo found
+Ion (Ion2/Ion3),X11,manual tabbed,"C, Lua / Lua",Xlib,archived (stopped 2009),"project page, no public repo found",https://tuomov.iki.fi/software/ion/,"split frames, each tabbed; forked as Notion; no canonical repo"
+larswm,X11,dynamic,C,Xlib (uncertain),"archived (7.5.3, 2004)","project page, no public repo found",http://porneia.free.fr/larswm/larswm.html,"9wm-based, two tracks; first release 2000"
+TrsWM,X11,manual,unknown,unknown,historical/unknown,no verified repo,,"Ion-inspired frame splitting, keyboard-only; no repo found"
+XWEM,X11,hybrid/manual,Emacs Lisp / Emacs Lisp,own Xlib-in-Emacs-Lisp,"historical (2.1, 2005)","project page, no public repo found",http://www.nongnu.org/xwem/,XEmacs/SXEmacs as WM; EXWM predecessor in spirit
+wmi,X11,dynamic/manual,C++ / unknown,Xlib,historical (2003–2009),"project page, no public repo found",https://oldgit.suckless.org/wmi/file/man/wmi.1.html,"wmii/dwm predecessor, vi modes"
+wmii,X11,dynamic/manual columns,C / 9P filesystem scripts,Xlib,dormant/defunct,repository,https://github.com/0intro/wmii,"tagging, columns, Plan 9 9P control; inspired i3; canonical repo fragmented"
+ratpoison,X11,manual,C / text rc,Xlib,"dormant (1.4.9, 2017)",repository,https://git.savannah.nongnu.org/cgit/ratpoison.git,"GNU Screen-like, no decorations, prefix key; ArchWiki still says Active"
+StumpWM,X11,manual,Common Lisp / Common Lisp,CLX,active,repository,https://github.com/stumpwm/stumpwm,"ratpoison successor, live Lisp reconfiguration"
+CLFSWM,X11,manual/dynamic frames,Common Lisp / Common Lisp,CLX,dormant,repository,https://gitlab.common-lisp.net/clfswm/clfswm.git,fullscreen frame tree; a window can be in multiple frames
+musca,X11,manual,C (uncertain) / text + config.h,unknown,"archived (0.9.24, 2009)",repository,https://github.com/enticeing/musca,"ratpoison/dwm features, groups, stacking mode; link is a maintainer fork"
+Bluetile,X11,dynamic,Haskell / text rc,Xlib via xmonad,"historical (0.6, 2011)","project page, no public repo found",http://code.haskell.org/~jav/bluetile/,"xmonad-based, GNOME-integrated; darcs repo likely dead"
+tritium,X11,manual tabbed,Python / Python (uncertain),unknown,dormant (2015),repository,https://github.com/stew/tritium,"Ion-inspired, from scratch in Python"
+2wm,X11,dynamic,C / config.h recompile,Xlib,historical (2010),"project page, no public repo found",https://oldgit.suckless.org/2wm/log.html,"stripped dwm for stereo displays, no tags"
+dwm,X11,dynamic,C / config.h recompile,Xlib,active,repository,https://git.suckless.org/dwm,"suckless master/stack, monocle, tags; ancestor of half this table"
+awesome,X11,dynamic,C / Lua,XCB,active,repository,https://github.com/awesomeWM/awesome,"framework WM: tags, built-in bar/tray/widgets, Lua API"
+xmonad,X11,dynamic,Haskell / Haskell recompile,Xlib,active,repository,https://github.com/xmonad/xmonad,"purely functional core, xmonad-contrib layouts"
+i3,X11,manual tree,C / text,XCB,active,repository,https://github.com/i3/i3,"tree containers, tabbed/stacked, IPC, i3bar"
+bspwm,X11,hybrid BSP tree,"C / any, via bspc",XCB,active,repository,https://github.com/baskerville/bspwm,windows as binary-tree leaves; no built-in keybindings (sxhkd)
+herbstluftwm,X11,manual,C++ / script via herbstclient IPC,Xlib + Glib,active,repository,https://github.com/herbstluftwm/herbstluftwm,"frame splitting, monitor-independent tags"
+Notion,X11,manual tabbed/static,"C, Lua / Lua",Xlib,active,repository,https://github.com/raboof/notion,Ion3 fork; tiles do not auto-resize
+spectrwm,X11,dynamic,C / text,XCB,active,repository,https://github.com/conformal/spectrwm,"formerly scrotwm; sane defaults, small and fast"
+EXWM,X11,hybrid manual,Emacs Lisp / Emacs Lisp,XELB,active,repository,https://github.com/emacs-exwm/exwm,"Emacs as WM, X windows as buffers"
+LeftWM,X11,dynamic,Rust / TOML + themes,Xlib,active,repository,https://github.com/leftwm/leftwm,"theme-driven, ultrawide focus; verified X11-only"
+subtle,X11,manual grid,"C, Ruby / Ruby",Xlib,archived/defunct,repository,https://github.com/MinasMazar/subtle,"grid placement, gravities, tags/views; link is a mirror"
+echinus,X11,dynamic,C / text,Xlib,archived/defunct,repository,https://github.com/polachok/echinus,"dwm fork, reparenting EWMH, ourico panel"
+euclid-wm,X11,hybrid,C / text,Xlib,dormant,repository,https://github.com/wmdiem/euclid-wm,"views/tracks/stack, no floating layer, vim keys"
+FrankenWM,X11,dynamic,C / config.h recompile,XCB,dormant (no releases since 2020),repository,https://github.com/sulami/FrankenWM,"monsterwm-derived, fibonacci/grid layouts, no bar; ArchWiki says Active"
+Snapwm,X11,dynamic,C / reloadable text rc,Xlib,dormant,repository,https://github.com/moetunes/snapwm-stable,dminiwm plus bar and reloadable rc; ArchWiki says Active
+dminiwm,X11,dynamic,C (uncertain) / recompile (uncertain),XCB,dormant (2013),no verified repo,,"catwm XCB port, under-1000-SLOC aim; no repo verified"
+Wingo,X11,dynamic/hybrid,Go / text + command language,XGB,dormant,repository,https://github.com/BurntSushi/wingo,"true hybrid per workspace, themeable"
+WMFS / WMFS2,X11,dynamic v1 / manual v2,C / text wmfsrc,Xlib,archived/defunct,repository,https://github.com/xorg62/wmfs,"Window Manager From Scratch, built-in bar/tray"
+adwm,X11,dynamic/hybrid,C / unknown,Xlib (uncertain),active,repository,https://github.com/bbidulock/adwm,echinus/dwm rewrite with full EWMH/ICCCM/Motif support
+Alopex,X11,tabbed,C / unknown,unknown,unknown,repository,https://github.com/TrilbyWhite/alopex,tabbed tiling WM
+catwm,X11,dynamic,C / config.h,Xlib (uncertain),"dormant (v0.3, 2019)",repository,https://github.com/pyknite/catwm,"tiny tiler, ancestor of dminiwm/monsterwm/FrankenWM"
+chamferwm,X11,dynamic,C++ / Python,XCB (uncertain) + Vulkan compositor,dormant,repository,https://github.com/jaelpark/chamferwm,"built-in Vulkan compositor, shader decorations"
+cocowm,X11,dynamic columns,C / unknown,unknown,unknown,repository,https://github.com/tleino/cocowm,Column Commander WM
+coma,X11,tiling,C / unknown,unknown,unknown,repository,https://github.com/jorisvink/coma,minimalistic X11 WM
+darwintiler,X11,dynamic,"C, Nim / unknown",unknown,unknown,repository,https://github.com/veryjos/darwintiler,no-frills tiler for macOS and X11/Linux
+dk,X11,dynamic list-based,C / text + dkcmd IPC,XCB (uncertain),active,repository,https://bitbucket.org/natemaia/dk,dwm/bspwm/xmonad vein
+EndlessWM,X11,scrolling,C / unknown,unknown,"unknown, proof of concept",repository,https://github.com/peterfajdiga/EndlessWM,scrolling PoC from before the niri era
+fpwm,X11,tiling,Python / Python (uncertain),unknown,dormant/unknown,repository,https://github.com/sduverger/fpwm,Python tiling WM
+howm,X11,manual,C / unknown,unknown,unknown,repository,https://github.com/HarveyHunt/howm,behaves like vim
+kranewm,X11,dynamic,C++ / unknown,reparenting,unknown,repository,https://github.com/deurzen/kranewm,ICCCM/EWMH reparenting dynamic WM
+marwind,X11,tiling,Go / unknown,unknown,unknown,repository,https://github.com/patrislav/marwind,simple Go tiler
+monsterwm,X11,dynamic,C / config.h (uncertain),Xlib (uncertain),dormant/unknown,repository,https://github.com/c00kiemon5ter/monsterwm,"tiny tiler, FrankenWM's base"
+nwm,X11,dynamic,JavaScript (Node.js) / JavaScript,own native X11 binding,dormant,repository,https://github.com/mixu/nwm,layouts written in JS; Node 0.12/4.0 era
+sara,X11,dynamic,C / unknown,unknown,unknown,repository,https://github.com/gitluin/sara,"catwm fork turned dwm offspring, plus bspwm ideas"
+sdorfehs,X11,manual frames,C / text,Xlib,dormant/unknown,repository,https://github.com/jcs/sdorfehs,"ratpoison descendant, one window per frame"
+shod,X11,hybrid tabbed,C / unknown,unknown,unknown,repository,https://github.com/phillbush/shod,"hybrid floating+tiling, tabbed"
+StarWM,X11,hybrid,Rust / unknown,unknown,"dormant, discontinued (2022)",repository,https://github.com/StarWM/StarWM,extensible experiment; README says not very usable
+sxwm,X11,dynamic,C / text sxwmrc,Xlib,active,repository,https://github.com/uint23/sxwm,"dwm-style master-stack, single config file"
+taowm,X11,manual frames,Go / config.go recompile,Go X binding,dormant (2013),repository,https://github.com/nigeltao/taowm,"two frames, Caps Lock prefix"
+wmderland,X11,manual BSP tree,C++ / unknown,unknown,unknown,repository,https://github.com/aesophor/wmderland,i3-inspired space-partitioning trees
+worm,X11,dynamic master-stack,Nim / shell rc,unknown,dormant/unknown,repository,https://github.com/codic12/worm,"tag-based, gaps/struts, external hotkey daemon"
+xoat,X11,dynamic asymmetric,C / unknown,unknown,unknown,repository,https://github.com/seanpringle/xoat,"obstinate asymmetric tiler, by musca's author"
+wzrd,X11,dynamic,Rust / unknown,reparenting,unknown,repository,https://github.com/deurzen/wzrd,Rust counterpart to kranewm
+zwm,X11,dynamic BSP tree,C / text zwm.conf,XCB,active,repository,https://github.com/Yazeed1s/zwm,"minimal opinionated BSP tiler, about 2 MB"
+goomwwm,X11,hybrid floating/tiling,C / unknown,Xlib (uncertain),unknown,repository,https://github.com/seanpringle/goomwwm,minimal floating WM with tiling/tagging; borderline
+nimdow,X11,dynamic,Nim / TOML,Xlib via Nim bindings (uncertain),active beta,repository,https://github.com/avahe-kellenberger/nimdow,"dwm replacement in Nim, built-in bar"
+Fluorite,X11,dynamic/scrolling layouts,C / libconfuse (uncertain),Xlib,active,repository,https://github.com/L0Wigh/Fluorite,"cascade, centered, and scrolling layouts"
+Ragnar,X11,dynamic,C / text or C header,XCB,unknown,repository,https://github.com/cococry/ragnar,"built-in bar, IPC, scratchpads"
+doWM,X11,hybrid static layouts,Go / YAML + autostart.sh,Go X binding,active,repository,https://github.com/BobdaProgrammer/doWM,"user-defined static layouts, 10 workspaces"
+fensterchef,X11,manual,unknown,unknown,unknown,repository,https://github.com/DevByProxy/fensterchef,ratpoison-inspired
+duckwm,X11,graph-based,unknown / Lua,unknown,active,repository,https://github.com/DuckTapeMan35/duckwm,"graph-based tiling, Lua config"
+zephwm,X11,manual,Zig / unknown,XCB direct,unknown,no verified repo,,tiny i3-compatible Zig tiler; no repo verified
+oxwm,X11,dynamic/scrolling,Zig / embedded Lua,Xlib,unknown,no verified repo,,"master/stack, grid, monocle, scrolling, dwindle; repo unverified"
+plwm,X11,dynamic,"Prolog (SWI-Prolog) / Prolog hooks, FIFO",unknown,unknown,repository,https://github.com/Seeker04/plwm,"12 layouts, animations, tiling in Prolog"
+skarwm,X11,scrolling/tiling,Odin / unknown,unknown,unknown,no verified repo,,"keyboard-driven tiling+scrollable, IPC; no repo verified"
+meow,X11,dynamic,C / config.h + Xresources,Xlib (uncertain),unknown,repository,https://github.com/wdkaza/meow,minimal; i3/Fluorite/dwm/ragnar-inspired
+hwm,X11,scrolling columns,C / config.h recompile,Xlib only,unknown,repository,https://github.com/42dotmk/hwm,"niri's layout model with dwm's construction, no bars"
+mwm (Matteo's),X11,dynamic,C / config.h recompile,Xlib,unknown,repository,https://github.com/mattmezza/mwm,"dwm-flavoured, mwmc IPC client; not Motif mwm"
+Qtile,Both,dynamic,Python / Python,XCB (X11) and wlroots via pywlroots (Wayland),active,repository,https://github.com/qtile/qtile,the only mainstream standalone tiler with both backends in one project and config; Wayland backend still called experimental in some sources
+instantWM,Both,hybrid manual tree,Rust / TOML,Xlib/XCB + own Wayland backend,active,repository,https://github.com/instantOS/instantWM,"instantOS's WM, originally a C dwm fork; tiling and floating first-class, scratchpad"
+fwm,Both,hybrid BSP/floating/physics,C / TOML,wlroots + Box2D,active,repository,https://github.com/iluaii/fwm,"Wayland primary; legacy unsupported X11 branch; built-in shell, session restore"
+Tabby,Both,manual tabbed,"unknown / config script, .algo files",unknown,unknown,repository,https://code.jessemcclure.org/tabby/,"X11 WM through v1.0, rewritten for Wayland; user-defined tiling algorithms"
+Slate (SanarDE),Both,"floating-first, per-workspace tiling",Rust / slate.conf,Smithay (Wayland) + own X11 backend,unknown,repository,https://git.nuros.org/sanarde/slate,obscure/new; not macOS Slate; verify maturity
+JWM (beamiter),Both,tag-based tiling,unknown,own DRM/KMS (Wayland) + x11rb/XCB (X11),"unknown, no stable release",repository,https://github.com/beamiter/jwm,name collides with Joe's Window Manager; obscure
+FlexiFlow,Both,"dynamic tags, 13 layouts",Rust / shared Lua config,own X11 WM; Wayland side runs on river,unknown,repository,https://github.com/CreativeCodeCat/FlexiFlow,"borderline: the Wayland side is a river window-manager client, not its own compositor"
+COSMIC comp,Borderline,,,,,repository,https://github.com/pop-os/cosmic-comp,"Wayland compositor, Rust/Smithay, optional per-workspace auto-tiling — COSMIC desktop's compositor; tiling is a mode. Closest borderline case to the Wayland table"
+KWin,Borderline,,,,,repository,https://invent.kde.org/plasma/kwin,"KDE's WM/compositor, custom tile layouts and snap — desktop/stacking-first; KDE has said it is not designed to replicate a tiling-WM workflow"
+Krohnkite,Borderline,,,,,repository,https://codeberg.org/anametologin/Krohnkite,dwm-like dynamic tiling inside KWin — a KWin script
+Bismuth,Borderline,,,,,repository,https://github.com/Bismuth-Forge/bismuth,"i3/dwm-like automatic tiling inside KWin — KDE add-on; archived 2024, Plasma 5 only"
+Mutter,Borderline,,,,,repository,https://gitlab.gnome.org/GNOME/mutter,"GNOME's WM/compositor, edge snap half/quarter — desktop/stacking; snap assist only"
+PaperWM,Borderline,,,,,repository,https://github.com/paperwm/PaperWM,"scrollable horizontal strip tiling — GNOME Shell extension, though a full tiling model"
+Forge,Borderline,,,,,repository,https://github.com/forge-ext/forge,i3/Sway tree containers — GNOME Shell extension
+Pop Shell,Borderline,,,,,repository,https://github.com/pop-os/shell,auto-tiling columns plus stacking — GNOME Shell layer; COSMIC tiling's predecessor
+gTile,Borderline,,,,,repository,https://github.com/gTile/gTile,manual grid placement — GNOME Shell extension
+Tiling Shell,Borderline,,,,,repository,https://github.com/domferr/tilingshell,"FancyZones-style zones, optional auto-tiling — GNOME Shell extension, zones model"
+Wayfire,Borderline,,,,,repository,https://github.com/WayfireWM/wayfire,"Compiz-like 3D stacking compositor, grid/simple-tile plugins — stacking-first; tiling is a plugin"
+labwc,Borderline,,,,,repository,https://github.com/labwc/labwc,"Openbox-like stacking compositor, snap only — explicitly stacking, no tiling engine"
+Enlightenment,Borderline,,,,,repository,https://git.enlightenment.org/,"desktop shell with a tiling module, X11 + experimental Wayland — shell-first; tiling is a module. A genuine both-protocol project if the criteria widen"
+QuickTile,Borderline,,,,,repository,https://github.com/ssokolow/quicktile,hotkey snap-to-grid over an existing X11 WM — utility; does not own focus/stacking
+PyTyle / pytyle1x,Borderline,,,,,repository,https://github.com/zehkira/pytyle1x,manual/master-slave tiling over an EWMH WM — overlay requiring another WM; historical
+Matchbox,Borderline,,,,,repository,https://git.yoctoproject.org/matchbox-window-manager/,"single fullscreen embedded X11 WM — one-window kiosk/deck, not multi-window tiling"
+Cage,Borderline,,,,,repository,https://github.com/cage-kiosk/cage,"single maximized kiosk app compositor — kiosk; parent of Cagebreak, which is in the Wayland table"
+Gamescope,Borderline,,,,,repository,https://github.com/ValveSoftware/gamescope,single-game micro-compositor — game-session compositor
+Weston,Borderline,,,,,repository,https://gitlab.freedesktop.org/wayland/weston,"Wayland reference compositor and libweston — reference/library with basic stacking shells, not a tiling WM"
+Compiz Grid plugin,Borderline,,,,,repository,,grid/corner placement plugin for Compiz — a plugin; no public repo verified
+penrose,Borderline,,,,,repository,https://github.com/sminez/penrose,"Rust library for writing your own X11 tiler — a library, not a standalone WM; active and well documented"

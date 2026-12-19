@@ -1,5 +1,7 @@
 # MangoWM
 
+*Notes from source: `~/Code/cf-compositors/mango`, read at commit `5ba74a95` (refreshed 2026-12-19).*
+
 ## What it is
 
 - **Language and size:** C, about 40,000 lines.
@@ -10,38 +12,39 @@
   (IPC), pcre2 (window rules) and xcb (XWayland). It builds with meson.
 - **Scope:** dwl-style tags, many layouts (scroller, vertical scroller,
   master-stack, monocle, dwindle, overview), animations and effects.
-- **Notes from source:** clone `~/Code/mango`, read at commit `5ba74a95`.
+- **Notes from source:** clone `~/Code/cf-compositors/mango`, read at commit
+  `5ba74a95`. *(Refreshed 2026-12-19 against `tam-pane 0.8.42`.)*
 
 ## Ideas worth taking
 
-- **Tags with one layout tree per tag.** adopt (P1, 0.0.1).
+- **Tags with one layout tree per tag.** `adopt` *(in `tam-pane`, 0.0.1)*.
   - `struct Pertag` keeps a dwindle root, layout and factors for each tag,
     plus a slot for multi-tag views.
   - Source: `include/mango/manage/monitor.h`.
-- **The dwindle tree.** adopt (P1, 0.0.1).
+- **The dwindle tree.** `adopt` *(in `tam-pane`, 0.0.1)*.
   - Small, correct binary-tree insert, remove and assign.
   - Source: `src/layout/dwindle.c`; see `UPSTREAM.md`.
-- **Proportional resize on insert and remove.** consider (P1, 0.0.4).
+- **Proportional resize on insert and remove.** `consider` *(evaluate against `tam-pane`'s `src/layout/dwindle.c`)*.
   - With `dwindle_manual_split`, adding a window takes 1/N of a
     same-direction run, and removing one hands its share back
     proportionally.
   - Source: `dwindle_remove` and `dwindle_insert_with_config`.
-- **Scroller layout.** adopt (P3, 0.2.4).
+- **Scroller layout.** `adopt` *(in `tam-pane`, 0.2.5)*.
   - Niri-style columns that scroll horizontally, with per-window
     proportions.
   - Source: `src/layout/scroll.c`.
-- **Overview with jump labels.** consider (after P3).
+- **Overview with jump labels.** `consider` *(after 0.8.42)*.
   - Shows every window at once, with easymotion-style keys to jump.
   - Source: `src/overview/`.
-- **Session target.** adopt (P4, 0.3.0).
+- **Session target.** `adopt` *(in Tamlinux session wiring; originally targeted for 0.3.0)*.
   - Ships `mango-session.target` and activates it, so portals and user
     services start with the compositor.
   - Source: `assets/mango-session.target`, `set_activation_env()` in
     `src/main.c`.
-- **Hot reload of the configuration.** adopt (P2, 0.1.4).
+- **Hot reload of the configuration.** `adopt` *(in `tam-pane`, 0.1.4)*.
   - Watches the configuration file and reapplies it.
   - Source: `src/config/watcher.c`, `src/config/reapply.c`.
-- **Swallow.** consider.
+- **Swallow.** `consider` *(not yet in `tam-pane 0.8.42`)*.
   - A terminal hides while the GUI program it started is open.
 
 ## Things to avoid
