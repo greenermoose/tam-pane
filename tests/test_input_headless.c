@@ -4298,6 +4298,93 @@ static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *k
 	CHECK_DONE("test_native_public");
 }
 
+/* Type with the chord composer through the real tam-input. */
+static int test_native_compose(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer, const char *program) {
+	snprintf(server->settings.kb_options, sizeof(server->settings.kb_options), "compose:menu");
+	tp_keyboards_apply_settings(server);
+	struct test_client editor = {0};
+	native_connect(&editor, server, 0, false);
+	struct test_window window;
+	configure_window(&editor, &window, "Compose editor");
+	window.buffer = native_pixels(&editor, 64, 64, 256, WL_SHM_FORMAT_XRGB8888,
+		0xffff0000, NULL);
+	struct test_ti_state text = {0};
+	void *ti = ih_client_text_input(&editor, &text);
+	for (unsigned i = 0; i < 20 && !window.configured; i++)
+		assert(client_roundtrip(&editor, server));
+	assert(client_roundtrip(&editor, server));
+	float_window_at_origin(server, &editor, "Compose editor", 64, 64);
+	assert(tp_cursor_warp(server->cursor, &pointer->base, 4, 4));
+	tp_native_pointer_button(server, 10, BTN_LEFT, true);
+	tp_native_pointer_button(server, 11, BTN_LEFT, false);
+	assert(client_roundtrip(&editor, server));
+	assert(text.entered == window.surface);
+	ih_client_text_input_enable(ti);
+	ih_client_text_input_commit(ti);
+	assert(client_roundtrip(&editor, server));
+
+	pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		setenv("WAYLAND_DISPLAY", server->socket, 1);
+		execl(program, program, "us", "", "compose:menu", (char *)NULL);
+		_exit(127);
+	}
+	/* Ready once the engine holds a key, not after a set time. */
+	bool ready = false;
+	for (unsigned i = 0; i < 1000 && !ready; i++) {
+		assert(tp_server_dispatch(server, 5) >= 0);
+		send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 20);
+		ready = tp_native_ime_owns_key(server, KEY_F9);
+		send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 21);
+	}
+	assert(ready && waitpid(child, NULL, WNOHANG) == 0);
+	assert(client_roundtrip(&editor, server));
+
+	static const struct { const char *want; uint32_t keys[5]; } cases[] = {
+		{"é", {KEY_APOSTROPHE, KEY_E}},
+		{"ß", {KEY_SLASH, KEY_S}},
+		{"ẞ", {KEY_SLASH, KEY_LEFTSHIFT, KEY_S}},
+		{"ü", {KEY_LEFTSHIFT, KEY_APOSTROPHE, KEY_U}},
+		{"Ü", {KEY_LEFTSHIFT, KEY_APOSTROPHE, KEY_LEFTSHIFT, KEY_U}},
+		{"ł", {KEY_SLASH, KEY_L}},
+		{"ế", {KEY_APOSTROPHE, KEY_LEFTSHIFT, KEY_6, KEY_E}},
+		{"„", {KEY_LEFTSHIFT, KEY_APOSTROPHE, KEY_COMMA}},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		text.commit[0] = '\0';
+		unsigned dones = text.dones, passed = editor.key_events;
+		send_key(keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 30);
+		send_key(keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 31);
+		for (size_t k = 0; k < 5 && cases[i].keys[k]; k++) {
+			send_key(keyboard, cases[i].keys[k], WL_KEYBOARD_KEY_STATE_PRESSED, 32);
+			send_key(keyboard, cases[i].keys[k], WL_KEYBOARD_KEY_STATE_RELEASED, 33);
+		}
+		CHECK(!tp_chord_is_composing(&server->chord) &&
+			!tp_chord_is_caps_lock(&server->chord));
+		for (unsigned n = 0; n < 1000 && !text.commit[0]; n++) {
+			assert(tp_server_dispatch(server, 5) >= 0);
+			assert(client_roundtrip(&editor, server));
+		}
+		if (strcmp(text.commit, cases[i].want))
+			fprintf(stderr, "compose: wanted %s, got '%s'\n", cases[i].want, text.commit);
+		CHECK(!strcmp(text.commit, cases[i].want) && text.dones == dones + 1);
+		/* Only Shift may reach the editor as a key. */
+		for (unsigned n = passed; n < editor.key_events && n < 8; n++)
+			CHECK(editor.keys[n] == KEY_LEFTSHIFT);
+	}
+	kill(child, SIGTERM);
+	assert(waitpid(child, NULL, 0) == child);
+	ih_client_text_input_destroy(ti);
+	ih_client_disconnect(&editor);
+	tp_server_dispatch(server, 0);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
+	tp_server_finish(server);
+	CHECK_DONE("test_native_compose");
+}
+
 int main(int argc, char **argv) {
 	if (argc == 4 && !strcmp(argv[1], "--probe-wayland-peer"))
 		return ih_probe_launched_wayland_peer(argv[2], argv[3]);
@@ -4338,6 +4425,11 @@ int main(int argc, char **argv) {
 		return test_native_output_control(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-capture") == 0)
 		return test_native_capture(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--native-compose") == 0) {
+		const char *program = getenv("TAM_TEST_INPUT");
+		assert(program && *program);
+		return test_native_compose(&server, &keyboard, &pointer, program);
+	}
 	if (argc == 2 && strcmp(argv[1], "--native-ime") == 0)
 		return test_native_ime(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)

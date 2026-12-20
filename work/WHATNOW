@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-19, with W174
+Updated: 2026-12-20, with W175
 
 
 STATE
+
+  0.8.45 on dev (W175): Caps Lock, a mark and a letter type an accented
+  letter. Not installed. See arch/wire-ime.md.
 
   W174 on dev. Forward ordinary keys from the active Wayland input method.
   See arch/wire-ime.md.

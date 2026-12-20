@@ -1,0 +1,30 @@
+W175 ACCENTED LETTERS FROM THE CHORD COMPOSER
+
+Date: 2026-12-20
+AI harness: Claude Code 2.1.353
+AI model: claude-opus-5-5
+
+GUIDANCE
+
+  Fred uses Caps Lock to build chords with one hand and wants it to type
+  letters that are not on the keyboard too. Fred suggested Caps Lock, /,
+  s for sharp s, and asked to retire Right Alt as the Compose key.
+
+DONE
+
+  - 0.8.45: Caps Lock, a mark and another key send Compose and both keys
+    to the input method or application. See arch/wire-ime.md.
+  - Unit tests cover Shift before and after the mark, a held Shift,
+    chords on a mark, menu search and a keymap without Compose.
+  - A new end-to-end test types eight sequences through the real
+    tam-input. Each character arrives once.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  Not installed. Installing needs libtam 0.31.2, a rebuilt tam-input and
+  kb_options = "compose:menu" in the same step, because tam-input exits
+  when the keymap changes under it.

@@ -212,6 +212,75 @@ static void test_menu_confirmation(struct tp_lua *lua) {
 	tp_chord_finish(&st);
 }
 
+static void test_marks_and_compose(struct tp_lua *lua) {
+	struct tp_chord_state st;
+	tp_chord_init(&st);
+	st.compose_keycode = 127;
+
+	/* Caps Lock, ', e. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	struct tp_chord_result r = tap(&st, lua, '\'', 40);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.sym == '\'');
+	r = tap(&st, lua, 'e', 18);
+	assert(r.kind == TP_CHORD_RES_COMPOSE && r.ended);
+	assert(r.mark_keycode == 40 && r.mark_mods == 0);
+	assert(r.keycode == 18 && r.mods == 0 && st.mode == TP_CHORD_IDLE);
+
+	/* Shift tapped before the mark belongs to the mark, after it to the
+	 * letter: Caps Lock, Shift, ', u and Caps Lock, Shift, ', Shift, u. */
+	for (int capital = 0; capital < 2; capital++) {
+		tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+		tap(&st, lua, TAM_KEYSYM_Shift_L, 42);
+		tap(&st, lua, '\'', 40);
+		if (capital)
+			tap(&st, lua, TAM_KEYSYM_Shift_L, 42);
+		r = tap(&st, lua, 'u', 22);
+		assert(r.kind == TP_CHORD_RES_COMPOSE && r.mark_mods == TP_MOD_SHIFT);
+		assert(r.mods == (capital ? TP_MOD_SHIFT : 0));
+	}
+
+	/* A held Shift also makes a capital: Caps Lock, /, Shift+s. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, '/', 53);
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Shift_L, TAM_KEYSYM_Shift_L, 42, true, 0);
+	r = tp_chord_on_key(&st, lua, 's', 's', 31, true, TP_MOD_SHIFT);
+	assert(r.kind == TP_CHORD_RES_COMPOSE && r.mods == TP_MOD_SHIFT && r.mark_mods == 0);
+
+	/* A mark can follow a mark: the two quotation mark keys. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, '\'', 40);
+	r = tap(&st, lua, ',', 51);
+	assert(r.kind == TP_CHORD_RES_COMPOSE);
+
+	/* Chords on a mark still work, before and after it. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, '\'', 40);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_FINISH_CHORD && r.sym == '\'' && r.mods == 0);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Control_L, 29);
+	tap(&st, lua, '/', 53);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.sym == 's' && st.mods == TP_MOD_CTRL);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+
+	/* Down still opens the search, where a mark is only text. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Down, 108);
+	tap(&st, lua, '/', 53);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_CONSUME && strcmp(st.filter, "/s") == 0);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+
+	/* Without a Compose key in the keymap nothing changes. */
+	st.compose_keycode = 0;
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, '\'', 40);
+	r = tap(&st, lua, 'e', 18);
+	assert(r.kind == TP_CHORD_RES_CONSUME && strcmp(st.filter, "e") == 0);
+	tp_chord_finish(&st);
+}
+
 int main(void) {
 	struct tp_lua *lua = tp_lua_create();
 	assert(lua != NULL);
@@ -221,6 +290,7 @@ int main(void) {
 	test_right_alt_solo_and_altgr(lua);
 	test_cancel_paths(lua);
 	test_menu_confirmation(lua);
+	test_marks_and_compose(lua);
 
 	tp_lua_destroy(lua);
 	puts("test_chord: ok");

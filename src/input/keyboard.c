@@ -114,15 +114,29 @@ static void deliver_modifiers(struct tp_server *s, struct tp_hw_keyboard_modifie
 		return;
 }
 
+/* The key that types Compose in the current keymap, or 0. The Menu key is
+ * first: with compose:menu it works on keyboards that lack one. */
+static uint32_t compose_keycode(const struct tp_server *s) {
+	static const uint32_t keys[] = {
+		KEY_COMPOSE, KEY_RIGHTALT, KEY_RIGHTMETA, KEY_LEFTMETA, KEY_CAPSLOCK,
+	};
+	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+		if (tam_keymap_key_sym_by_level(&s->tam_keymap, keys[i],
+				s->tam_kb_state.group, 0u) == TAM_KEYSYM_Multi_key)
+			return keys[i];
+	}
+	return 0;
+}
+
 /*
  * Synthesize a composed chord (e.g. Ctrl+X or shifted A-Z) to the focused
  * Wayland client. Emits BOTH modifier evdev key press/release events (needed
  * by tam-last's held-key bitmap) AND wl_keyboard.modifiers (needed by XKB
  * clients such as GTK, Qt, Chromium, and Foot).
  */
-static void synthesize_chord(struct tp_server *s, struct tp_hw_keyboard *wlr,
-							 uint32_t mods, uint32_t keycode,
-							 uint32_t time_msec) {
+static void synthesize_keys(struct tp_server *s, struct tp_hw_keyboard *wlr,
+							uint32_t mods, uint32_t keycode,
+							uint32_t time_msec, bool exact) {
 
 	static const struct {
 		uint32_t bit;
@@ -141,6 +155,8 @@ static void synthesize_chord(struct tp_server *s, struct tp_hw_keyboard *wlr,
 	}
 
 	struct tp_hw_keyboard_modifiers synth = sanitized_mods(s, wlr);
+	if (exact)
+		synth.depressed = 0;
 	synth.depressed |= tp_mods_to_wlr(mods);
 	deliver_modifiers(s, &synth);
 
@@ -157,6 +173,18 @@ static void synthesize_chord(struct tp_server *s, struct tp_hw_keyboard *wlr,
 
 	struct tp_hw_keyboard_modifiers real = sanitized_mods(s, wlr);
 	deliver_modifiers(s, &real);
+}
+
+static void synthesize_chord(struct tp_server *s, struct tp_hw_keyboard *wlr,
+							 uint32_t mods, uint32_t keycode,
+							 uint32_t time_msec) {
+	synthesize_keys(s, wlr, mods, keycode, time_msec, false);
+}
+
+/* Type one key with exactly these modifiers, whatever is physically held. */
+static void type_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
+					 uint32_t mods, uint32_t keycode, uint32_t time_msec) {
+	synthesize_keys(s, wlr, mods, keycode, time_msec, true);
 }
 
 /*
@@ -282,6 +310,8 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 							   ? tam_keysym_to_lower(raw_sym)
 							   : TP_KEYSYM_NoSymbol;
 		uint32_t phys_mods = keyboard_mods(s, wlr);
+		s->chord.compose_keycode = tp_chord_is_composing(&s->chord) ?
+			compose_keycode(s) : 0;
 		struct tp_chord_result cr = tp_chord_on_key(
 			&s->chord, s->lua, raw_sym, sym, ev->keycode, pressed, phys_mods);
 
@@ -307,6 +337,14 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 
 		if (cr.kind == TP_CHORD_RES_CAPS_LETTER) {
 			synthesize_chord(s, wlr, TP_MOD_SHIFT, cr.keycode, ev->time_msec);
+			return;
+		}
+		if (cr.kind == TP_CHORD_RES_COMPOSE) {
+			tp_chord_overlay_update(s);
+			type_key(s, wlr, 0, s->chord.compose_keycode, ev->time_msec);
+			type_key(s, wlr, cr.mark_mods, cr.mark_keycode, ev->time_msec);
+			type_key(s, wlr, cr.mods, cr.keycode, ev->time_msec);
+			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "compose", NULL);
 			return;
 		}
 		if (cr.kind == TP_CHORD_RES_RUN_ITEM) {

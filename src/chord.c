@@ -64,6 +64,8 @@ static void clear_pending(struct tp_chord_state *st) {
 	st->mods = 0;
 	st->sym = TP_KEYSYM_NoSymbol;
 	st->keycode = 0;
+	st->mark_mods = 0;
+	st->next_shift = false;
 	st->filter[0] = '\0';
 	st->filter_len = 0;
 	st->selected = 0;
@@ -302,6 +304,19 @@ bool tp_chord_cancel(struct tp_chord_state *st) {
 	return true;
 }
 
+/* A mark such as an apostrophe or slash, alone or with Shift, then any key
+ * that types. Whichever program handles Compose gets both and decides what
+ * they make; there is no table here. Letters cannot come first, because
+ * Caps Lock and a letter means regular Caps Lock. */
+static bool starts_compose(const struct tp_chord_state *st, tp_keysym_t sym,
+						   uint32_t phys_mods) {
+	return st->compose_keycode != 0 &&
+		   ((st->mods | st->mark_mods | phys_mods) & ~(uint32_t)TP_MOD_SHIFT) == 0 &&
+		   st->sym >= 0x20 && st->sym <= 0x7e &&
+		   !(st->sym >= TP_KEYSYM_a && st->sym <= TP_KEYSYM_z) &&
+		   sym >= 0x20 && sym <= 0x7e;
+}
+
 static struct tp_chord_result finish_or_cancel(struct tp_chord_state *st) {
 	struct tp_chord_result res = {.kind = TP_CHORD_RES_CONSUME};
 	if (st->mode == TP_CHORD_BUILDING && st->sym != TP_KEYSYM_NoSymbol) {
@@ -430,10 +445,24 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		return res;
 	}
 
+	if (starts_compose(st, sym, phys_mods)) {
+		res.kind = TP_CHORD_RES_COMPOSE;
+		res.mark_mods = st->mark_mods;
+		res.mark_keycode = st->keycode;
+		res.mods = st->next_shift || (phys_mods & TP_MOD_SHIFT) ? TP_MOD_SHIFT : 0;
+		res.sym = sym;
+		res.keycode = keycode;
+		res.ended = true;
+		tp_chord_cancel(st);
+		return res;
+	}
+
 	bool was_building = st->mode == TP_CHORD_BUILDING;
 	st->mode = TP_CHORD_BUILDING;
 	if (mod_bit != 0) {
 		st->mods ^= mod_bit;
+		if (mod_bit == TP_MOD_SHIFT)
+			st->next_shift = !st->next_shift;
 		st->filter[0] = '\0';
 		st->filter_len = 0;
 		st->menu_navigated = false;
@@ -470,6 +499,8 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 	} else {
 		st->sym = sym;
 		st->keycode = keycode;
+		st->mark_mods = st->mods;
+		st->next_shift = false;
 		st->filter[0] = '\0';
 		st->filter_len = 0;
 		st->menu_navigated = false;

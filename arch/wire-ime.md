@@ -91,7 +91,37 @@ that editor. Putting dictionary lookup or Compose policy in the
 compositor would couple every client to a single engine. The proposed
 shared matcher belongs in libtam-keymap.
 
+## Accented letters from the chord composer
+
+Since 0.8.45. Tap each key in turn:
+
+    Caps Lock, ', e               é
+    Caps Lock, /, s               ß
+    Caps Lock, /, Shift, s        ẞ
+    Caps Lock, Shift, ', u        ü
+    Caps Lock, Shift, ', Shift, u Ü
+
+The first key after Caps Lock is a mark: any key that types a character
+other than a letter. A letter there still means regular Caps Lock. Shift
+before the mark belongs to the mark, and Shift after it belongs to the
+next key. Caps Lock again still sends the mark as a chord. Menu search
+on text that follows a mark now needs Down first.
+
+On the second key the composer closes and the compositor types Compose,
+the mark and that key. It has no rule table, so the boundary above holds:
+the input method or the application decides what the keys make. A longer
+sequence, such as Compose, ', ^, e for ế, continues with normal typing.
+
+This needs a Compose key in the keymap. `kb_options = "compose:menu"` is
+enough, even on a keyboard without a Menu key, and it leaves Right Alt
+free as AltGr. Without a Compose key the composer works as before.
+`compose:caps` takes Caps Lock away from the composer.
+
 The wire IME test can launch tam-twig's `tam-input` over a private
 socket by setting `TAM_TEST_INPUT` to the executable. Its Compose check
 expects exactly one é. Also run the regular test without that variable
 for lock, role and keyboard grab coverage.
+
+With the same variable, `make test-input` types these sequences with the
+chord composer through that executable (`--native-compose`). It needs the
+rules in libtam 0.31.2.

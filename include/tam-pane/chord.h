@@ -33,6 +33,7 @@ enum tp_chord_result_kind {
 	TP_CHORD_RES_CAPS_LETTER,
 	TP_CHORD_RES_FINISH_CHORD,
 	TP_CHORD_RES_RUN_ITEM,
+	TP_CHORD_RES_COMPOSE,
 };
 
 struct tp_chord_item {
@@ -50,6 +51,9 @@ struct tp_chord_result {
 	uint32_t mods;
 	tp_keysym_t sym;
 	uint32_t keycode;
+	/* The mark typed before this key, for TP_CHORD_RES_COMPOSE. */
+	uint32_t mark_mods;
+	uint32_t mark_keycode;
 	struct tp_chord_item item; /* valid for TP_CHORD_RES_RUN_ITEM */
 	bool started;
 	bool updated;
@@ -70,9 +74,14 @@ struct tp_chord_state {
 	bool secondary_down;
 	bool secondary_solo;
 
+	/* The keymap's Compose key, or 0 when it has none. Set by the caller. */
+	uint32_t compose_keycode;
+
 	uint32_t mods;
 	tp_keysym_t sym;
 	uint32_t keycode;
+	uint32_t mark_mods;	/* modifiers when sym was chosen */
+	bool next_shift;	/* Shift tapped since then */
 	char filter[TP_CHORD_FILTER_MAX];
 	size_t filter_len;
 
