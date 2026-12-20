@@ -25,3 +25,6 @@ All keys sent to a client now go through one function that records the
 serial. This also covers popups opened from the keyboard, which check
 the same kind of serial. The wire IME test sets the clipboard with a
 returned key.
+
+Fred confirmed the fix on bosgame on 2026-12-20: Meta+C copies from
+tam-last on the 0.8.46 development build with tam-input running.

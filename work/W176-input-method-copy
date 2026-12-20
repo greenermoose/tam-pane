@@ -25,5 +25,6 @@ FAILED
 
 HANDOFF
 
-  Installed in ~/.local/bin on bosgame. Start a new session, then copy
-  from tam-last with Meta+C. Rollback: tam-pane-0.8.45 beside it.
+  Fred started a new session on bosgame with the 0.8.46 development
+  build and tam-input running, and reported that Meta+C works
+  (2026-12-20). Nothing is left to do here. Rollback: tam-pane-0.8.45 beside it.
