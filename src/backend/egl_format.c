@@ -96,6 +96,7 @@ static const struct tp_gl_format tp_formats[] = {
 		.bpp = 4,
 		.has_alpha = true,
 	},
+#ifdef DRM_FORMAT_BGR161616F
 	{
 		.drm_format = DRM_FORMAT_BGR161616F,
 		.gl_format = GL_RGB,
@@ -103,6 +104,7 @@ static const struct tp_gl_format tp_formats[] = {
 		.bpp = 6,
 		.has_alpha = false,
 	},
+#endif
 	{
 		.drm_format = DRM_FORMAT_XBGR16161616F,
 		.gl_format = GL_RGBA,
@@ -117,6 +119,7 @@ static const struct tp_gl_format tp_formats[] = {
 		.bpp = 8,
 		.has_alpha = true,
 	},
+#ifdef DRM_FORMAT_BGR161616
 	{
 		.drm_format = DRM_FORMAT_BGR161616,
 		.gl_internalformat = GL_RGB16_EXT,
@@ -125,6 +128,7 @@ static const struct tp_gl_format tp_formats[] = {
 		.bpp = 6,
 		.has_alpha = false,
 	},
+#endif
 	{
 		.drm_format = DRM_FORMAT_XBGR16161616,
 		.gl_internalformat = GL_RGBA16_EXT,

@@ -46,9 +46,15 @@ static int format_bpp(uint32_t format) {
 	case DRM_FORMAT_RGB565:
 	case DRM_FORMAT_BGR565:
 		return 2;
+#ifdef DRM_FORMAT_BGR161616F
 	case DRM_FORMAT_BGR161616F:
+#endif
+#ifdef DRM_FORMAT_BGR161616
 	case DRM_FORMAT_BGR161616:
+#endif
+#if defined(DRM_FORMAT_BGR161616F) || defined(DRM_FORMAT_BGR161616)
 		return 6;
+#endif
 	case DRM_FORMAT_XBGR16161616F:
 	case DRM_FORMAT_ABGR16161616F:
 	case DRM_FORMAT_XBGR16161616:
