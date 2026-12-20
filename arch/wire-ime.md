@@ -83,6 +83,8 @@ manager globals before starting its v2 frontend.
 Only the current input method holding the active grab can return events
 to the unlocked, enabled editor. Use the seat's existing keymap. Keep
 returned keys out of shortcut processing and the grab to avoid a loop.
+Record their serials like any other key: the editor needs them to set
+the clipboard or open a popup (B54).
 Do not transfer held keys or stale text to the next editor.
 
 The compositor owns routing, focus, lock boundaries and popup placement.

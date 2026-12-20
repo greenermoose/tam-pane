@@ -1,0 +1,29 @@
+W176 COPY WHILE AN INPUT METHOD IS RUNNING
+
+Date: 2026-12-20
+AI harness: Claude Code 2.1.353
+AI model: claude-opus-5-5
+Continues: W174
+
+GUIDANCE
+
+  Fred: "Meta + C is no longer copying text from a tam-last window to the
+  clipboard. Find the root cause and fix."
+
+DONE
+
+  - 0.8.46: keys returned by the input method are recorded as user input,
+    so the focused program can set the clipboard with them (B54).
+  - One function now sends every key to the client and records it.
+  - The wire IME test copies with a returned key. It failed before the fix.
+  - make test passed. The IME and input tests also passed with the real
+    tam-input.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  Installed in ~/.local/bin on bosgame. Start a new session, then copy
+  from tam-last with Meta+C. Rollback: tam-pane-0.8.45 beside it.

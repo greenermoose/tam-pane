@@ -249,3 +249,6 @@ IN THIS REPOSITORY
     B53-gtk-sidebar-tooltip.md
                                       GTK file chooser disappears when a
                                       sidebar tooltip opens
+    B54-copy-refused-with-input-method.md
+                                      copy does nothing while an input
+                                      method is running

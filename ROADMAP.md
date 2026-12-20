@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.45` (branch `dev`). Caps Lock, a mark and a letter type an accented letter. Active input methods can return unconsumed keys to the focused editor. GTK file choosers stay open on sidebar hover (B53). Output controls build on musl. [Connected-display GPU selection](work/W168-dual-gpu-selection) passed the dual-GPU Mac trial. Tamlinux 0.8.5 through 0.8.7 carry 0.8.41.
+- **Current version:** `0.8.46` (branch `dev`). Copy works while an input method is running (B54). Caps Lock, a mark and a letter type an accented letter. Active input methods can return unconsumed keys to the focused editor. GTK file choosers stay open on sidebar hover (B53). Output controls build on musl. [Connected-display GPU selection](work/W168-dual-gpu-selection) passed the dual-GPU Mac trial. Tamlinux 0.8.5 through 0.8.7 carry 0.8.41.
 - **Progress:** All phases retired (PH01–PH07; PH08 superseded). PH07 (P06) closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.

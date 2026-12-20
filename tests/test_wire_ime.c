@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
 #include <sys/wait.h>
+#include "tam-pane/wire/data.h"
 #include "tam-pane/wire/ime.h"
 #include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/wire/seat.h"
@@ -27,6 +28,7 @@ struct peer {
 	struct zwp_virtual_keyboard_manager_v1 *vk;
 	struct ext_session_lock_manager_v1 *lock_manager;
 	struct wl_shm *shm;
+	struct wl_data_device_manager *data_manager;
 	uint32_t ime_global;
 	struct wp_security_context_manager_v1 *security;
 	struct wl_surface *surface;
@@ -148,6 +150,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 		p->security = wl_registry_bind(r, name, &wp_security_context_manager_v1_interface, 1);
 	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
 		p->lock_manager = wl_registry_bind(r, name, &ext_session_lock_manager_v1_interface, 1);
+	else if (!strcmp(interface, "wl_data_device_manager"))
+		p->data_manager = wl_registry_bind(r, name, &wl_data_device_manager_interface, 3);
 	else if (!strcmp(interface, "wl_shm"))
 		p->shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
 }
@@ -202,6 +206,7 @@ static void setup(struct fixture *f) {
 		== TAM_KEYMAP_OK);
 	assert(tp_wire_seat_keymap(f->seat, &map, 25, 600));
 	assert(tp_wire_seat_capabilities(f->seat, TP_WIRE_KEYBOARD));
+	assert(tp_wire_data_enable(f->display, NULL));
 	assert(tp_wire_lock_idle_enable(f->display, NULL));
 	assert(tp_wire_ime_enable(f->display, &(struct tp_wire_ime_options){.data = f, .popup = placed}));
 	assert(!tp_wire_ime_enable(f->display, NULL));
@@ -234,6 +239,8 @@ static void disconnect_peer(struct peer *p) {
 		wl_surface_destroy(p->surface);
 	if (p->lock_manager)
 		ext_session_lock_manager_v1_destroy(p->lock_manager);
+	if (p->data_manager)
+		wl_data_device_manager_destroy(p->data_manager);
 	if (p->shm)
 		wl_shm_destroy(p->shm);
 	wl_compositor_destroy(p->wire.compositor);
@@ -335,6 +342,67 @@ static void editor_repeat(void *data, struct wl_keyboard *k, int32_t rate, int32
 static const struct wl_keyboard_listener editor_events = {
 	editor_keymap, editor_enter, editor_leave, editor_key, editor_mods, editor_repeat,
 };
+
+struct copier {
+	uint32_t pressed, released;
+	struct wl_data_offer *offer, *selection;
+};
+static void copier_key(void *data, struct wl_keyboard *k, uint32_t serial,
+	uint32_t time, uint32_t code, uint32_t state) {
+	struct copier *c = data;
+	assert(serial && code == KEY_A);
+	*(state ? &c->pressed : &c->released) = serial;
+}
+static const struct wl_keyboard_listener copier_keys = {
+	editor_keymap, editor_enter, editor_leave, copier_key, editor_mods, editor_repeat,
+};
+static void copier_offer(void *data, struct wl_data_device *d, struct wl_data_offer *o) {
+	((struct copier *)data)->offer = o;
+}
+static void copier_enter(void *data, struct wl_data_device *d, uint32_t serial,
+	struct wl_surface *s, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {}
+static void copier_leave(void *data, struct wl_data_device *d) {}
+static void copier_motion(void *data, struct wl_data_device *d, uint32_t time,
+	wl_fixed_t x, wl_fixed_t y) {}
+static void copier_drop(void *data, struct wl_data_device *d) {}
+static void copier_selection(void *data, struct wl_data_device *d, struct wl_data_offer *o) {
+	((struct copier *)data)->selection = o;
+}
+static const struct wl_data_device_listener copier_events = {
+	copier_offer, copier_enter, copier_leave, copier_motion, copier_drop, copier_selection,
+};
+
+/* A key the input method returns is user input: its serial may set the
+ * clipboard, as a copy shortcut does (B54). */
+static void copy_with_returned_key(struct fixture *f, struct peer *app, struct peer *ime,
+	struct zwp_virtual_keyboard_v1 *vk) {
+	struct copier c = {0};
+	struct wl_keyboard *keyboard = wl_seat_get_keyboard(app->wire.seat);
+	wl_keyboard_add_listener(keyboard, &copier_keys, &c);
+	struct wl_data_device *device =
+		wl_data_device_manager_get_data_device(app->data_manager, app->wire.seat);
+	wl_data_device_add_listener(device, &copier_events, &c);
+	sync_peer(f, app);
+	zwp_virtual_keyboard_v1_key(vk, 10, KEY_A, 1);
+	sync_peer(f, ime);
+	sync_peer(f, app);
+	assert(c.pressed && !c.released && !c.selection);
+	struct wl_data_source *source =
+		wl_data_device_manager_create_data_source(app->data_manager);
+	wl_data_source_offer(source, "text/plain");
+	wl_data_device_set_selection(device, source, c.pressed);
+	sync_peer(f, app);
+	assert(c.selection && c.selection == c.offer);
+	zwp_virtual_keyboard_v1_key(vk, 11, KEY_A, 0);
+	sync_peer(f, ime);
+	sync_peer(f, app);
+	assert(c.released);
+	wl_data_offer_destroy(c.selection);
+	wl_data_source_destroy(source);
+	wl_data_device_release(device);
+	wl_keyboard_destroy(keyboard);
+	sync_peer(f, app);
+}
 
 /* An optional real Wayland input method on the fixture's private socket. */
 static void native_compose(struct fixture *f, struct peer *app, const char *program) {
@@ -440,8 +508,7 @@ int main(void) {
 	assert(mapfd >= 0 && ftruncate(mapfd, 128) == 0);
 	zwp_virtual_keyboard_v1_keymap(vk, 1, mapfd, 128);
 	close(mapfd);
-	zwp_virtual_keyboard_v1_key(vk, 10, KEY_A, 1);
-	zwp_virtual_keyboard_v1_key(vk, 11, KEY_A, 0);
+	copy_with_returned_key(&f, &app, &ime, vk);
 	zwp_virtual_keyboard_v1_destroy(vk);
 	sync_peer(&f, &ime);
 	assert(ime.keys == 1);

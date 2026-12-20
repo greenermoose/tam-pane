@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-20, with W175
+Updated: 2026-12-20, with W176
 
 
 STATE
+
+  0.8.46 on dev (W176) fixes copy while an input method is running
+  (B54). Next: copy from tam-last with Meta+C in a new session.
 
   0.8.45 on dev (W175): Caps Lock, a mark and a letter type an accented
   letter. Not installed. See arch/wire-ime.md.

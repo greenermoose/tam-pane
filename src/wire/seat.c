@@ -164,6 +164,24 @@ static struct tp_wire_seat_resource *keyboards(struct tp_wire_seat *s) {
 	return s->keyboard_focus ? s->keyboard_focus->client->keyboards : NULL;
 }
 
+/* Send a key to the focused client and remember its serial. The client may
+ * present that serial to set the clipboard or open a popup, so every key
+ * must go through here, whether from a device or an input method. */
+static uint32_t send_client_key(struct tp_wire_seat *s, uint32_t time,
+	uint32_t evdev, uint32_t pressed) {
+	struct tp_wire_seat_resource *res = keyboards(s);
+	if (!res)
+		return 0;
+	uint32_t serial = next_serial(s);
+	union tam_wire_arg args[] = {{.u = serial}, {.u = time}, {.u = evdev}, {.u = pressed}};
+	for (; res; res = res->next)
+		resource_event(res, 3, args, 4);
+	stamp(s, serial, false);
+	if (s->display->shell)
+		tp_wire_shell_input(s->keyboard_focus, serial, evdev, false, pressed);
+	return serial;
+}
+
 static struct tp_wire_seat_resource *pointers(struct tp_wire_seat *s) {
 	return s->pointer_focus ? s->pointer_focus->client->pointers : NULL;
 }
@@ -241,10 +259,7 @@ void tp_wire_seat_ime_changed(struct tp_wire_display *d, bool sync_modifiers) {
 		s->returned[i] = 0;
 		while (keys && !tp_wire_session_locked(d)) {
 			unsigned bit = __builtin_ctzll(keys);
-			union tam_wire_arg args[] = {{.u = next_serial(s)}, {.u = input_msec()},
-				{.u = i * 64 + bit}, {.u = 0}};
-			for (struct tp_wire_seat_resource *res = keyboards(s); res; res = res->next)
-				resource_event(res, 3, args, 4);
+			send_client_key(s, input_msec(), i * 64 + bit, 0);
 			keys &= keys - 1;
 		}
 	}
@@ -380,17 +395,7 @@ uint32_t tp_wire_seat_key(struct tp_wire_seat *s, uint32_t time, uint32_t evdev,
 	if (!!(*word & bit) == pressed)
 		return 0;
 	*word ^= bit;
-	struct tp_wire_seat_resource *res = keyboards(s);
-	if (!res)
-		return 0;
-	uint32_t serial = next_serial(s);
-	union tam_wire_arg args[] = {{.u = serial}, {.u = time}, {.u = evdev}, {.u = pressed}};
-	for (; res; res = res->next)
-		resource_event(res, 3, args, 4);
-	stamp(s, serial, false);
-	if (s->display->shell)
-		tp_wire_shell_input(s->keyboard_focus, serial, evdev, false, pressed);
-	return serial;
+	return send_client_key(s, time, evdev, pressed);
 }
 
 void tp_wire_seat_modifiers(struct tp_wire_seat *s, uint32_t depressed,
@@ -1021,11 +1026,10 @@ void tp_wire_return_key(struct tp_wire_client *c, const struct tam_wire_closure 
 	if (!s || !ime_grab_active(s) || ime->grab_client != c || ime->method != c ||
 		!ime->enabled || !ime->focus || ime->focus != s->keyboard_focus)
 		return;
-	struct tp_wire_seat_resource *res = keyboards(s);
 	if (r->opcode == 2) {
 		union tam_wire_arg mods[] = {{.u = next_serial(s)}, r->args[0],
 			r->args[1], r->args[2], r->args[3]};
-		for (; res; res = res->next)
+		for (struct tp_wire_seat_resource *res = keyboards(s); res; res = res->next)
 			resource_event(res, 4, mods, 5);
 		return;
 	}
@@ -1037,7 +1041,5 @@ void tp_wire_return_key(struct tp_wire_client *c, const struct tam_wire_closure 
 	if (!!(*held & mask) == !!state)
 		return;
 	*held ^= mask;
-	union tam_wire_arg args[] = {{.u = next_serial(s)}, r->args[0], r->args[1], r->args[2]};
-	for (; res; res = res->next)
-		resource_event(res, 3, args, 4);
+	send_client_key(s, r->args[0].u, key, state);
 }
