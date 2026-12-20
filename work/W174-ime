@@ -1,0 +1,27 @@
+W174 FORWARD ORDINARY KEYS FROM THE ACTIVE WAYLAND INPUT METHOD
+
+Date: 2026-12-19
+AI harness: codex 0.179.0
+AI model: gpt-6.3-astra
+
+GUIDANCE
+
+  Fred: "Write up your thoughts and save them in an appropriate place in
+  each affected repo."
+  Fred: "Implement the plan."
+
+DONE
+
+  0.8.44 adds restricted virtual keyboard forwarding. Wire tests passed
+  with the native tam-input client, including one accented character and
+  arrow press and release.
+  Recorded keyboard ownership in arch/wire-ime.md.
+
+FAILED
+
+  Clean desktop acceptance remains open. No deployment.
+
+HANDOFF
+
+  Exercise IBus and Fcitx5 on a clean desktop, including lock and focus
+  changes.

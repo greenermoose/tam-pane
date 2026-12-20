@@ -30,6 +30,7 @@ void tp_wire_ime_popup_update(struct tp_wire_ime *);
 void tp_wire_ime_popup_detach_all(struct tp_wire_ime *);
 void tp_wire_ime_popup_committed(struct tp_wire_surface *);
 void tp_wire_ime_popup_gone(struct tp_wire_surface *);
+void tp_wire_return_key(struct tp_wire_client *, const struct tam_wire_closure *);
 void tp_wire_ime_sync_grab(struct tp_wire_display *);
 void tp_wire_seat_ime_changed(struct tp_wire_display *, bool);
 #endif

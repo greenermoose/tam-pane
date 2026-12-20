@@ -142,7 +142,7 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o \
 	build/wire/wlr-output-management-unstable-v1.o build/wire/wlr-output-power-management-unstable-v1.o \
 	build/wire/wlr-gamma-control-unstable-v1.o \
-	build/wire/ime.o build/wire/ime_popup.o build/wire/text-input-unstable-v3.o build/wire/input-method-unstable-v2.o \
+	build/wire/virtual-keyboard-unstable-v1.o build/wire/ime.o build/wire/ime_popup.o build/wire/text-input-unstable-v3.o build/wire/input-method-unstable-v2.o \
 	build/wire/capture.o build/wire/wlr-screencopy-unstable-v1.o \
 	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
 TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
@@ -877,7 +877,7 @@ _clean:
 WIRE_PROTOCOLS = cursor-shape-v1 ext-data-control-v1 \
 	ext-foreign-toplevel-list-v1 ext-idle-notify-v1 ext-image-capture-source-v1 \
 	ext-image-copy-capture-v1 ext-session-lock-v1 ext-workspace-v1 \
-	idle-inhibit-unstable-v1 input-method-unstable-v2 \
+	idle-inhibit-unstable-v1 input-method-unstable-v2 virtual-keyboard-unstable-v1 \
 	keyboard-shortcuts-inhibit-unstable-v1 linux-dmabuf-v1 presentation-time \
 	primary-selection-unstable-v1 security-context-v1 tablet-v2 \
 	text-input-unstable-v3 wlr-data-control-unstable-v1 \
@@ -1222,7 +1222,7 @@ build/tests/test_capture_egl: tests/test_capture_egl.c $(CAPTURE_EGL_OBJS) build
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(CAPTURE_EGL_OBJS) build/prod/region.o $(PLATFORM_PROD_OBJS) build/prod/backend/swapchain.o $(LIBTAM) $(PROD_LIBS) -lm
 
-WIRE_IME_PROTOCOLS = input-method-unstable-v2 text-input-unstable-v3 security-context-v1
+WIRE_IME_PROTOCOLS = virtual-keyboard-unstable-v1 input-method-unstable-v2 text-input-unstable-v3 security-context-v1
 WIRE_IME_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_IME_PROTOCOLS)))
 WIRE_IME_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_IME_PROTOCOLS)))
 

@@ -70,3 +70,28 @@ slides at output edges and caches the last rectangle and layout box.
 The protocol object can outlive an input method or disconnected surface
 as an inert destructor target. Either teardown order removes the scene
 placement while the surface is valid.
+
+## Returning unconsumed keys
+
+Develop work, 2026-12-19.
+
+A focused editor enables text-input-v3. The active input method can
+take a keyboard grab, commit composed text over input-method-v2 and
+return unconsumed keys over virtual-keyboard-v1. Fcitx5 needs both
+manager globals before starting its v2 frontend.
+
+Only the current input method holding the active grab can return events
+to the unlocked, enabled editor. Use the seat's existing keymap. Keep
+returned keys out of shortcut processing and the grab to avoid a loop.
+Do not transfer held keys or stale text to the next editor.
+
+The compositor owns routing, focus, lock boundaries and popup placement.
+A Compose sequence belongs to the input method or application handling
+that editor. Putting dictionary lookup or Compose policy in the
+compositor would couple every client to a single engine. The proposed
+shared matcher belongs in libtam-keymap.
+
+The wire IME test can launch tam-twig's `tam-input` over a private
+socket by setting `TAM_TEST_INPUT` to the executable. Its Compose check
+expects exactly one é. Also run the regular test without that variable
+for lock, role and keyboard grab coverage.

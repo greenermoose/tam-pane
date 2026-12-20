@@ -58,6 +58,7 @@ struct tp_wire_seat {
 	int32_t repeat_rate, repeat_delay;
 	uint64_t keys[(KEY_CNT + 63) / 64];
 	bool ime_routing_disabled;
+	uint64_t returned[(KEY_CNT + 63) / 64];
 	uint64_t ime_keys[(KEY_CNT + 63) / 64], ime_swallowed[(KEY_CNT + 63) / 64];
 };
 
@@ -234,6 +235,19 @@ void tp_wire_seat_ime_changed(struct tp_wire_display *d, bool sync_modifiers) {
 			keys &= keys - 1;
 		}
 	}
+	/* Retire keys forwarded before a grab ended even if the IME died. */
+	for (size_t i = 0; i < sizeof(s->returned) / sizeof(*s->returned); ++i) {
+		uint64_t keys = s->returned[i];
+		s->returned[i] = 0;
+		while (keys && !tp_wire_session_locked(d)) {
+			unsigned bit = __builtin_ctzll(keys);
+			union tam_wire_arg args[] = {{.u = next_serial(s)}, {.u = input_msec()},
+				{.u = i * 64 + bit}, {.u = 0}};
+			for (struct tp_wire_seat_resource *res = keyboards(s); res; res = res->next)
+				resource_event(res, 3, args, 4);
+			keys &= keys - 1;
+		}
+	}
 	struct tp_wire_seat_resource *res = sync_modifiers && !tp_wire_session_locked(d) ?
 		keyboards(s) : NULL;
 	if (res) {
@@ -302,6 +316,7 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 		leave(s, keyboards(s), s->keyboard_focus, 2, false);
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
 	++s->keyboard_focus_generation;
+	memset(s->returned, 0, sizeof(s->returned));
 	s->keyboard_focus = surface;
 	tp_wire_ime_focus(s->display, surface, notify_leave);
 	tp_wire_shortcut_focus(s->display, surface);
@@ -996,4 +1011,33 @@ void tp_wire_seat_lock_reset(struct tp_wire_display *d) {
 bool tp_wire_pointer_has_resource(struct tp_wire_client *c, uint32_t id) {
 	struct tp_wire_seat_resource *r = tp_wire_resource_data(c, id, &pointer_handlers);
 	return r && r->prev;
+}
+
+/* Never feed a returned key back into the compositor shortcut or grab path.
+ * Only the focused editor can receive keys from its current input method. */
+void tp_wire_return_key(struct tp_wire_client *c, const struct tam_wire_closure *r) {
+	struct tp_wire_seat *s = c->display->seat;
+	struct tp_wire_ime *ime = c->display->ime;
+	if (!s || !ime_grab_active(s) || ime->grab_client != c || ime->method != c ||
+		!ime->enabled || !ime->focus || ime->focus != s->keyboard_focus)
+		return;
+	struct tp_wire_seat_resource *res = keyboards(s);
+	if (r->opcode == 2) {
+		union tam_wire_arg mods[] = {{.u = next_serial(s)}, r->args[0],
+			r->args[1], r->args[2], r->args[3]};
+		for (; res; res = res->next)
+			resource_event(res, 4, mods, 5);
+		return;
+	}
+	uint32_t key = r->args[1].u, state = r->args[2].u;
+	if (key >= KEY_CNT || state > 1)
+		return;
+	uint64_t mask = UINT64_C(1) << (key % 64);
+	uint64_t *held = &s->returned[key / 64];
+	if (!!(*held & mask) == !!state)
+		return;
+	*held ^= mask;
+	union tam_wire_arg args[] = {{.u = next_serial(s)}, r->args[0], r->args[1], r->args[2]};
+	for (; res; res = res->next)
+		resource_event(res, 3, args, 4);
 }

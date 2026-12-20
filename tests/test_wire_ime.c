@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
+#include <sys/wait.h>
 #include "tam-pane/wire/ime.h"
 #include "tam-pane/wire/lock_idle.h"
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
+#include "virtual-keyboard-unstable-v1-client-protocol.h"
 #include "input-method-unstable-v2-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "ext-session-lock-v1-client-protocol.h"
@@ -22,6 +24,7 @@ struct peer {
 	struct wire_peer wire;
 	struct zwp_text_input_manager_v3 *text_manager;
 	struct zwp_input_method_manager_v2 *method_manager;
+	struct zwp_virtual_keyboard_manager_v1 *vk;
 	struct ext_session_lock_manager_v1 *lock_manager;
 	struct wl_shm *shm;
 	uint32_t ime_global;
@@ -139,6 +142,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 	} else if (!strcmp(interface, zwp_input_method_manager_v2_interface.name)) {
 		p->ime_global = name;
 		p->method_manager = wl_registry_bind(r, name, &zwp_input_method_manager_v2_interface, 1);
+	} else if (!strcmp(interface, zwp_virtual_keyboard_manager_v1_interface.name)) {
+		p->vk = wl_registry_bind(r, name, &zwp_virtual_keyboard_manager_v1_interface, 1);
 	} else if (!strcmp(interface, wp_security_context_manager_v1_interface.name))
 		p->security = wl_registry_bind(r, name, &wp_security_context_manager_v1_interface, 1);
 	else if (!strcmp(interface, ext_session_lock_manager_v1_interface.name))
@@ -170,7 +175,7 @@ static void connect_peer(struct fixture *f, struct peer *p, unsigned roles) {
 	p->wire.registry = wl_display_get_registry(p->wire.display);
 	wl_registry_add_listener(p->wire.registry, &globals, p);
 	sync_peer(f, p);
-	assert(p->text_manager && p->method_manager && p->wire.seat && p->wire.compositor);
+	assert(p->vk && p->text_manager && p->method_manager && p->wire.seat && p->wire.compositor);
 }
 
 static void created(struct tp_wire_surface *s, void *data) {
@@ -234,6 +239,8 @@ static void disconnect_peer(struct peer *p) {
 	wl_compositor_destroy(p->wire.compositor);
 	wl_seat_destroy(p->wire.seat);
 	zwp_text_input_manager_v3_destroy(p->text_manager);
+	if (p->vk)
+		zwp_virtual_keyboard_manager_v1_destroy(p->vk);
 	if (p->method_manager)
 		zwp_input_method_manager_v2_destroy(p->method_manager);
 	if (p->security)
@@ -310,6 +317,66 @@ static void role_conflict(struct fixture *f) {
 	disconnect_peer(&p);
 }
 
+static void editor_keymap(void *data, struct wl_keyboard *k, uint32_t format,
+	int32_t fd, uint32_t size) { close(fd); }
+static void editor_enter(void *data, struct wl_keyboard *k, uint32_t serial,
+	struct wl_surface *surface, struct wl_array *keys) {}
+static void editor_leave(void *data, struct wl_keyboard *k, uint32_t serial,
+	struct wl_surface *surface) {}
+static void editor_key(void *data, struct wl_keyboard *k, uint32_t serial,
+	uint32_t time, uint32_t code, uint32_t state) {
+	struct peer *p = data;
+	assert(code == KEY_DOWN && state == (p->keys == 0));
+	p->keys++;
+}
+static void editor_mods(void *data, struct wl_keyboard *k, uint32_t serial,
+	uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {}
+static void editor_repeat(void *data, struct wl_keyboard *k, int32_t rate, int32_t delay) {}
+static const struct wl_keyboard_listener editor_events = {
+	editor_keymap, editor_enter, editor_leave, editor_key, editor_mods, editor_repeat,
+};
+
+/* An optional real Wayland input method on the fixture's private socket. */
+static void native_compose(struct fixture *f, struct peer *app, const char *program) {
+	struct wl_keyboard *editor = wl_seat_get_keyboard(app->wire.seat);
+	wl_keyboard_add_listener(editor, &editor_events, app);
+	sync_peer(f, app);
+	struct tam_keymap map;
+	assert(tam_keymap_compile(&map, &(struct tam_keymap_spec){
+		.layouts = "us", .options = "compose:caps"}, NULL) == TAM_KEYMAP_OK);
+	assert(tp_wire_seat_keymap(f->seat, &map, 25, 600));
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	assert(tp_wire_display_adopt(f->display, pair[0], 0));
+	pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		char fd[32];
+		snprintf(fd, sizeof(fd), "%d", pair[1]);
+		assert(fcntl(pair[1], F_SETFD, 0) == 0);
+		setenv("WAYLAND_SOCKET", fd, 1);
+		execl(program, program, (char *)NULL);
+		_exit(127);
+	}
+	close(pair[1]);
+	for (int i = 0; i < 30; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	const unsigned codes[] = {KEY_CAPSLOCK, KEY_APOSTROPHE, KEY_E, KEY_DOWN};
+	for (unsigned i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+		tp_wire_seat_key(f->seat, i*2, codes[i], true);
+		tp_wire_seat_key(f->seat, i*2+1, codes[i], false);
+	}
+	for (int i = 0; i < 30; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	sync_peer(f, app);
+	kill(child, SIGTERM);
+	assert(waitpid(child, NULL, 0) == child);
+	assert(app->edits == 1 && !strcmp(app->text, "é"));
+	assert(app->keys == 2);
+	wl_keyboard_destroy(editor);
+	puts("Native input method committed é exactly once");
+}
+
 int main(void) {
 	struct fixture f = {0};
 	struct peer app = {0}, ime = {0}, locker = {0};
@@ -331,6 +398,16 @@ int main(void) {
 	enable_text(t);
 	sync_peer(&f, &app);
 	assert(app.serial == 1);
+	if (getenv("TAM_TEST_INPUT")) {
+		native_compose(&f, &app, getenv("TAM_TEST_INPUT"));
+		zwp_text_input_v3_destroy(t);
+		disconnect_peer(&ime);
+		disconnect_peer(&locker);
+		disconnect_peer(&app);
+		tp_wire_display_destroy(f.display);
+		tam_loop_free(f.loop);
+		return 0;
+	}
 
 	struct zwp_input_method_v2 *im = method(&ime), *duplicate = method(&ime);
 	sync_peer(&f, &ime);
@@ -356,6 +433,16 @@ int main(void) {
 	sync_peer(&f, &ime);
 	assert(ime.keymaps == 1 && ime.repeats == 1 && ime.modifiers == 1);
 	assert(!tp_wire_seat_key(f.seat, 10, KEY_A, true));
+	sync_peer(&f, &ime);
+	assert(ime.keys == 1);
+	struct zwp_virtual_keyboard_v1 *vk = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(ime.vk, ime.wire.seat);
+	int mapfd = memfd_create("keymap", MFD_CLOEXEC);
+	assert(mapfd >= 0 && ftruncate(mapfd, 128) == 0);
+	zwp_virtual_keyboard_v1_keymap(vk, 1, mapfd, 128);
+	close(mapfd);
+	zwp_virtual_keyboard_v1_key(vk, 10, KEY_A, 1);
+	zwp_virtual_keyboard_v1_key(vk, 11, KEY_A, 0);
+	zwp_virtual_keyboard_v1_destroy(vk);
 	sync_peer(&f, &ime);
 	assert(ime.keys == 1);
 	zwp_input_method_keyboard_grab_v2_release(g);

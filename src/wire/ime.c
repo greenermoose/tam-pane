@@ -3,6 +3,7 @@
 #include "ime_internal.h"
 #include "data_internal.h"
 #include "lock_idle_internal.h"
+#include "tam-pane/wire/virtual-keyboard-unstable-v1.h"
 #include "tam-pane/wire/input-method-unstable-v2.h"
 #include "tam-pane/wire/text-input-unstable-v3.h"
 #include <stdlib.h>
@@ -445,6 +446,43 @@ static void method_manager(struct tp_wire_client *c, struct tam_wire_closure *r,
 }
 
 static const struct tp_wire_handlers text_manager_handlers = {.request = text_manager};
+static void virtual_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
+	bool *mapped = data;
+	if (r->opcode == 3) {
+		tp_wire_destroy_request(c, r, data);
+		return;
+	}
+	if (!mapped)
+		return;
+	if (r->opcode == 0) {
+		/* Return evdev codes on the existing seat keymap. Never install a
+		 * client-supplied keymap on the physical seat. */
+		*mapped = r->args[0].u == 1 && r->args[2].u > 0;
+		return;
+	}
+	if (!*mapped) {
+		tp_wire_error(c, r->object_id, 0, "virtual keyboard needs a keymap");
+		return;
+	}
+	tp_wire_return_key(c, r);
+}
+
+static const struct tp_wire_handlers virtual_handlers = {
+	.request = virtual_request, .destroy = free,
+};
+
+static void virtual_manager(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
+	if (!tp_wire_seat_has_resource(c, r->args[0].o)) {
+		tp_wire_error(c, 1, TAM_WIRE_DISPLAY_ERR_INVALID_OBJECT, "invalid virtual keyboard seat");
+		return;
+	}
+	bool *mapped = calloc(1, sizeof(*mapped));
+	if (!tp_wire_bind_child(c, r->args[1].n, &virtual_handlers, mapped))
+		free(mapped);
+}
+
+static const struct tp_wire_handlers virtual_manager_handlers = {.request = virtual_manager};
+
 static const struct tp_wire_handlers method_manager_handlers = {.request = method_manager};
 
 static void bind_manager(struct tp_wire_client *c, uint32_t id, uint32_t version, void *data) {
@@ -461,8 +499,12 @@ bool tp_wire_ime_enable(struct tp_wire_display *d, const struct tp_wire_ime_opti
 		ime->options = *opts;
 	uint32_t text = tp_wire_global_add(d, &tam_wire_zwp_text_input_manager_v3_interface,
 		1, bind_manager, (void *)&text_manager_handlers, NULL);
-	if (!text || !tp_wire_global_add(d, &tam_wire_zwp_input_method_manager_v2_interface,
+	uint32_t vk = tp_wire_global_add(d, &tam_wire_zwp_virtual_keyboard_manager_v1_interface,
+		1, bind_manager, (void *)&virtual_manager_handlers, NULL);
+	if (!text || !vk || !tp_wire_global_add(d, &tam_wire_zwp_input_method_manager_v2_interface,
 		1, bind_manager, (void *)&method_manager_handlers, NULL)) {
+		if (vk)
+			tp_wire_global_remove(d, vk);
 		if (text)
 			tp_wire_global_remove(d, text);
 		free(ime);

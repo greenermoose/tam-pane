@@ -421,3 +421,9 @@ delivery, and DRM flip completion. See
 - **Opaque region clipping** follows `types/wlr_compositor.c`, which
   intersects the client hint with the surface. **Direct scanout
   failure** follows the buffer lock release in `types/output/state.c`.
+
+## Virtual keyboard protocol
+
+The Wayland XML comes from [IBus 1.5.35](https://github.com/ibus/ibus/blob/1.5.35/client/wayland/virtual-keyboard-unstable-v1.xml)
+on 2026-12-19. Its MIT notice is preserved in the file.
+The server tables were generated with libtam’s gen-wire-protocol.

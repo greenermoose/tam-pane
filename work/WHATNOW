@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-19, with W173
+Updated: 2026-12-19, with W174
 
 
 STATE
+
+  W174 on dev. Forward ordinary keys from the active Wayland input method.
+  See arch/wire-ime.md.
 
   0.8.43 in Develop (W173) fixes GTK sidebar tooltip disconnects (B53).
   Tamlinux 0.8.8 Test carries 0.8.42. Check Save As on the next delivery.
