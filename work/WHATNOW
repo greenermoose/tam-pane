@@ -8,7 +8,7 @@ Updated: 2026-12-20, with W177
 
 STATE
 
-  0.8.47 on dev guards optional DRM formats for older libdrm (Void).
+  0.8.47 in Tamlinux 0.8.9 (Test) guards optional DRM formats for older libdrm (Void).
   See W177 for the delivery pins.
 
   0.8.46 (W176) fixes copy while an input method is running
@@ -21,7 +21,7 @@ STATE
   See arch/wire-ime.md.
 
   0.8.43 in Develop (W173) fixes GTK sidebar tooltip disconnects (B53).
-  Tamlinux 0.8.8 Test carries 0.8.42. Check Save As on the next delivery.
+  Tamlinux 0.8.8 Test previously carried 0.8.42. Check Save As on 0.8.9.
 
   0.8.42 (W172): output controls build on musl. The headless
   compositor runs on Alpine. The physical Alpine trial passed.
