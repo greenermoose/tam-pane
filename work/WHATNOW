@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-20, with W177
+Updated: 2026-12-21, with W178
 
 
 STATE
+
+  W178. P09 compares release, menu and one-handed dispatch.
+  Keyboard work remains unscheduled.
 
   0.8.47 in Tamlinux 0.8.9 (Test) guards optional DRM formats for older libdrm (Void).
   See W177 for the delivery pins.
