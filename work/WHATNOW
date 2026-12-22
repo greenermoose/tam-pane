@@ -3,10 +3,12 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-21, with W179
+Updated: 2026-12-22, with W180
 
 
 STATE
+
+  W180 on dev (0.8.48): The dependency check accepts musl's C library name.
 
   W179 (documents only). Keyboard slices are in
   plans/P09-composer.md.

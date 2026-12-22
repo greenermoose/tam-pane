@@ -8,6 +8,10 @@ for file in build/tam-pane build/tam-pane-output; do
 		build/tam-pane) expected='libEGL.so.1 libGLESv2.so.2 libc.so.6 libgbm.so.1 libinput.so.10 libm.so.6' ;;
 		*) expected='libc.so.6 libm.so.6' ;;
 	esac
+	# musl names its C library libc.so and has no separate libm.
+	case " $needed " in
+		*' libc.so '*) expected=$(echo "$expected" | sed 's/libc\.so\.6/libc.so/; s/ libm\.so\.6//') ;;
+	esac
 	if [ "$1" = 1 ]; then
 		needed=$(echo "$needed" | tr ' ' '\n' | grep -Ev '^lib(asan|ubsan)\.so\.' | xargs)
 	fi
