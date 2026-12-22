@@ -20,6 +20,7 @@ written in C17 on top of `libtam`.
 | **PH06** | 0.5.x | Own the KMS output backend through wlroots' backend interface; permanently fixes B14 | Retired (in Git) | Done (2026-12-07; `0.5.4`) |
 | **PH07** | 0.6.x–0.8.x | Own the stack: replace wlroots, libwayland-server, libwayland-client, libxkbcommon, and pixman via `libtam` + Mesa + direct `libinput` | [P06-own-the-stack.md](plans/P06-own-the-stack.md) | Done (2026-12-14; `0.8.30` hardware-accepted) |
 | **PH08** | 1.0.0 | Retire Hyprland; `tam-pane` becomes Tamlinux's sole compositor | Retired (in Git) | Superseded (Hyprland retired, D287) |
+| **PH09** | 0.8.48–0.9.x | Keyboard actions: one macro by every route, direct text, action files, sequences | [P09-composer.md](plans/P09-composer.md) | Planned |
 
 ## Decided
 
@@ -276,11 +277,16 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Done in Develop (2026-12-12) except hardware acceptance: production links exactly the six libraries ([PR21](perf/PR21-native-compositor.md), [R5](reviews/R5-compositor-ownership-0.8.29.md), [W163](work/W163-native-compositor)). Fred accepted `0.8.30`, which carries this compositor, on hardware on 2026-12-14 ([W164](work/W164-0.8.30-hardware-acceptance)); P6 is closed. Removing `wlroots0.20` from other hosts is a separate approved step. |
 | **0.8.30** | Fix Cursor and other Electron windows opening empty on 0.8.29: deferred first-show content got no frame callbacks in the native production build. Add a production-binary headless check for frame-paced clients. | Done in Develop (2026-12-12). [B50](bugs/B50-electron-blank-on-native-frame-gap.md) |
 
-## Proposed keyboard work · [P09](plans/P09-composer.md)
+### Phase PH09: Keyboard actions (0.8.48–0.9.x) — [P09-composer.md](plans/P09-composer.md)
 
-Check held, built and menu-triggered macros against one dispatch rule.
-Add visible sequences without taking Caps letters or AltGr. Keep text
-expansion in the input method. No version assigned to this proposal.
+Say "Do the next work slice for tam-pane" to continue.
+
+| Version | Milestone | Status |
+| --- | --- | --- |
+| **0.8.48** | Run the same macro by held, built and menu chord (KB03) | Planned |
+| **0.9.0** | Insert text into the focused editor (KB04) | Planned |
+| **0.9.1** | Load action files and run by ID (KB09) | Planned |
+| **0.9.2** | Show and run sequences in the composer (KB13) | Planned |
 
 ## How a milestone is done
 
