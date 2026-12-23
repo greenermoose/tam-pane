@@ -538,6 +538,15 @@ int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale) {
 	return (int32_t)v;
 }
 
+uint32_t tp_xcursor_buffer_side(uint32_t width, uint32_t height) {
+	uint32_t need = width > height ? width : height;
+	for (uint32_t side = 64; side <= 256; side *= 2) {
+		if (need <= side)
+			return side;
+	}
+	return 0;
+}
+
 /* ---- Named buffer cache (P6 0.7.45) ---- */
 
 #define TP_XCUR_CACHE_MAX 8
@@ -632,11 +641,14 @@ static struct tp_hw_buffer *upload_image(struct tp_hw_allocator *alloc,
 		.capacity = 1,
 		.modifiers = &linear,
 	};
+	uint32_t side = tp_xcursor_buffer_side(img->width, img->height);
+	uint32_t width = side ? side : img->width;
+	uint32_t height = side ? side : img->height;
 	struct tp_hw_buffer *buf = tp_hw_allocator_create_buffer(alloc,
-		(int)img->width, (int)img->height, &fmt);
+		(int)width, (int)height, &fmt);
 	if (!buf) {
 		tam_log_error("tam xcursor: cannot allocate %ux%u "
-			"ARGB8888 cursor buffer", img->width, img->height);
+			"ARGB8888 cursor buffer", width, height);
 		return NULL;
 	}
 	void *map = NULL;
@@ -654,8 +666,13 @@ static struct tp_hw_buffer *upload_image(struct tp_hw_allocator *alloc,
 	const uint8_t *src = (const uint8_t *)img->pixels;
 	uint8_t *dst = map;
 	size_t row = (size_t)img->width * 4;
-	for (uint32_t y = 0; y < img->height; y++)
-		memcpy(dst + (size_t)y * stride, src + (size_t)y * row, row);
+	for (uint32_t y = 0; y < height; y++) {
+		uint8_t *line = dst + (size_t)y * stride;
+		size_t used = y < img->height ? row : 0;
+		if (used > 0)
+			memcpy(line, src + (size_t)y * row, used);
+		memset(line + used, 0, (size_t)width * 4 - used);
+	}
 	tp_hw_buffer_end_data_ptr_access(buf);
 	/* One buffer for all outputs at the maximum output scale; the
 	 * cursor downscales it on lower-scale outputs. The hotspot is

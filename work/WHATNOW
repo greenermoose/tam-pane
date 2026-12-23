@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-22, with W180
+Updated: 2026-12-22, with W181
 
 
 STATE
+
+  W181 on dev (0.8.49): The pointer image is a 64x64 square, so a GeForce
+  9400M can draw it in hardware.
 
   W180 on dev (0.8.48): The dependency check accepts musl's C library name.
 

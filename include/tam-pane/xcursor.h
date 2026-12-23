@@ -69,6 +69,13 @@ float tp_xcursor_clamp_scale(float scale);
 uint32_t tp_xcursor_scaled_size(uint32_t size, float scale);
 int32_t tp_xcursor_hotspot_logical(uint32_t hot, float scale);
 
+/* Side of the square buffer that holds a cursor image: 64, 128 or 256,
+ * or 0 for a larger image, which keeps its own size. The image sits at
+ * the top left and the rest is transparent. Some display hardware takes
+ * no other size: a GeForce 9400M accepts exactly 64x64 and refused the
+ * usual 24x24 image, so every pointer movement was drawn in software. */
+uint32_t tp_xcursor_buffer_side(uint32_t width, uint32_t height);
+
 /* Upload a named cursor theme image onto a tp_cursor at the given
  * output scale, allocating the pixel buffer from the compositor
  * allocator. The image loaded is the theme's best match for

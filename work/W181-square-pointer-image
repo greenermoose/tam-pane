@@ -1,0 +1,32 @@
+W181 SQUARE POINTER IMAGE (0.8.49)
+
+Date: 2026-12-22
+AI harness: Claude Code 2.1.356
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  On a MacBook5,1 Fred found "mouse movements with a menu open are
+  glitchy and hard to control". Asked about testing the cause, Fred said:
+  "yes, test the pointer and fix it in tam-pane".
+
+FOUND
+
+  The graphics chip, a GeForce 9400M, has a separate layer for the
+  pointer. The layer was off, so tam-pane drew every pointer movement
+  itself, and on this computer the processor does that work.
+
+  The kernel was asked which images the layer takes, in its check-only
+  mode: 24x24, 32x32, 36x36, 48x48 and 32x64 were refused, and only
+  64x64 was accepted. tam-pane offered the theme's 24x24 image.
+
+DONE
+
+  - tam-pane puts a theme's pointer image at the top left of a
+    transparent 64x64 square, or 128x128 or 256x256 for larger images.
+  - Pointer images that programs supply themselves are still drawn by
+    tam-pane. Tamlinux's own menus and windows use the theme's.
+
+VERIFIED
+
+  - A new test checks the size, the image and the transparent rest.

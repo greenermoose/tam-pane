@@ -604,6 +604,7 @@ static const struct tp_hw_buffer_impl test_pixel_buf_impl = {
 struct test_alloc {
 	struct tp_hw_allocator base;
 	int create_calls;
+	struct test_pixel_buf *last;
 };
 
 static struct tp_hw_buffer *test_alloc_create_buffer(struct tp_hw_allocator *alloc,
@@ -621,7 +622,10 @@ static struct tp_hw_buffer *test_alloc_create_buffer(struct tp_hw_allocator *all
 		free(pb);
 		return NULL;
 	}
+	/* Real buffers can hold old contents. */
+	memset(pb->pixels, 0xee, pb->stride * (size_t)height);
 	tp_hw_buffer_init(&pb->base, &test_pixel_buf_impl, width, height);
+	ta->last = pb;
 	ta->create_calls++;
 	return &pb->base;
 }
@@ -725,6 +729,44 @@ static const struct tp_cursor_ops test_cursor_ops = {
 	.damage_output = test_damage_output,
 	.schedule_output_frame = test_schedule_frame,
 };
+
+static void test_square_buffer(void) {
+	CHECK(tp_xcursor_buffer_side(24, 24) == 64);
+	CHECK(tp_xcursor_buffer_side(64, 64) == 64);
+	CHECK(tp_xcursor_buffer_side(24, 65) == 128);
+	CHECK(tp_xcursor_buffer_side(200, 24) == 256);
+	CHECK(tp_xcursor_buffer_side(257, 24) == 0);
+
+	tp_xcursor_cache_clear();
+	struct fake f = {0};
+	f.dirs[0] = "/t";
+	t_plan_reset();
+	t_plan(0xfffd0002u, 24);
+	t_begin_planned();
+	t_seal(0);
+	t_image(24, 4, 3, 1, 1, 0x11);
+	fake_add_built(&f, "/t/t1/cursors/ptr");
+	struct tp_xcursor_ops ops_storage;
+	struct tp_xcursor_ops *ops = fake_ops_ptr(&f, &ops_storage);
+	struct test_alloc ta = {0};
+	tp_hw_allocator_init(&ta.base, &test_alloc_impl, TP_HW_BUFFER_CAP_DATA_PTR);
+	struct tp_cursor *cur = tp_cursor_create_with_ops(&test_cursor_ops, NULL);
+	CHECK(cur != NULL);
+	CHECK(tp_xcursor_set_named_with_scale_ops(&ta.base, cur, "t1", 24,
+			"ptr", 1.0f, ops, &f) == 0);
+	CHECK(ta.last != NULL);
+	CHECK(ta.last->base.width == 64 && ta.last->base.height == 64);
+	int wrong = 0;
+	for (int y = 0; y < 64; y++) {
+		for (int x = 0; x < 64; x++) {
+			uint32_t want = x < 4 && y < 3 ? 0x11111111u : 0;
+			wrong += ta.last->pixels[y * 64 + x] != want;
+		}
+	}
+	CHECK(wrong == 0);
+	tp_cursor_destroy(cur);
+	tp_xcursor_cache_clear();
+}
 
 static void test_named_buffer_cache(void) {
 	tp_xcursor_cache_clear();
@@ -839,6 +881,7 @@ int main(int argc, char **argv) {
 	test_lookup_theme();
 	test_lookup_env_theme();
 	test_lookup_inherits();
+	test_square_buffer();
 	test_named_buffer_cache();
 	CHECK_DONE("test_xcursor");
 }
