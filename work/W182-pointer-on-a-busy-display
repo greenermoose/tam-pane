@@ -32,3 +32,4 @@ VERIFIED
 
   - A new test runs against a display that refuses as this chip does. It
     fails with the code of 0.8.49.
+  - On the MacBook5,1, Fred: "only one pointer now and it's smooth".
