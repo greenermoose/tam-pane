@@ -54,7 +54,24 @@ static const struct tp_hw_addon_interface cached_fb_impl = {
 	.destroy = cached_fb_addon_destroy,
 };
 
-static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer);
+static bool commit_cursor_plane(struct tp_kms_output *out);
+
+/* Commit without waiting. Some drivers refuse that with EBUSY while an
+ * earlier pointer commit is still finishing, which takes well under one
+ * frame; then let the kernel wait for it. A page flip in flight can take a
+ * whole frame, so its EBUSY goes back to the caller. */
+static enum tam_kms_result apply_soon(struct tp_kms_output *out,
+	const struct tam_kms_request *req, unsigned int flags,
+	uint64_t user_data, struct tam_kms_error *err) {
+	struct tp_kms_backend *b = out->backend;
+	enum tam_kms_result rc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
+		flags | TAM_KMS_APPLY_NONBLOCK, user_data, err);
+	if (rc != TAM_KMS_OK && err->system_errno == EBUSY &&
+			!out->flip_pending)
+		rc = b->ops.apply(b->ops_ctx, b->drm_fd, req, flags,
+			user_data, err);
+	return rc;
+}
 
 struct tp_kms_poison_fb {
 	struct tp_hw_addon addon;
@@ -528,7 +545,7 @@ static void supersede_flip(struct tp_kms_output *out, bool presented) {
 		return;
 	out->flip_pending = false;
 	if (out->cursor_dirty)
-		(void)commit_cursor_plane(out, false);
+		(void)commit_cursor_plane(out);
 	struct tp_hw_output_event_present pev = {
 		.commit_seq = out->pending_commit_seq,
 		.presented = presented,
@@ -654,11 +671,11 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			struct tam_kms_request *req = b->scratch_req;
 			bool ok = req &&
 				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
-				b->ops.apply(b->ops_ctx, b->drm_fd, req,
-					commit ? TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT
-						: TAM_KMS_APPLY_TEST_ONLY,
-					commit ? flip_user_data(out, serial) : 0,
-					&err) == TAM_KMS_OK;
+				(commit ? apply_soon(out, req,
+						TAM_KMS_APPLY_PAGE_FLIP_EVENT,
+						flip_user_data(out, serial), &err)
+					: b->ops.apply(b->ops_ctx, b->drm_fd, req,
+						TAM_KMS_APPLY_TEST_ONLY, 0, &err)) == TAM_KMS_OK;
 			if (!ok) {
 				tam_log_warn("tam_kms: pageflip %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u fmt=0x%08x",
 					commit ? "commit" : "test", err.system_errno, err.message,
@@ -1162,7 +1179,7 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	}
 	out->flip_pending = false;
 	if (out->cursor_dirty)
-		(void)commit_cursor_plane(out, false);
+		(void)commit_cursor_plane(out);
 
 	int refresh_ns = 0;
 	if (out->wlr.refresh > 0)
@@ -1195,7 +1212,10 @@ static const struct tam_kms_plane *find_plane(const struct tam_kms_snapshot *sna
 	return NULL;
 }
 
-static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer) {
+/* Show, move or clear the hardware pointer. The kernel checks a commit
+ * before it answers EBUSY, so while a page flip is in flight the pointer's
+ * newest state is valid and goes out when that flip ends. */
+static bool commit_cursor_plane(struct tp_kms_output *out) {
 	struct tp_kms_backend *b = out->backend;
 	if (!b || !b->active || !b->snapshot_valid || !b->snap || !b->scratch_req)
 		return false;
@@ -1260,19 +1280,14 @@ static bool commit_cursor_plane(struct tp_kms_output *out, bool allow_busy_defer
 	}
 
 	struct tam_kms_error err = {0};
-	enum tam_kms_result rc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
-		TAM_KMS_APPLY_NONBLOCK, 0, &err);
-	if (rc == TAM_KMS_OK) {
-		out->cursor_hw_active = (out->cursor_buf != NULL);
-		out->cursor_dirty = false;
-		return true;
-	}
-	if (allow_busy_defer && err.system_errno == EBUSY &&
-			out->flip_pending && out->cursor_hw_active) {
-		out->cursor_dirty = true;
-		return true;
-	}
-	return false;
+	enum tam_kms_result rc = apply_soon(out, req, 0, 0, &err);
+	bool later = rc != TAM_KMS_OK && err.system_errno == EBUSY &&
+		out->flip_pending;
+	if (rc != TAM_KMS_OK && !later)
+		return false;
+	out->cursor_hw_active = (out->cursor_buf != NULL);
+	out->cursor_dirty = later;
+	return true;
 }
 
 bool tp_kms_output_set_cursor(struct tp_kms_output *out,
@@ -1293,7 +1308,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 		out->cursor_hy = 0;
 		if (!out->cursor_hw_active)
 			return true;
-		return commit_cursor_plane(out, false);
+		return commit_cursor_plane(out);
 	}
 
 	uint32_t max_w = b->snap->cursor_width ? b->snap->cursor_width : 64u;
@@ -1317,7 +1332,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 	out->cursor_hx = hotspot_x;
 	out->cursor_hy = hotspot_y;
 
-	if (!commit_cursor_plane(out, false)) {
+	if (!commit_cursor_plane(out)) {
 		tp_hw_buffer_unlock(out->cursor_buf);
 		out->cursor_buf = prev_buf;
 		out->cursor_fb = prev_fb;
@@ -1335,5 +1350,5 @@ bool tp_kms_output_move_cursor(struct tp_kms_output *out, int x, int y) {
 		return false;
 	out->cursor_x = x;
 	out->cursor_y = y;
-	return commit_cursor_plane(out, true);
+	return commit_cursor_plane(out);
 }

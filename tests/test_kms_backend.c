@@ -86,6 +86,13 @@ struct fake_kms {
 	struct tam_kms_request last_commit_req;
 	unsigned int last_commit_flags;
 	uint64_t last_flip_user_data;
+	/* Like nouveau: a commit that will not wait is refused while an
+	 * earlier pointer commit or page flip is in progress. */
+	bool pointer_planes;
+	bool pointer_busy;
+	bool flip_busy;
+	int refused;
+	int waited;
 };
 
 static enum tam_kms_result f_snapshot_read(void *ctx, int fd,
@@ -158,6 +165,14 @@ static enum tam_kms_result f_snapshot_read(void *ctx, int fd,
 		s->planes[i].formats[0].modifiers[0] = 0;
 	}
 
+	for (size_t i = 0; f->pointer_planes && i < 3; ++i) {
+		s->planes[3 + i] = s->planes[i];
+		s->planes[3 + i].id = pids[i] + 100;
+		s->planes[3 + i].type = TAM_KMS_PLANE_CURSOR;
+		s->planes[3 + i].crtc_id = 0;
+		s->plane_count = 4 + i;
+	}
+
 	*out = s;
 	return TAM_KMS_OK;
 }
@@ -182,6 +197,21 @@ static enum tam_kms_result f_apply(void *ctx, int fd,
 			return TAM_KMS_IO;
 		}
 		return TAM_KMS_OK;
+	}
+	if (f->pointer_planes) {
+		if (!(flags & TAM_KMS_APPLY_NONBLOCK)) {
+			f->waited++;
+			f->pointer_busy = f->flip_busy = false;
+		} else if (f->pointer_busy || f->flip_busy) {
+			f->refused++;
+			err->code = TAM_KMS_IO;
+			err->system_errno = EBUSY;
+			return TAM_KMS_IO;
+		}
+		if (flags & TAM_KMS_APPLY_PAGE_FLIP_EVENT)
+			f->flip_busy = true;
+		else if (flags & TAM_KMS_APPLY_NONBLOCK)
+			f->pointer_busy = true;
 	}
 	f->commit_calls++;
 	f->last_commit_req = *req;
@@ -340,8 +370,89 @@ static bool req_has(const struct tam_kms_request *req,
 	return false;
 }
 
+/* The pointer stays in hardware when the display is busy. On a GeForce 9400M
+ * the first move came too soon after the image was set; it was refused, the
+ * image stayed at the top left, and a second pointer was drawn. */
+static void test_busy_pointer(void) {
+	tam_loop_t *loop = tam_loop_new();
+	assert(loop != NULL);
+	struct fake_kms fk = {
+		.kernel_crtc = {108, 114, 120}, .is_master = true,
+		.next_blob = 500, .next_fb = 100, .pointer_planes = true,
+	};
+	struct tp_hw_backend *be =
+		tp_kms_backend_create_with_ops(loop, NULL, NULL, -1, &fake_ops, &fk);
+	assert(be != NULL);
+	struct test_harness h = {0};
+	h.new_output.notify = on_new_output;
+	tp_signal_add(&be->events.new_output, &h.new_output);
+	assert(tp_hw_backend_start(be) && h.out_count >= 1);
+	struct tp_hw_output *o = h.outs[0];
+	const uint32_t plane = 168;
+
+	struct tp_hw_buffer *screen = fake_buf_create(1920, 1080);
+	struct tp_hw_output_state on;
+	tp_hw_output_state_init(&on);
+	tp_hw_output_state_set_enabled(&on, true);
+	tp_hw_output_state_set_mode(&on, tp_hw_output_preferred_mode(o));
+	tp_hw_output_state_set_buffer(&on, screen);
+	assert(tp_hw_output_commit_state(o, &on));
+	tp_hw_output_state_finish(&on);
+	tam_loop_iterate(loop, 0);
+	fk.waited = 0;
+
+	/* Setting the image and moving it at once: the move waits. */
+	struct tp_hw_buffer *arrow = fake_buf_create(64, 64);
+	assert(o->impl->set_cursor(o, arrow, 3, 1));
+	assert(fk.pointer_busy && fk.refused == 0);
+	assert(o->impl->move_cursor(o, 200, 100));
+	assert(fk.refused == 1 && fk.waited == 1);
+	assert(req_has(&fk.last_commit_req, plane, P_PLANE_CX, 197));
+	assert(req_has(&fk.last_commit_req, plane, P_PLANE_CY, 99));
+
+	/* A frame right after a pointer move is not lost either. */
+	assert(o->impl->move_cursor(o, 210, 100));
+	assert(fk.pointer_busy);
+	struct tp_hw_output_state frame;
+	tp_hw_output_state_init(&frame);
+	tp_hw_output_state_set_buffer(&frame, screen);
+	assert(tp_hw_output_commit_state(o, &frame));
+	tp_hw_output_state_finish(&frame);
+	assert(fk.flip_busy && fk.waited == 2);
+
+	/* While that frame is on its way, nothing waits: moves and a new image
+	 * are kept, and only the newest goes out when the frame ends. */
+	struct tp_hw_buffer *hand = fake_buf_create(64, 64);
+	int commits = fk.commit_calls;
+	assert(o->impl->move_cursor(o, 300, 100));
+	assert(o->impl->set_cursor(o, hand, 5, 5));
+	assert(o->impl->move_cursor(o, 305, 105));
+	assert(fk.commit_calls == commits && fk.waited == 2);
+	fk.flip_busy = false;
+	struct tam_kms_flip_event ev = {
+		.crtc_id = 108, .user_data = fk.last_flip_user_data,
+	};
+	tp_kms_backend_handle_flip(be, &ev);
+	assert(fk.commit_calls == commits + 1 && fk.waited == 2);
+	assert(req_has(&fk.last_commit_req, plane, P_PLANE_CX, 300));
+	assert(req_has(&fk.last_commit_req, plane, P_PLANE_CY, 100));
+
+	/* Removing it is not lost, so no second pointer stays behind. */
+	assert(o->impl->set_cursor(o, NULL, 0, 0));
+	assert(req_has(&fk.last_commit_req, plane, P_PLANE_FB, 0));
+	assert(!o->impl->move_cursor(o, 1, 1));
+
+	tp_list_remove(&h.new_output.link);
+	tp_hw_backend_destroy(be);
+	tp_hw_buffer_drop(arrow);
+	tp_hw_buffer_drop(hand);
+	tp_hw_buffer_drop(screen);
+	tam_loop_free(loop);
+}
+
 int main(void) {
 	tam_log_set_level(TAM_LOG_ERROR);
+	test_busy_pointer();
 	tam_loop_t *dispatch = tam_loop_new();
 	assert(dispatch != NULL);
 

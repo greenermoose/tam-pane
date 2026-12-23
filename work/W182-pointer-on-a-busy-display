@@ -1,0 +1,34 @@
+W182 POINTER ON A BUSY DISPLAY (0.8.50)
+
+Date: 2026-12-22
+AI harness: Claude Code 2.1.356
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred tried 0.8.49 on the MacBook5,1: "There are two pointers. One
+  stayed in the top left and the other moves differently than it did
+  before. More laggy. Still glitchy over a menu."
+
+FOUND
+
+  The graphics chip took the image, then refused the first move because
+  setting the image had not finished. tam-pane only allowed for that
+  while a frame was in flight. It fell back to drawing the pointer
+  itself, and could not remove the first one for the same reason.
+
+  Sent back to back on that computer, 28 of 60 pointer updates were
+  refused as busy. Sent 2.5 ms or more apart, none were.
+
+DONE
+
+  - While a frame is in flight, a pointer move, image or removal is kept
+    and the newest goes out when the frame ends.
+  - Otherwise tam-pane lets the kernel wait for the earlier pointer
+    update. A frame that comes too soon after one waits as well; before,
+    it was lost.
+
+VERIFIED
+
+  - A new test runs against a display that refuses as this chip does. It
+    fails with the code of 0.8.49.
