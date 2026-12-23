@@ -39,6 +39,18 @@ VERIFIED
   - make test passes. The display tests pass with address and undefined
     behaviour checks.
 
+TRIED
+
+  2026-12-23, MacBook5,1: Fred: "looks good", apart from the menu opened by
+  tapping the desktop. That was the dock redrawing too much, fixed in
+  tam-atom 0.6.7 and 0.6.8 and tam-twig 0.4.39. Fred: "That's better."
+
 NOT VERIFIED
 
-  Real hardware. First the MacBook5,1, then bosgame.
+  bosgame (AMD, three screens), where 0.8.50 was slow.
+
+OPEN
+
+  On the MacBook5,1 "main loop: one pass took" was over a second three
+  times in two sessions (1055, 1153 and 1227 ms). Cause unknown.
+  It may have been other work on that slow USB system at the time.
