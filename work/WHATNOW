@@ -11,7 +11,7 @@ STATE
   W183 on dev (0.8.51): Pointer moves and frames never wait for the
   display. 0.8.50 made the pointer very slow on bosgame; do not use it.
   Fred tried 0.8.51 on the MacBook5,1: "looks good". Installed in
-  ~/.local/bin on bosgame on 2026-12-23 for his trial; no result yet. Undo:
+  ~/.local/bin on bosgame on 2026-12-23. Fred: "the pointer feels smooth". Undo:
   sh pane-off.sh, then tam-desktop (0.8.47).
 
   W182 on dev (0.8.50): Pointer moves and frames wait for an unfinished
