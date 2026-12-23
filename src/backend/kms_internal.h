@@ -38,7 +38,10 @@ struct tp_kms_output {
 	int cursor_x, cursor_y;
 	int cursor_hx, cursor_hy;
 	bool cursor_hw_active;
-	bool cursor_dirty;
+	bool cursor_shown;	/* the kernel's plane has an image */
+	bool cursor_dirty;	/* newest state not sent yet */
+	bool cursor_refused;	/* the kernel refused a remembered update */
+	bool pointer_busy;	/* a pointer update is in flight */
 
 	/* Last committed state (retained across pause for R6 restore). */
 	bool desired_enabled;
@@ -47,6 +50,7 @@ struct tp_kms_output {
 	struct tam_kms_blob mode_blob;
 
 	bool has_gamma;
+	bool gamma_unsent;	/* gamma_blob waits in the queued frame */
 	struct tam_kms_blob gamma_blob;
 
 	/* Pending gamma side channel (0.7.54): when active, the next
@@ -68,8 +72,9 @@ struct tp_kms_output {
 	uint32_t pending_w;
 	uint32_t pending_h;
 	uint32_t pending_commit_seq;
-	bool flip_pending;
-	/* Serial of the page flip in flight, sent to the kernel in the flip's
+	bool flip_pending;	/* a frame is in flight or queued */
+	bool flip_queued;	/* it waits for the pointer update in flight */
+	/* Serial of the update in flight, sent to the kernel in its
 	 * user data with the connector id. A modeset can supersede a flip
 	 * whose event the kernel still delivers afterwards; the serial tells
 	 * that stale event from the event of the flip now pending (B17). */

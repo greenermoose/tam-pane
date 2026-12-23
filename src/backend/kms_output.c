@@ -248,6 +248,7 @@ void tp_kms_output_release_pending(struct tp_kms_output *out) {
 		out->pending_buf = NULL;
 	}
 	out->flip_pending = false;
+	out->flip_queued = false;
 }
 
 void tp_kms_output_release_front(struct tp_kms_output *out) {

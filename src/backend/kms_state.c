@@ -54,23 +54,57 @@ static const struct tp_hw_addon_interface cached_fb_impl = {
 	.destroy = cached_fb_addon_destroy,
 };
 
-static bool commit_cursor_plane(struct tp_kms_output *out);
+static bool commit_cursor_plane(struct tp_kms_output *out, bool check);
+static void add_pointer(struct tp_kms_output *out, struct tam_kms_request *req);
+static void send_pointer(struct tp_kms_output *out);
+static uint64_t flip_user_data(const struct tp_kms_output *out,
+	uint32_t serial);
 
-/* Commit without waiting. Some drivers refuse that with EBUSY while an
- * earlier pointer commit is still finishing, which takes well under one
- * frame; then let the kernel wait for it. A page flip in flight can take a
- * whole frame, so its EBUSY goes back to the caller. */
-static enum tam_kms_result apply_soon(struct tp_kms_output *out,
-	const struct tam_kms_request *req, unsigned int flags,
-	uint64_t user_data, struct tam_kms_error *err) {
+/* Send a frame or pointer update without waiting, and have the kernel
+ * report when it is on screen. An output takes one at a time: until that
+ * report, a pointer update is remembered and a frame is queued. Waiting
+ * instead would stop the whole compositor for up to one refresh. */
+static enum tam_kms_result submit(struct tp_kms_output *out,
+	const struct tam_kms_request *req, struct tam_kms_error *err) {
 	struct tp_kms_backend *b = out->backend;
+	uint32_t serial = out->flip_serial + 1;
+	if (serial == 0)
+		serial = 1;
 	enum tam_kms_result rc = b->ops.apply(b->ops_ctx, b->drm_fd, req,
-		flags | TAM_KMS_APPLY_NONBLOCK, user_data, err);
-	if (rc != TAM_KMS_OK && err->system_errno == EBUSY &&
-			!out->flip_pending)
-		rc = b->ops.apply(b->ops_ctx, b->drm_fd, req, flags,
-			user_data, err);
+		TAM_KMS_APPLY_NONBLOCK | TAM_KMS_APPLY_PAGE_FLIP_EVENT,
+		flip_user_data(out, serial), err);
+	if (rc == TAM_KMS_OK)
+		out->flip_serial = serial;
 	return rc;
+}
+
+/* Send a frame, with the pointer when it changed. If the kernel refuses
+ * the pair, the frame goes alone and the pointer is drawn into frames. */
+static bool submit_frame(struct tp_kms_output *out,
+	const struct tam_kms_output_config *cfg, struct tam_kms_error *err) {
+	struct tp_kms_backend *b = out->backend;
+	struct tam_kms_request *req = b->scratch_req;
+	if (!req || tam_kms_build_pageflip(b->snap, cfg, req, err) != TAM_KMS_OK)
+		return false;
+	bool pointer = out->cursor_dirty;
+	if (pointer)
+		add_pointer(out, req);
+	enum tam_kms_result rc = submit(out, req, err);
+	if (rc != TAM_KMS_OK && pointer && err->system_errno != EBUSY) {
+		if (tam_kms_build_pageflip(b->snap, cfg, req, err) != TAM_KMS_OK)
+			return false;
+		rc = submit(out, req, err);
+		if (rc == TAM_KMS_OK) {
+			out->cursor_refused = true;
+			out->cursor_dirty = false;
+		}
+		return rc == TAM_KMS_OK;
+	}
+	if (rc == TAM_KMS_OK && pointer) {
+		out->cursor_shown = out->cursor_buf != NULL;
+		out->cursor_dirty = false;
+	}
+	return rc == TAM_KMS_OK;
 }
 
 struct tp_kms_poison_fb {
@@ -544,8 +578,7 @@ static void supersede_flip(struct tp_kms_output *out, bool presented) {
 	if (!out->flip_pending)
 		return;
 	out->flip_pending = false;
-	if (out->cursor_dirty)
-		(void)commit_cursor_plane(out);
+	out->flip_queued = false;
 	struct tp_hw_output_event_present pev = {
 		.commit_seq = out->pending_commit_seq,
 		.presented = presented,
@@ -556,6 +589,15 @@ static void supersede_flip(struct tp_kms_output *out, bool presented) {
 			TP_HW_OUTPUT_PRESENT_ZERO_COPY;
 	}
 	tp_hw_output_send_present(&out->wlr, &pev);
+}
+
+/* A synchronous modeset waited for everything in flight and turned the
+ * pointer planes off. Show the pointer again. */
+static void restore_pointer(struct tp_kms_output *out) {
+	out->pointer_busy = false;
+	out->cursor_shown = false;
+	out->cursor_dirty = out->cursor_hw_active && !out->cursor_refused;
+	send_pointer(out);
 }
 
 static bool backend_is_master(struct tp_kms_backend *b) {
@@ -660,22 +702,24 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				.src_h = h ? h : out->mode.vdisplay,
 				.crtc_w = out->mode.hdisplay,
 				.crtc_h = out->mode.vdisplay,
-				.has_gamma_lut = gamma_changed,
-				.gamma_lut_blob_id = gamma_changed ? new_gamma.id : 0,
+				.has_gamma_lut = gamma_changed || out->gamma_unsent,
+				.gamma_lut_blob_id = gamma_changed ? new_gamma.id
+					: out->gamma_unsent ? out->gamma_blob.id : 0,
 			};
 			/* An atomic commit is all-or-nothing, so a flip commits
-			 * directly; only output_test() asks the kernel to test (E2). */
-			uint32_t serial = out->flip_serial + 1;
-			if (serial == 0)
-				serial = 1;
+			 * directly; only output_test() asks the kernel to test (E2).
+			 * A frame that must queue is tested now, so that a refusal
+			 * still reaches the caller. */
+			bool queue = commit && out->pointer_busy;
 			struct tam_kms_request *req = b->scratch_req;
-			bool ok = req &&
-				tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
-				(commit ? apply_soon(out, req,
-						TAM_KMS_APPLY_PAGE_FLIP_EVENT,
-						flip_user_data(out, serial), &err)
-					: b->ops.apply(b->ops_ctx, b->drm_fd, req,
-						TAM_KMS_APPLY_TEST_ONLY, 0, &err)) == TAM_KMS_OK;
+			bool ok;
+			if (commit && !queue)
+				ok = submit_frame(out, &cfg, &err);
+			else
+				ok = req &&
+					tam_kms_build_pageflip(b->snap, &cfg, req, &err) == TAM_KMS_OK &&
+					b->ops.apply(b->ops_ctx, b->drm_fd, req,
+						TAM_KMS_APPLY_TEST_ONLY, 0, &err) == TAM_KMS_OK;
 			if (!ok) {
 				tam_log_warn("tam_kms: pageflip %s failed: errno=%d (%s) conn=%s(%u) crtc=%u plane=%u fmt=0x%08x",
 					commit ? "commit" : "test", err.system_errno, err.message,
@@ -715,8 +759,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				out->gamma_blob = new_gamma;
 				out->has_gamma = new_gamma.id != 0;
 			}
+			out->gamma_unsent = queue && (gamma_changed || out->gamma_unsent);
 			out->flip_pending = true;
-			out->flip_serial = serial;
+			out->flip_queued = queue;
 			out->pending_commit_seq = out->wlr.commit_seq + 1;
 			return true;
 		}
@@ -839,6 +884,9 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->primary_plane_id = 0;
 			o->cursor_plane_id = 0;
 			o->cursor_hw_active = false;
+			o->cursor_shown = false;
+			o->cursor_dirty = false;
+			o->pointer_busy = false;
 			supersede_flip(o, false);
 			tp_kms_output_release_pending(o);
 			continue;
@@ -895,6 +943,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			o->pending_fb = (struct tam_kms_fb){0};
 			o->pending_buf = NULL;
 		}
+		restore_pointer(o);
 		schedule_idle_frame(o, true);
 	}
 	return true;
@@ -927,6 +976,7 @@ void tp_kms_on_pause(struct tp_kms_backend *b) {
 	struct tp_kms_output *out, *tmp;
 	tp_list_for_each_safe(out, tmp, &b->outputs, link) {
 		tp_kms_cancel_idle_frame(out);
+		out->pointer_busy = false;
 		if (out->flip_pending) {
 			struct tp_hw_output_event_present ev = {
 				.commit_seq = out->pending_commit_seq,
@@ -1076,6 +1126,8 @@ static void attempt_resume_restore(struct tp_kms_backend *b) {
 					o->has_mode = true;
 				}
 				o->flip_pending = false;
+				o->flip_queued = false;
+				restore_pointer(o);
 				schedule_idle_frame(o, false);
 			}
 		} else if (last_errno == EACCES || last_errno == EBUSY) {
@@ -1151,6 +1203,40 @@ void tp_kms_on_hotplug(struct tp_kms_backend *b) {
 		tp_kms_rescan_connectors(b);
 }
 
+/* The pointer update ahead of a queued frame is on screen: send the frame. */
+static void send_queued_frame(struct tp_kms_output *out) {
+	out->flip_queued = false;
+	bool own = out->pending_fb.fb_id != 0;
+	uint32_t w = own ? out->pending_w : out->front_w;
+	uint32_t h = own ? out->pending_h : out->front_h;
+	struct tam_kms_output_config cfg = {
+		.connector_id = out->connector_id,
+		.crtc_id = out->crtc_id,
+		.primary_plane_id = out->primary_plane_id,
+		.fb_id = own ? out->pending_fb.fb_id : out->front_fb.fb_id,
+		.src_w = w ? w : out->mode.hdisplay,
+		.src_h = h ? h : out->mode.vdisplay,
+		.crtc_w = out->mode.hdisplay,
+		.crtc_h = out->mode.vdisplay,
+		.has_gamma_lut = out->gamma_unsent,
+		.gamma_lut_blob_id = out->gamma_unsent ? out->gamma_blob.id : 0,
+	};
+	struct tam_kms_error err = {0};
+	if (submit_frame(out, &cfg, &err)) {
+		out->gamma_unsent = false;
+		return;
+	}
+	tam_log_warn("tam_kms: queued frame failed on %s: errno=%d (%s)",
+		out->name, err.system_errno, err.message);
+	struct tp_hw_output_event_present pev = {
+		.commit_seq = out->pending_commit_seq,
+		.presented = false,
+	};
+	tp_kms_output_release_pending(out);
+	tp_hw_output_send_present(&out->wlr, &pev);
+	schedule_idle_frame(out, false);
+}
+
 void tp_kms_on_flip(struct tp_kms_backend *b,
 	const struct tam_kms_flip_event *ev) {
 	if (!b || !ev)
@@ -1162,9 +1248,18 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	 * send a frame whose flip fails EBUSY. */
 	struct tp_kms_output *out =
 		tp_kms_find_output(b, (uint32_t)(ev->user_data >> 32));
-	if (!out || !out->flip_pending ||
+	if (!out || (!out->flip_pending && !out->pointer_busy) ||
 		(uint32_t)ev->user_data != out->flip_serial)
 		return;
+
+	if (out->pointer_busy) {
+		out->pointer_busy = false;
+		if (out->flip_queued)
+			send_queued_frame(out);
+		else
+			send_pointer(out);
+		return;
+	}
 
 	/* Promote pending buffer/FB to front buffer/FB. */
 	if (out->pending_fb.owned || out->pending_buf) {
@@ -1178,8 +1273,6 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 		out->pending_buf = NULL;
 	}
 	out->flip_pending = false;
-	if (out->cursor_dirty)
-		(void)commit_cursor_plane(out);
 
 	int refresh_ns = 0;
 	if (out->wlr.refresh > 0)
@@ -1197,6 +1290,13 @@ void tp_kms_on_flip(struct tp_kms_backend *b,
 	tp_hw_output_send_present(&out->wlr, &pev);
 	if (b->active && out->desired_enabled)
 		tp_hw_output_send_frame(&out->wlr);
+
+	/* A frame drawn just now took the pointer along. If nothing was drawn,
+	 * send the pointer alone. Sending it first would make every frame of
+	 * an animation wait a refresh while the pointer moves. */
+	out = tp_kms_find_output(b, (uint32_t)(ev->user_data >> 32));
+	if (out)
+		send_pointer(out);
 }
 
 /* ---- Atomic hardware cursor plane (P6 0.7.59) ---- */
@@ -1212,28 +1312,12 @@ static const struct tam_kms_plane *find_plane(const struct tam_kms_snapshot *sna
 	return NULL;
 }
 
-/* Show, move or clear the hardware pointer. The kernel checks a commit
- * before it answers EBUSY, so while a page flip is in flight the pointer's
- * newest state is valid and goes out when that flip ends. */
-static bool commit_cursor_plane(struct tp_kms_output *out) {
-	struct tp_kms_backend *b = out->backend;
-	if (!b || !b->active || !b->snapshot_valid || !b->snap || !b->scratch_req)
-		return false;
-	if (!out->desired_enabled || out->crtc_id == 0 || out->cursor_plane_id == 0)
-		return false;
-	if (!backend_is_master(b))
-		return false;
-	const struct tam_kms_plane *pl = find_plane(b->snap, out->cursor_plane_id);
-	if (!pl || !pl->props.crtc_id || !pl->props.fb_id ||
-			!pl->props.src_x || !pl->props.src_y ||
-			!pl->props.src_w || !pl->props.src_h ||
-			!pl->props.crtc_x || !pl->props.crtc_y ||
-			!pl->props.crtc_w || !pl->props.crtc_h)
-		return false;
-
-	struct tam_kms_request *req = b->scratch_req;
-	req->allow_modeset = false;
-	req->count = 0;
+/* Add the pointer's newest state. The caller checked the plane. */
+static void add_pointer(struct tp_kms_output *out, struct tam_kms_request *req) {
+	const struct tam_kms_plane *pl =
+		find_plane(out->backend->snap, out->cursor_plane_id);
+	if (!pl)
+		return;
 	uint32_t pid = pl->id;
 	if (!out->cursor_buf || out->cursor_fb.fb_id == 0) {
 		req->entries[req->count++] = (struct tam_kms_prop_entry){
@@ -1278,16 +1362,66 @@ static bool commit_cursor_plane(struct tp_kms_output *out) {
 			pid, pl->props.crtc_h, (uint64_t)h
 		};
 	}
+}
 
-	struct tam_kms_error err = {0};
-	enum tam_kms_result rc = apply_soon(out, req, 0, 0, &err);
-	bool later = rc != TAM_KMS_OK && err.system_errno == EBUSY &&
-		out->flip_pending;
-	if (rc != TAM_KMS_OK && !later)
+/* Show, move or clear the hardware pointer. While an earlier update or a
+ * frame is in flight, only remember the newest state: it goes out when the
+ * display is ready. With `check`, ask the kernel now whether it accepts it. */
+static bool commit_cursor_plane(struct tp_kms_output *out, bool check) {
+	struct tp_kms_backend *b = out->backend;
+	if (!b || !b->active || !b->snapshot_valid || !b->snap || !b->scratch_req)
 		return false;
-	out->cursor_hw_active = (out->cursor_buf != NULL);
-	out->cursor_dirty = later;
+	if (!out->desired_enabled || out->crtc_id == 0 || out->cursor_plane_id == 0)
+		return false;
+	if (!backend_is_master(b))
+		return false;
+	const struct tam_kms_plane *pl = find_plane(b->snap, out->cursor_plane_id);
+	if (!pl || !pl->props.crtc_id || !pl->props.fb_id ||
+			!pl->props.src_x || !pl->props.src_y ||
+			!pl->props.src_w || !pl->props.src_h ||
+			!pl->props.crtc_x || !pl->props.crtc_y ||
+			!pl->props.crtc_w || !pl->props.crtc_h)
+		return false;
+
+	bool show = out->cursor_buf != NULL;
+	if (!show && !out->cursor_shown) {
+		out->cursor_hw_active = false;
+		out->cursor_dirty = false;
+		return true;
+	}
+
+	struct tam_kms_request *req = b->scratch_req;
+	req->allow_modeset = false;
+	req->count = 0;
+	add_pointer(out, req);
+	struct tam_kms_error err = {0};
+	if (out->pointer_busy || out->flip_pending) {
+		if (check && b->ops.apply(b->ops_ctx, b->drm_fd, req,
+				TAM_KMS_APPLY_TEST_ONLY, 0, &err) != TAM_KMS_OK)
+			return false;
+		out->cursor_dirty = true;
+	} else {
+		if (submit(out, req, &err) != TAM_KMS_OK)
+			return false;
+		out->pointer_busy = true;
+		out->cursor_shown = show;
+		out->cursor_dirty = false;
+	}
+	out->cursor_hw_active = show;
 	return true;
+}
+
+/* Send a remembered pointer update, if there is one. When the kernel
+ * refuses it, the next move reports failure and the pointer is drawn into
+ * frames instead. */
+static void send_pointer(struct tp_kms_output *out) {
+	if (!out->cursor_dirty || !out->backend->active ||
+			out->pointer_busy || out->flip_pending)
+		return;
+	if (!commit_cursor_plane(out, false) && out->cursor_buf) {
+		out->cursor_refused = true;
+		out->cursor_dirty = false;
+	}
 }
 
 bool tp_kms_output_set_cursor(struct tp_kms_output *out,
@@ -1297,6 +1431,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 		return false;
 	if (!out->desired_enabled || out->crtc_id == 0 || out->cursor_plane_id == 0)
 		return false;
+	out->cursor_refused = false;
 
 	if (!buffer) {
 		if (out->cursor_buf) {
@@ -1306,9 +1441,12 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 		out->cursor_fb = (struct tam_kms_fb){0};
 		out->cursor_hx = 0;
 		out->cursor_hy = 0;
-		if (!out->cursor_hw_active)
+		if (commit_cursor_plane(out, false))
 			return true;
-		return commit_cursor_plane(out);
+		/* Take it off the screen with the next update. */
+		out->cursor_hw_active = false;
+		out->cursor_dirty = out->cursor_shown;
+		return false;
 	}
 
 	uint32_t max_w = b->snap->cursor_width ? b->snap->cursor_width : 64u;
@@ -1332,7 +1470,7 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 	out->cursor_hx = hotspot_x;
 	out->cursor_hy = hotspot_y;
 
-	if (!commit_cursor_plane(out)) {
+	if (!commit_cursor_plane(out, true)) {
 		tp_hw_buffer_unlock(out->cursor_buf);
 		out->cursor_buf = prev_buf;
 		out->cursor_fb = prev_fb;
@@ -1346,9 +1484,9 @@ bool tp_kms_output_set_cursor(struct tp_kms_output *out,
 }
 
 bool tp_kms_output_move_cursor(struct tp_kms_output *out, int x, int y) {
-	if (!out || !out->cursor_hw_active)
+	if (!out || !out->cursor_hw_active || out->cursor_refused)
 		return false;
 	out->cursor_x = x;
 	out->cursor_y = y;
-	return commit_cursor_plane(out);
+	return commit_cursor_plane(out, false);
 }

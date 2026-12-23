@@ -1,0 +1,44 @@
+W183 NEVER WAIT FOR THE DISPLAY (0.8.51)
+
+Date: 2026-12-22
+AI harness: Claude Code 2.1.356
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred tried 0.8.50 on bosgame (AMD, three screens): "The pointer movement
+  is super slow... It was way better before." Then: "yes, make the proper
+  fix in tam-pane as 0.8.51"
+
+FOUND
+
+  0.8.50 let the kernel wait when an earlier pointer update had not
+  finished. On the MacBook5,1 that is under 3 ms. On bosgame it is up to
+  a whole refresh, and the mouse reports faster than that, so moves piled
+  up. In a 40 second sample the compositor spent 41% of its time waiting
+  in the kernel, and single passes of its loop took 0.3 to 0.9 seconds.
+
+DONE
+
+  - A pointer update asks the kernel to report when it is on screen, as a
+    frame does. Until then only the newest pointer state is remembered.
+  - A frame that comes during a pointer update is checked at once, then
+    queued, and goes out at that report.
+  - A frame takes the newest pointer with it, so an animation keeps its
+    rate while the pointer moves.
+  - After a modeset, which turns the pointer planes off, the pointer is
+    sent again.
+  - If the kernel refuses a remembered update, the pointer is drawn into
+    frames, as before.
+
+VERIFIED
+
+  - The new test runs against a display that stays busy until it reports.
+    50 moves send 2 updates, nothing waits, and an animation gets a frame
+    at every report. 0.8.50 fails it.
+  - make test passes. The display tests pass with address and undefined
+    behaviour checks.
+
+NOT VERIFIED
+
+  Real hardware. First the MacBook5,1, then bosgame.
