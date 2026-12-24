@@ -1,0 +1,55 @@
+W186 SOFTWARE DRAWING IN ORDINARY MEMORY (0.8.54)
+
+Date: 2026-12-24
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "We are working to improve the performance of chromium on
+  [redacted: host name]. Take a look at the work codex just did. What's
+  next?"
+  Fred: "yes, build the trial switch and test it off screen"
+  Fred: "yes, make it the default, add the test, and commit"
+
+DONE
+
+  - A software renderer draws in ordinary memory, and submit copies the
+    drawn rectangles into the display buffer. Blending reads what it draws
+    over, and display memory is very slow to read. Drawing with a graphics
+    card is unchanged. TAM_PANE_SHADOW=0 turns it off
+    (arch/renderer.md).
+  - The copy finishes before the frame is shown. Before, submit returned
+    while the drawing threads were still working.
+  - New test test_shadow_target: draw, register the buffer as showing it
+    does, draw again.
+
+VERIFIED
+
+  - MacBook5,1, one 1280x800 redraw: blended 572 ms into display memory,
+    13 ms into ordinary memory. Opaque 24 ms and 11 ms.
+  - The same laptop, off screen with real display buffers, a normal
+    Chromium window, two runs each: slowest first-paint frame 718-794 ms
+    before, 175-178 ms after. Scrolling took 136-141% of one core before,
+    87-88% after.
+  - TAM_PANE_SHADOW=verify found no wrong pixel in any frame it compared.
+  - test_shadow_target passes on bosgame and on that laptop. It fails on
+    the first trial build with the error that froze the screen.
+  - make test passes.
+
+FAILED
+
+  - The first trial froze the laptop's screen after the first picture. The
+    copy mapped the buffer through GBM each time, and showing a buffer
+    closes the GEM handle that needs. Off-screen tests never show a buffer,
+    so they passed. The buffer is now mapped once by its DMA-BUF fd.
+  - An off-screen session with software drawing uses ordinary memory from
+    the start, so it cannot show this cost. The measurements above used a
+    temporary hook that takes buffers from the display card.
+  - Scrolling a settled page costs as much as before, about 23 ms a frame.
+    Time from a key press to the screen was not measured.
+
+TRIED
+
+  2026-12-24, MacBook5,1 on its own screen, with the switch on: Fred:
+  "works great".

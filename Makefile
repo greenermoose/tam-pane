@@ -151,6 +151,7 @@ TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma bui
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
 	build/tests/test_session_adapter build/tests/test_gbm_allocator \
 	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
+	build/tests/test_shadow_target \
 	build/tests/test_cursor build/tests/test_scene_damage \
 	build/tests/test_scene_list build/tests/test_scene_env \
 	build/tests/test_scene_node build/tests/test_scene_surface build/tests/test_wire_scene \
@@ -775,6 +776,10 @@ PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_
 PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
 
 build/tests/test_platform_output: tests/test_platform_output.c $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS) $(PROD_LIBS) -lm
+
+build/tests/test_shadow_target: tests/test_shadow_target.c $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS) tests/check.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(LDFLAGS) -DTP_NATIVE_PRODUCTION -o $@ $< $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS) $(PROD_LIBS) -lm
 

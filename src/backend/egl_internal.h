@@ -31,6 +31,7 @@ struct gbm_device;
 struct tp_egl_buffer;
 struct tp_egl_renderer;
 struct tp_egl_texture;
+struct tp_gl_format;
 
 /* Saved EGL current state, restored after our draws. */
 struct tp_saved_ctx {
@@ -107,12 +108,35 @@ struct tp_egl_buffer {
 	GLuint rbo;
 	GLuint fbo;
 	GLuint tex;
+	/* Ordinary-memory twin of a DMABUF render target of a software renderer.
+	 * Passes draw here and submit copies the drawn rectangles out. */
+	GLuint shadow_fbo;
+	GLuint shadow_tex;
+	bool shadow_refused; /* cannot be mapped: always draw directly */
+	/* The buffer itself, mapped once through its DMA-BUF fd. Do not map it
+	 * through GBM for each copy: showing a buffer closes the GEM handle GBM
+	 * maps by, so every copy after the first showing would fail. */
+	unsigned char *shadow_map;
+	size_t shadow_map_size;
+	const struct tp_gl_format *shadow_format;
+	size_t shadow_stride;
+	int shadow_fd; /* borrowed from the buffer, for DMA_BUF_IOCTL_SYNC */
 	struct tp_egl_texture *cached_texture;
 };
 
 struct tp_egl_buffer *tp_buffer_get_or_create(
 	struct tp_egl_renderer *renderer, struct tp_hw_buffer *buffer);
 GLuint tp_buffer_get_fbo(struct tp_egl_buffer *buffer);
+/* FBO to draw into: the shadow when this renderer uses them, else
+ * tp_buffer_get_fbo. Whoever draws into a shadow must copy it out with
+ * tp_buffer_copy_shadow. Reads keep using tp_buffer_get_fbo, which always
+ * names the buffer itself. */
+GLuint tp_buffer_get_target_fbo(struct tp_egl_buffer *buffer);
+struct tp_region;
+/* Copy drawn (NULL: everything) from the shadow to the buffer. True without
+ * work when the buffer has no shadow. Our EGL context must be current. */
+bool tp_buffer_copy_shadow(struct tp_egl_buffer *buffer,
+	const struct tp_region *drawn);
 void tp_buffer_destroy(struct tp_egl_buffer *buffer);
 
 /* Texture wrapper. DMABUF wrappers borrow the buffer's GL texture and
@@ -163,6 +187,8 @@ struct tp_egl_renderer {
 	struct tp_hw_renderer tp_hw_renderer;
 	struct tp_egl *egl;
 	int drm_fd; /* owned dup, or -1 */
+	bool use_shadow; /* software renderer, unless TAM_PANE_SHADOW=0 */
+	bool verify_shadow; /* read every copy back and count wrong pixels */
 	const char *exts_str;
 	struct {
 		bool oes_egl_image_external;

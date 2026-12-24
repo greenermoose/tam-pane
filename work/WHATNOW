@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-24, with W185
+Updated: 2026-12-24, with W186
 
 
 STATE
+
+  W186 on dev (0.8.54): Without a usable graphics card, tam-pane draws in
+  ordinary memory and copies the changed parts to the display. Chromium's
+  slowest first-paint frame on a MacBook5,1 fell from about 750 ms to
+  about 180 ms. Fred tried it there on 2026-12-24: "works great". Not
+  installed on bosgame, which draws with its graphics card.
 
   W185 on dev (0.8.53): Presentation feedback no longer forces a
   full-window repaint. On an older software-rendered laptop, the patch
@@ -1029,10 +1035,9 @@ NEXT
      release the buffer afterwards, to beat wlroots on full repaints
      (PR21); limit deferred sync to changed surfaces; split
      native_scene.c and scene_node.c (R5 findings 8-9).
-  1a. Measure input stalls during first paint on the software-rendered
-     laptop. The comparison in plans/P06-own-the-stack.md separates
-     browser startup, first window presentation and settled input.
-     Compare the first-show trace with B19 before choosing a fix.
+  1a. Scrolling a settled Chromium page with software drawing still
+     redraws the whole page area, about 23 ms a frame on the MacBook5,1.
+     Measure how much of that is upload and how much is drawing.
   1b. SP06: update part of a window at any scale, after SP05 in tam-atom
      (plans/P06-own-the-stack.md, Speed slice).
   2. Record daily-use issues in bugs/. The session owner is tam-twig.

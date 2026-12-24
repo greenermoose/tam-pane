@@ -10,8 +10,11 @@
 
 #include "render_clip.h"
 #include "tam-pane/renderer.h"
+#include <errno.h>
+#include <linux/dma-buf.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <tam.h>
 #include "tam-pane/platform/native.h"
 
@@ -28,6 +31,7 @@ struct tp_egl_render_pass {
 	bool logged_foreign;
 	bool logged_timeline;
 	bool invalid;
+	struct tp_region drawn; /* kept only for a shadow target */
 	float verts[TP_MAX_QUADS * 6 * 2];
 };
 
@@ -173,6 +177,18 @@ static void bind_texture_cached(struct tp_egl_render_pass *pass,
 	glBindTexture(target, tex);
 }
 
+/* Remember what a pass drew so submit copies only that. Clip to the buffer
+ * here: boxes may hang over its edges. On failure copy everything. */
+static void note_drawn(struct tp_egl_render_pass *pass, struct tp_box32 rect) {
+	struct tp_hw_buffer *buffer = pass->buffer->buffer;
+	struct tp_box32 all = {0, 0, buffer->width, buffer->height};
+	if (!pass->buffer->shadow_fbo || !tp_clip_box(&rect, all))
+		return;
+	if (!tp_region_union_rect(&pass->drawn, &pass->drawn, rect.x1, rect.y1,
+			(unsigned)(rect.x2 - rect.x1), (unsigned)(rect.y2 - rect.y1)))
+		tp_region_reset(&pass->drawn, &all);
+}
+
 static void render_clipped(struct tp_egl_render_pass *pass,
 		const struct tp_hw_box *box, struct tp_render_clip clip, GLint attrib) {
 	if (box->width <= 0 || box->height <= 0 || (clip.enabled && !clip.count))
@@ -187,6 +203,7 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 	if ((!clip.enabled || (clip.count == 1 && first.x1 <= bounds.x1 &&
 			first.y1 <= bounds.y1 && first.x2 >= bounds.x2 && first.y2 >= bounds.y2)) &&
 			renderer->unit_quad_vbo) {
+		note_drawn(pass, bounds);
 		glBindBuffer(GL_ARRAY_BUFFER, renderer->unit_quad_vbo);
 		glEnableVertexAttribArray((GLuint)attrib);
 		glVertexAttribPointer((GLuint)attrib, 2, GL_FLOAT, GL_FALSE, 0, NULL);
@@ -204,6 +221,7 @@ static void render_clipped(struct tp_egl_render_pass *pass,
 	for (size_t i = 0; i < count; i++) {
 		struct tp_box32 rect = clip.enabled ? tp_render_clip_box(clip, i) : bounds;
 		if (tp_clip_box(&rect, bounds)) {
+			note_drawn(pass, rect);
 			float x1 = (float)(rect.x1 - box->x) * inv_w;
 			float y1 = (float)(rect.y1 - box->y) * inv_h;
 			float x2 = (float)(rect.x2 - box->x) * inv_w;
@@ -299,6 +317,8 @@ static void add_rect(struct tp_egl_render_pass *pass,
 			box.height == tp_hw_buffer->height) {
 		glClearColor(color->r, color->g, color->b, color->a);
 		glClear(GL_COLOR_BUFFER_BIT);
+		note_drawn(pass, (struct tp_box32){0, 0, tp_hw_buffer->width,
+			tp_hw_buffer->height});
 		return;
 	}
 	setup_blending(pass, blend_mode);
@@ -364,6 +384,83 @@ bool tp_buffer_readback_current(struct tp_egl_buffer *tb) {
 	return ok;
 }
 
+/* Tell the buffer's owner that the processor is about to use it, or is
+ * done. A driver that does not care refuses; that is not an error. */
+static void shadow_sync(int fd, uint64_t flags) {
+	struct dma_buf_sync sync = {.flags = flags};
+	while (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0 && errno == EINTR) {
+	}
+}
+
+/* Debug aid: every pixel of the buffer must match its shadow after a copy. */
+static bool shadow_matches(struct tp_egl_buffer *tb) {
+	const struct tp_gl_format *fmt = tb->shadow_format;
+	int32_t width = tb->buffer->width, height = tb->buffer->height;
+	size_t row_bytes = (size_t)width * (size_t)fmt->bpp;
+	unsigned char *want = malloc(row_bytes * (size_t)height);
+	unsigned char *line = malloc(row_bytes);
+	bool ok = want && line;
+	size_t wrong = 0;
+	static size_t checked, failed;
+	if (ok) {
+		glPixelStorei(GL_PACK_ALIGNMENT, 1);
+		glReadPixels(0, 0, width, height, fmt->gl_format, fmt->gl_type, want);
+		for (int32_t y = 0; y < height; y++) {
+			memcpy(line, tb->shadow_map + (size_t)y * tb->shadow_stride,
+				row_bytes);
+			const unsigned char *row = want + (size_t)y * row_bytes;
+			for (size_t x = 0; x < row_bytes; x += (size_t)fmt->bpp)
+				wrong += memcmp(line + x, row + x,
+					fmt->has_alpha || fmt->bpp != 4 ? (size_t)fmt->bpp : 3) != 0;
+		}
+		checked++;
+		failed += wrong != 0;
+	}
+	free(want);
+	free(line);
+	if (wrong || checked % 20 == 1)
+		tam_log_info("shadow check: %zu frames, %zu wrong; this one %zu pixels",
+			checked, failed, wrong);
+	return ok && !wrong;
+}
+
+bool tp_buffer_copy_shadow(struct tp_egl_buffer *tb,
+		const struct tp_region *drawn) {
+	if (!tb->shadow_fbo)
+		return true;
+	struct tp_box32 all = {0, 0, tb->buffer->width, tb->buffer->height};
+	size_t count = 1;
+	const struct tp_box32 *rects = &all;
+	if (drawn)
+		rects = tp_region_rectangles(drawn, &count);
+	if (!count)
+		return true;
+	const struct tp_gl_format *fmt = tb->shadow_format;
+	size_t stride = tb->shadow_stride;
+	shadow_sync(tb->shadow_fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
+	glBindFramebuffer(GL_FRAMEBUFFER, tb->shadow_fbo);
+	glGetError();
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	bool pack = tb->renderer->exts.nv_pack_subimage;
+	if (pack)
+		glPixelStorei(GL_PACK_ROW_LENGTH_NV,
+			(GLint)(stride / (size_t)fmt->bpp));
+	for (size_t i = 0; i < count; i++) {
+		struct tp_box32 r = rects[i];
+		unsigned char *to = tb->shadow_map + (size_t)r.y1 * stride +
+			(size_t)r.x1 * (size_t)fmt->bpp;
+		int32_t step = pack ? r.y2 - r.y1 : 1;
+		for (int32_t y = r.y1; y < r.y2; y += step, to += stride)
+			glReadPixels(r.x1, y, r.x2 - r.x1, step, fmt->gl_format,
+				fmt->gl_type, to);
+	}
+	if (pack)
+		glPixelStorei(GL_PACK_ROW_LENGTH_NV, 0);
+	bool ok = glGetError() == GL_NO_ERROR;
+	shadow_sync(tb->shadow_fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+	return ok && (!tb->renderer->verify_shadow || shadow_matches(tb));
+}
+
 static void capture_fence(struct tp_egl *egl, int *fd) {
 	if (!egl->fence_checked) {
 		egl->fence_checked = true;
@@ -405,7 +502,12 @@ static bool submit(struct tp_egl_render_pass *pass, int *fence_fd) {
 		if (!ok) {
 			tam_log_error("tam egl: SHM readback on submit failed");
 		}
+	} else if (pass->buffer->shadow_fbo) {
+		ok = tp_buffer_copy_shadow(pass->buffer, &pass->drawn);
+		if (!ok)
+			tam_log_error("tam egl: copy from shadow failed");
 	}
+	tp_region_fini(&pass->drawn);
 	if (fence_fd) {
 		capture_fence(pass->buffer->renderer->egl, fence_fd);
 		ok = glGetError() == GL_NO_ERROR && ok;
@@ -454,7 +556,7 @@ struct tp_egl_render_pass *tp_egl_begin_pass(
 		tp_egl_restore_context(&prev);
 		return NULL;
 	}
-	GLuint fbo = tp_buffer_get_fbo(buffer);
+	GLuint fbo = tp_buffer_get_target_fbo(buffer);
 	if (!fbo) {
 		tp_egl_restore_context(&prev);
 		return NULL;
@@ -468,6 +570,7 @@ struct tp_egl_render_pass *tp_egl_begin_pass(
 	pass->buffer = buffer;
 	pass->prev_ctx = prev;
 	pass->blend_state = -1;
+	tp_region_init(&pass->drawn);
 	mat_projection(pass->projection, tp_hw_buffer->width, tp_hw_buffer->height);
 	glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 	glViewport(0, 0, tp_hw_buffer->width, tp_hw_buffer->height);

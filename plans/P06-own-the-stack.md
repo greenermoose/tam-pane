@@ -301,7 +301,7 @@ This phase is closed. SP06 is follow-up work on its scene, and belongs to
 the speed slices in
 [tam-atom P06](https://github.com/greenermoose/tam-atom/blob/dev/plans/P06-drawing-and-motion.md#speed-slices).
 
-### SP06 — Update part of a window at any scale (0.8.54)
+### SP06 — Update part of a window at any scale (0.8.55)
 
 - **Status:** todo
 - **Who:** agent
@@ -319,7 +319,9 @@ the speed slices in
 
 ### Measure input stalls during first paint
 
-- **Status:** todo
+- **Status:** done 2026-12-24. The delay was blending into display memory,
+  fixed in 0.8.54 ([W186](../work/W186-draw-in-ordinary-memory)). Time from
+  a key press to the screen was not measured.
 - **Who:** Agent measures off screen, then Fred checks the physical panel.
 - **Needs:** A reproducible local browser page and matching renderer,
   compositor, browser, and viewport per comparison.

@@ -15,6 +15,7 @@
 #include <drm/drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <tam.h>
 #include <unistd.h>
 #include "tam-pane/platform/native.h"
@@ -178,6 +179,8 @@ static bool load_tex_shader(struct tp_egl_tex_shader *shader,
 
 /* ---- Per-buffer GL cache ---- */
 
+static void unmap_shadow(struct tp_egl_buffer *buffer);
+
 static void buffer_destroy_impl(struct tp_egl_buffer *buffer,
 		bool caller_has_current) {
 	struct tp_egl_renderer *renderer = buffer->renderer;
@@ -198,18 +201,23 @@ static void buffer_destroy_impl(struct tp_egl_buffer *buffer,
 		glDeleteFramebuffers(1, &buffer->fbo);
 		glDeleteRenderbuffers(1, &buffer->rbo);
 		glDeleteTextures(1, &buffer->tex);
+		glDeleteFramebuffers(1, &buffer->shadow_fbo);
+		glDeleteTextures(1, &buffer->shadow_tex);
 	} else {
 		struct tp_saved_ctx prev;
 		if (tp_egl_make_current(renderer->egl, &prev)) {
 			glDeleteFramebuffers(1, &buffer->fbo);
 			glDeleteRenderbuffers(1, &buffer->rbo);
 			glDeleteTextures(1, &buffer->tex);
+			glDeleteFramebuffers(1, &buffer->shadow_fbo);
+			glDeleteTextures(1, &buffer->shadow_tex);
 			tp_egl_restore_context(&prev);
 		}
 	}
 	if (buffer->image && buffer->image != EGL_NO_IMAGE_KHR) {
 		tp_egl_destroy_image(renderer->egl, buffer->image);
 	}
+	unmap_shadow(buffer);
 	free(buffer);
 }
 
@@ -337,6 +345,83 @@ GLuint tp_buffer_get_fbo(struct tp_egl_buffer *buffer) {
 		}
 	}
 	return buffer->fbo;
+}
+
+static bool map_for_shadow(struct tp_egl_buffer *buffer) {
+	struct tp_buffer view;
+	tp_buffer_resolve(buffer->buffer, &view);
+	if (!view.has_dmabuf || view.dmabuf.n_planes != 1 ||
+			(view.dmabuf.modifier != DRM_FORMAT_MOD_INVALID &&
+			 view.dmabuf.modifier != DRM_FORMAT_MOD_LINEAR))
+		return false;
+	const struct tp_gl_format *fmt = tp_format_from_drm(view.dmabuf.format);
+	size_t stride = view.dmabuf.stride[0], offset = view.dmabuf.offset[0];
+	if (!fmt || !tp_format_supported(buffer->renderer, fmt) ||
+			stride % (size_t)fmt->bpp != 0 ||
+			stride / (size_t)fmt->bpp < (size_t)buffer->buffer->width)
+		return false;
+	size_t size = offset + stride * (size_t)buffer->buffer->height;
+	void *map = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
+		view.dmabuf.fd[0], 0);
+	if (map == MAP_FAILED)
+		return false;
+	buffer->shadow_map = (unsigned char *)map + offset;
+	buffer->shadow_map_size = size;
+	buffer->shadow_format = fmt;
+	buffer->shadow_stride = stride;
+	buffer->shadow_fd = view.dmabuf.fd[0];
+	return true;
+}
+
+static void unmap_shadow(struct tp_egl_buffer *buffer) {
+	if (!buffer->shadow_map)
+		return;
+	size_t offset = buffer->shadow_map_size -
+		buffer->shadow_stride * (size_t)buffer->buffer->height;
+	munmap(buffer->shadow_map - offset, buffer->shadow_map_size);
+	buffer->shadow_map = NULL;
+}
+
+/* A software renderer draws with the processor. Display memory is quick
+ * to write but very slow to read, and blending reads every pixel it
+ * touches, so draw in ordinary memory and only ever write the display. */
+GLuint tp_buffer_get_target_fbo(struct tp_egl_buffer *buffer) {
+	struct tp_egl_renderer *renderer = buffer->renderer;
+	if (!renderer->use_shadow || buffer->is_data_ptr || buffer->shadow_refused)
+		return tp_buffer_get_fbo(buffer);
+	if (buffer->shadow_fbo)
+		return buffer->shadow_fbo;
+
+	if (!map_for_shadow(buffer)) {
+		buffer->shadow_refused = true;
+		tam_log_warn("tam egl: cannot map a display buffer; drawing directly");
+		return tp_buffer_get_fbo(buffer);
+	}
+	const struct tp_gl_format *fmt = buffer->shadow_format;
+	glGenTextures(1, &buffer->shadow_tex);
+	glBindTexture(GL_TEXTURE_2D, buffer->shadow_tex);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D, 0,
+		fmt->gl_internalformat ? fmt->gl_internalformat : fmt->gl_format,
+		buffer->buffer->width, buffer->buffer->height, 0, fmt->gl_format,
+		fmt->gl_type, NULL);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glGenFramebuffers(1, &buffer->shadow_fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, buffer->shadow_fbo);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+		GL_TEXTURE_2D, buffer->shadow_tex, 0);
+	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	if (status != GL_FRAMEBUFFER_COMPLETE) {
+		glDeleteFramebuffers(1, &buffer->shadow_fbo);
+		glDeleteTextures(1, &buffer->shadow_tex);
+		buffer->shadow_fbo = buffer->shadow_tex = 0;
+		unmap_shadow(buffer);
+		buffer->shadow_refused = true;
+		return tp_buffer_get_fbo(buffer);
+	}
+	return buffer->shadow_fbo;
 }
 
 /* ---- Renderer ops ---- */
@@ -622,6 +707,18 @@ struct tp_hw_renderer *tp_egl_renderer_create(int drm_fd) {
 	const char *gl_rend = (const char *)glGetString(GL_RENDERER);
 	tam_log_info("tam egl: GLES2 renderer (%s)",
 		gl_rend ? gl_rend : "unknown");
+	/* Software renderers draw in ordinary memory (arch/renderer.md).
+	 * TAM_PANE_SHADOW=0 draws straight into display buffers instead, and
+	 * =verify checks every copy. A GPU never needs this. */
+	if (gl_rend && (strstr(gl_rend, "llvmpipe") ||
+			strstr(gl_rend, "softpipe"))) {
+		const char *choice = getenv("TAM_PANE_SHADOW");
+		renderer->use_shadow = !choice || strcmp(choice, "0") != 0;
+		renderer->verify_shadow = choice && strcmp(choice, "verify") == 0;
+		tam_log_info("tam egl: software renderer draws %s",
+			renderer->use_shadow ? "in ordinary memory" :
+			"straight into display buffers (TAM_PANE_SHADOW=0)");
+	}
 	tp_egl_restore_context(&prev);
 	return &renderer->tp_hw_renderer;
 
@@ -697,7 +794,7 @@ GLuint tp_renderer_get_buffer_fbo(struct tp_hw_renderer *renderer,
 	if (!tp_egl_make_current(r->egl, &prev))
 		return 0;
 	struct tp_egl_buffer *tb = tp_buffer_get_or_create(r, buffer);
-	GLuint fbo = tb ? tp_buffer_get_fbo(tb) : 0;
+	GLuint fbo = tb ? tp_buffer_get_target_fbo(tb) : 0;
 	tp_egl_restore_context(&prev);
 	return fbo;
 }
@@ -719,6 +816,9 @@ bool tp_renderer_readback_buffer(struct tp_hw_renderer *renderer,
 		ok = false;
 	} else if (tb->is_data_ptr && tb->fbo != 0) {
 		ok = tp_buffer_readback_current(tb);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	} else if (tb->shadow_fbo) {
+		ok = tp_buffer_copy_shadow(tb, NULL);
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	}
 	tp_egl_restore_context(&prev);

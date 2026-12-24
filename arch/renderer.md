@@ -105,6 +105,35 @@ need for 0.7.51: no CPU rasterizer, because the GLES2 renderer
 already covers SHM sources by upload. Since 0.8.13, internal draws use [native clips](region.md). The EGL
 pass also accepts borrowed Pixman clips through its wlroots callback ABI.
 
+### Software renderers draw in ordinary memory (0.8.54)
+
+With `llvmpipe` or `softpipe` the processor draws every pixel. It writes
+display memory quickly but reads it very slowly, and blending reads each
+pixel it draws over. On a GeForce 9400M, one blended 1280x800 redraw took
+572 ms there and 13 ms in ordinary memory.
+
+So each DMABUF target gets an ordinary-memory twin, `shadow_fbo`. A pass
+draws into the twin and remembers the rectangles it drew. Submit copies
+those into the buffer with `glReadPixels`, which also waits until the
+drawing is finished, so the display never gets a half-drawn frame. Damage
+tracking does not change: each buffer has its own twin with the same
+history.
+
+- The buffer is mapped once, by its DMA-BUF fd, for as long as it lives.
+  Do not map it through GBM for each copy. Showing a buffer closes the GEM
+  handle GBM maps by, and every copy after the first showing would fail.
+  `tests/test_shadow_target.c` covers this.
+- A buffer that cannot be mapped is drawn into directly, as before.
+- Reads still use the buffer itself (`tp_buffer_get_fbo`).
+- The cost is one screen of memory per swapchain buffer in use.
+- `TAM_PANE_SHADOW=0` turns this off. `TAM_PANE_SHADOW=verify` reads every
+  copy back and logs wrong pixels. It is slow.
+
+Headless sessions with software drawing use SHM buffers, which are ordinary
+memory already. They cannot show what drawing into display memory costs.
+
+### Drawing order
+
 The pass draws immediately in add-texture/add-rect (wlroots does
 the same while it holds the context current) instead of
 accumulating an op list: paint order is already fixed by the
