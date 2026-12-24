@@ -1,0 +1,35 @@
+W185 PRESENTATION FEEDBACK WITHOUT FULL REPAINTS
+
+Date: 2026-12-24
+AI harness: Codex 0.180.0
+AI model: gpt-6.2-sol
+Commits: In the commit containing this record.
+
+GUIDANCE
+
+  Fred: "Get chromium working well on [redacted: host name]."
+  Fred: "Commit your work. Prepare a work slice to keep improving
+  performance. chromium on [redacted: host name] seems to be glitchy
+  when screen is first painting, then settles and mouse and keyboard
+  become usable once screen has painted."
+
+DONE
+
+  - Schedule presentation feedback separately from damage. Sample a
+    visible pixel when a commit's feedback would otherwise go unsampled.
+  - Compare the submitted RGB pixels with a full redraw and check that
+    feedback-only commits leave swapchain age damage unchanged.
+    make test passed. The focused test passed on Radeon and llvmpipe.
+  - A software-rendered 0.8.47 trial with this patch cut compositor CPU
+    use from about 122% to 22% of one core during small Chromium updates.
+    Fred found the physical trial usable with remaining startup glitches.
+
+FAILED
+
+  - Scrolling still consumed about 89% of one core off screen. First
+    paint and physical input latency were not measured in that trial.
+
+HANDOFF
+
+  Compare cold start, warm window creation and settled input. Follow
+  the first-paint measurement in plans/P06-own-the-stack.md.

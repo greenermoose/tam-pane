@@ -301,7 +301,7 @@ This phase is closed. SP06 is follow-up work on its scene, and belongs to
 the speed slices in
 [tam-atom P06](https://github.com/greenermoose/tam-atom/blob/dev/plans/P06-drawing-and-motion.md#speed-slices).
 
-### SP06 — Update part of a window at any scale (0.8.53)
+### SP06 — Update part of a window at any scale (0.8.54)
 
 - **Status:** todo
 - **Who:** agent
@@ -316,6 +316,26 @@ the speed slices in
 - **Done when:** The pixels match and the copied and uploaded bytes are
   recorded in `perf/`. Then Fred tries scrolling in tam-keys and the dock
   menus.
+
+### Measure input stalls during first paint
+
+- **Status:** todo
+- **Who:** Agent measures off screen, then Fred checks the physical panel.
+- **Needs:** A reproducible local browser page and matching renderer,
+  compositor, browser, and viewport per comparison.
+- **Claim:** Name the exact files used for the temporary trace and the
+  performance record in `perf/`.
+- **Do:** Compare cold browser launch, a new window in the running browser
+  and the same window after it settles. Include a native window as a control.
+  Time configure and ack, buffer import and upload, drawing, submission and
+  confirmed presentation. Measure synthetic input delivery and the first
+  frame that contains its visible effect.
+- **Check:** Three repeats per condition with an accelerated comparison.
+  Compare the first presented buffer and window size with B19. Check
+  frame callbacks while content waits, as established in B50.
+- **Done when:** The record identifies the dominant delay or states which
+  symptom could not be reproduced. Use the evidence to propose one
+  focused optimization in the component that owns the delay.
 
 ## Acceptance
 

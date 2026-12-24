@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-23, with W184
+Updated: 2026-12-24, with W185
 
 
 STATE
+
+  W185 on dev (0.8.53): Presentation feedback no longer forces a
+  full-window repaint. On an older software-rendered laptop, the patch
+  cut CPU use by about 82% during small Chromium updates. The trial
+  used the patch on 0.8.47. Fred found browsing usable and reported
+  glitches concentrated around first paint.
 
   W184 on dev (0.8.52): A pointer image whose size does not divide by its
   scale no longer disconnects the program (B55). Installed in
@@ -1023,8 +1029,10 @@ NEXT
      release the buffer afterwards, to beat wlroots on full repaints
      (PR21); limit deferred sync to changed surfaces; split
      native_scene.c and scene_node.c (R5 findings 8-9).
-  1a. B19: Chromium/Cursor small-then-correct-size first paint
-     (annoying, not fatal).
+  1a. Measure input stalls during first paint on the software-rendered
+     laptop. The comparison in plans/P06-own-the-stack.md separates
+     browser startup, first window presentation and settled input.
+     Compare the first-show trace with B19 before choosing a fix.
   1b. SP06: update part of a window at any scale, after SP05 in tam-atom
      (plans/P06-own-the-stack.md, Speed slice).
   2. Record daily-use issues in bugs/. The session owner is tam-twig.

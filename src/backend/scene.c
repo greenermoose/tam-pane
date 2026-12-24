@@ -349,6 +349,100 @@ static bool entry_opaque_cull(const struct tp_scene_entry *e,
 	return false;
 }
 
+static struct tp_rect entry_buffer_box(const struct tp_scene_entry *e,
+	const struct tp_scene_paint_ctx *ctx) {
+	struct tp_rect dst = {.x = e->lx, .y = e->ly};
+	tp_scene_node_wh(e->tp, &dst.w, &dst.h);
+	if (dst.w > 0 && dst.h > 0)
+		tp_scene_layout_to_buffer_box(&dst, ctx->so_x, ctx->so_y,
+			ctx->scale, ctx->transform, ctx->trans_width, ctx->trans_height);
+	return dst;
+}
+
+static void cull_opaque_entry(const struct tp_scene_entry *e,
+	const struct tp_scene_paint_ctx *ctx, struct tp_scene_paint_item *it,
+	struct tp_region *remaining) {
+	if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
+		float color[4];
+		tp_scene_rect_color(e->tp, color);
+		it->blend_none = color[3] >= 1.0f;
+	} else {
+		struct tp_hw_buffer *buffer = tp_scene_node_buffer(e->tp);
+		float alpha = tp_scene_node_opacity(e->tp);
+		it->is_single_pixel = single_pixel_color(buffer, alpha, it->sp_color);
+		if (it->is_single_pixel)
+			it->blend_none = it->sp_color[3] >= 1.0f;
+		else if (alpha >= 1.0f && buffer) {
+			it->blend_none = tp_hw_buffer_is_opaque(buffer);
+			if (!it->blend_none) {
+				it->blend_none = entry_opaque_cull(e, ctx, &it->clip, remaining);
+				return;
+			}
+		}
+	}
+
+	if (it->blend_none)
+		tp_region_subtract(remaining, remaining, &it->clip);
+}
+
+/* A visible commit still needs a presentation sample when none of its
+ * visible pixels changed. Include one visible pixel in this render pass so
+ * normal painting can sample the surface. Keep this out of swapchain age
+ * damage: the other buffers only need updates for changed pixels. */
+static bool add_feedback_pixels(const struct tp_scene_output_state *st,
+	const struct tp_scene_paint_ctx *ctx, struct tp_region *damage,
+	int width, int height) {
+	if (tp_region_contains_rectangle(damage,
+			&(struct tp_box32){0, 0, width, height}) == TP_REGION_IN)
+		return true;
+
+	size_t first = 0;
+	for (; first < st->entry_len; ++first)
+		if (tp_wire_surface_has_feedback(tp_scene_node_wire_surface(st->entries[first].tp)))
+			break;
+	if (first == st->entry_len)
+		return true;
+
+	struct tp_region visible;
+	tp_region_init_rect(&visible, 0, 0, width, height);
+	struct tp_scene_paint_item item = {0};
+	struct tp_region covered;
+	tp_region_init(&covered);
+	bool ok = true;
+	for (size_t i = st->entry_len; i > first && tp_region_not_empty(&visible); --i) {
+		const struct tp_scene_entry *e = &st->entries[i - 1];
+		item.dst = entry_buffer_box(e, ctx);
+		if (item.dst.w <= 0 || item.dst.h <= 0)
+			continue;
+		ok = tp_region_intersect_rect(&item.clip, &visible,
+			item.dst.x, item.dst.y, item.dst.w, item.dst.h);
+		if (!ok)
+			break;
+		if (tp_region_empty(&item.clip))
+			continue;
+
+		struct tp_wire_surface *surface = tp_scene_node_wire_surface(e->tp);
+		if (tp_wire_surface_has_feedback(surface) && tp_scene_node_opacity(e->tp) > 0.0f) {
+			ok = tp_region_intersect(&covered, &item.clip, damage);
+			if (!ok)
+				break;
+			if (tp_region_empty(&covered)) {
+				size_t count;
+				const struct tp_box32 *box = tp_region_rectangles(&item.clip, &count);
+				ok = tp_region_union_rect(damage, damage, box->x1, box->y1, 1, 1);
+				if (!ok)
+					break;
+			}
+		}
+		item.blend_none = false;
+		cull_opaque_entry(e, ctx, &item, &visible);
+	}
+	tp_region_fini(&covered);
+	tp_region_fini(&item.clip);
+	tp_region_fini(&visible);
+	return ok;
+}
+
 /* Lazy frame-time front-to-back opaque occlusion culling + bottom-to-top paint
  * (0.7.58): computes visibility directly against buffer_damage so occluded
  * wallpaper/windows and the background clear are skipped completely, and
@@ -380,69 +474,18 @@ static bool paint_entries_culled(struct tp_scene_output_state *st,
 		it->is_single_pixel = false;
 		tp_region_init(&it->clip);
 
-		int w = 0, h = 0;
-		tp_scene_node_wh(e->tp, &w, &h);
-		if (w <= 0 || h <= 0)
-			continue;
-		it->dst = (struct tp_rect){
-			.x = e->lx, .y = e->ly, .w = w, .h = h,
-		};
-		tp_scene_layout_to_buffer_box(&it->dst, ctx->so_x, ctx->so_y,
-			ctx->scale, ctx->transform, ctx->trans_width, ctx->trans_height);
+		it->dst = entry_buffer_box(e, ctx);
 		if (it->dst.w <= 0 || it->dst.h <= 0)
 			continue;
 
-		tp_region_union_rect(&it->clip, &it->clip,
-			it->dst.x, it->dst.y, (unsigned)it->dst.w, (unsigned)it->dst.h);
-		if (!tp_region_intersect(&it->clip, &it->clip, &remaining))
+		if (!tp_region_intersect_rect(&it->clip, &remaining,
+				it->dst.x, it->dst.y, it->dst.w, it->dst.h))
 			goto fail;
-		if (!tp_region_not_empty(&it->clip))
+		if (tp_region_empty(&it->clip))
 			continue;
 
 		it->visible = true;
-		if (tp_scene_node_kind(e->tp) == TP_SNODE_RECT) {
-			float color[4];
-			tp_scene_rect_color(e->tp, color);
-			if (color[3] >= 1.0f) {
-				it->blend_none = true;
-				struct tp_region box_reg;
-				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
-					(unsigned)it->dst.w, (unsigned)it->dst.h);
-				tp_region_subtract(&remaining, &remaining, &box_reg);
-				tp_region_fini(&box_reg);
-			}
-			continue;
-		}
-
-		struct tp_hw_buffer *buffer = tp_scene_node_buffer(e->tp);
-		struct tp_hw_surface *surf = tp_scene_node_surface(e->tp);
-		float alpha = tp_scene_node_opacity(e->tp);
-		if (single_pixel_color(buffer, alpha, it->sp_color)) {
-			it->is_single_pixel = true;
-			if (it->sp_color[3] >= 1.0f) {
-				it->blend_none = true;
-				struct tp_region box_reg;
-				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
-					(unsigned)it->dst.w, (unsigned)it->dst.h);
-				tp_region_subtract(&remaining, &remaining, &box_reg);
-				tp_region_fini(&box_reg);
-			}
-			continue;
-		}
-
-		if (alpha >= 1.0f && buffer) {
-			if (tp_hw_buffer_is_opaque(buffer)) {
-				it->blend_none = true;
-				struct tp_region box_reg;
-				tp_region_init_rect(&box_reg, it->dst.x, it->dst.y,
-					(unsigned)it->dst.w, (unsigned)it->dst.h);
-				tp_region_subtract(&remaining, &remaining, &box_reg);
-				tp_region_fini(&box_reg);
-			} else if (surf || tp_scene_node_wire_surface(e->tp)) {
-				it->blend_none = entry_opaque_cull(e, ctx,
-					&it->clip, &remaining);
-			}
-		}
+		cull_opaque_entry(e, ctx, it, &remaining);
 	}
 
 	/* Clear black background ONLY for uncovered damage. */
@@ -575,6 +618,11 @@ static bool paint_to_buffer(struct tp_monitor *m,
 	if (rotate_damage) {
 		tp_damage_ring_set_size(&st->damage, buf->width, buf->height);
 		tp_damage_ring_rotate(&st->damage, buf, &buffer_damage);
+		if (!add_feedback_pixels(st, &ctx, &buffer_damage, buf->width, buf->height)) {
+			tp_region_fini(&buffer_damage);
+			tp_damage_ring_add_whole(&st->damage);
+			return false;
+		}
 	} else {
 		/* Freeze snapshot: whole buffer, do not advance on-screen rings. */
 		tp_region_union_rect(&buffer_damage, &buffer_damage, 0, 0,

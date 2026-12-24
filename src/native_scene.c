@@ -1153,7 +1153,7 @@ static void sync_membership(struct tp_native_scene *scene, struct surface_tree *
 				pacing->monitor->output->refresh)
 				pacing = entry;
 			if (feedback)
-				tp_scene_damage_layout_box(scene->server, hit.x, hit.y, hit.w, hit.h);
+				tp_monitor_schedule_frame(entry->monitor);
 		}
 		if (entered && (!best || entry->monitor->output->scale > best->monitor->output->scale))
 			best = entry;

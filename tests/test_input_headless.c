@@ -33,6 +33,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include "tam-pane/headless.h"
+#include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/session.h"
 #include "tam-pane/server.h"
@@ -2864,6 +2865,56 @@ struct held_present {
 	bool ready;
 };
 
+struct sampled_buffer {
+	struct tp_listener commit;
+	struct tp_hw_buffer *buffer;
+};
+
+static void sample_output_buffer(struct tp_listener *listener, void *data) {
+	struct sampled_buffer *sample = tp_container_of(listener, sample, commit);
+	const struct tp_hw_output_event_commit *event = data;
+	if (!(event->state->committed & TP_HW_OUTPUT_STATE_BUFFER))
+		return;
+	tp_hw_buffer_unlock(sample->buffer);
+	sample->buffer = tp_hw_buffer_lock(event->state->buffer);
+}
+
+static uint32_t *read_scene_pixels(struct tp_hw_renderer *renderer,
+	struct tp_hw_buffer *buffer) {
+	struct tp_hw_texture *texture = tp_hw_texture_from_buffer(renderer, buffer);
+	assert(texture);
+	size_t stride = (size_t)buffer->width * sizeof(uint32_t);
+	uint32_t *pixels = malloc(stride * buffer->height);
+	assert(pixels && tp_hw_texture_read_pixels(texture,
+		&(struct tp_hw_texture_read_pixels_options){
+			.data = pixels, .format = DRM_FORMAT_XRGB8888, .stride = stride}));
+	tp_hw_texture_destroy(texture);
+	return pixels;
+}
+
+static void check_feedback_frame_pixels(struct tp_monitor *monitor,
+	struct tp_hw_buffer *actual) {
+	assert(actual);
+	struct tp_swapchain reference_chain = {0};
+	assert(tp_swapchain_configure_output(&reference_chain, monitor->output,
+		monitor->server->allocator, NULL));
+	struct tp_hw_buffer *reference = tp_scene_render_to_swapchain(monitor,
+		&reference_chain, true);
+	assert(reference && reference->width == actual->width &&
+		reference->height == actual->height);
+	uint32_t *a = read_scene_pixels(monitor->server->renderer, actual);
+	uint32_t *b = read_scene_pixels(monitor->server->renderer, reference);
+	size_t count = (size_t)actual->width * actual->height;
+	bool equal = true;
+	for (size_t i = 0; i < count && equal; ++i)
+		equal = ((a[i] ^ b[i]) & 0xffffff) == 0;
+	CHECK(equal);
+	free(a);
+	free(b);
+	tp_hw_buffer_unlock(reference);
+	tp_swapchain_finish(&reference_chain);
+}
+
 static void hold_present(struct tp_listener *listener, void *data) {
 	struct held_present *held = tp_container_of(listener, held, listener);
 	held->event = *(struct tp_hw_output_event_present *)data;
@@ -2958,12 +3009,40 @@ static int test_native_lock_idle(struct tp_server *server, struct tp_hw_keyboard
 	float_window_at_origin(server, &native, "Native present", 64, 64);
 	CHECK(native_capture_pixel(server, &public, 4, 4) == 0xff0000);
 
+	/* A feedback-only commit must still be sampled when the window's
+	 * top-left is covered and the remaining pixels have not changed. */
+	struct tp_scene_node *cover = tp_scene_tree_anchor(server,
+		TP_LAYER_OVERLAY, TP_SCENE_ANCHOR_AFTER);
+	assert(cover && tp_scene_rect_create(cover, 16, 64, (float[]){0, 0, 1, 1}));
+	CHECK(native_capture_pixel(server, &public, 4, 4) == 0x0000ff);
+	CHECK(native_capture_pixel(server, &public, 24, 4) == 0xff0000);
+	/* Bring every rotating output buffer up to date before measuring
+	 * the feedback-only update. */
+	struct tp_damage_ring *ring = tp_scene_output_damage_ring(primary);
+	assert(ring);
+	for (unsigned i = 0; i < TP_SWAPCHAIN_CAP + 1; ++i) {
+		tp_monitor_schedule_frame(primary);
+		tp_hw_output_send_frame(primary->output);
+		assert(client_roundtrip(&native, server));
+	}
+	for (unsigned i = 0; i < 50 && primary->output->frame_pending; ++i) {
+		usleep(1000);
+		assert(client_roundtrip(&native, server));
+	}
+
 	struct held_present first;
 	struct native_feedback shown = {0}, dropped = {0};
+	struct sampled_buffer sample = {.commit.notify = sample_output_buffer};
+	tp_signal_add(&primary->output->events.commit, &sample.commit);
 	hold_output(&first, primary);
 	ih_client_presentation_feedback(&native, window.surface, &shown);
 	ih_client_surface_commit(window.surface);
 	wait_held(&native, server, &first);
+	tp_list_remove(&sample.commit.link);
+	for (size_t i = 0; i < TP_DAMAGE_RING_SLOTS; ++i)
+		CHECK(tp_region_empty(&ring->slots[i].damage));
+	check_feedback_frame_pixels(primary, sample.buffer);
+	tp_hw_buffer_unlock(sample.buffer);
 	CHECK(!shown.presented && !shown.discarded);
 	struct tp_hw_output_event_present stale = first.event;
 	stale.commit_seq--;
@@ -2984,6 +3063,7 @@ static int test_native_lock_idle(struct tp_server *server, struct tp_hw_keyboard
 	assert(client_roundtrip(&native, server));
 	CHECK(!dropped.presented && dropped.discarded == 1);
 	restore_output(&first);
+	tp_scene_node_destroy(cover);
 
 	void *inhibitor = ih_client_idle_inhibit(&native, window.surface);
 	struct test_idle_state normal = {0}, input = {0};
