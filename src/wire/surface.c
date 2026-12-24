@@ -91,6 +91,15 @@ static void frames_append(struct tp_wire_callback **dest,
 	*src = NULL;
 }
 
+/* Clients, Chromium among them, send pointer images whose size does not divide
+ * by their scale (B55). An error would end the whole client, so round the size
+ * down instead, as wlroots does. The image may come before set_cursor gives
+ * the surface its role. */
+static bool may_have_odd_size(const struct tp_wire_surface *s) {
+	return s->role_kind == TP_SURFACE_CURSOR ||
+		(s->role_kind == TP_SURFACE_NO_ROLE && !s->window);
+}
+
 static bool validate(struct tp_wire_surface *s) {
 	struct tp_wire_update *u = &s->pending;
 	struct tp_wire_buffer *b = u->state.buffer;
@@ -101,7 +110,7 @@ static bool validate(struct tp_wire_surface *s) {
 		width = height;
 		height = tmp;
 	}
-	if (width % scale || height % scale) {
+	if ((width % scale || height % scale) && !may_have_odd_size(s)) {
 		tp_wire_error(s->client, s->id, 2, "buffer extent is not divisible by scale");
 		return false;
 	}

@@ -24,6 +24,7 @@ struct client {
 	struct wire_peer peer;
 	struct wp_cursor_shape_manager_v1 *shapes;
 	struct wl_subcompositor *subcompositor;
+	struct wl_shm *shm;
 	struct wl_surface *surface;
 	struct wl_pointer *pointer;
 	struct wl_keyboard *keyboard;
@@ -98,6 +99,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 	seat_global(&c->peer, r, name, interface, version);
 	if (!strcmp(interface, "wl_subcompositor"))
 		c->subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
+	else if (!strcmp(interface, "wl_shm"))
+		c->shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
 	else if (!strcmp(interface, "wp_cursor_shape_manager_v1")) {
 		assert(version == 2);
 		c->shapes = wl_registry_bind(r, name, &wp_cursor_shape_manager_v1_interface,
@@ -181,6 +184,7 @@ static void disconnect_client(struct client *c) {
 	wl_seat_destroy(c->peer.seat);
 	wl_compositor_destroy(c->peer.compositor);
 	wl_proxy_destroy((struct wl_proxy *)c->subcompositor);
+	wl_proxy_destroy((struct wl_proxy *)c->shm);
 	wl_registry_destroy(c->peer.registry);
 	wl_display_disconnect(c->peer.display);
 }
@@ -336,8 +340,67 @@ static void test_errors(void) {
 	finish(&f);
 }
 
+/* An image of width by height pixels, attached at scale 2 and committed. */
+static struct wl_buffer *odd_image(struct client *c, struct wl_surface *surface,
+	int32_t width, int32_t height) {
+	int fd = memfd_create("image", MFD_CLOEXEC);
+	assert(fd >= 0 && ftruncate(fd, width * height * 4) == 0);
+	struct wl_shm_pool *pool = wl_shm_create_pool(c->shm, fd, width * height * 4);
+	struct wl_buffer *buffer = wl_shm_pool_create_buffer(pool, 0, width, height,
+		width * 4, WL_SHM_FORMAT_ARGB8888);
+	wl_shm_pool_destroy(pool);
+	close(fd);
+	wl_surface_set_buffer_scale(surface, 2);
+	wl_surface_attach(surface, buffer, 0, 0);
+	wl_surface_damage_buffer(surface, 0, 0, width, height);
+	wl_surface_commit(surface);
+	return buffer;
+}
+
+/* Chromium sends pointer images whose size does not divide by their scale
+ * (B55). It must stay connected, whether the image comes before or after
+ * set_cursor. Other surfaces still get the protocol error. */
+static void test_odd_cursor_image(void) {
+	struct fixture f;
+	struct client c;
+	setup(&f, TP_WIRE_POINTER);
+	connect_client(&f, &c, 9, 2);
+	c.pointer = wl_seat_get_pointer(c.peer.seat);
+	wl_pointer_add_listener(c.pointer, &pointer_listener, &c.pointer_trace);
+	sync_client(&f, &c);
+	tp_wire_seat_pointer_focus(f.seat, f.surface[0], 0, 0);
+	sync_client(&f, &c);
+	struct wl_surface *image = wl_compositor_create_surface(c.peer.compositor);
+	struct wl_buffer *first = odd_image(&c, image, 25, 31);
+	sync_client(&f, &c);
+	wl_pointer_set_cursor(c.pointer, c.pointer_trace.serial, image, 1, 1);
+	sync_client(&f, &c);
+	assert(f.cursor.kind == TP_WIRE_CURSOR_SURFACE && f.cursor.surface == f.surface[1]);
+	const struct tp_wire_surface_state *state = tp_wire_surface_current(f.surface[1]);
+	assert(state->buffer && state->width == 12 && state->height == 15);
+	unsigned updates = f.cursors;
+	struct wl_buffer *second = odd_image(&c, image, 1, 1);
+	sync_client(&f, &c);
+	assert(f.cursors == updates + 1 && state->buffer);
+
+	struct wl_surface *child = wl_compositor_create_surface(c.peer.compositor);
+	struct wl_subsurface *sub = wl_subcompositor_get_subsurface(c.subcompositor,
+		child, c.surface);
+	struct wl_buffer *third = odd_image(&c, child, 25, 31);
+	expect_error(&f, &c, &wl_surface_interface, WL_SURFACE_ERROR_INVALID_SIZE);
+	wl_buffer_destroy(first);
+	wl_buffer_destroy(second);
+	wl_buffer_destroy(third);
+	wl_subsurface_destroy(sub);
+	wl_surface_destroy(child);
+	wl_surface_destroy(image);
+	disconnect_client(&c);
+	finish(&f);
+}
+
 int main(void) {
 	test_focus();
 	test_errors();
+	test_odd_cursor_image();
 	puts("native seat interop passed");
 }

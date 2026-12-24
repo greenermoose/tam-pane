@@ -252,3 +252,6 @@ IN THIS REPOSITORY
     B54-copy-refused-with-input-method.md
                                       copy does nothing while an input
                                       method is running
+    B55-odd-cursor-image-ends-client.md
+                                      a program is disconnected over the
+                                      size of its pointer image
