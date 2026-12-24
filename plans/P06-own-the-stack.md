@@ -295,6 +295,28 @@ evdev keymaps wait until after Tamlinux 0.7.0. libtam's 0.7 refactor
 (libtam `plans/P01-0.7-refactor.md`) covers the core, process, socket
 and terminal primitives first.
 
+## Speed slice
+
+This phase is closed. SP06 is follow-up work on its scene, and belongs to
+the speed slices in
+[tam-atom P06](https://github.com/greenermoose/tam-atom/blob/dev/plans/P06-drawing-and-motion.md#speed-slices).
+
+### SP06 — Update part of a window at any scale (0.8.53)
+
+- **Status:** todo
+- **Who:** agent
+- **Needs:** SP05 in tam-atom
+- **Claim:** src/backend/scene_node.c, src/wire/, tests/, perf/, arch/
+- **Do:** `changed_pixels()` gives up when the buffer and the window differ
+  in size, so at 1.25 times scale every small change copies and uploads the
+  whole window. Use the buffer damage directly when the whole buffer is
+  shown without a transform. Keep the full copy for every other case.
+- **Check:** make test. Compare partial and full updates at 1, 1.25 and 2
+  times scale, with two commits before one frame and after a renderer reset.
+- **Done when:** The pixels match and the copied and uploaded bytes are
+  recorded in `perf/`. Then Fred tries scrolling in tam-keys and the dock
+  menus.
+
 ## Acceptance
 
 - Slices that retire a `wlroots` subsystem while `libwlroots` remains

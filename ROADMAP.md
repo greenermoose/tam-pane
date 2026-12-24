@@ -277,6 +277,12 @@ frame completion, median and p95 frame times, and compositor CPU against
 | **0.8.29** | Replace the remaining wlroots output, buffer, seat, and renderer objects. Remove the remaining production build dependencies on `wlroots-0.20`, `wayland-server`, `xkbcommon`, and `pixman-1`. Enforce `readelf -d build/tam-pane` `NEEDED` == `{libc, libm, libEGL, libGLESv2, libgbm, libinput}`. Complete hardware acceptance, retire `wlroots0.20` from Tamlinux Northern Torch, and close P6. | Done in Develop (2026-12-12) except hardware acceptance: production links exactly the six libraries ([PR21](perf/PR21-native-compositor.md), [R5](reviews/R5-compositor-ownership-0.8.29.md), [W163](work/W163-native-compositor)). Fred accepted `0.8.30`, which carries this compositor, on hardware on 2026-12-14 ([W164](work/W164-0.8.30-hardware-acceptance)); P6 is closed. Removing `wlroots0.20` from other hosts is a separate approved step. |
 | **0.8.30** | Fix Cursor and other Electron windows opening empty on 0.8.29: deferred first-show content got no frame callbacks in the native production build. Add a production-binary headless check for frame-paced clients. | Done in Develop (2026-12-12). [B50](bugs/B50-electron-blank-on-native-frame-gap.md) |
 
+Follow-up · [speed slice](plans/P06-own-the-stack.md#speed-slice)
+
+| Version | Milestone | Status |
+| --- | --- | --- |
+| **0.8.53** | Update part of a window at any scale (SP06) | Planned |
+
 ### Phase PH09: Keyboard actions (0.8.48–0.9.x) — [P09-composer.md](plans/P09-composer.md)
 
 Say "Do the next work slice for tam-pane" to continue.

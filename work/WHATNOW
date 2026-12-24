@@ -1025,6 +1025,8 @@ NEXT
      native_scene.c and scene_node.c (R5 findings 8-9).
   1a. B19: Chromium/Cursor small-then-correct-size first paint
      (annoying, not fatal).
+  1b. SP06: update part of a window at any scale, after SP05 in tam-atom
+     (plans/P06-own-the-stack.md, Speed slice).
   2. Record daily-use issues in bugs/. The session owner is tam-twig.
      Northern Torch hardware acceptance closed with 0.7.27.
 
