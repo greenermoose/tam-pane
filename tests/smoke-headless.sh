@@ -843,4 +843,40 @@ else
 	report bad "rc18a=$rc18a rc18b=$rc18b (expected non-zero and autocreate retirement diagnostic)"
 fi
 
+# 19. IPC insert-text (KB04, 0.9.0): replies focus-changed with no focused
+# window and rejects an over-limit length.
+name=ipc-insert-text
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tam-pane-smoke.XXXXXX") || exit 1
+chmod 700 "$dir"
+env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET XDG_RUNTIME_DIR="$dir" XDG_STATE_HOME="$dir" \
+	XDG_CONFIG_HOME="$dir/config" \
+	WLR_BACKENDS=headless WLR_RENDERER=pixman \
+	WLR_HEADLESS_OUTPUTS=1 \
+	"$bin" >"$dir/log" 2>&1 &
+pid=$!
+wait_for 40 has_socket
+sock=""
+for s in "$dir"/tam-pane/*.sock; do
+	[ -S "$s" ] && sock="$s" && break
+done
+if [ -n "$sock" ]; then
+	out19=$(printf 'hello' | "$bin" msg -S "$sock" insert-text 0x1 2>&1)
+	rc19a=$?
+	printf '' | "$bin" msg -S "$sock" insert-text 0x1 40001 >/dev/null 2>&1
+	rc19b=$?
+else
+	out19=""
+	rc19a=1
+	rc19b=0
+fi
+kill -TERM "$pid" 2>/dev/null
+wait "$pid"
+log=$(cat "$dir/log")
+rm -rf "$dir"
+if [ "$rc19a" -eq 0 ] && [ "$out19" = "focus-changed" ] && [ "$rc19b" -ne 0 ]; then
+	report ok
+else
+	report bad "rc19a=$rc19a out19='$out19' rc19b=$rc19b (expected focus-changed and over-limit reject)"
+fi
+
 exit "$fail"

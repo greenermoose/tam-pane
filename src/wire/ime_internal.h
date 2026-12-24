@@ -19,7 +19,7 @@ struct tp_wire_ime {
 	uint32_t before, after;
 	struct tp_wire_shell_box cursor, bounds;
 	int32_t x, y;
-	bool cursor_set, have_bounds, stopping;
+	bool cursor_set, have_bounds, stopping, preedit_active;
 };
 
 void tp_wire_ime_focus(struct tp_wire_display *, struct tp_wire_surface *, bool);

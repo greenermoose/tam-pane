@@ -60,6 +60,7 @@ static void text_done(struct tp_wire_text_input *t) {
 
 static void stop_context(struct tp_wire_ime *ime) {
 	clear_edits(ime);
+	ime->preedit_active = false;
 	if (ime->activation && ime->method) {
 		method_event(ime, 1, NULL, 0);
 		method_done(ime);
@@ -355,6 +356,7 @@ static void apply_edits(struct tp_wire_ime *ime, uint32_t serial) {
 		tp_wire_event(t->client, t->id, 3, &(union tam_wire_arg){.s = ime->insert}, 1);
 	union tam_wire_arg args[] = {{.s = ime->preedit}, {.i = ime->begin}, {.i = ime->end}};
 	tp_wire_event(t->client, t->id, 2, args, 3);
+	ime->preedit_active = ime->preedit && ime->preedit[0] != '\0';
 	text_done(t);
 }
 
@@ -412,6 +414,7 @@ static void method_destroy(void *data) {
 	}
 	ime->method = NULL;
 	ime->activation = ime->done = 0;
+	ime->preedit_active = false;
 	clear_edits(ime);
 	if (ime->grab)
 		grab_detach(ime->grab);
@@ -512,4 +515,71 @@ bool tp_wire_ime_enable(struct tp_wire_display *d, const struct tp_wire_ime_opti
 	}
 	d->ime = ime;
 	return true;
+}
+
+const char *tp_wire_ime_insert_result_name(enum tp_wire_ime_insert_result r) {
+	switch (r) {
+	case TP_WIRE_IME_INSERTED:
+		return "inserted";
+	case TP_WIRE_IME_NO_EDITOR:
+		return "no-editor";
+	case TP_WIRE_IME_SENSITIVE:
+		return "sensitive";
+	case TP_WIRE_IME_TERMINAL_MULTILINE:
+		return "terminal-multiline";
+	case TP_WIRE_IME_FOCUS_CHANGED:
+		return "focus-changed";
+	case TP_WIRE_IME_COMPOSING:
+		return "composing";
+	case TP_WIRE_IME_LOCKED:
+		return "locked";
+	}
+	return "no-editor";
+}
+
+enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *d,
+	const struct tp_wire_surface *expected_focus, const char *text, size_t len) {
+	if (!d)
+		return TP_WIRE_IME_NO_EDITOR;
+	if (tp_wire_session_locked(d))
+		return TP_WIRE_IME_LOCKED;
+	struct tp_wire_ime *ime = d->ime;
+	if (expected_focus && (!ime || ime->focus != expected_focus))
+		return TP_WIRE_IME_FOCUS_CHANGED;
+	if (!ime || !ime->focus || !ime->enabled ||
+		ime->enabled->client != ime->focus->client)
+		return TP_WIRE_IME_NO_EDITOR;
+	struct tp_wire_text_input *t = ime->enabled;
+	const struct text_state *s = &t->current;
+	/* zwp_text_input_v3: hidden_text=0x40, sensitive_data=0x80,
+	 * password=8, pin=9. */
+	if ((s->hint & (0x40u | 0x80u)) != 0 || s->purpose == 8u || s->purpose == 9u)
+		return TP_WIRE_IME_SENSITIVE;
+	if (ime->preedit_active || (ime->preedit && ime->preedit[0] != '\0'))
+		return TP_WIRE_IME_COMPOSING;
+	if (len > 0 && (!text || len > TP_WIRE_IME_INSERT_MAX || !tam_utf8_valid(text, len)))
+		return TP_WIRE_IME_NO_EDITOR;
+	/* zwp_text_input_v3: content_purpose terminal=13. */
+	if (s->purpose == 13u && len > 0 &&
+		(memchr(text, '\n', len) != NULL || memchr(text, '\r', len) != NULL))
+		return TP_WIRE_IME_TERMINAL_MULTILINE;
+	if (len == 0)
+		return TP_WIRE_IME_INSERTED;
+
+	char piece[TP_WIRE_IME_PIECE_MAX + 1];
+	size_t off = 0;
+	while (off < len) {
+		size_t chunk = len - off;
+		if (chunk > TP_WIRE_IME_PIECE_MAX) {
+			chunk = TP_WIRE_IME_PIECE_MAX;
+			while (chunk > 0 && ((unsigned char)text[off + chunk] & 0xc0u) == 0x80u)
+				chunk--;
+		}
+		memcpy(piece, text + off, chunk);
+		piece[chunk] = '\0';
+		tp_wire_event(t->client, t->id, 3, &(union tam_wire_arg){.s = piece}, 1);
+		text_done(t);
+		off += chunk;
+	}
+	return TP_WIRE_IME_INSERTED;
 }

@@ -604,12 +604,35 @@ static void test_escape_capped(void) {
 	tam_str_free(s);
 }
 
+static void test_parse_insert_text(void) {
+	uint64_t wid = 0;
+	size_t len = 99;
+	char err[128];
+
+	CHECK(tp_ipc_parse_insert_text("0x1 0", &wid, &len, err, sizeof(err)));
+	CHECK(wid == 1 && len == 0);
+
+	CHECK(tp_ipc_parse_insert_text("0xdeadbeef 40000", &wid, &len, err, sizeof(err)));
+	CHECK(wid == 0xdeadbeefULL && len == 40000);
+
+	CHECK(!tp_ipc_parse_insert_text("", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1 5 extra", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x0 5", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("123 5", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1 -1", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1 +1", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1 40001", &wid, &len, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_insert_text("0x1 abc", &wid, &len, err, sizeof(err)));
+}
+
 int main(void) {
 	test_socket_path();
 	test_escape_append();
 	test_format_event();
 	test_parse_subscribe();
 	test_parse_dispatch();
+	test_parse_insert_text();
 	test_overlong_optional_args();
 	test_escape_capped();
 	CHECK_DONE("test_ipc");

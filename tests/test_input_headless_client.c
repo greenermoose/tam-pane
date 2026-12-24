@@ -945,7 +945,16 @@ static void ti_commit(void *data, struct zwp_text_input_v3 *ti,
 		const char *text) {
 	(void)ti;
 	struct test_ti_state *st = data;
+	st->commits++;
 	snprintf(st->commit, sizeof(st->commit), "%s", text ? text : "");
+	if (text && st->accum && st->accum_cap > 0) {
+		size_t n = strlen(text);
+		if (st->accum_len + n < st->accum_cap) {
+			memcpy(st->accum + st->accum_len, text, n);
+			st->accum_len += n;
+			st->accum[st->accum_len] = '\0';
+		}
+	}
 }
 static void ti_delete(void *data, struct zwp_text_input_v3 *ti,
 		uint32_t before, uint32_t after) {
@@ -2549,6 +2558,9 @@ void ih_client_text_input_disable(void *ti) { zwp_text_input_v3_disable(ti); }
 void ih_client_text_input_commit(void *ti) { zwp_text_input_v3_commit(ti); }
 void ih_client_text_input_set_surrounding(void *ti, const char *text, uint32_t len, uint32_t cursor) {
 	zwp_text_input_v3_set_surrounding_text(ti, text, len, cursor);
+}
+void ih_client_text_input_set_content_type(void *ti, uint32_t hint, uint32_t purpose) {
+	zwp_text_input_v3_set_content_type(ti, hint, purpose);
 }
 void ih_client_text_input_set_cursor_rectangle(void *ti, int32_t x, int32_t y, int32_t w, int32_t h) {
 	zwp_text_input_v3_set_cursor_rectangle(ti, x, y, w, h);

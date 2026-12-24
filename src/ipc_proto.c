@@ -359,6 +359,37 @@ static bool parse_window_id(const char *token, uint64_t *out) {
 	return true;
 }
 
+bool tp_ipc_parse_insert_text(const char *args, uint64_t *window_id,
+							  size_t *length, char *err, size_t err_size) {
+	if (!window_id || !length)
+		return false;
+	const char *p = args ? args : "";
+	char id_tok[32], len_tok[32];
+	if (!next_token(&p, id_tok, sizeof(id_tok)) ||
+		!next_token(&p, len_tok, sizeof(len_tok)) ||
+		has_extra_tokens(p)) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "insert-text expects <0xID> <length>");
+		return false;
+	}
+	uint64_t wid = 0;
+	if (!parse_window_id(id_tok, &wid)) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "insert-text expects a 0xID window ID");
+		return false;
+	}
+	long n = 0;
+	if (!parse_positive_int(len_tok, 0, TP_IPC_INSERT_MAX, &n)) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "insert-text length must be 0..%d",
+					 TP_IPC_INSERT_MAX);
+		return false;
+	}
+	*window_id = wid;
+	*length = (size_t)n;
+	return true;
+}
+
 bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 						   char *mon_name, size_t mon_name_size, char *err,
 						   size_t err_size) {
@@ -1218,6 +1249,7 @@ static void msg_usage(FILE *out) {
 		"  lock                       start the configured session locker\n"
 		"  reload                     reload init.lua and report errors\n"
 		"  dispatch <action> [args]   run a compositor dispatcher\n"
+		"  insert-text <0xID> [len]   insert UTF-8 from stdin into focused editor\n"
 		"  subscribe [events...]      stream events until EOF or signal\n");
 }
 
@@ -1283,30 +1315,97 @@ int tp_ipc_client_main(int argc, char *argv[]) {
 	}
 
 	bool is_subscribe = strcmp(argv[idx], "subscribe") == 0;
+	bool is_insert = strcmp(argv[idx], "insert-text") == 0;
 	tam_str_t req = tam_str_new("");
+	char *payload = NULL;
+	size_t payload_len = 0;
 	if (!req) {
 		fprintf(stderr, "tam-pane msg: out of memory\n");
 		return 1;
 	}
-	for (int i = idx; i < argc; i++) {
-		if (strchr(argv[i], '\n') || strchr(argv[i], '\r')) {
-			fprintf(stderr, "tam-pane msg: arguments cannot contain newlines\n");
+	if (is_insert) {
+		int narg = argc - idx;
+		if (narg < 2 || narg > 3) {
+			fprintf(stderr, "tam-pane msg: insert-text expects <0xID> [length]\n");
 			tam_str_free(req);
 			return 2;
 		}
-		if (i > idx)
-			req = tam_str_cat_len(req, " ", 1);
-		req = tam_str_cat(req, argv[i]);
-		if (!req) {
+		uint64_t wid = 0;
+		if (!parse_window_id(argv[idx + 1], &wid)) {
+			fprintf(stderr, "tam-pane msg: insert-text expects a 0xID window ID\n");
+			tam_str_free(req);
+			return 2;
+		}
+		bool fixed_len = (narg == 3);
+		long want_len = 0;
+		if (fixed_len &&
+			!parse_positive_int(argv[idx + 2], 0, TP_IPC_INSERT_MAX, &want_len)) {
+			fprintf(stderr, "tam-pane msg: insert-text length must be 0..%d\n",
+					TP_IPC_INSERT_MAX);
+			tam_str_free(req);
+			return 2;
+		}
+		size_t cap = fixed_len ? (size_t)want_len : (size_t)TP_IPC_INSERT_MAX + 1;
+		payload = malloc(cap > 0 ? cap : 1);
+		if (!payload) {
 			fprintf(stderr, "tam-pane msg: out of memory\n");
+			tam_str_free(req);
 			return 1;
 		}
-	}
-	req = tam_str_cat_len(req, "\n", 1);
-	if (!req || tam_str_len(req) > TP_IPC_MAX_LINE) {
-		fprintf(stderr, "tam-pane msg: request line too long\n");
-		tam_str_free(req);
-		return 1;
+		while (payload_len < cap) {
+			ssize_t r = read(STDIN_FILENO, payload + payload_len, cap - payload_len);
+			if (r < 0) {
+				if (errno == EINTR)
+					continue;
+				fprintf(stderr, "tam-pane msg: read stdin: %s\n", strerror(errno));
+				free(payload);
+				tam_str_free(req);
+				return 1;
+			}
+			if (r == 0)
+				break;
+			payload_len += (size_t)r;
+		}
+		if (fixed_len && payload_len != (size_t)want_len) {
+			fprintf(stderr, "tam-pane msg: stdin shorter than %ld bytes\n", want_len);
+			free(payload);
+			tam_str_free(req);
+			return 1;
+		}
+		if (!fixed_len && payload_len > TP_IPC_INSERT_MAX) {
+			fprintf(stderr, "tam-pane msg: text exceeds %d bytes\n", TP_IPC_INSERT_MAX);
+			free(payload);
+			tam_str_free(req);
+			return 1;
+		}
+		req = tam_str_cat_printf(req, "insert-text 0x%llx %zu\n",
+								 (unsigned long long)wid, payload_len);
+		if (!req) {
+			fprintf(stderr, "tam-pane msg: out of memory\n");
+			free(payload);
+			return 1;
+		}
+	} else {
+		for (int i = idx; i < argc; i++) {
+			if (strchr(argv[i], '\n') || strchr(argv[i], '\r')) {
+				fprintf(stderr, "tam-pane msg: arguments cannot contain newlines\n");
+				tam_str_free(req);
+				return 2;
+			}
+			if (i > idx)
+				req = tam_str_cat_len(req, " ", 1);
+			req = tam_str_cat(req, argv[i]);
+			if (!req) {
+				fprintf(stderr, "tam-pane msg: out of memory\n");
+				return 1;
+			}
+		}
+		req = tam_str_cat_len(req, "\n", 1);
+		if (!req || tam_str_len(req) > TP_IPC_MAX_LINE) {
+			fprintf(stderr, "tam-pane msg: request line too long\n");
+			tam_str_free(req);
+			return 1;
+		}
 	}
 
 	signal(SIGPIPE, SIG_IGN);
@@ -1315,6 +1414,7 @@ int tp_ipc_client_main(int argc, char *argv[]) {
 	if (fd < 0) {
 		fprintf(stderr, "tam-pane msg: connect %s: %s\n", sock_path,
 				strerror(errno));
+		free(payload);
 		tam_str_free(req);
 		return 1;
 	}
@@ -1325,7 +1425,9 @@ int tp_ipc_client_main(int argc, char *argv[]) {
 		(void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 	}
 
-	bool wrote = tam_write_all(fd, req, tam_str_len(req)) == 0;
+	bool wrote = tam_write_all(fd, req, tam_str_len(req)) == 0 &&
+				 (payload_len == 0 || tam_write_all(fd, payload, payload_len) == 0);
+	free(payload);
 	tam_str_free(req);
 	if (!wrote) {
 		fprintf(stderr, "tam-pane msg: write failed: %s\n", strerror(errno));

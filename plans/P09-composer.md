@@ -1,6 +1,6 @@
 # P09 — Reach the same action with held keys or one hand
 
-**Status** — In progress, 0.8.55 to 0.9.2. Next: KB04. Tamlinux P40 owns the
+**Status** — In progress, 0.8.55 to 0.9.2. Next: KB09 (needs KB08 in libtam). Tamlinux P40 owns the
 order across repositories.
 
 ## Goal
@@ -54,7 +54,7 @@ next free one and keep the KB number.
 
 ### KB04 — Insert text into the focused editor (0.9.0)
 
-- **Status:** todo
+- **Status:** done 2026-12-24, 0.9.0 ([W188](../work/W188-insert-text))
 - **Who:** agent
 - **Needs:** KB03
 - **Claim:** src/wire/ime.c, include/tam-pane/wire/ime.h, src/ipc.c,

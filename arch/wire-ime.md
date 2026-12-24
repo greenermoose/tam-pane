@@ -127,3 +127,26 @@ for lock, role and keyboard grab coverage.
 With the same variable, `make test-input` types these sequences with the
 chord composer through that executable (`--native-compose`). It needs the
 rules in libtam 0.31.2.
+
+## Direct macro insertion
+
+Since 0.9.0 (KB04, D329). `tp_wire_ime_insert` delivers up to 40,000 bytes
+of valid UTF-8 directly to the enabled `zwp_text_input_v3` object without
+touching the clipboard or reading typed text.
+
+Before sending the first piece it checks, in order:
+
+- session lock (`locked`),
+- expected focus surface match (`focus-changed`),
+- an enabled text input on the focused client (`no-editor`),
+- `password`/`pin` content purpose or `hidden_text`/`sensitive_data` hint
+  (`sensitive`),
+- an active or pending IME preedit (`composing`), and
+- `terminal` content purpose when the text contains `\n` or `\r`
+  (`terminal-multiline`).
+
+Every refusal sends nothing. When all checks pass, the text is split at
+UTF-8 codepoint boundaries into pieces of at most 4,000 bytes, each emitted
+as `commit_string` followed by `done` carrying the client's commit count.
+Because `ime->enabled` is tracked independently of `ime->method`, direct
+insertion works with `tam-input`, with another input method, and with none.

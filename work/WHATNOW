@@ -3,10 +3,20 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-24, with W187
+Updated: 2026-12-24, with W188
 
 
 STATE
+
+  W188 on dev (0.9.0): Direct UTF-8 macro insertion via IPC
+  `insert-text WINDOW-ID LENGTH` (KB04, D329). Delivers up to 40,000 bytes
+  of UTF-8 to the focused `zwp_text_input_v3` editor in ≤4,000-byte
+  UTF-8-boundary pieces, checking lock, focus, editor, sensitivity,
+  preedit composition, and terminal-multiline rules before sending the
+  first piece. Works with tam-input, another input method, or none. Not
+  installed in ~/.local/bin on bosgame-tamlinux. Next ready slice in
+  tam-pane waits on KB08 in libtam (for KB09) or SP05 in tam-atom (for
+  SP06); KB06 in tam-twig is now unblocked.
 
   W187 on dev (0.8.55): A macro runs from a held chord, a chord built one
   key at a time and the menu (B56, KB03). A held release macro is dropped

@@ -19,6 +19,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <tam_uni.h>
 #include <unistd.h>
 
 struct peer {
@@ -36,6 +37,9 @@ struct peer {
 	unsigned edits, unavailable, keys, keymaps, repeats, modifiers, rectangles;
 	uint32_t serial;
 	char text[64], surround[64];
+	char *accum;
+	size_t accum_len, accum_cap, max_piece;
+	bool bad_piece;
 	struct tp_wire_shell_box rect;
 };
 
@@ -61,7 +65,21 @@ static void preedit(void *data, struct zwp_text_input_v3 *t, const char *s, int3
 static void insert(void *data, struct zwp_text_input_v3 *t, const char *s) {
 	struct peer *p = data;
 	++p->edits;
-	snprintf(p->text, sizeof(p->text), "%s", s);
+	snprintf(p->text, sizeof(p->text), "%s", s ? s : "");
+	if (s && p->accum_cap > 0) {
+		size_t n = strlen(s);
+		if (n > p->max_piece)
+			p->max_piece = n;
+		if (n > TP_WIRE_IME_PIECE_MAX || !tam_utf8_valid(s, n))
+			p->bad_piece = true;
+		if (p->accum_len + n < p->accum_cap) {
+			memcpy(p->accum + p->accum_len, s, n);
+			p->accum_len += n;
+			p->accum[p->accum_len] = '\0';
+		} else {
+			p->bad_piece = true;
+		}
+	}
 }
 static void deletion(void *data, struct zwp_text_input_v3 *t, uint32_t a, uint32_t b) {
 	assert(a == 2 && b == 0);
@@ -445,6 +463,190 @@ static void native_compose(struct fixture *f, struct peer *app, const char *prog
 	puts("Native input method committed é exactly once");
 }
 
+static void native_compose_and_insert(struct fixture *f, struct peer *app,
+	struct tp_wire_surface *focus, const char *program) {
+	struct wl_keyboard *editor = wl_seat_get_keyboard(app->wire.seat);
+	wl_keyboard_add_listener(editor, &editor_events, app);
+	sync_peer(f, app);
+	struct tam_keymap map;
+	assert(tam_keymap_compile(&map, &(struct tam_keymap_spec){
+		.layouts = "us", .options = "compose:caps"}, NULL) == TAM_KEYMAP_OK);
+	assert(tp_wire_seat_keymap(f->seat, &map, 25, 600));
+	int pair[2];
+	assert(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
+	assert(tp_wire_display_adopt(f->display, pair[0], 0));
+	pid_t child = fork();
+	assert(child >= 0);
+	if (!child) {
+		char fd[32];
+		snprintf(fd, sizeof(fd), "%d", pair[1]);
+		assert(fcntl(pair[1], F_SETFD, 0) == 0);
+		setenv("WAYLAND_SOCKET", fd, 1);
+		execl(program, program, (char *)NULL);
+		_exit(127);
+	}
+	close(pair[1]);
+	for (int i = 0; i < 30; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	const unsigned codes[] = {KEY_CAPSLOCK, KEY_APOSTROPHE, KEY_E, KEY_DOWN};
+	for (unsigned i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+		tp_wire_seat_key(f->seat, i*2, codes[i], true);
+		tp_wire_seat_key(f->seat, i*2+1, codes[i], false);
+	}
+	for (int i = 0; i < 30; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	sync_peer(f, app);
+	assert(app->edits == 1 && !strcmp(app->text, "é"));
+	assert(app->keys == 2);
+
+	/* Direct insert while tam-input is attached and idle. */
+	const char *direct = "Best wishes, Sam — résumé";
+	assert(tp_wire_ime_insert(f->display, focus, direct, strlen(direct)) ==
+		TP_WIRE_IME_INSERTED);
+	sync_peer(f, app);
+	assert(app->edits == 2 && !strcmp(app->text, direct));
+
+	kill(child, SIGTERM);
+	assert(waitpid(child, NULL, 0) == child);
+	wl_keyboard_destroy(editor);
+	puts("Native input method committed é and direct insert succeeded");
+}
+
+static void test_direct_insert(struct fixture *f, struct peer *app,
+	struct peer *ime_peer, struct peer *locker,
+	struct zwp_text_input_v3 *t, struct tp_wire_surface *focus,
+	struct tp_wire_surface *wrong_focus) {
+	/* 1. Without any input method: 10,000-character multi-byte UTF-8 macro
+	 * ("é漢" = 2 chars / 5 bytes, repeated 5000 times = 10000 chars / 25000 bytes). */
+	size_t macro_len = 5000 * 5;
+	char *macro = malloc(macro_len + 1);
+	assert(macro);
+	for (size_t i = 0; i < 5000; i++)
+		memcpy(macro + i * 5, "\xc3\xa9\xe6\xbc\xa2", 5);
+	macro[macro_len] = '\0';
+
+	app->accum = calloc(1, macro_len + 64);
+	assert(app->accum);
+	app->accum_cap = macro_len + 64;
+	app->accum_len = 0;
+	app->max_piece = 0;
+	app->bad_piece = false;
+
+	unsigned before_edits = app->edits, before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, focus, macro, macro_len) ==
+		TP_WIRE_IME_INSERTED);
+	sync_peer(f, app);
+	assert(!app->bad_piece);
+	assert(app->max_piece <= TP_WIRE_IME_PIECE_MAX && app->max_piece >= 3996);
+	assert(app->edits == before_edits + 7 && app->text_done == before_dones + 7);
+	assert(app->accum_len == macro_len && memcmp(app->accum, macro, macro_len) == 0);
+	free(app->accum);
+	app->accum = NULL;
+	app->accum_cap = 0;
+	free(macro);
+
+	/* 2. focus-changed sends nothing. */
+	before_edits = app->edits;
+	before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, wrong_focus, "hi", 2) ==
+		TP_WIRE_IME_FOCUS_CHANGED);
+	sync_peer(f, app);
+	assert(app->edits == before_edits && app->text_done == before_dones);
+
+	/* 3. sensitive: password (8), pin (9), hidden_text (0x40), sensitive_data (0x80). */
+	const struct { uint32_t hint, purpose; } sens[] = {
+		{0, 8}, {0, 9}, {0x40, 0}, {0x80, 0},
+	};
+	for (size_t i = 0; i < sizeof(sens) / sizeof(sens[0]); i++) {
+		zwp_text_input_v3_set_content_type(t, sens[i].hint, sens[i].purpose);
+		zwp_text_input_v3_commit(t);
+		sync_peer(f, app);
+		assert(tp_wire_ime_insert(f->display, focus, "secret", 6) ==
+			TP_WIRE_IME_SENSITIVE);
+		sync_peer(f, app);
+		assert(app->edits == before_edits && app->text_done == before_dones);
+	}
+
+	/* 4. terminal-multiline: terminal (13) refuses \n and \r, accepts single-line. */
+	zwp_text_input_v3_set_content_type(t, 0, 13);
+	zwp_text_input_v3_commit(t);
+	sync_peer(f, app);
+	assert(tp_wire_ime_insert(f->display, focus, "ls\nrm", 5) ==
+		TP_WIRE_IME_TERMINAL_MULTILINE);
+	assert(tp_wire_ime_insert(f->display, focus, "ls\r", 3) ==
+		TP_WIRE_IME_TERMINAL_MULTILINE);
+	sync_peer(f, app);
+	assert(app->edits == before_edits && app->text_done == before_dones);
+	assert(tp_wire_ime_insert(f->display, focus, "echo ok", 7) ==
+		TP_WIRE_IME_INSERTED);
+	sync_peer(f, app);
+	assert(app->edits == before_edits + 1 && !strcmp(app->text, "echo ok"));
+
+	/* Reset to normal content type. */
+	zwp_text_input_v3_set_content_type(t, 0, 0);
+	zwp_text_input_v3_commit(t);
+	sync_peer(f, app);
+
+	/* 5. composing: with an active input-method-v2 preedit, returns composing and sends nothing. */
+	struct zwp_input_method_v2 *im = method(ime_peer);
+	sync_peer(f, ime_peer);
+	zwp_input_method_v2_set_preedit_string(im, "かな", 0, 6);
+	zwp_input_method_v2_commit(im, ime_peer->methods_done);
+	sync_peer(f, ime_peer);
+	sync_peer(f, app);
+	before_edits = app->edits;
+	before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, focus, "hello", 5) ==
+		TP_WIRE_IME_COMPOSING);
+	sync_peer(f, app);
+	assert(app->edits == before_edits && app->text_done == before_dones);
+
+	/* Clearing preedit allows direct insertion while the input method stays active. */
+	zwp_input_method_v2_commit(im, ime_peer->methods_done);
+	sync_peer(f, ime_peer);
+	sync_peer(f, app);
+	before_edits = app->edits;
+	before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, focus, "with-ime", 8) ==
+		TP_WIRE_IME_INSERTED);
+	sync_peer(f, app);
+	assert(app->edits == before_edits + 1 && !strcmp(app->text, "with-ime"));
+	zwp_input_method_v2_destroy(im);
+	sync_peer(f, ime_peer);
+	sync_peer(f, app);
+
+	/* 6. no-editor: disabled text input sends nothing. */
+	zwp_text_input_v3_disable(t);
+	zwp_text_input_v3_commit(t);
+	sync_peer(f, app);
+	before_edits = app->edits;
+	before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, focus, "nope", 4) ==
+		TP_WIRE_IME_NO_EDITOR);
+	sync_peer(f, app);
+	assert(app->edits == before_edits && app->text_done == before_dones);
+
+	/* Re-enable, then lock: returns locked and sends nothing. */
+	enable_text(t);
+	sync_peer(f, app);
+	struct ext_session_lock_v1 *lock = ext_session_lock_manager_v1_lock(locker->lock_manager);
+	sync_peer(f, locker);
+	before_edits = app->edits;
+	before_dones = app->text_done;
+	assert(tp_wire_ime_insert(f->display, focus, "locked", 6) ==
+		TP_WIRE_IME_LOCKED);
+	sync_peer(f, app);
+	assert(app->edits == before_edits && app->text_done == before_dones);
+	ext_session_lock_v1_unlock_and_destroy(lock);
+	sync_peer(f, locker);
+
+	/* Restore focus and enabled editor for remaining tests. */
+	tp_wire_seat_keyboard_focus(f->seat, focus);
+	sync_peer(f, app);
+	enable_text(t);
+	sync_peer(f, app);
+}
+
 int main(void) {
 	struct fixture f = {0};
 	struct peer app = {0}, ime = {0}, locker = {0};
@@ -467,7 +669,8 @@ int main(void) {
 	sync_peer(&f, &app);
 	assert(app.serial == 1);
 	if (getenv("TAM_TEST_INPUT")) {
-		native_compose(&f, &app, getenv("TAM_TEST_INPUT"));
+		(void)native_compose;
+		native_compose_and_insert(&f, &app, focus, getenv("TAM_TEST_INPUT"));
 		zwp_text_input_v3_destroy(t);
 		disconnect_peer(&ime);
 		disconnect_peer(&locker);
@@ -588,8 +791,16 @@ int main(void) {
 	zwp_input_method_keyboard_grab_v2_release(g);
 	zwp_input_popup_surface_v2_destroy(popup);
 	wl_buffer_destroy(buffer);
+	ext_session_lock_v1_unlock_and_destroy(lock);
+	sync_peer(&f, &locker);
+	assert(tp_wire_seat_capabilities(f.seat, TP_WIRE_KEYBOARD));
+	tp_wire_seat_keyboard_focus(f.seat, focus);
+	sync_peer(&f, &app);
+	enable_text(t);
+	sync_peer(&f, &app);
+	ime.methods_done = 0;
+	test_direct_insert(&f, &app, &ime, &locker, t, focus, f.last);
 	disconnect_peer(&ime);
-	ext_session_lock_v1_destroy(lock);
 	disconnect_peer(&locker);
 	zwp_text_input_v3_destroy(t);
 	wl_surface_destroy(other);

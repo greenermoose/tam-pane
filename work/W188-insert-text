@@ -1,0 +1,41 @@
+W188 INSERT TEXT INTO THE FOCUSED EDITOR (0.9.0)
+
+Date: 2026-12-24
+AI harness: Antigravity
+AI model: Gemini
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane"
+  Fred: "[Approved] implementation_plan.md"
+
+DONE
+
+  - Added `tp_wire_ime_insert()` in `src/wire/ime.c` and
+    `tp_native_ime_insert()` in `src/native_scene.c`, tracking active
+    preedit state (`preedit_active`) on `struct tp_wire_ime`.
+  - Added IPC command `insert-text <0xID> <length>` followed by `<length>`
+    raw UTF-8 bytes (up to 40,000) in `src/ipc.c` and `src/ipc_proto.c`,
+    plus `tam-pane msg insert-text <0xID> [length]` reading from `stdin`.
+  - Checks lock, focus, enabled editor, sensitivity (`password`/`pin`
+    purpose, `hidden_text`/`sensitive_data` hint), active composition, and
+    terminal multiline (`purpose == terminal` with `\n` or `\r`) before
+    sending the first piece. Splits at UTF-8 boundaries into ≤4,000-byte
+    pieces emitted as `commit_string` + `done`. Replies with `inserted`,
+    `no-editor`, `sensitive`, `terminal-multiline`, `focus-changed`,
+    `composing`, or `locked`. Never logs the text body.
+  - Updated `arch/ipc.md`, `arch/wire-ime.md`, `VERSION` (`0.9.0`),
+    `plans/P09-composer.md`, `ROADMAP.md`, and `work/WHATNOW`.
+
+VERIFIED
+
+  - `make test-unit`, `make test-wire-server`, `TAM_TEST_INPUT=/usr/bin/tamlinux/tam-input ./build/tests/test_wire_ime`,
+    `make test-input`, and `make test-headless` all pass on `0.9.0`.
+  - `test_wire_ime` and `test_input_headless` verify a 10,000-character
+    multi-byte UTF-8 macro, every refusal sending nothing, and operation
+    with `tam-input`, another input method, and none.
+
+NOT TRIED
+
+  - Not installed in `~/.local/bin` on `bosgame-tamlinux`; end-to-end macro
+    trial (KT2) follows KB06 in `tam-twig`.

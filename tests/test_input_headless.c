@@ -87,16 +87,15 @@ static int ipc_test_connect(const char *path) {
 	return fd;
 }
 
-static bool ipc_test_exchange(struct test_client *tc, struct tp_server *s,
-							  const char *path, const char *req, char *out,
-							  size_t out_size) {
+static bool ipc_test_exchange_len(struct test_client *tc, struct tp_server *s,
+								  const char *path, const char *req, size_t rlen,
+								  char *out, size_t out_size) {
 	out[0] = '\0';
 	int fd = ipc_test_connect(path);
 	if (fd < 0)
 		return false;
-	size_t rlen = strlen(req);
 	size_t woff = 0, roff = 0;
-	for (unsigned int i = 0; i < 60; i++) {
+	for (unsigned int i = 0; i < 200; i++) {
 		while (woff < rlen) {
 			ssize_t n = write(fd, req + woff, rlen - woff);
 			if (n > 0)
@@ -130,6 +129,31 @@ static bool ipc_test_exchange(struct test_client *tc, struct tp_server *s,
 	}
 	close(fd);
 	return roff > 0;
+}
+
+static bool ipc_test_exchange(struct test_client *tc, struct tp_server *s,
+							  const char *path, const char *req, char *out,
+							  size_t out_size) {
+	return ipc_test_exchange_len(tc, s, path, req, strlen(req), out, out_size);
+}
+
+static bool ipc_test_insert_text(struct test_client *tc, struct tp_server *s,
+								 const char *path, uint64_t wid,
+								 const char *text, size_t len,
+								 char *out, size_t out_size) {
+	char hdr[64];
+	int hlen = snprintf(hdr, sizeof(hdr), "insert-text 0x%llx %zu\n",
+						(unsigned long long)wid, len);
+	assert(hlen > 0 && (size_t)hlen < sizeof(hdr));
+	size_t total = (size_t)hlen + len;
+	char *buf = malloc(total);
+	assert(buf);
+	memcpy(buf, hdr, (size_t)hlen);
+	if (len > 0)
+		memcpy(buf + hlen, text, len);
+	bool ok = ipc_test_exchange_len(tc, s, path, buf, total, out, out_size);
+	free(buf);
+	return ok;
 }
 
 static void send_key(struct tp_hw_keyboard *keyboard, uint32_t code,
@@ -3880,6 +3904,152 @@ static int test_native_ime(struct tp_server *server, struct tp_hw_keyboard *keyb
 	ih_client_buffer_destroy(candidate);
 	candidate = NULL;
 	assert(client_roundtrip(&method, server));
+
+	/* KB04: IPC insert-text over the live socket for every reply. */
+	{
+		const char *ipc_sock = getenv("TAM_PANE_SOCKET");
+		assert(ipc_sock && *ipc_sock);
+		struct tp_client *fc = tp_focused(server);
+		assert(fc && fc->id != 0);
+		uint64_t wid = fc->id;
+		char reply[256];
+
+		/* 1. inserted: 10,000-character multi-byte UTF-8 macro. */
+		size_t macro_len = 5000 * 5;
+		char *macro = malloc(macro_len + 1);
+		assert(macro);
+		for (size_t i = 0; i < 5000; i++)
+			memcpy(macro + i * 5, "\xc3\xa9\xe6\xbc\xa2", 5);
+		macro[macro_len] = '\0';
+		text.accum = calloc(1, macro_len + 64);
+		assert(text.accum);
+		text.accum_cap = macro_len + 64;
+		text.accum_len = 0;
+		unsigned before_commits = text.commits, before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, macro, macro_len,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\ninserted\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 7 && text.dones == before_dones + 7);
+		CHECK(text.accum_len == macro_len && memcmp(text.accum, macro, macro_len) == 0);
+		free(text.accum);
+		text.accum = NULL;
+		text.accum_cap = 0;
+		free(macro);
+
+		/* 2. focus-changed: wrong window ID sends nothing. */
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid + 99, "nope", 4,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nfocus-changed\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+
+		/* 3. composing: active preedit refuses and sends nothing. */
+		ih_client_im_set_preedit(im, "かな", 0, 6);
+		ih_client_im_commit(im, input.dones);
+		assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "mid", 3,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\ncomposing\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+		ih_client_im_set_preedit(im, "", 0, 0);
+		ih_client_im_commit(im, input.dones);
+		assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+
+		/* 4. sensitive: password purpose and hidden_text hint send nothing. */
+		ih_client_text_input_set_content_type(ti, 0, 8);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "pw", 2,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nsensitive\nEND\n") == 0);
+		ih_client_text_input_set_content_type(ti, 0x40, 0);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "hid", 3,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nsensitive\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+
+		/* 5. terminal-multiline: terminal refuses \n, accepts single-line. */
+		ih_client_text_input_set_content_type(ti, 0, 13);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "a\nb", 3,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nterminal-multiline\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "ok", 2,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\ninserted\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1 && strcmp(text.commit, "ok") == 0);
+		ih_client_text_input_set_content_type(ti, 0, 0);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+
+		/* 6. no-editor: disabled text input sends nothing. */
+		ih_client_text_input_disable(ti);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "off", 3,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nno-editor\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+
+		/* 7. locked: locked session replies locked and sends nothing. */
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server));
+		struct test_lock_state locked = {0};
+		void *lock = ih_client_session_lock(&native_locker, &locked);
+		struct wl_surface *cover = ih_client_create_surface(&native_locker);
+		struct test_lock_surf_state lstate = {.client = &native_locker, .surface = cover};
+		void *lrole = ih_client_session_lock_surface(lock, cover, native_locker.output, &lstate);
+		for (unsigned j = 0; j < 200 && (!locked.locked || !lstate.configured); j++) {
+			assert(client_roundtrip(&native_locker, server));
+			usleep(1000);
+		}
+		assert(locked.locked && server->locked);
+		before_commits = text.commits;
+		before_dones = text.dones;
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "lk", 2,
+			reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nlocked\nEND\n") == 0);
+		ih_client_session_lock_unlock_and_destroy(lock);
+		assert(client_roundtrip(&native_locker, server));
+		ih_client_proxy_destroy(lrole);
+		ih_client_surface_destroy(cover);
+		assert(client_roundtrip(&native_locker, server) && client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits && text.dones == before_dones);
+
+		/* 8. Invalid UTF-8 and over-40,000 length return ERR. */
+		CHECK(ipc_test_insert_text(&editor, server, ipc_sock, wid, "\xff\xfe", 2,
+			reply, sizeof(reply)));
+		CHECK(strncmp(reply, "ERR ", 4) == 0);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "insert-text 0x1 40001\n",
+			reply, sizeof(reply)));
+		CHECK(strncmp(reply, "ERR ", 4) == 0);
+
+		/* Re-enable editor for remaining test steps. */
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+	}
 	float_window_at_origin(server, &editor, "Native IME editor", 64, 64);
 	ih_client_surface_attach(window.surface, window.buffer, 0, 0);
 	ih_client_surface_commit(window.surface);

@@ -358,9 +358,11 @@ struct test_ext_dc_state {
 };
 struct test_ti_state {
 	struct wl_surface *entered;
-	unsigned int enters, leaves, dones;
+	unsigned int enters, leaves, dones, commits;
 	char preedit[64];
 	char commit[64];
+	char *accum;
+	size_t accum_len, accum_cap;
 };
 struct test_im_state {
 	bool pending_active, active, unavailable;
@@ -590,6 +592,7 @@ void ih_client_text_input_enable(void *ti);
 void ih_client_text_input_disable(void *ti);
 void ih_client_text_input_commit(void *ti);
 void ih_client_text_input_set_surrounding(void *ti, const char *text, uint32_t len, uint32_t cursor);
+void ih_client_text_input_set_content_type(void *ti, uint32_t hint, uint32_t purpose);
 void ih_client_text_input_set_cursor_rectangle(void *ti, int32_t x, int32_t y, int32_t w, int32_t h);
 void ih_client_text_input_destroy(void *ti);
 void *ih_client_input_method(struct test_client *client, struct test_im_state *st);

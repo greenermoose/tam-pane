@@ -38,6 +38,7 @@
 #include <sys/un.h>
 #include <tam.h>
 #include <tam_keymap.h>
+#include <tam_uni.h>
 #include <unistd.h>
 #include "tam-pane/platform/native.h"
 
@@ -47,6 +48,10 @@ struct tp_ipc_client {
 	int fd;
 	char rbuf[TP_IPC_MAX_LINE + 1];
 	size_t rlen;
+	char *body;
+	size_t body_need;
+	size_t body_len;
+	uint64_t body_window_id;
 	tam_str_t wbuf;
 	size_t woff;
 	uint32_t sub_mask;
@@ -74,6 +79,7 @@ static void ipc_client_destroy(struct tp_ipc_client *c) {
 	ipc->client_count--;
 	tam_loop_unwatch(ipc->server->event_loop, c->fd);
 	close(c->fd);
+	free(c->body);
 	tam_str_free(c->wbuf);
 	tp_list_remove(&c->link);
 	free(c);
@@ -615,6 +621,47 @@ static bool parse_int32_token(const char **cursor, int32_t *out) {
 
 /* ---- Request handling ---- */
 
+static bool handle_insert_text(struct tp_ipc_client *c, uint64_t window_id,
+							   const char *text, size_t len) {
+	struct tp_server *s = c->ipc->server;
+	if (len > TP_IPC_INSERT_MAX || (len > 0 && !tam_utf8_valid(text, len)))
+		return ipc_send_err(c, "invalid UTF-8");
+	enum tp_wire_ime_insert_result res;
+	if (s->locked) {
+		res = TP_WIRE_IME_LOCKED;
+	} else {
+		struct tp_client *focused = tp_focused(s);
+		if (!focused || focused->id != window_id) {
+			res = TP_WIRE_IME_FOCUS_CHANGED;
+		} else {
+			res = tp_native_ime_insert(s, tp_client_wire_surface(focused),
+									   text, len);
+		}
+	}
+	tam_str_t reply = tam_str_new("OK\n");
+	if (!reply)
+		return ipc_send_err(c, "out of memory");
+	reply = tam_str_cat(reply, tp_wire_ime_insert_result_name(res));
+	reply = tam_str_cat(reply, "\nEND\n");
+	if (!reply)
+		return ipc_send_err(c, "out of memory");
+	return queue_reply(c, reply);
+}
+
+static bool finish_body(struct tp_ipc_client *c) {
+	c->body[c->body_len] = '\0';
+	uint64_t wid = c->body_window_id;
+	char *text = c->body;
+	size_t len = c->body_len;
+	c->body = NULL;
+	c->body_need = 0;
+	c->body_len = 0;
+	c->body_window_id = 0;
+	bool ok = handle_insert_text(c, wid, text, len);
+	free(text);
+	return ok;
+}
+
 static bool handle_line(struct tp_ipc_client *c, char *line) {
 	struct tp_ipc_server *ipc = c->ipc;
 	struct tp_server *s = ipc->server;
@@ -872,6 +919,28 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 		return ipc_client_queue(c, "OK\nEND\n", 7);
 	}
 
+	if (strcmp(line, "insert-text") == 0) {
+		uint64_t window_id = 0;
+		size_t body_len = 0;
+		char err[128] = {0};
+		if (!tp_ipc_parse_insert_text(args, &window_id, &body_len,
+									  err, sizeof(err))) {
+			c->close_after_write = true;
+			return ipc_send_err(c, err[0] ? err : "invalid insert-text");
+		}
+		if (body_len == 0)
+			return handle_insert_text(c, window_id, "", 0);
+		c->body = malloc(body_len + 1);
+		if (!c->body) {
+			c->close_after_write = true;
+			return ipc_send_err(c, "out of memory");
+		}
+		c->body_need = body_len;
+		c->body_len = 0;
+		c->body_window_id = window_id;
+		return true;
+	}
+
 	if (strcmp(line, "subscribe") == 0) {
 		uint32_t mask = 0;
 		char err[128] = {0};
@@ -915,6 +984,56 @@ static void on_client_event(int fd, unsigned events, void *data) {
 
 	if ((events & TAM_FD_READ) && !c->close_after_write) {
 		for (;;) {
+			if (c->body_need > 0) {
+				size_t rem = c->body_need - c->body_len;
+				if (c->rlen > 0) {
+					size_t take = c->rlen < rem ? c->rlen : rem;
+					memcpy(c->body + c->body_len, c->rbuf, take);
+					c->body_len += take;
+					c->rlen -= take;
+					if (c->rlen > 0)
+						memmove(c->rbuf, c->rbuf + take, c->rlen);
+					if (c->body_len == c->body_need) {
+						if (!finish_body(c)) {
+							ipc_client_destroy(c);
+							return;
+						}
+						goto drain_lines;
+					}
+					continue;
+				}
+				ssize_t n = read(fd, c->body + c->body_len, rem);
+				if (n < 0) {
+					if (errno == EINTR)
+						continue;
+					if (errno == EAGAIN || errno == EWOULDBLOCK)
+						break;
+					ipc_client_destroy(c);
+					return;
+				}
+				if (n == 0) {
+					ipc_client_destroy(c);
+					return;
+				}
+				if (memchr(c->body + c->body_len, '\0', (size_t)n) != NULL) {
+					ipc_send_err(c, "NUL byte in request");
+					c->close_after_write = true;
+					if (!c->wbuf || c->woff >= tam_str_len(c->wbuf)) {
+						ipc_client_destroy(c);
+						return;
+					}
+					ipc_client_update_events(c);
+					return;
+				}
+				c->body_len += (size_t)n;
+				if (c->body_len == c->body_need) {
+					if (!finish_body(c)) {
+						ipc_client_destroy(c);
+						return;
+					}
+				}
+				continue;
+			}
 			size_t avail = TP_IPC_MAX_LINE - c->rlen;
 			if (avail == 0) {
 				ipc_send_err(c, "line too long");
@@ -951,17 +1070,29 @@ static void on_client_event(int fd, unsigned events, void *data) {
 			}
 			c->rlen += (size_t)n;
 
-			char *nl;
-			while ((nl = memchr(c->rbuf, '\n', c->rlen)) != NULL) {
-				size_t line_len = (size_t)(nl - c->rbuf);
-				*nl = '\0';
-				bool ok = handle_line(c, c->rbuf);
-				size_t consumed = line_len + 1;
-				c->rlen -= consumed;
-				if (c->rlen > 0)
-					memmove(c->rbuf, c->rbuf + consumed, c->rlen);
-				if (!ok) {
-					ipc_client_destroy(c);
+		drain_lines:
+			{
+				char *nl;
+				while (c->body_need == 0 && !c->close_after_write &&
+					   (nl = memchr(c->rbuf, '\n', c->rlen)) != NULL) {
+					size_t line_len = (size_t)(nl - c->rbuf);
+					*nl = '\0';
+					bool ok = handle_line(c, c->rbuf);
+					size_t consumed = line_len + 1;
+					c->rlen -= consumed;
+					if (c->rlen > 0)
+						memmove(c->rbuf, c->rbuf + consumed, c->rlen);
+					if (!ok) {
+						ipc_client_destroy(c);
+						return;
+					}
+				}
+				if (c->close_after_write) {
+					if (!c->wbuf || c->woff >= tam_str_len(c->wbuf)) {
+						ipc_client_destroy(c);
+						return;
+					}
+					ipc_client_update_events(c);
 					return;
 				}
 			}

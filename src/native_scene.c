@@ -1880,3 +1880,14 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 	close(fd);
 	return false;
 }
+
+enum tp_wire_ime_insert_result tp_native_ime_insert(struct tp_server *server,
+	const struct tp_wire_surface *expected_focus, const char *text, size_t len) {
+	if (!server)
+		return TP_WIRE_IME_NO_EDITOR;
+	if (server->locked)
+		return TP_WIRE_IME_LOCKED;
+	if (!server->native_scene || !server->native_scene->display)
+		return TP_WIRE_IME_NO_EDITOR;
+	return tp_wire_ime_insert(server->native_scene->display, expected_focus, text, len);
+}

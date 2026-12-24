@@ -25,6 +25,7 @@ enum {
 	TP_IPC_MAX_LINE = 4096,
 	TP_IPC_MAX_OUTBUF = 65536,
 	TP_IPC_MAX_CLIENTS = 64,
+	TP_IPC_INSERT_MAX = 40000,
 };
 
 /*
@@ -64,6 +65,11 @@ bool tp_ipc_parse_subscribe(const char *args, uint32_t *out_mask, char *err,
 bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 						   char *mon_name, size_t mon_name_size, char *err,
 						   size_t err_size);
+
+/* Parse arguments to `insert-text <0xID> <length>` into window_id and length
+ * (0..TP_IPC_INSERT_MAX). Returns false and writes err on invalid syntax. */
+bool tp_ipc_parse_insert_text(const char *args, uint64_t *window_id,
+							  size_t *length, char *err, size_t err_size);
 
 /* Format a human-readable action description (for `binds` output). */
 tam_str_t tp_ipc_format_action(tam_str_t s, const struct tp_action *act);

@@ -142,6 +142,22 @@ replaced with a space. Every record is guaranteed to occupy one line.
       captures the frozen frame), or clears the freeze. Automatically cleared on
       session lock, output removal, or GPU renderer loss.
     - `spawn <command...>`
+- `insert-text <0xID> <length>` (`0.9.0`, KB04)
+  - Followed immediately after `\n` by `<length>` raw bytes of valid UTF-8
+    (`0..40000`, no NUL bytes).
+  - Checks lock state, focus identity (`0xID` and active Wayland keyboard
+    focus), enabled `zwp_text_input_v3` editor, sensitivity (`password`/`pin`
+    purpose or `hidden_text`/`sensitive_data` hint), active IME preedit, and
+    terminal multiline rules (`purpose == terminal` with `\n` or `\r`) before
+    sending the first byte.
+  - Splits text at UTF-8 codepoint boundaries into pieces of at most 4,000
+    bytes and delivers each piece as `commit_string` + `done` on the enabled
+    text input. Works with `tam-input`, another input method, or none. Never
+    logs the text body.
+  - Reply (`OK\n<status>\nEND\n`): one of `inserted`, `no-editor`,
+    `sensitive`, `terminal-multiline`, `focus-changed`, `composing`, or
+    `locked`. Malformed headers, lengths above 40,000, NUL bytes, or invalid
+    UTF-8 return `ERR <message>\n`.
 
 ### Event subscription
 
@@ -170,6 +186,7 @@ While `s->locked` is true (`ext-session-lock-v1` / `tam-hide`):
   `cursor`, `binds`, `keyboards`, `devices`, `chord`, `lock_state`, `gamma`,
   `freeze`), `subscribe`, and `reload` remain allowed.
 - `pixel` is refused with `ERR session is locked`.
+- `insert-text` replies `OK\nlocked\nEND\n` without sending any text.
 - `dispatch dpms on|off <output>` remains allowed while locked (matching
   `zwlr_output_power_manager_v1`); all other `dispatch` actions are refused with
   `ERR session is locked`.
@@ -194,3 +211,8 @@ as it arrives.
 `dispatch send_key_if_focused 0xID CHORD` sends the chord only when the
 focused window still has the supplied ID. It returns an error for a
 different target or when the requested chord cannot be sent.
+
+`tam-pane msg insert-text <0xID> [length]` reads UTF-8 from `stdin` (all of
+`stdin` up to 40,000 bytes when `length` is omitted, or exactly `length`
+bytes when given), sends `insert-text <0xID> <length>\n` plus the bytes, and
+prints the single-line status word on `stdout`.
