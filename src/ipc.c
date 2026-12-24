@@ -449,7 +449,85 @@ static tam_str_t build_binds(const struct tp_server *s) {
 	struct bind_iter_ctx ctx = {.out = tam_str_new("OK\n")};
 	if (s->lua)
 		tp_lua_for_each_bind(s->lua, on_each_bind, &ctx);
+	size_t n = tp_actions_count(&s->actions);
+	for (size_t i = 0; i < n && ctx.out; i++) {
+		const struct tam_action_entry *e = tp_actions_get(&s->actions, i);
+		if (!tp_actions_entry_is_compositor(e))
+			continue;
+		for (size_t ti = 0; ti < e->trigger_count && ctx.out; ti++) {
+			const struct tam_action_trigger *t = &e->triggers[ti];
+			if (t->kind != TAM_ACTION_TRIGGER_CHORD)
+				continue;
+			if (tp_actions_chord_conflicted(&s->actions, e->id, &t->chord))
+				continue;
+			char key_name[64];
+			if (t->chord.keycode > 0) {
+				snprintf(key_name, sizeof(key_name), "code:%u",
+						 t->chord.keycode);
+			} else if (tam_keysym_to_name(t->chord.keysym, key_name,
+										  sizeof(key_name)) < 0) {
+				snprintf(key_name, sizeof(key_name), "0x%x",
+						 (unsigned)t->chord.keysym);
+			}
+			ctx.out = tam_str_cat(ctx.out, "bind\tmods=");
+			append_mods(&ctx.out, tp_actions_mods_to_tp(t->chord.mods));
+			ctx.out = tam_str_cat(ctx.out, "\tkey=");
+			ctx.out = tp_ipc_escape_append(ctx.out, key_name);
+			ctx.out = tam_str_cat(ctx.out, "\tlocked=0\taction=action:");
+			ctx.out = tp_ipc_escape_append(ctx.out, e->id ? e->id : "");
+			if (e->title && e->title[0]) {
+				ctx.out = tam_str_cat(ctx.out, "\tdesc=");
+				ctx.out = tp_ipc_escape_append(ctx.out, e->title);
+			}
+			ctx.out = tam_str_cat_len(ctx.out, "\n", 1);
+		}
+	}
 	return tam_str_cat(ctx.out, "END\n");
+}
+
+static tam_str_t build_actions(const struct tp_server *s) {
+	tam_str_t out = tam_str_new("OK\n");
+	if (!out)
+		return NULL;
+	size_t count = tp_actions_count(&s->actions);
+	size_t conflicts = tp_actions_conflict_count(&s->actions);
+	out = tam_str_cat(out, "actions\tsha256=");
+	out = tp_ipc_escape_append(out, tp_actions_sha256(&s->actions));
+	out = tam_str_cat_printf(out, "\tcount=%zu\tconflicts=%zu\n", count,
+							 conflicts);
+	for (size_t i = 0; i < count && out; i++) {
+		const struct tam_action_entry *e = tp_actions_get(&s->actions, i);
+		char triggers[512];
+		tp_actions_format_triggers(e, triggers, sizeof(triggers));
+		out = tam_str_cat(out, "action\tid=");
+		out = tp_ipc_escape_append(out, e->id ? e->id : "");
+		out = tam_str_cat(out, "\ttitle=");
+		out = tp_ipc_escape_append(out, (e->title && e->title[0]) ? e->title
+																  : (e->id ? e->id : ""));
+		out = tam_str_cat(out, "\tcontext=");
+		out = tp_ipc_escape_append(out, e->context ? e->context : "");
+		out = tam_str_cat_printf(out, "\tkind=%s\tdisabled=%d\ttriggers=",
+								 tp_actions_kind_name(e->kind),
+								 e->disabled ? 1 : 0);
+		out = tp_ipc_escape_append(out, triggers);
+		out = tam_str_cat(out, "\tfile=");
+		out = tp_ipc_escape_append(out, e->file ? e->file : "");
+		out = tam_str_cat_printf(out, "\tline=%u\n", e->line);
+	}
+	for (size_t i = 0; i < conflicts && out; i++) {
+		const struct tp_action_conflict *cf =
+			tp_actions_conflict_get(&s->actions, i);
+		out = tam_str_cat(out, "conflict\tid=");
+		out = tp_ipc_escape_append(out, cf->id);
+		out = tam_str_cat(out, "\tchord=");
+		out = tp_ipc_escape_append(out, cf->chord_str);
+		out = tam_str_cat(out, "\tfile=");
+		out = tp_ipc_escape_append(out, cf->file);
+		out = tam_str_cat_printf(out, "\tline=%u\tlua_desc=", cf->line);
+		out = tp_ipc_escape_append(out, cf->lua_desc);
+		out = tam_str_cat_len(out, "\n", 1);
+	}
+	return tam_str_cat(out, "END\n");
 }
 
 static tam_str_t build_keyboards(const struct tp_server *s) {
@@ -716,7 +794,8 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 	if (strcmp(line, "version") == 0 || strcmp(line, "monitors") == 0 ||
 		strcmp(line, "windows") == 0 || strcmp(line, "focused") == 0 ||
 		strcmp(line, "tags") == 0 || strcmp(line, "cursor") == 0 ||
-		strcmp(line, "binds") == 0 || strcmp(line, "keyboards") == 0 ||
+		strcmp(line, "binds") == 0 || strcmp(line, "actions") == 0 ||
+		strcmp(line, "keyboards") == 0 ||
 		strcmp(line, "devices") == 0 || strcmp(line, "chord") == 0 ||
 		strcmp(line, "lock_state") == 0 || strcmp(line, "gamma") == 0 ||
 		strcmp(line, "freeze") == 0 || strcmp(line, "visuals") == 0) {
@@ -739,6 +818,8 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			reply = build_cursor(s);
 		else if (strcmp(line, "binds") == 0)
 			reply = build_binds(s);
+		else if (strcmp(line, "actions") == 0)
+			reply = build_actions(s);
 		else if (strcmp(line, "keyboards") == 0)
 			reply = build_keyboards(s);
 		else if (strcmp(line, "devices") == 0)
@@ -917,6 +998,31 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 		}
 		tp_action_run(s, &act);
 		return ipc_client_queue(c, "OK\nEND\n", 7);
+	}
+
+	if (strcmp(line, "run-action") == 0) {
+		char id[TAM_ACTIONS_MAX_ID + 1];
+		uint64_t window_id = 0;
+		char err[256] = {0};
+		if (!tp_ipc_parse_run_action(args, id, sizeof(id), &window_id, err,
+									 sizeof(err)))
+			return ipc_send_err(c, err[0] ? err : "invalid run-action");
+		const char *text_status = NULL;
+		enum tp_action_run_kind rk =
+			tp_actions_run_id(s, id, window_id, &text_status, err, sizeof(err));
+		if (rk == TP_ACTION_RUN_TEXT_RESULT) {
+			tam_str_t reply = tam_str_new("OK\n");
+			if (!reply)
+				return ipc_send_err(c, "out of memory");
+			reply = tam_str_cat(reply, text_status ? text_status : "no-editor");
+			reply = tam_str_cat(reply, "\nEND\n");
+			if (!reply)
+				return ipc_send_err(c, "out of memory");
+			return queue_reply(c, reply);
+		}
+		if (rk == TP_ACTION_RUN_RAN)
+			return ipc_client_queue(c, "OK\nran\nEND\n", 11);
+		return ipc_send_err(c, err[0] ? err : "action failed");
 	}
 
 	if (strcmp(line, "insert-text") == 0) {

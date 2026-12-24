@@ -4050,6 +4050,240 @@ static int test_native_ime(struct tp_server *server, struct tp_hw_keyboard *keyb
 		ih_client_text_input_commit(ti);
 		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 	}
+
+	/* KB09: load action files via libtam-actions, run by all 4 routes,
+	 * report Lua conflicts, preserve last-good on bad reload, keep VT/emergency. */
+	{
+		const char *ipc_sock = getenv("TAM_PANE_SOCKET");
+		assert(ipc_sock && *ipc_sock);
+		struct tp_client *fc = tp_focused(server);
+		assert(fc && fc->id != 0);
+		uint64_t wid = fc->id;
+		char reply[8192];
+		char saved_cfg[PATH_MAX];
+		snprintf(saved_cfg, sizeof(saved_cfg), "%s", server->config_path);
+
+		char tmp_cfg[] = "/tmp/tp-kb09-cfg-XXXXXX";
+		int cfg_fd = mkstemp(tmp_cfg);
+		assert(cfg_fd >= 0);
+		close(cfg_fd);
+		tp_server_set_config_path(server, tmp_cfg);
+
+		char tmp_act[] = "/tmp/tp-kb09-act-XXXXXX";
+		int act_fd = mkstemp(tmp_act);
+		assert(act_fd >= 0);
+		close(act_fd);
+		unlink(tmp_act);
+
+		/* 1. Without a user file: count=0, VT and emergency keys work. */
+		setenv("TAMLINUX_ACTIONS_FILE", tmp_act, 1);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "actions\n",
+								reply, sizeof(reply)));
+		CHECK(strstr(reply, "actions\tsha256=") != NULL);
+		CHECK(strstr(reply, "\tcount=0\tconflicts=0\n") != NULL);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "run-action nope\n",
+								reply, sizeof(reply)));
+		CHECK(strncmp(reply, "ERR ", 4) == 0);
+
+		server->change_vt = mock_change_vt;
+		last_vt = 0;
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 81);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 82);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_PRESSED, 83);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_RELEASED, 84);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 85);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 86);
+		CHECK(last_vt == 1);
+
+		/* Emergency quit works with no action file. */
+		server->quit_requested = false;
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 87);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 88);
+		send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_PRESSED, 89);
+		send_key(keyboard, KEY_BACKSPACE, WL_KEYBOARD_KEY_STATE_PRESSED, 90);
+		send_key(keyboard, KEY_BACKSPACE, WL_KEYBOARD_KEY_STATE_RELEASED, 91);
+		send_key(keyboard, KEY_LEFTSHIFT, WL_KEYBOARD_KEY_STATE_RELEASED, 92);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 93);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 94);
+		CHECK(server->quit_requested);
+		server->quit_requested = false;
+
+		/* 2. Write valid actions file, reload, inspect actions & binds. */
+		const char *good_doc =
+			"version 1\n"
+			"action sig-kb09\n"
+			"  title UniqueSigKB09\n"
+			"  context editor\n"
+			"  chord Meta+Alt+k\n"
+			"  text Hello KB09\n"
+			"end\n"
+			"action desk-conflict\n"
+			"  title Conflict Close\n"
+			"  context desktop\n"
+			"  chord Meta+w\n"
+			"  command close\n"
+			"end\n"
+			"action tpl-kb09\n"
+			"  title Template KB09\n"
+			"  context editor\n"
+			"  template Hello ${1:world}\n"
+			"end\n";
+		FILE *af = fopen(tmp_act, "wb");
+		assert(af != NULL);
+		fwrite(good_doc, 1, strlen(good_doc), af);
+		fclose(af);
+
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "actions\n",
+								reply, sizeof(reply)));
+		CHECK(strstr(reply, "\tcount=3\tconflicts=1\n") != NULL);
+		CHECK(strstr(reply, "action\tid=sig-kb09\t") != NULL);
+		CHECK(strstr(reply, "conflict\tid=desk-conflict\tchord=Meta+w\t") != NULL);
+		/* Text body must never appear in actions query output. */
+		CHECK(strstr(reply, "Hello KB09") == NULL);
+
+		char good_sha[65];
+		snprintf(good_sha, sizeof(good_sha), "%s", tp_actions_sha256(&server->actions));
+		CHECK(strlen(good_sha) == 64);
+
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "binds\n",
+								reply, sizeof(reply)));
+		CHECK(strstr(reply, "action=action:sig-kb09") != NULL);
+
+		/* Route A: held chord Meta+Alt+k (fires once on release). */
+		unsigned before_commits = text.commits;
+		send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 95);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 96);
+		send_key(keyboard, KEY_K, WL_KEYBOARD_KEY_STATE_PRESSED, 97);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits);
+		send_key(keyboard, KEY_K, WL_KEYBOARD_KEY_STATE_RELEASED, 98);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 99);
+		send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 100);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Hello KB09") == 0);
+
+		/* Route B: built chord (CapsLock, Meta, Alt, k, CapsLock). */
+		before_commits = text.commits;
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_LEFTMETA);
+		tap_key(keyboard, KEY_LEFTALT);
+		tap_key(keyboard, KEY_K);
+		tap_key(keyboard, KEY_CAPSLOCK);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Hello KB09") == 0);
+
+		/* Route C: composer menu search ("uniquesig") + confirm. */
+		before_commits = text.commits;
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_LEFTSHIFT);
+		tap_key(keyboard, KEY_LEFTSHIFT);
+		static const uint32_t qkeys[] = {KEY_U, KEY_N, KEY_I, KEY_Q, KEY_U, KEY_E};
+		for (size_t qi = 0; qi < sizeof(qkeys) / sizeof(qkeys[0]); qi++)
+			tap_key(keyboard, qkeys[qi]);
+		tap_key(keyboard, KEY_CAPSLOCK);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Hello KB09") == 0);
+
+		/* Route D: IPC run-action by ID (with and without 0xID). */
+		before_commits = text.commits;
+		char run_cmd[128];
+		snprintf(run_cmd, sizeof(run_cmd), "run-action sig-kb09 0x%llx\n",
+				 (unsigned long long)wid);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, run_cmd,
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\ninserted\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Hello KB09") == 0);
+
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "run-action tpl-kb09\n",
+								reply, sizeof(reply)));
+		CHECK(strncmp(reply, "ERR ", 4) == 0);
+
+		/* 3. Broken edit during session keeps last-good set and reports file:line. */
+		const char *bad_doc =
+			"version 1\n"
+			"action broken\n"
+			"  unknown_kw 1\n"
+			"end\n";
+		af = fopen(tmp_act, "wb");
+		assert(af != NULL);
+		fwrite(bad_doc, 1, strlen(bad_doc), af);
+		fclose(af);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strncmp(reply, "ERR ", 4) == 0);
+		CHECK(strstr(reply, tmp_act) != NULL && strstr(reply, ":3:") != NULL);
+		CHECK(strcmp(tp_actions_sha256(&server->actions), good_sha) == 0);
+		before_commits = text.commits;
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "run-action sig-kb09\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\ninserted\nEND\n") == 0);
+		assert(client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits + 1);
+
+		/* Emergency quit and VT switch still work with a bad file on disk. */
+		last_vt = 0;
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 101);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 102);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_PRESSED, 103);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_RELEASED, 104);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 105);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 106);
+		CHECK(last_vt == 1);
+
+		/* 4. Locked screen: run-action refuses with locked; VT still works. */
+		struct test_lock_state locked = {0};
+		void *lock = ih_client_session_lock(&native_locker, &locked);
+		struct wl_surface *cover = ih_client_create_surface(&native_locker);
+		struct test_lock_surf_state lstate = {.client = &native_locker, .surface = cover};
+		void *lrole = ih_client_session_lock_surface(lock, cover, native_locker.output, &lstate);
+		for (unsigned j = 0; j < 200 && (!locked.locked || !lstate.configured); j++) {
+			assert(client_roundtrip(&native_locker, server));
+			usleep(1000);
+		}
+		assert(locked.locked && server->locked);
+		before_commits = text.commits;
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "run-action sig-kb09\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nlocked\nEND\n") == 0);
+		last_vt = 0;
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 107);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_PRESSED, 108);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_PRESSED, 109);
+		send_key(keyboard, KEY_F1, WL_KEYBOARD_KEY_STATE_RELEASED, 110);
+		send_key(keyboard, KEY_LEFTALT, WL_KEYBOARD_KEY_STATE_RELEASED, 111);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 112);
+		CHECK(last_vt == 1);
+		ih_client_session_lock_unlock_and_destroy(lock);
+		assert(client_roundtrip(&native_locker, server));
+		ih_client_proxy_destroy(lrole);
+		ih_client_surface_destroy(cover);
+		assert(client_roundtrip(&native_locker, server) && client_roundtrip(&editor, server));
+		CHECK(text.commits == before_commits);
+
+		/* Clean up temp files and restore empty action state. */
+		server->change_vt = NULL;
+		unlink(tmp_act);
+		unsetenv("TAMLINUX_ACTIONS_FILE");
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+		unlink(tmp_cfg);
+		tp_server_set_config_path(server, saved_cfg);
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+	}
 	float_window_at_origin(server, &editor, "Native IME editor", 64, 64);
 	ih_client_surface_attach(window.surface, window.buffer, 0, 0);
 	ih_client_surface_commit(window.surface);

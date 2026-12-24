@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/chord.h"
+#include "tam-pane/actions.h"
 #include "tam-pane/ipc.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -93,7 +94,8 @@ static void refilter(struct tp_chord_state *st) {
 				continue;
 		} else if (st->filter_len > 0) {
 			if (!ci_strstr(it->chord_str, st->filter) &&
-				!ci_strstr(it->desc, st->filter))
+				!ci_strstr(it->desc, st->filter) &&
+				!ci_strstr(it->action_id, st->filter))
 				continue;
 		}
 		st->filtered[st->filtered_len++] = i;
@@ -167,24 +169,30 @@ struct catalog_ctx {
 	size_t idx;
 };
 
+static struct tp_chord_item *push_catalog_item(struct tp_chord_state *st) {
+	if (st->items_len == st->items_cap) {
+		size_t ncap = st->items_cap ? st->items_cap * 2 : 64;
+		struct tp_chord_item *grown =
+			realloc(st->items, ncap * sizeof(*grown));
+		if (!grown)
+			return NULL;
+		st->items = grown;
+		st->items_cap = ncap;
+	}
+	struct tp_chord_item *it = &st->items[st->items_len++];
+	memset(it, 0, sizeof(*it));
+	return it;
+}
+
 static void on_catalog_bind(const struct tp_lua_bind_info *info,
 							void *userdata) {
 	struct catalog_ctx *ctx = userdata;
 	struct tp_chord_state *st = ctx->st;
 	size_t idx = ctx->idx++;
 
-	if (st->items_len == st->items_cap) {
-		size_t ncap = st->items_cap ? st->items_cap * 2 : 64;
-		struct tp_chord_item *grown =
-			realloc(st->items, ncap * sizeof(*grown));
-		if (!grown)
-			return;
-		st->items = grown;
-		st->items_cap = ncap;
-	}
-
-	struct tp_chord_item *it = &st->items[st->items_len++];
-	memset(it, 0, sizeof(*it));
+	struct tp_chord_item *it = push_catalog_item(st);
+	if (!it)
+		return;
 	it->mods = info->mods;
 	it->sym = info->sym;
 	it->is_lua = info->is_lua;
@@ -208,6 +216,59 @@ static void on_catalog_bind(const struct tp_lua_bind_info *info,
 	}
 }
 
+static void append_action_catalog(struct tp_chord_state *st,
+								  const struct tp_actions *actions) {
+	if (!st || !actions)
+		return;
+	size_t count = tp_actions_count(actions);
+	for (size_t i = 0; i < count; i++) {
+		const struct tam_action_entry *e = tp_actions_get(actions, i);
+		if (!tp_actions_entry_is_compositor(e))
+			continue;
+		bool added = false;
+		for (size_t ti = 0; ti < e->trigger_count; ti++) {
+			const struct tam_action_trigger *t = &e->triggers[ti];
+			if (t->kind != TAM_ACTION_TRIGGER_CHORD)
+				continue;
+			if (tp_actions_chord_conflicted(actions, e->id, &t->chord))
+				continue;
+			struct tp_chord_item *it = push_catalog_item(st);
+			if (!it)
+				return;
+			it->mods = tp_actions_mods_to_tp(t->chord.mods);
+			it->sym = t->chord.keycode
+						  ? TP_KEYSYM_NoSymbol
+						  : tam_keysym_to_lower(t->chord.keysym);
+			snprintf(it->action_id, sizeof(it->action_id), "%s",
+					 e->id ? e->id : "");
+			if (tam_actions_format_key(&t->chord, it->chord_str,
+									   sizeof(it->chord_str)) < 0)
+				tp_chord_format(it->mods, it->sym, it->chord_str,
+								sizeof(it->chord_str));
+			snprintf(it->desc, sizeof(it->desc), "%s",
+					 (e->title && e->title[0]) ? e->title : e->id);
+			added = true;
+		}
+		if (!added) {
+			struct tp_chord_item *it = push_catalog_item(st);
+			if (!it)
+				return;
+			it->sym = TP_KEYSYM_NoSymbol;
+			snprintf(it->action_id, sizeof(it->action_id), "%s",
+					 e->id ? e->id : "");
+			snprintf(it->desc, sizeof(it->desc), "%s",
+					 (e->title && e->title[0]) ? e->title : e->id);
+		}
+	}
+}
+
+void tp_chord_set_actions(struct tp_chord_state *st,
+						  const struct tp_actions *actions) {
+	if (!st)
+		return;
+	st->actions = actions;
+}
+
 void tp_chord_rebuild_catalog(struct tp_chord_state *st,
 							  const struct tp_lua *lua) {
 	if (!st)
@@ -217,6 +278,8 @@ void tp_chord_rebuild_catalog(struct tp_chord_state *st,
 		struct catalog_ctx ctx = {.st = st, .idx = 0};
 		tp_lua_for_each_bind(lua, on_catalog_bind, &ctx);
 	}
+	if (st->actions)
+		append_action_catalog(st, st->actions);
 	refilter(st);
 }
 

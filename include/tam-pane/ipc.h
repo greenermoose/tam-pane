@@ -71,6 +71,13 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 bool tp_ipc_parse_insert_text(const char *args, uint64_t *window_id,
 							  size_t *length, char *err, size_t err_size);
 
+/* Parse arguments to `run-action <id> [0xID]` into id_out and optional
+ * window_id_out (0 when omitted). Returns false and writes err on invalid
+ * syntax. */
+bool tp_ipc_parse_run_action(const char *args, char *id_out, size_t id_cap,
+							 uint64_t *window_id_out, char *err,
+							 size_t err_size);
+
 /* Format a human-readable action description (for `binds` output). */
 tam_str_t tp_ipc_format_action(tam_str_t s, const struct tp_action *act);
 

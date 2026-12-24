@@ -188,6 +188,10 @@ typedef void (*tp_lua_bind_iter_fn)(const struct tp_lua_bind_info *info,
 void tp_lua_for_each_bind(const struct tp_lua *lua, tp_lua_bind_iter_fn fn,
 						  void *userdata);
 
+/* Read-only snapshot of the active binding at index idx. */
+bool tp_lua_get_bind_info(const struct tp_lua *lua, size_t idx,
+						  struct tp_lua_bind_info *out);
+
 /* Execute the active binding at registration index idx (for chord menu). */
 bool tp_lua_run_bind_index(struct tp_lua *lua, size_t idx, bool locked);
 

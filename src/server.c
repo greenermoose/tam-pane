@@ -384,6 +384,11 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		tp_lua_set_focused_fn(s->lua, server_focused_window, s);
 	}
 
+	tp_actions_init(&s->actions);
+	tp_actions_load_default(&s->actions, getenv("TAMLINUX_PREFIX"), s->lua,
+							NULL, 0);
+	tp_chord_set_actions(&s->chord, &s->actions);
+
 	s->event_loop = tam_loop_new();
 	if (!s->event_loop) {
 		tam_log_error("cannot initialize the compositor event loop: %s", strerror(errno));
@@ -518,14 +523,26 @@ bool tp_server_reload(struct tp_server *s, char *err_buf, size_t err_buf_size) {
 
 	struct tp_settings prev = s->settings;
 	char local_err[512] = {0};
+	tam_actions_t *cand_actions = NULL;
+	if (!tp_actions_stage_default(getenv("TAMLINUX_PREFIX"), &cand_actions,
+								  local_err, sizeof(local_err))) {
+		if (err_buf && err_buf_size > 0)
+			snprintf(err_buf, err_buf_size, "%s", local_err);
+		tam_log_error("reload failed (actions): %s (keeping previous configuration)",
+					  local_err[0] ? local_err : "unknown error");
+		return false;
+	}
 	if (!tp_lua_reload_file(&s->lua, path, &s->settings, local_err,
 							sizeof(local_err))) {
+		tam_actions_free(cand_actions);
 		if (err_buf && err_buf_size > 0)
 			snprintf(err_buf, err_buf_size, "%s", local_err);
 		tam_log_error("reload failed (%s): %s (keeping previous configuration)",
 					  path, local_err[0] ? local_err : "unknown error");
 		return false;
 	}
+	tp_actions_commit(&s->actions, cand_actions, s->lua);
+	tp_chord_set_actions(&s->chord, &s->actions);
 
 	tp_keyboard_cancel_pending_releases(s);
 	tp_idle_reconfigure(s);
@@ -590,6 +607,7 @@ void tp_server_request_reload(struct tp_server *s) {
 void tp_server_finish(struct tp_server *s) {
 	if (!s->event_loop) {
 		tp_chord_finish(&s->chord);
+		tp_actions_finish(&s->actions);
 		tp_visuals_finish(s);
 		tp_lua_destroy(s->lua);
 		s->lua = NULL;
@@ -612,6 +630,7 @@ void tp_server_finish(struct tp_server *s) {
 
 	tp_chord_overlay_finish(s);
 	tp_chord_finish(&s->chord);
+	tp_actions_finish(&s->actions);
 	tp_pointer_finish(s);
 	tp_input_finish(s);
 	tp_clients_finish(s);

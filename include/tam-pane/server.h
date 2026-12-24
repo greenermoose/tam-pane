@@ -8,6 +8,7 @@
 #define TAM_PANE_SERVER_H
 
 #include <linux/input-event-codes.h>
+#include "tam-pane/actions.h"
 #include "tam-pane/chord.h"
 #include "tam-pane/geom.h"
 #include "tam-pane/layout/layout.h"
@@ -77,6 +78,7 @@ enum tp_layer {
 struct tp_server {
 	struct tp_settings settings;
 	struct tp_lua *lua;
+	struct tp_actions actions;
 	struct tp_chord_state chord;
 	struct tp_chord_overlay *chord_overlay;
 	char config_path[PATH_MAX];
@@ -141,6 +143,8 @@ struct tp_server {
 	uint64_t kb_consumed_keys[(KEY_CNT + 63) / 64];
 	/* Lua binding index plus one, or zero when no release is pending. */
 	size_t kb_release_bindings[KEY_CNT];
+	/* Action ID pending release for held text-macro chords, or empty. */
+	char kb_release_action[KEY_CNT][TAM_ACTIONS_MAX_ID + 1];
 	/* For a release binding with no press partner: where the keys went. */
 	bool kb_release_lone[KEY_CNT];
 	uint64_t kb_release_focus[KEY_CNT];

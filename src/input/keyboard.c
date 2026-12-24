@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/bindings.h"
+#include "tam-pane/actions.h"
 #include "tam-pane/chord.h"
 #include "tam-pane/chord_overlay.h"
 #include "tam-pane/idle.h"
@@ -10,6 +11,7 @@
 #include "tam-pane/server_events.h"
 #include "tam-pane/shortcuts_inhibit.h"
 #include <linux/input-event-codes.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
@@ -266,8 +268,34 @@ static size_t find_binding(struct tp_server *s, struct tp_hw_keyboard *wlr,
 	return SIZE_MAX;
 }
 
+static const struct tam_action_entry *
+find_action_binding(struct tp_server *s, struct tp_hw_keyboard *wlr,
+					uint32_t keycode, bool released) {
+	if (s->locked)
+		return NULL;
+	uint32_t mods = keyboard_mods(s, wlr);
+	if (!mods && !s->actions.has_unmodified)
+		return NULL;
+	uint32_t xkb_code = keycode + 8;
+	const tp_keysym_t *syms = NULL;
+	tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
+	int n = level0_syms(s, keycode, &syms, &tam_sym);
+	if (n <= 0)
+		return tp_actions_find_chord(&s->actions, mods, TP_KEYSYM_NoSymbol,
+									 xkb_code, released);
+	for (int i = 0; i < n; i++) {
+		const struct tam_action_entry *e =
+			tp_actions_find_chord(&s->actions, mods, syms[i], xkb_code,
+								  released);
+		if (e)
+			return e;
+	}
+	return NULL;
+}
+
 void tp_keyboard_cancel_pending_releases(struct tp_server *s) {
 	memset(s->kb_release_bindings, 0, sizeof(s->kb_release_bindings));
+	memset(s->kb_release_action, 0, sizeof(s->kb_release_action));
 }
 
 static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
@@ -301,6 +329,19 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 				tp_lua_run_bind_index(s->lua, pending - 1, s->locked);
 			s->kb_consumed_keys[word] &= ~mask;
 			return;
+		}
+		if (s->kb_release_action[ev->keycode][0]) {
+			char act_id[TAM_ACTIONS_MAX_ID + 1];
+			memcpy(act_id, s->kb_release_action[ev->keycode], sizeof(act_id));
+			s->kb_release_action[ev->keycode][0] = '\0';
+			if (!pressed) {
+				bool moved = s->kb_release_focus[ev->keycode] !=
+							 tp_native_focus_generation(s);
+				if (!inhibited && !s->locked && !moved)
+					tp_actions_run_id(s, act_id, 0, NULL, NULL, 0);
+				s->kb_consumed_keys[word] &= ~mask;
+				return;
+			}
 		}
 	}
 
@@ -354,8 +395,12 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 		if (cr.kind == TP_CHORD_RES_RUN_ITEM) {
 			tp_chord_overlay_update(s);
 			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "menu", cr.item.desc);
-			if (!inhibited && s->lua)
-				tp_lua_run_bind_index(s->lua, cr.item.bind_index, s->locked);
+			if (!inhibited) {
+				if (cr.item.action_id[0])
+					tp_actions_run_id(s, cr.item.action_id, 0, NULL, NULL, 0);
+				else if (s->lua)
+					tp_lua_run_bind_index(s->lua, cr.item.bind_index, s->locked);
+			}
 			return;
 		}
 		if (cr.kind == TP_CHORD_RES_FINISH_CHORD) {
@@ -391,6 +436,26 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 					s->kb_consumed_keys[word] |= mask;
 				if (press != SIZE_MAX)
 					tp_lua_run_bind_index(s->lua, press, s->locked);
+				return;
+			}
+			const struct tam_action_entry *ap =
+				find_action_binding(s, wlr, ev->keycode, false);
+			const struct tam_action_entry *ar =
+				ev->keycode < KEY_CNT
+					? find_action_binding(s, wlr, ev->keycode, true)
+					: NULL;
+			if (ar) {
+				snprintf(s->kb_release_action[ev->keycode],
+						 sizeof(s->kb_release_action[ev->keycode]), "%s",
+						 ar->id);
+				s->kb_release_focus[ev->keycode] =
+					tp_native_focus_generation(s);
+			}
+			if (ap || ar) {
+				if (word < consumed_words)
+					s->kb_consumed_keys[word] |= mask;
+				if (ap)
+					tp_actions_run_id(s, ap->id, 0, NULL, NULL, 0);
 				return;
 			}
 		}
@@ -429,8 +494,10 @@ static void on_group_leave(struct tp_listener *l, void *data) {
 	const struct tp_key_list *keys = data;
 	for (size_t i = 0; i < keys->count; ++i) {
 		const uint32_t *key = &keys->codes[i];
-		if (*key < KEY_CNT)
+		if (*key < KEY_CNT) {
 			s->kb_release_bindings[*key] = 0;
+			s->kb_release_action[*key][0] = '\0';
+		}
 		if (tp_keyboard_key_consumed(s, *key))
 			s->kb_consumed_keys[*key / 64] &= ~(UINT64_C(1) << (*key % 64));
 		else

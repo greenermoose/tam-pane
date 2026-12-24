@@ -7,6 +7,7 @@
  * that tp.dsp.* dispatchers invoke.
  */
 #include "tam-pane/bindings.h"
+#include "tam-pane/actions.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/chord.h"
 #include "tam-pane/chord_overlay.h"
@@ -14,15 +15,18 @@
 #include "tam-pane/focus.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/input.h"
+#include "tam-pane/ipc.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/native_scene.h"
 #include "tam-pane/output_power.h"
 #include "tam-pane/server.h"
 #include "tam-pane/server_events.h"
 #include "tam-pane/spawn.h"
 #include "tam-pane/visuals.h"
+#include "tam-pane/wire/ime.h"
 #include "tam-pane/workspace.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -333,17 +337,158 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 	}
 }
 
+enum tp_action_run_kind tp_actions_run_id(struct tp_server *s, const char *id,
+										  uint64_t window_id,
+										  const char **text_status_out,
+										  char *err, size_t err_size) {
+	if (text_status_out)
+		*text_status_out = NULL;
+	if (!s || !id || !*id) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "missing action id");
+		return TP_ACTION_RUN_NOT_FOUND;
+	}
+	const struct tam_action_entry *e = tp_actions_find_id(&s->actions, id);
+	if (!e) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "unknown action");
+		return TP_ACTION_RUN_NOT_FOUND;
+	}
+	if (e->disabled) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "action is disabled");
+		return TP_ACTION_RUN_DISABLED;
+	}
+
+	switch (e->kind) {
+	case TAM_ACTION_TEXT: {
+		enum tp_wire_ime_insert_result res;
+		if (s->locked) {
+			res = TP_WIRE_IME_LOCKED;
+		} else {
+			struct tp_client *focused = tp_focused(s);
+			if (window_id != 0 && (!focused || focused->id != window_id)) {
+				res = TP_WIRE_IME_FOCUS_CHANGED;
+			} else if (!focused) {
+				res = TP_WIRE_IME_NO_EDITOR;
+			} else {
+				res = tp_native_ime_insert(s, tp_client_wire_surface(focused),
+										   e->text ? e->text : "", e->text_len);
+			}
+		}
+		if (text_status_out)
+			*text_status_out = tp_wire_ime_insert_result_name(res);
+		return TP_ACTION_RUN_TEXT_RESULT;
+	}
+	case TAM_ACTION_TEMPLATE:
+		if (err && err_size > 0)
+			snprintf(err, err_size, "template actions require tam-input");
+		return TP_ACTION_RUN_UNSUPPORTED;
+	case TAM_ACTION_FORWARD: {
+		if (s->locked) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "session is locked");
+			return TP_ACTION_RUN_LOCKED;
+		}
+		if (window_id != 0) {
+			struct tp_client *focused = tp_focused(s);
+			if (!focused || focused->id != window_id) {
+				if (err && err_size > 0)
+					snprintf(err, err_size, "focused window changed");
+				return TP_ACTION_RUN_FAILED;
+			}
+		}
+		uint32_t mods = tp_actions_mods_to_tp(e->forward.mods);
+		tp_keysym_t sym = e->forward.keysym;
+		if (e->forward.keycode != 0 && sym == TP_KEYSYM_NoSymbol &&
+			e->forward.keycode >= 8) {
+			sym = tam_keymap_key_sym_by_level(&s->tam_keymap,
+											  e->forward.keycode - 8,
+											  s->tam_kb_state.group, 0u);
+		}
+		if (!tp_keyboard_send_key(s, mods, sym)) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "could not send key");
+			return TP_ACTION_RUN_FAILED;
+		}
+		return TP_ACTION_RUN_RAN;
+	}
+	case TAM_ACTION_COMMAND: {
+		if (s->locked) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "session is locked");
+			return TP_ACTION_RUN_LOCKED;
+		}
+		if (!e->argv || e->argc == 0 || !e->argv[0] || !e->argv[0][0]) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "empty action command");
+			return TP_ACTION_RUN_FAILED;
+		}
+		if (strcmp(e->argv[0], "exec") == 0) {
+			if (e->argc < 2) {
+				if (err && err_size > 0)
+					snprintf(err, err_size, "exec requires a program");
+				return TP_ACTION_RUN_FAILED;
+			}
+			tp_spawn_argv(&e->argv[1]);
+			return TP_ACTION_RUN_RAN;
+		}
+		/* Try compositor dispatcher first (e.g. "close", "focus next"). */
+		char joined[512];
+		size_t pos = 0;
+		bool fits = true;
+		joined[0] = '\0';
+		for (size_t i = 0; i < e->argc; i++) {
+			int w = snprintf(joined + pos, sizeof(joined) - pos, "%s%s",
+							 i > 0 ? " " : "", e->argv[i]);
+			if (w < 0 || pos + (size_t)w >= sizeof(joined)) {
+				fits = false;
+				break;
+			}
+			pos += (size_t)w;
+		}
+		if (fits) {
+			struct tp_action act;
+			char mon_name[128] = {0};
+			if (tp_ipc_parse_dispatch(joined, &act, mon_name, sizeof(mon_name),
+									  NULL, 0)) {
+				tp_action_run(s, &act);
+				return TP_ACTION_RUN_RAN;
+			}
+		}
+		tp_spawn_argv(e->argv);
+		return TP_ACTION_RUN_RAN;
+	}
+	}
+	if (err && err_size > 0)
+		snprintf(err, err_size, "unsupported action kind");
+	return TP_ACTION_RUN_UNSUPPORTED;
+}
+
 bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,
 							  tp_keysym_t sym, uint32_t evdev) {
-	if (!s || !s->lua)
+	if (!s)
 		return false;
 	/* Bindings name XKB keycodes, which are evdev codes plus 8. */
-	size_t idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8, false,
-										 s->locked);
-	if (idx == SIZE_MAX)
-		idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8, true,
-									  s->locked);
-	return tp_lua_run_bind_index(s->lua, idx, s->locked);
+	if (s->lua) {
+		size_t idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8,
+											 false, s->locked);
+		if (idx == SIZE_MAX)
+			idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8, true,
+										  s->locked);
+		if (idx != SIZE_MAX)
+			return tp_lua_run_bind_index(s->lua, idx, s->locked);
+	}
+	if (s->locked)
+		return false;
+	const struct tam_action_entry *ae =
+		tp_actions_find_chord(&s->actions, mods, sym, evdev + 8, false);
+	if (!ae)
+		ae = tp_actions_find_chord(&s->actions, mods, sym, evdev + 8, true);
+	if (!ae)
+		return false;
+	tp_actions_run_id(s, ae->id, 0, NULL, NULL, 0);
+	return true;
 }
 
 bool tp_bindings_handle_key(struct tp_server *s, uint32_t mods,

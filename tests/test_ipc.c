@@ -626,6 +626,28 @@ static void test_parse_insert_text(void) {
 	CHECK(!tp_ipc_parse_insert_text("0x1 abc", &wid, &len, err, sizeof(err)));
 }
 
+static void test_parse_run_action(void) {
+	char id[65];
+	uint64_t wid = 99;
+	char err[128];
+
+	CHECK(tp_ipc_parse_run_action("signature", id, sizeof(id), &wid, err,
+								  sizeof(err)));
+	CHECK(strcmp(id, "signature") == 0 && wid == 0);
+
+	CHECK(tp_ipc_parse_run_action("signature 0x2a", id, sizeof(id), &wid, err,
+								  sizeof(err)));
+	CHECK(strcmp(id, "signature") == 0 && wid == 0x2a);
+
+	CHECK(!tp_ipc_parse_run_action("", id, sizeof(id), &wid, err, sizeof(err)));
+	CHECK(!tp_ipc_parse_run_action("signature 0x0", id, sizeof(id), &wid, err,
+								   sizeof(err)));
+	CHECK(!tp_ipc_parse_run_action("signature 123", id, sizeof(id), &wid, err,
+								   sizeof(err)));
+	CHECK(!tp_ipc_parse_run_action("signature 0x1 extra", id, sizeof(id), &wid,
+								   err, sizeof(err)));
+}
+
 int main(void) {
 	test_socket_path();
 	test_escape_append();
@@ -633,6 +655,7 @@ int main(void) {
 	test_parse_subscribe();
 	test_parse_dispatch();
 	test_parse_insert_text();
+	test_parse_run_action();
 	test_overlong_optional_args();
 	test_escape_capped();
 	CHECK_DONE("test_ipc");

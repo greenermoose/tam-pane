@@ -71,8 +71,16 @@ replaced with a space. Every record is guaranteed to occupy one line.
 - `cursor`
   - `cursor\tx=<x>\ty=<y>\tmonitor=<name>`
 - `binds`
-  - One line per active key binding:
-    `bind\tmods=<Meta+Shift|none>\tkey=<keysym>\tlocked=<0|1>\taction=<desc|lua>`
+  - One line per active key binding (Lua bindings plus enabled, non-conflicting
+    `desktop`/`editor` action-file chord triggers):
+    `bind\tmods=<Meta+Shift|none>\tkey=<keysym>\tlocked=<0|1>\taction=<desc|lua|action:<id>>`
+- `actions` (`0.9.1`, KB09)
+  - Summary of loaded `libtam-actions` files with SHA-256 content hash,
+    entry metadata (never including text or template bodies), and any
+    Lua-binding chord conflicts:
+    - `actions\tsha256=<64-hex>\tcount=<N>\tconflicts=<M>`
+    - `action\tid=<id>\ttitle=<title>\tcontext=<ctx>\tkind=<text|template|command|forward>\tdisabled=<0|1>\ttriggers=<list>\tfile=<path>\tline=<N>`
+    - `conflict\tid=<id>\tchord=<chord>\tfile=<path>\tline=<N>\tlua_desc=<desc>`
 - `chord`
   - Current one-handed chord composer state:
     `chord\tmode=<idle|pluripotent|building|caps_lock>\tchord=<str>\tfilter=<str>\tmatches=<N>\tselected=<idx>`
@@ -100,9 +108,21 @@ replaced with a space. Every record is guaranteed to occupy one line.
 ### Actions
 
 - `reload`
-  - Reloads `~/.config/tam-pane/init.lua` (or the `-c` config path)
-    synchronously via `tp_server_reload()`. Returns `OK\nEND\n` on success
-    or `ERR <diagnostic>\n` on failure (keeping the last good config).
+  - Reloads `~/.config/tam-pane/init.lua` (or the `-c` config path) and the
+    system/user action files synchronously via `tp_server_reload()`. Returns
+    `OK\nEND\n` on success or `ERR <diagnostic>\n` on failure (keeping the
+    last good Lua config and action set unchanged).
+- `run-action <id> [0xID]` (`0.9.1`, KB09)
+  - Runs a loaded enabled keyboard action by its stable ID.
+  - For `text` actions: performs the same lock, focus, editor, sensitivity,
+    preedit, and terminal-multiline checks as `insert-text` (requiring
+    focused window `0xID` when supplied) and replies `OK\n<status>\nEND\n`
+    with one of `inserted`, `no-editor`, `sensitive`, `terminal-multiline`,
+    `focus-changed`, `composing`, or `locked`. Never logs the text body.
+  - For `command` and `forward` actions: replies `OK\nran\nEND\n` (or
+    `ERR session is locked` while locked).
+  - For `template` actions: replies `ERR template actions require tam-input`.
+  - Unknown or disabled IDs return `ERR`.
 - `dispatch <action> [args...]`
   - Runs a compositor dispatcher:
     - `terminal`, `quit`, `reload`, `toggle_float`, `toggle_fullscreen`
@@ -183,7 +203,7 @@ replaced with a space. Every record is guaranteed to occupy one line.
 While `s->locked` is true (`ext-session-lock-v1` / `tam-hide`):
 
 - Read-only queries (`version`, `monitors`, `windows`, `focused`, `tags`,
-  `cursor`, `binds`, `keyboards`, `devices`, `chord`, `lock_state`, `gamma`,
+  `cursor`, `binds`, `actions`, `keyboards`, `devices`, `chord`, `lock_state`, `gamma`,
   `freeze`), `subscribe`, and `reload` remain allowed.
 - `pixel` is refused with `ERR session is locked`.
 - `insert-text` replies `OK\nlocked\nEND\n` without sending any text.

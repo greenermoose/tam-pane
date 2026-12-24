@@ -1,6 +1,6 @@
 # P09 — Reach the same action with held keys or one hand
 
-**Status** — In progress, 0.8.55 to 0.9.2. Next: KB09 (needs KB08 in libtam). Tamlinux P40 owns the
+**Status** — In progress, 0.8.55 to 0.9.2. Next: KB13 (needs KB12 in tam-idol). Tamlinux P40 owns the
 order across repositories.
 
 ## Goal
@@ -75,7 +75,7 @@ next free one and keep the KB number.
 
 ### KB09 — Load action files and run by ID (0.9.1)
 
-- **Status:** todo
+- **Status:** done 2026-12-24, 0.9.1 ([W189](../work/W189-load-action-files))
 - **Who:** agent
 - **Needs:** KB04, KB08
 - **Claim:** src/actions.c, src/lua_bindings.c, src/chord.c,

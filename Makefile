@@ -65,6 +65,7 @@ XKB_CFLAGS = $(shell $(PKG_CONFIG) --cflags xkbcommon)
 XKB_LIBS = $(shell $(PKG_CONFIG) --libs xkbcommon)
 LIBTAM := $(LIBTAM_PREFIX)/lib/libtam.a
 LIBTAM_KMS := $(LIBTAM_PREFIX)/lib/libtam-kms.a
+LIBTAM_ACTIONS := $(LIBTAM_PREFIX)/lib/libtam-actions.a
 LIBTAM_KEYMAP := $(LIBTAM_PREFIX)/lib/libtam-keymap.a
 LIBTAM_SESSION := $(LIBTAM_PREFIX)/lib/libtam-session.a
 LIBTAM_WIRE := $(LIBTAM_PREFIX)/lib/libtam-wire.a
@@ -91,7 +92,7 @@ CORE_SRCS = src/region.c src/tags.c src/gamma_math.c src/visuals_math.c src/colo
 	src/layout/dwindle.c src/layout/master.c \
 	src/layout/scroller.c src/layout/monocle.c src/layout/layout.c
 LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
-	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c
+	src/settings.c src/spawn.c src/ipc_proto.c src/chord.c src/actions.c
 # The compositor proper.
 WM_SRCS = src/main.c src/server.c src/native_scene.c src/native_capture.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
@@ -147,7 +148,7 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
 TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
 	build/tests/test_dwindle build/tests/test_layouts build/tests/test_lua \
-	build/tests/test_ipc build/tests/test_chord build/tests/test_kms_backend \
+	build/tests/test_ipc build/tests/test_chord build/tests/test_actions build/tests/test_kms_backend \
 	build/tests/test_input_backend build/tests/test_keymap_bridge \
 	build/tests/test_session_adapter build/tests/test_gbm_allocator \
 	build/tests/test_egl_renderer build/tests/test_egl_format build/tests/test_xcursor \
@@ -239,8 +240,8 @@ check-output-client:
 _check-output-client: _all
 	@$(RUN_STAGE) "Check output client" sh tests/output-client-headless.sh
 
-build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
-	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
+build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
+	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o build/prod/main.o build/prod/lua.o build/prod/ipc.o: VERSION
@@ -503,17 +504,21 @@ build/protocols/xdg-decoration-unstable-v1-protocol.c: protocols/xdg-decoration-
 	@mkdir -p $(@D)
 	$(WAYLAND_SCANNER) private-code $< $@
 
-build/tests/test_lua: tests/test_lua.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+build/tests/test_lua: tests/test_lua.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
-build/tests/test_ipc: tests/test_ipc.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+build/tests/test_ipc: tests/test_ipc.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
-build/tests/test_chord: tests/test_chord.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM)
+build/tests/test_chord: tests/test_chord.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
+
+build/tests/test_actions: tests/test_actions.c $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< $(PROD_CORE_OBJS) $(PROD_LUA_HOST_OBJS) $(LUA_OBJS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM) -lm
 
 build/tests/test_keymap_bridge: tests/test_keymap_bridge.c tests/test_keymap_bridge_expected.h $(LIBTAM_KEYMAP) $(LIBTAM) tests/check.h
 	@mkdir -p $(@D)
@@ -693,12 +698,12 @@ build/tests/test_input_headless: tests/test_input_headless.c build/tests/test_in
 	$(TEST_PROTO_OBJS) \
 	build/wire/client/linux-dmabuf-v1.o $(CLIENT_PROTO_SRCS) \
 	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_input_headless_client.o \
 		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(TEST_PROTO_OBJS) \
 		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
 		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS) xkbcommon) -lm
 
 build/tests/test_visuals_gles2_client.o: tests/test_visuals_gles2_client.c \
@@ -714,12 +719,12 @@ build/protocols/wlr-layer-shell-unstable-v1-protocol.o: build/protocols/wlr-laye
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c build/tests/test_visuals_gles2_client.o \
 	$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
 	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_visuals_gles2_client.o \
 		$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
 		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
 		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/playpen/demo-locker: playpen/demo-locker.c \
@@ -773,7 +778,7 @@ _test-unit-run: $(TESTS)
 	@for t in $(TESTS); do $$t || exit 1; done
 
 PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
-PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
+PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
 
 build/tests/test_platform_output: tests/test_platform_output.c $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS)
 	@mkdir -p $(@D)

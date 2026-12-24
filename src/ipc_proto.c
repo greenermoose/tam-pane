@@ -390,6 +390,44 @@ bool tp_ipc_parse_insert_text(const char *args, uint64_t *window_id,
 	return true;
 }
 
+bool tp_ipc_parse_run_action(const char *args, char *id_out, size_t id_cap,
+							 uint64_t *window_id_out, char *err,
+							 size_t err_size) {
+	if (!id_out || id_cap == 0 || !window_id_out)
+		return false;
+	id_out[0] = '\0';
+	*window_id_out = 0;
+	const char *p = args ? args : "";
+	char id_tok[128];
+	if (!next_token(&p, id_tok, sizeof(id_tok))) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "run-action expects <id> [0xID]");
+		return false;
+	}
+	if (strlen(id_tok) >= id_cap) {
+		if (err && err_size > 0)
+			snprintf(err, err_size, "action id too long");
+		return false;
+	}
+	char wid_tok[32];
+	if (next_token(&p, wid_tok, sizeof(wid_tok))) {
+		if (has_extra_tokens(p)) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "run-action expects <id> [0xID]");
+			return false;
+		}
+		uint64_t wid = 0;
+		if (!parse_window_id(wid_tok, &wid)) {
+			if (err && err_size > 0)
+				snprintf(err, err_size, "run-action expects a 0xID window ID");
+			return false;
+		}
+		*window_id_out = wid;
+	}
+	snprintf(id_out, id_cap, "%s", id_tok);
+	return true;
+}
+
 bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 						   char *mon_name, size_t mon_name_size, char *err,
 						   size_t err_size) {
@@ -1239,6 +1277,8 @@ static void msg_usage(FILE *out) {
 		"  desktop cycle              cycle desktop modes\n"
 		"  cursor                     show pointer coordinates and monitor\n"
 		"  binds                      list active key bindings\n"
+		"  actions                    list loaded keyboard actions and content hash\n"
+		"  run-action <id> [0xID]     run a loaded keyboard action by ID\n"
 		"  keyboards                  list seat keyboards and active layouts\n"
 		"  devices                    list connected input devices\n"
 		"  lock_state                 show session-lock status and surface count\n"

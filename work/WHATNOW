@@ -3,10 +3,22 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-24, with W188
+Updated: 2026-12-24, with W189
 
 
 STATE
+
+  W189 on dev (0.9.1): Load keyboard action files through libtam-actions
+  on start and reload (KB09, D329). Enabled desktop and editor chords
+  join the binding table, `binds` query, and one-handed composer menu
+  (with search-only actions reachable by title or ID). Adds `actions` IPC
+  query (SHA-256 digest, metadata without text bodies, Lua-vs-action
+  chord conflicts) and `run-action <id> [0xID]` for direct execution by
+  stable ID. Bad files on reload report file:line and leave the last good
+  action set and Lua config unchanged; emergency and VT keys remain
+  independent. Not installed in ~/.local/bin on bosgame-tamlinux. Next
+  ready slice in tam-pane waits on KB12 in tam-idol (for KB13) or SP05 in
+  tam-atom (for SP06); KB10 in tam-twig is now unblocked.
 
   W188 on dev (0.9.0): Direct UTF-8 macro insertion via IPC
   `insert-text WINDOW-ID LENGTH` (KB04, D329). Delivers up to 40,000 bytes

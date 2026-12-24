@@ -3,10 +3,13 @@
  * Pure unit tests for tam-pane's one-handed chord composer state machine.
  */
 #include "tam-pane/chord.h"
+#include "tam-pane/actions.h"
 #include "tam-pane/lua.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static struct tp_chord_result tap(struct tp_chord_state *st, struct tp_lua *lua,
 								 tp_keysym_t sym, uint32_t code) {
@@ -281,6 +284,69 @@ static void test_marks_and_compose(struct tp_lua *lua) {
 	tp_chord_finish(&st);
 }
 
+static void test_actions_catalog_and_filter(struct tp_lua *lua) {
+	char path[] = "/tmp/tp-chord-actions-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	const char *doc =
+		"version 1\n"
+		"action sig-demo\n"
+		"  title Friendly Signature\n"
+		"  context editor\n"
+		"  chord Meta+Alt+m\n"
+		"  text Best wishes\n"
+		"end\n"
+		"action search-only-id\n"
+		"  title Hidden Gem\n"
+		"  context editor\n"
+		"  text Found by search\n"
+		"end\n";
+	assert(write(fd, doc, strlen(doc)) == (ssize_t)strlen(doc));
+	close(fd);
+
+	struct tp_actions acts;
+	tp_actions_init(&acts);
+	assert(tp_actions_load_dirs(&acts, NULL, NULL, path, lua, NULL, 0));
+
+	struct tp_chord_state st;
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+
+	/* Open composer with solo Right Alt and filter by title. */
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, true, 0);
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, false, 0);
+	const char *q = "friendly";
+	for (size_t i = 0; q[i]; i++)
+		tp_chord_on_key(&st, lua, (tp_keysym_t)q[i], (tp_keysym_t)q[i],
+						(uint32_t)(30 + i), true, 0);
+	assert(st.filtered_len == 1);
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, true, 0);
+	struct tp_chord_result r =
+		tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100,
+						false, 0);
+	assert(r.kind == TP_CHORD_RES_RUN_ITEM);
+	assert(strcmp(r.item.action_id, "sig-demo") == 0);
+	assert(strcmp(r.item.chord_str, "Meta+Alt+m") == 0);
+
+	/* Search-only action is reachable by ID in the menu. */
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, true, 0);
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, false, 0);
+	const char *q2 = "search-only-id";
+	for (size_t i = 0; q2[i]; i++)
+		tp_chord_on_key(&st, lua, (tp_keysym_t)q2[i], (tp_keysym_t)q2[i],
+						(uint32_t)(30 + i), true, 0);
+	assert(st.filtered_len == 1);
+	tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, true, 0);
+	r = tp_chord_on_key(&st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100,
+						false, 0);
+	assert(r.kind == TP_CHORD_RES_RUN_ITEM);
+	assert(strcmp(r.item.action_id, "search-only-id") == 0);
+
+	tp_chord_finish(&st);
+	tp_actions_finish(&acts);
+	unlink(path);
+}
+
 int main(void) {
 	struct tp_lua *lua = tp_lua_create();
 	assert(lua != NULL);
@@ -291,6 +357,7 @@ int main(void) {
 	test_cancel_paths(lua);
 	test_menu_confirmation(lua);
 	test_marks_and_compose(lua);
+	test_actions_catalog_and_filter(lua);
 
 	tp_lua_destroy(lua);
 	puts("test_chord: ok");

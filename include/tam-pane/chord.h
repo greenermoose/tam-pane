@@ -36,12 +36,15 @@ enum tp_chord_result_kind {
 	TP_CHORD_RES_COMPOSE,
 };
 
+struct tp_actions;
+
 struct tp_chord_item {
 	uint32_t mods;
 	tp_keysym_t sym;
 	bool is_lua;
 	size_t bind_index;
 	struct tp_action action;
+	char action_id[65]; /* non-empty for libtam-actions entries */
 	char chord_str[64];
 	char desc[128];
 };
@@ -88,6 +91,7 @@ struct tp_chord_state {
 	struct tp_chord_item *items;
 	size_t items_len;
 	size_t items_cap;
+	const struct tp_actions *actions;
 
 	size_t *filtered;
 	size_t filtered_len;
@@ -119,6 +123,10 @@ const char *tp_chord_mode_name(enum tp_chord_mode mode);
 /* Format (mods, sym) as "Meta+Shift+1" (or "Meta+" if sym == NoSymbol). */
 void tp_chord_format(uint32_t mods, tp_keysym_t sym, char *buf,
 					 size_t buf_size);
+
+/* Attach the loaded action set used when rebuilding the menu catalog. */
+void tp_chord_set_actions(struct tp_chord_state *st,
+						  const struct tp_actions *actions);
 
 /* Rebuild the menu catalog from active Lua bindings and refilter. */
 void tp_chord_rebuild_catalog(struct tp_chord_state *st,

@@ -1,0 +1,51 @@
+W189 LOAD ACTION FILES AND RUN BY ID (0.9.1)
+
+Date: 2026-12-24
+AI harness: Antigravity
+AI model: Gemini
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane"
+  Fred: "[Approved] implementation_plan.md"
+
+DONE
+
+  - Added `include/tam-pane/actions.h` and `src/actions.c` wrapping
+    `libtam-actions.a` (libtam 0.35.0, KB08) for loading system, local
+    data, and user action files, computing the SHA-256 content digest,
+    staging atomic reloads, converting modifiers, matching chords, and
+    detecting/reporting Lua-binding vs action-file chord conflicts.
+  - Wired `struct tp_actions` into `tp_server_init`, atomic
+    `tp_server_reload` (staging actions before swapping Lua so a broken
+    edit changes nothing and reports `file:line`), and `tp_server_finish`.
+  - Added `tp_actions_run_id()` in `src/bindings.c` for direct execution
+    by stable ID: `text` actions deliver directly via
+    `tp_native_ime_insert()` without the clipboard or logging bodies;
+    `command` runs `exec` argv directly (never `/bin/sh`) or compositor
+    dispatchers; `forward` sends the target key; `template` refuses
+    cleanly as requiring `tam-input`.
+  - Integrated enabled `desktop` and `editor` action chords into held
+    chords (`src/input/keyboard.c`, firing text macros on release with
+    focus-generation guard), built chords (`tp_bindings_handle_chord`),
+    the composer menu (`src/chord.c`, including search-only actions by
+    title/ID), and `binds` IPC output.
+  - Added `actions` (read-only, allowed while locked, with SHA-256 hash,
+    metadata only, and conflict reports) and `run-action <id> [0xID]` IPC
+    commands in `src/ipc.c` and `src/ipc_proto.c`, and documented them in
+    `arch/ipc.md`.
+  - Bumped `VERSION` to `0.9.1` and updated `Makefile`, `ROADMAP.md`,
+    `plans/P09-composer.md`, and `work/WHATNOW`.
+
+VERIFIED
+
+  - `make -j4 test-unit` (including new `test_actions`, updated
+    `test_ipc`, and updated `test_chord`), `make -j4 test-input`
+    (including KB09 4-route, conflict, bad-reload, lock, VT, and
+    emergency-key checks in `test_native_ime`), and `make -j4 test-headless`
+    all pass on `0.9.1`.
+
+NOT TRIED
+
+  - Not installed in `~/.local/bin` on `bosgame-tamlinux`; `tam-twig`
+    KB10 (`tam-macro` C rewrite + import) is now unblocked.

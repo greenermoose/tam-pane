@@ -1266,6 +1266,23 @@ void tp_lua_for_each_bind(const struct tp_lua *lua, tp_lua_bind_iter_fn fn,
 	}
 }
 
+bool tp_lua_get_bind_info(const struct tp_lua *lua, size_t idx,
+						  struct tp_lua_bind_info *out) {
+	if (!lua || !out || idx >= lua->active_binds.len)
+		return false;
+	const struct tp_lua_binding *b = &lua->active_binds.items[idx];
+	memset(out, 0, sizeof(*out));
+	out->mods = b->mods;
+	out->sym = b->sym;
+	out->keycode = b->keycode;
+	out->on_release = b->on_release;
+	out->allow_locked = b->allow_locked;
+	out->is_lua = b->is_lua;
+	out->action = b->action;
+	memcpy(out->desc, b->desc, sizeof(out->desc));
+	return true;
+}
+
 bool tp_lua_run_bind_index(struct tp_lua *lua, size_t idx, bool locked) {
 	if (!lua || !lua->L || idx >= lua->active_binds.len)
 		return false;
