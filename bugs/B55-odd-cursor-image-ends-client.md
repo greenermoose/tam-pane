@@ -28,4 +28,7 @@ covers an image sent before that request, one sent after it, a
 one-pixel image and an ordinary surface. 0.8.51 fails it with the error
 above.
 
-Not yet tried with Chromium on 0.8.52.
+Fred confirmed the fix on bosgame on 2026-12-23. On a test page in
+Chromium at scale 1.25, the window stayed open and all six pointer images
+showed. The Wayland log has ten commits of images at 27x27, 50x61 and
+43x35 with scale 2, which 0.8.51 refused.

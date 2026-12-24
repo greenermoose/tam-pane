@@ -9,8 +9,9 @@ Updated: 2026-12-23, with W184
 STATE
 
   W184 on dev (0.8.52): A pointer image whose size does not divide by its
-  scale no longer disconnects the program (B55). Not yet tried with
-  Chromium. Installed in ~/.local/bin on bosgame for the next session.
+  scale no longer disconnects the program (B55). Installed in
+  ~/.local/bin on bosgame. Fred tried it with Chromium on 2026-12-23: the
+  window stayed open and every pointer image showed.
   The previous build is ~/.local/bin/tam-pane-0.8.51.
 
   W183 on dev (0.8.51): Pointer moves and frames never wait for the

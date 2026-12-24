@@ -23,7 +23,9 @@ VERIFIED
     behaviour checks.
   - make test passes.
 
-OPEN
+TRIED
 
-  Not yet tried with Chromium itself. The headless compositor has no
-  pointer to move over a page.
+  2026-12-23, bosgame, Chromium at scale 1.25: Fred: "The window stayed
+  open and the orange square showed in every box." The Wayland log has ten
+  commits of pointer images that 0.8.51 refused (27x27, 50x61 and 43x35,
+  all with scale 2).
