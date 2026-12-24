@@ -141,6 +141,9 @@ struct tp_server {
 	uint64_t kb_consumed_keys[(KEY_CNT + 63) / 64];
 	/* Lua binding index plus one, or zero when no release is pending. */
 	size_t kb_release_bindings[KEY_CNT];
+	/* For a release binding with no press partner: where the keys went. */
+	bool kb_release_lone[KEY_CNT];
+	uint64_t kb_release_focus[KEY_CNT];
 	uint32_t kb_last_layout_group;
 	struct tp_list keyboards;     /* tp_keyboard.link */
 	struct tp_list input_devices; /* tp_input_device.link */

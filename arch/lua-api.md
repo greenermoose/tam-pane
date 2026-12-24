@@ -169,6 +169,10 @@ action type.
   binding to run while the session is locked (`ext-session-lock-v1`). By
   default (`locked = false`), bindings are gated while locked so keystrokes
   reach the lock screen instead of invoking compositor actions.
+- **Release with focus moved:** a held release binding with no press
+  binding on the same key is dropped if keyboard focus moves before the
+  key-up. A press and release pair still finishes.
+- **Built chords:** they run one binding, press first, then release.
 - **Release actions:** `{ release = true }` reserves the physical key
   when the chord matches on press and runs the action on that key's
   release, even if the modifiers were lifted earlier. The focused client

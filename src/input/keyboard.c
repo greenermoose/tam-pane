@@ -293,7 +293,11 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 		size_t pending = s->kb_release_bindings[ev->keycode];
 		s->kb_release_bindings[ev->keycode] = 0;
 		if (!pressed && pending) {
-			if (!inhibited)
+			/* A lone release action must not land in another window. A
+			 * paired one still runs, so that what the press began ends. */
+			bool moved = s->kb_release_lone[ev->keycode] &&
+				s->kb_release_focus[ev->keycode] != tp_native_focus_generation(s);
+			if (!inhibited && !moved)
 				tp_lua_run_bind_index(s->lua, pending - 1, s->locked);
 			s->kb_consumed_keys[word] &= ~mask;
 			return;
@@ -358,7 +362,8 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			tp_chord_overlay_update(s);
 			char cstr[64];
 			tp_chord_format(cr.mods, cr.sym, cstr, sizeof(cstr));
-			if (!inhibited && tp_bindings_handle(s, cr.mods, cr.sym)) {
+			if (!inhibited && tp_bindings_handle_chord(s, cr.mods, cr.sym,
+														 cr.keycode)) {
 				tp_events_emit_chord(s, TP_EVENT_CHORD_END, "dispatch", cstr);
 			} else {
 				synthesize_chord(s, wlr, cr.mods, cr.keycode, ev->time_msec);
@@ -376,8 +381,11 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			size_t release = ev->keycode < KEY_CNT
 								 ? find_binding(s, wlr, ev->keycode, true)
 								 : SIZE_MAX;
-			if (release != SIZE_MAX)
+			if (release != SIZE_MAX) {
 				s->kb_release_bindings[ev->keycode] = release + 1;
+				s->kb_release_lone[ev->keycode] = press == SIZE_MAX;
+				s->kb_release_focus[ev->keycode] = tp_native_focus_generation(s);
+			}
 			if (press != SIZE_MAX || release != SIZE_MAX) {
 				if (word < consumed_words)
 					s->kb_consumed_keys[word] |= mask;

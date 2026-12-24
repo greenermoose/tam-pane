@@ -124,8 +124,10 @@ bool tp_binding_parse_mouse(const char *str, struct tp_mouse_spec *out,
 /* Execute a single compositor dispatcher action on s. */
 void tp_action_run(struct tp_server *s, const struct tp_action *act);
 
-/* Run the binding for (mods, sym) using TP_MOD_* bits. True when matched. */
-bool tp_bindings_handle(struct tp_server *s, uint32_t mods, tp_keysym_t sym);
+/* Run the one binding a built chord names, with TP_MOD_* bits and the evdev
+ * code of its key: a press binding first, else a release binding. */
+bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,
+							  tp_keysym_t sym, uint32_t evdev);
 
 /* Extended key handler supporting XKB keycodes and press/release binds. */
 bool tp_bindings_handle_key(struct tp_server *s, uint32_t mods,

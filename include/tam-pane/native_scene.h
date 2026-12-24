@@ -54,6 +54,8 @@ bool tp_native_surface_on_output(const struct tp_server *,
  * keys (a grabbing popup or layer before the focused window), or NULL. */
 struct tp_wire_window *tp_native_grab_window(const struct tp_server *);
 struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *);
+/* Changes each time keyboard focus moves. */
+uint64_t tp_native_focus_generation(const struct tp_server *);
 /* Give the named surface keyboard focus (test support). */
 void tp_native_focus_surface(struct tp_server *, struct tp_wire_surface *);
 bool tp_native_pointer_busy(const struct tp_server *);

@@ -1,0 +1,32 @@
+W187 ONE MACRO BY HELD, BUILT AND MENU CHORD (0.8.55)
+
+Date: 2026-12-24
+AI harness: Claude Code
+AI model: claude-sonnet-5-6
+
+GUIDANCE
+
+  Fred: "Do the next work slice of tam-pane", asked as a plan first.
+  Fred: "Proceed"
+
+DONE
+
+  - A finished built chord looks up its key's real keycode, a press binding
+    first and a release binding second, and runs one (B56).
+  - A held release binding with no press partner is dropped when keyboard
+    focus moves before the key-up. An existing test expected the paste to
+    follow focus; it now expects no paste (arch/lua-api.md).
+
+VERIFIED
+
+  - The new tests failed for both built chords and for the focus change
+    before the fix.
+  - make test-input, test-unit, test-headless and test-wire-server pass.
+
+NOTED
+
+  - B15 was not reproduced.
+
+NOT TRIED
+
+  - Nothing on hardware.

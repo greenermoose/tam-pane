@@ -333,10 +333,17 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 	}
 }
 
-bool tp_bindings_handle(struct tp_server *s, uint32_t mods, tp_keysym_t sym) {
+bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,
+							  tp_keysym_t sym, uint32_t evdev) {
 	if (!s || !s->lua)
 		return false;
-	return tp_lua_handle_key(s->lua, mods, sym, s->locked);
+	/* Bindings name XKB keycodes, which are evdev codes plus 8. */
+	size_t idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8, false,
+										 s->locked);
+	if (idx == SIZE_MAX)
+		idx = tp_lua_find_key_binding(s->lua, mods, sym, evdev + 8, true,
+									  s->locked);
+	return tp_lua_run_bind_index(s->lua, idx, s->locked);
 }
 
 bool tp_bindings_handle_key(struct tp_server *s, uint32_t mods,

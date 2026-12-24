@@ -58,4 +58,7 @@ captured live.
 
 ## Fix and verification
 
-Open.
+Open. 2026-12-24 (KB03): not reproduced. The unit test for Caps Lock then a
+letter passes on 0.8.55. By the code, letters are swallowed only after the
+composer has left its first state: another key or modifier came first, or
+Right Alt or IPC opened it. Not tried on hardware.

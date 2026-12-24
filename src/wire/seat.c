@@ -359,6 +359,10 @@ struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *d)
 	return d->seat ? d->seat->keyboard_focus : NULL;
 }
 
+uint64_t tp_wire_seat_keyboard_generation(struct tp_wire_display *d) {
+	return d->seat ? d->seat->keyboard_focus_generation : 0;
+}
+
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *surface) {
 	if (surface && (!(s->capabilities & TP_WIRE_KEYBOARD) ||
 		surface->client->display != s->display || is_icon(surface) ||

@@ -1,6 +1,6 @@
 # P09 — Reach the same action with held keys or one hand
 
-**Status** — Planned, 0.8.48 to 0.9.2. Next: KB03. Tamlinux P40 owns the
+**Status** — In progress, 0.8.55 to 0.9.2. Next: KB04. Tamlinux P40 owns the
 order across repositories.
 
 ## Goal
@@ -34,9 +34,9 @@ order](https://github.com/greenermoose/tamlinux/blob/dev/plans/P40-keyboard-acti
 covers the other repositories. If other work has taken a version, use the
 next free one and keep the KB number.
 
-### KB03 — Run the same macro by held, built and menu chord (0.8.48)
+### KB03 — Run the same macro by held, built and menu chord (0.8.55)
 
-- **Status:** todo
+- **Status:** done 2026-12-24, 0.8.55 ([W187](../work/W187-one-macro-three-routes))
 - **Who:** agent
 - **Needs:** none
 - **Claim:** src/input/keyboard.c, src/bindings.c, src/chord.c,

@@ -301,7 +301,7 @@ This phase is closed. SP06 is follow-up work on its scene, and belongs to
 the speed slices in
 [tam-atom P06](https://github.com/greenermoose/tam-atom/blob/dev/plans/P06-drawing-and-motion.md#speed-slices).
 
-### SP06 — Update part of a window at any scale (0.8.55)
+### SP06 — Update part of a window at any scale (0.8.56)
 
 - **Status:** todo
 - **Who:** agent

@@ -163,6 +163,11 @@ static void chord(struct tp_hw_keyboard *kb, unsigned int code, bool shift,
 	chord_mod(kb, code, shift, ctrl, false);
 }
 
+static void tap_key(struct tp_hw_keyboard *kb, unsigned int code) {
+	send_key(kb, code, WL_KEYBOARD_KEY_STATE_PRESSED, 56);
+	send_key(kb, code, WL_KEYBOARD_KEY_STATE_RELEASED, 57);
+}
+
 static void emit_motion(struct tp_server *s, struct tp_hw_pointer *pointer,
 		double dx, double dy, uint32_t time) {
 	struct tp_hw_pointer_motion_event motion = {
@@ -4757,7 +4762,13 @@ int main(int argc, char **argv) {
 			send_key(&keyboard, KEY_SLASH, WL_KEYBOARD_KEY_STATE_RELEASED, 66);
 		for (unsigned int i = 0; i < 10; i++)
 			if (!pump(&client, &server)) goto fail;
-		int paste = modifiers_first ? 4 : 2;
+		/* Focus moved before the key-up: nothing is pasted elsewhere. */
+		if (modifiers_first) {
+			CHECK(client.key_events == 4 && client.depressed == 0);
+			CHECK(!key_consumed(&server, KEY_SLASH));
+			continue;
+		}
+		int paste = 2;
 		CHECK(client.key_events == 6 && client.depressed == 0);
 		CHECK(client.keys[paste] == KEY_V &&
 			  client.key_states[paste] == WL_KEYBOARD_KEY_STATE_PRESSED);
@@ -4865,6 +4876,80 @@ int main(int argc, char **argv) {
 	for (unsigned int i = 0; i < 10; i++)
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.key_events == 0);
+
+	/* KB03: one release binding and one code:N binding, each run once by the
+	 * held chord, the built chord and the menu. code:57 is KEY_N. */
+	const char route_binds[] =
+		"tp.bind('Meta+m', function() tp.spawn('route-release') end,"
+		" { release = true, desc = 'qqrel' })\n"
+		"tp.bind('Meta+code:57', function() tp.spawn('route-code') end,"
+		" { desc = 'qqcode' })";
+	CHECK(tp_lua_exec_string(server.lua, route_binds, sizeof(route_binds) - 1,
+							 "route-binds", 100000, 100, &server.settings,
+							 &server.settings, NULL, 0));
+	static const struct {
+		uint32_t key;
+		const char *event;
+		uint32_t filter[5];
+	} routes[] = {
+		{KEY_M, "route-release", {KEY_Q, KEY_Q, KEY_R, KEY_E, KEY_L}},
+		{KEY_N, "route-code", {KEY_Q, KEY_Q, KEY_C, KEY_O, KEY_D}},
+	};
+	for (size_t r = 0; r < 2; r++) {
+		hook_event_count = 0;
+		chord(&keyboard, routes[r].key, false, false);
+		CHECK(hook_event_count == 1 && has_hook_event(routes[r].event));
+
+		hook_event_count = 0;
+		tap_key(&keyboard, KEY_CAPSLOCK);
+		tap_key(&keyboard, KEY_LEFTMETA);
+		tap_key(&keyboard, routes[r].key);
+		tap_key(&keyboard, KEY_CAPSLOCK);
+		CHECK(hook_event_count == 1 && has_hook_event(routes[r].event));
+
+		hook_event_count = 0;
+		tap_key(&keyboard, KEY_CAPSLOCK);
+		tap_key(&keyboard, KEY_LEFTSHIFT);
+		tap_key(&keyboard, KEY_LEFTSHIFT);
+		for (size_t k = 0; k < 5; k++)
+			tap_key(&keyboard, routes[r].filter[k]);
+		tap_key(&keyboard, KEY_CAPSLOCK);
+		CHECK(hook_event_count == 1 && has_hook_event(routes[r].event));
+		CHECK(!tp_chord_is_composing(&server.chord));
+	}
+
+	/* A lone release binding is dropped when focus moves before the key-up. */
+	hook_event_count = 0;
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 75);
+	send_key(&keyboard, KEY_M, WL_KEYBOARD_KEY_STATE_PRESSED, 76);
+	tp_focus(&server, right_tile);
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	send_key(&keyboard, KEY_M, WL_KEYBOARD_KEY_STATE_RELEASED, 77);
+	send_key(&keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 78);
+	CHECK(hook_event_count == 0 && !key_consumed(&server, KEY_M));
+
+	/* A press and release pair still finishes, or dictation would stay on. */
+	hook_event_count = 0;
+	send_key(&keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 79);
+	tp_focus(&server, split_target);
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	send_key(&keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 80);
+	CHECK(hook_event_count == 2 && has_hook_event("dictation-stop"));
+
+	/* An unbound built chord reaches the application with balanced events. */
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	client.key_events = 0;
+	tap_key(&keyboard, KEY_CAPSLOCK);
+	tap_key(&keyboard, KEY_LEFTMETA);
+	tap_key(&keyboard, KEY_B);
+	tap_key(&keyboard, KEY_CAPSLOCK);
+	for (unsigned int i = 0; i < 10; i++)
+		if (!pump(&client, &server)) goto fail;
+	CHECK(client.key_events >= 2 && client.key_events % 2 == 0);
+	CHECK(client.depressed == 0);
 
 	/* The pointer starts over the headless output. Motion and a button must
 	 * be delivered to the surface underneath it. */

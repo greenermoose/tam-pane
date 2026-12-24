@@ -3,7 +3,7 @@
 `tam-pane` is Tamlinux's tiling Wayland compositor with Lua configuration,
 written in C17 on top of `libtam`.
 
-- **Current version:** `0.8.54` (branch `dev`). Without a usable graphics card, drawing happens in ordinary memory and only the changed parts are copied to the display. Presentation feedback no longer forces a full-window repaint. A pointer image of any size no longer disconnects the program that sent it (B55). Pointer moves and frames never wait for the display: the newest pointer position goes out when the display is ready. The pointer image is always 64x64 or a larger square, so a GeForce 9400M can draw it in hardware. Guards optional `DRM_FORMAT_BGR161616{,F}` formats for older `libdrm` headers (Void Linux). Copy works while an input method is running (B54). Caps Lock, a mark and a letter type an accented letter. Active input methods can return unconsumed keys to the focused editor. GTK file choosers stay open on sidebar hover (B53). Output controls build on musl. [Connected-display GPU selection](work/W168-dual-gpu-selection) passed the dual-GPU Mac trial. Tamlinux 0.8.5 through 0.8.7 carry 0.8.41. Tamlinux 0.8.8 Test previously carried 0.8.42. Tamlinux 0.8.9 Test carries 0.8.47.
+- **Current version:** `0.8.55` (branch `dev`). A macro runs from a chord built one key at a time as well as held or from the menu (B56). A held release macro is dropped if focus moves before the key is released. Without a usable graphics card, drawing happens in ordinary memory and only the changed parts are copied to the display. Presentation feedback no longer forces a full-window repaint. A pointer image of any size no longer disconnects the program that sent it (B55). Pointer moves and frames never wait for the display: the newest pointer position goes out when the display is ready. The pointer image is always 64x64 or a larger square, so a GeForce 9400M can draw it in hardware. Guards optional `DRM_FORMAT_BGR161616{,F}` formats for older `libdrm` headers (Void Linux). Copy works while an input method is running (B54). Caps Lock, a mark and a letter type an accented letter. Active input methods can return unconsumed keys to the focused editor. GTK file choosers stay open on sidebar hover (B53). Output controls build on musl. [Connected-display GPU selection](work/W168-dual-gpu-selection) passed the dual-GPU Mac trial. Tamlinux 0.8.5 through 0.8.7 carry 0.8.41. Tamlinux 0.8.8 Test previously carried 0.8.42. Tamlinux 0.8.9 Test carries 0.8.47.
 - **Progress:** All phases retired (PH01–PH07; PH08 superseded). PH07 (P06) closed on 2026-12-14 when Fred accepted `0.8.30` on hardware ([W164](work/W164-0.8.30-hardware-acceptance)).
 - **Versioning:** Semantic versioning; during 0.x, minor marks a phase and
   patch marks milestones or fixes within it.
@@ -283,7 +283,8 @@ Follow-up · [speed slice](plans/P06-own-the-stack.md#speed-slice)
 | --- | --- | --- |
 | **0.8.53** | Keep presentation feedback without full-window repainting. [W185](work/W185-presentation-repaint) | Done in Develop |
 | **0.8.54** | Draw in ordinary memory when there is no usable graphics card. [W186](work/W186-draw-in-ordinary-memory) | Done in Develop |
-| **0.8.55** | Update part of a window at any scale (SP06) | Planned |
+| **0.8.55** | Run the same macro by held, built and menu chord (KB03). [W187](work/W187-one-macro-three-routes) | Done in Develop |
+| **0.8.56** | Update part of a window at any scale (SP06) | Planned |
 
 ### Phase PH09: Keyboard actions (0.8.48–0.9.x) — [P09-composer.md](plans/P09-composer.md)
 
@@ -291,7 +292,7 @@ Say "Do the next work slice for tam-pane" to continue.
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| **0.8.48** | Run the same macro by held, built and menu chord (KB03) | Planned |
+| **0.8.55** | Run the same macro by held, built and menu chord (KB03) | Done in Develop |
 | **0.9.0** | Insert text into the focused editor (KB04) | Planned |
 | **0.9.1** | Load action files and run by ID (KB09) | Planned |
 | **0.9.2** | Show and run sequences in the composer (KB13) | Planned |

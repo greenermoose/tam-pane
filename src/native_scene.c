@@ -571,6 +571,11 @@ struct tp_wire_surface *tp_native_keyboard_surface(const struct tp_server *s) {
 	return tp_wire_seat_keyboard_focused(s->native_scene->display);
 }
 
+uint64_t tp_native_focus_generation(const struct tp_server *s) {
+	return s->native_scene ?
+		tp_wire_seat_keyboard_generation(s->native_scene->display) : 0;
+}
+
 static void window_initial(struct tp_wire_window *window, void *data) {
 	struct tp_native_scene *scene = data;
 	const struct tp_wire_window_state *state = tp_wire_window_current(window);
