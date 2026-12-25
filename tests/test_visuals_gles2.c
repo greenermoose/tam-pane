@@ -96,6 +96,22 @@ static void pump(struct tp_server *s, struct vg_client *vc, int iters) {
 	}
 }
 
+/* Pump until the running animations have ended and the last frame is drawn:
+ * no new frame for longer than one refresh. A second is far too long. */
+static void finish_animations(struct tp_server *s, struct vg_client *vc,
+							  struct tp_visuals_stats *st) {
+	int64_t now = tam_monotonic_ms(), until = now + 1000, drawn = now;
+	uint64_t frames = 0;
+	do {
+		pump(s, vc, 1);
+		tp_visuals_get_stats(s, st);
+		now = tam_monotonic_ms();
+		if (st->active_animations > 0 || st->frames_visual + st->frames_plain != frames)
+			drawn = now;
+		frames = st->frames_visual + st->frames_plain;
+	} while (now - drawn < 34 && now < until);
+}
+
 int main(void) {
 	tam_log_set_level(TAM_LOG_WARN);
 
@@ -427,11 +443,7 @@ int main(void) {
 	tp_client_place(c, orig_geom);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
-	for (int k = 0; k < 25; k++) {
-		pump(&s, vc, 2);
-		usleep(8000);
-	}
-	tp_visuals_get_stats(&s, &st);
+	finish_animations(&s, vc, &st);
 	CHECK(st.active_animations == 0);
 
 	/* 11b. Move animation: start a move, see active_animations > 0, settle, 0 idle frames. */
@@ -443,11 +455,7 @@ int main(void) {
 	CHECK(st.active_animations > 0);
 	CHECK(tp_visuals_needs_render(&s));
 	/* Pump past 120ms so animation progresses and finishes. */
-	for (int k = 0; k < 25; k++) {
-		pump(&s, vc, 2);
-		usleep(8000);
-	}
-	tp_visuals_get_stats(&s, &st);
+	finish_animations(&s, vc, &st);
 	CHECK(st.frames_visual > vis_before_move);
 	CHECK(st.active_animations == 0);
 	CHECK(!tp_visuals_needs_render(&s)); /* back to plain scene path */
@@ -464,11 +472,7 @@ int main(void) {
 	tp_visuals_notify_tag_change(&s, m, tp_tag_mask(1), tp_tag_mask(2));
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
-	for (int k = 0; k < 25; k++) {
-		pump(&s, vc, 2);
-		usleep(8000);
-	}
-	tp_visuals_get_stats(&s, &st);
+	finish_animations(&s, vc, &st);
 	CHECK(st.active_animations == 0);
 
 	/* 11c. Battery suppression: on_battery=true with animations_on_battery=false
@@ -488,11 +492,7 @@ int main(void) {
 	tp_client_place(c, moved_geom);
 	tp_visuals_get_stats(&s, &st);
 	CHECK(st.active_animations > 0);
-	for (int k = 0; k < 25; k++) {
-		pump(&s, vc, 2);
-		usleep(8000);
-	}
-	tp_visuals_get_stats(&s, &st);
+	finish_animations(&s, vc, &st);
 	CHECK(st.active_animations == 0);
 
 	/* 11d. Close animation (ghost snapshot) + GPU reset while ghost is active. */

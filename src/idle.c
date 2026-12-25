@@ -25,6 +25,10 @@ static bool seat_active(const struct tp_server *s) {
 
 static bool blank_outputs(void *data);
 static bool wake_outputs(void *data);
+#ifndef IDLE_SECOND_MS /* the input test runs a shorter second */
+#define IDLE_SECOND_MS 1000
+#endif
+
 static bool suspend_after_idle(void *data);
 
 static void arm_timer(struct tp_server *s, int *id, uint64_t delay_ms,
@@ -41,10 +45,10 @@ static void arm_idle_timers(struct tp_server *s) {
 	bool can_idle = seat_active(s) && !s->idle_inhibited;
 	arm_timer(s, &s->idle_blank_timer,
 		can_idle && !s->locked && !s->idle_blanked ?
-			(uint64_t)s->settings.idle_blank_after * 1000 : 0, blank_outputs);
+			(uint64_t)s->settings.idle_blank_after * IDLE_SECOND_MS : 0, blank_outputs);
 	arm_timer(s, &s->idle_suspend_timer,
 		can_idle && s->session && !s->idle_suspend_requested ?
-			(uint64_t)s->settings.idle_suspend_after * 1000 : 0, suspend_after_idle);
+			(uint64_t)s->settings.idle_suspend_after * IDLE_SECOND_MS : 0, suspend_after_idle);
 }
 
 void tp_idle_output_added(struct tp_monitor *m, bool was_dark) {
@@ -135,7 +139,7 @@ void tp_idle_lock_changed(struct tp_server *s) {
 	if (!s->stopping)
 		arm_timer(s, &s->idle_blank_timer,
 			!s->locked && seat_active(s) && !s->idle_inhibited &&
-			!s->idle_blanked ? (uint64_t)s->settings.idle_blank_after * 1000 : 0, blank_outputs);
+			!s->idle_blanked ? (uint64_t)s->settings.idle_blank_after * IDLE_SECOND_MS : 0, blank_outputs);
 }
 
 void tp_idle_update_inhibit(struct tp_server *s) {

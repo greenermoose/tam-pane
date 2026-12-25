@@ -5,6 +5,10 @@ export TIMING
 MAKE_TIMER  := $(if $(wildcard $(CURDIR)/tools/make-timer.lua),$(LUA) $(CURDIR)/tools/make-timer.lua,)
 RUN_SESSION  = $(if $(MAKE_TIMER),$(MAKE_TIMER) session,sh -c 'shift; exec "$$@"' _)
 RUN_STAGE    = $(if $(MAKE_TIMER),$(MAKE_TIMER) run,sh -c 'shift; exec "$$@"' _)
+RUN_EACH     = $(if $(MAKE_TIMER),$(MAKE_TIMER) each,sh -c 'shift; for c; do sh -c "$$c" || exit 1; done' _)
+# Build stages use every CPU, or share the jobs of an outer "make -j".
+JOBS        ?= $(shell nproc)
+PAR          = $(if $(findstring jobserver,$(MAKEFLAGS)),,-j$(JOBS))
 
 # tam-pane: a Wayland compositor. Plain Make; no other build system.
 #
@@ -228,8 +232,8 @@ all:
 	+@$(RUN_SESSION) "tam-pane: all" $(MAKE) --no-print-directory _all
 
 _all:
-	@$(RUN_STAGE) "Build tam-pane" $(MAKE) --no-print-directory build/tam-pane
-	@$(RUN_STAGE) "Build tam-pane-output" $(MAKE) --no-print-directory build/tam-pane-output
+	@$(RUN_STAGE) "Build tam-pane" $(MAKE) $(PAR) --no-print-directory build/tam-pane
+	@$(RUN_STAGE) "Build tam-pane-output" $(MAKE) $(PAR) --no-print-directory build/tam-pane-output
 
 build/tam-pane-output: src/tam-pane-output.c build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< build/wire/wlr-output-management-unstable-v1.o $(LIBTAM_WIRE) -lm
@@ -701,15 +705,20 @@ build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -O0 -c -o $@ $<
 
-build/tests/test_input_headless: build/tests/test_input_headless.o build/tests/test_input_headless_client.o \
+# Its idle timers count in seconds; here a second lasts 100 ms.
+build/tests/idle.o: src/idle.c build/prod/idle.o
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -DIDLE_SECOND_MS=100 -c -o $@ $<
+
+build/tests/test_input_headless: build/tests/idle.o build/tests/test_input_headless.o build/tests/test_input_headless_client.o \
 	$(TEST_PROTO_OBJS) \
 	build/wire/client/linux-dmabuf-v1.o $(CLIENT_PROTO_SRCS) \
-	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
+	$(filter-out build/prod/main.o build/prod/idle.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
 	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_input_headless_client.o \
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ build/tests/idle.o build/tests/test_input_headless.o build/tests/test_input_headless_client.o \
 		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(TEST_PROTO_OBJS) \
-		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
+		$(filter-out build/prod/main.o build/prod/idle.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
 		$(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
 		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS) xkbcommon) -lm
 
@@ -768,21 +777,19 @@ test:
 	+@$(RUN_SESSION) "tam-pane: test" $(MAKE) --no-print-directory _test
 
 _test:
-	@$(RUN_STAGE) "Build test binaries" $(MAKE) --no-print-directory build/tam-pane build/tam-pane-output $(TEST_BINS)
+	@$(RUN_STAGE) "Build test binaries" $(MAKE) $(PAR) --no-print-directory build/tam-pane build/tam-pane-output $(TEST_BINS)
 	+@$(MAKE) --no-print-directory _test-unit
 	+@$(MAKE) --no-print-directory _test-retirement
-	+@$(MAKE) --no-print-directory _test-headless
-	+@$(MAKE) --no-print-directory _test-input
+	@$(RUN_STAGE) "Build headless tests" $(MAKE) $(PAR) --no-print-directory build/tests/test_visuals_gles2 build/tests/smoke-xdg-client build/tests/test_input_headless $(DEMO_BINS)
+	@$(RUN_EACH) "Headless suites" $(HEADLESS_SUITES) $(INPUT_RUNS)
 	+@$(MAKE) --no-print-directory _test-wire-server
 
 test-unit:
 	+@$(RUN_SESSION) "tam-pane: test-unit" $(MAKE) --no-print-directory _test-unit
 
 _test-unit: _test-platform
-	@$(RUN_STAGE) "Unit tests" $(MAKE) --no-print-directory _test-unit-run
-
-_test-unit-run: $(TESTS)
-	@for t in $(TESTS); do $$t || exit 1; done
+	@$(RUN_STAGE) "Build unit tests" $(MAKE) $(PAR) --no-print-directory $(TESTS)
+	@$(RUN_EACH) "Unit tests" $(TESTS)
 
 PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
 PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
@@ -822,38 +829,31 @@ test-headless:
 	+@$(RUN_SESSION) "tam-pane: test-headless" $(MAKE) --no-print-directory _test-headless
 
 _test-headless:
-	@$(RUN_STAGE) "Headless smoke and visuals" $(MAKE) --no-print-directory _test-headless-run
-
-_test-headless-run: build/tam-pane build/tests/test_visuals_gles2 \
-	build/tests/smoke-xdg-client $(DEMO_BINS)
-	@sh tests/smoke-headless.sh build/tam-pane $(VERSION)
+	@$(RUN_STAGE) "Build smoke and visuals" $(MAKE) $(PAR) --no-print-directory build/tam-pane \
+		build/tests/test_visuals_gles2 build/tests/smoke-xdg-client $(DEMO_BINS)
 	@# GLES2 visuals pixel proofs on the sole tam node path (0.7.44)
 	@# and sole direct EGL renderer path (0.7.54).
-	@sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2
+	@$(RUN_EACH) "Headless smoke and visuals" $(HEADLESS_SUITES)
+
+HEADLESS_SUITES = "sh tests/smoke-headless.sh build/tam-pane $(VERSION)" \
+	"sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2"
 
 test-input:
 	+@$(RUN_SESSION) "tam-pane: test-input" $(MAKE) --no-print-directory _test-input
 
 _test-input:
-	@$(RUN_STAGE) "Headless input suites" $(MAKE) --no-print-directory _test-input-run
+	@$(RUN_STAGE) "Build input suites" $(MAKE) $(PAR) --no-print-directory build/tam-pane build/tests/test_input_headless
+	@$(RUN_EACH) "Headless input suites" $(INPUT_RUNS)
 
-_test-input-run: build/tam-pane build/tests/test_input_headless
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-public
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-scene
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-lock-idle
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-data
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-desktop
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-output-control
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-capture
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --native-ime
-	@if [ -n "$$TAM_TEST_INPUT" ]; then \
-		sh tests/run-input-headless.sh build/tests/test_input_headless --native-compose; fi
-	@sh tests/run-input-headless.sh build/tests/test_input_headless
-	@# Desktop-selector shared-window presentations use the surface-leaf copy op (0.7.41).
-	@sh tests/run-input-headless.sh build/tests/test_input_headless --desktop-selector
-	@for scale in 1 1.25; do \
-		sh tests/run-input-headless.sh build/tests/test_input_headless build/tam-pane $$scale || exit 1; \
-	done
+INPUT_RUNS = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/tests/test_input_headless $(subst =, ,$(s))")
+
+# One private compositor each, so they run beside each other. An empty suite
+# name is the main suite; --desktop-selector uses the surface-leaf copy op
+# (0.7.41). TAM_TEST_INPUT=1 adds the compose suite.
+INPUT_SUITES = --native-public --native-scene --native-lock-idle --native-data \
+	--native-desktop --native-output-control --native-capture --native-ime \
+	$(if $(TAM_TEST_INPUT),--native-compose) \
+	= --desktop-selector build/tam-pane=1 build/tam-pane=1.25
 
 build/.sanitize: FORCE
 	@mkdir -p build
@@ -977,10 +977,10 @@ _check-protocols-run: $(WIRE_TEST)
 
 .PHONY: all _all check-output-client _check-output-client \
 	test _test test-platform _test-platform _test-platform-run \
-	test-unit _test-unit _test-unit-run \
+	test-unit _test-unit \
 	test-retirement _test-retirement _test-retirement-run \
-	test-headless _test-headless _test-headless-run \
-	test-input _test-input _test-input-run \
+	test-headless _test-headless \
+	test-input _test-input \
 	check-protocols _check-protocols _check-protocols-run \
 	check-generated-protocols regen-protocols \
 	install _install _install-run uninstall _uninstall _uninstall-run \
@@ -1011,7 +1011,7 @@ test-wire-server:
 	+@$(RUN_SESSION) "tam-pane: test-wire-server" $(MAKE) --no-print-directory _test-wire-server
 
 _test-wire-server:
-	@$(RUN_STAGE) "Build wire server tests" $(MAKE) --no-print-directory $(WIRE_SERVER_TEST_BINS)
+	@$(RUN_STAGE) "Build wire server tests" $(MAKE) $(PAR) --no-print-directory $(WIRE_SERVER_TEST_BINS)
 	@$(RUN_STAGE) "Native wire server interop" $(MAKE) --no-print-directory _test-wire-server-run
 
 _test-wire-server-run: $(WIRE_SERVER_TEST_BINS)

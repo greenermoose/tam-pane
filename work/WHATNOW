@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-25, with W191
+Updated: 2026-12-25
 
 
 STATE
+
+  0.9.3 on dev: the idle clock is a build value for the tests. Headless
+  suites run side by side and wait for state instead of pausing: 8 seconds
+  instead of 43. Behavior is unchanged. Not installed.
 
   W191 on dev (still 0.9.2): test_input_headless compiles apart from its
   link and without optimization, so a compositor edit only relinks it.

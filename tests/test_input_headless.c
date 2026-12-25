@@ -546,6 +546,8 @@ static void dock_press(struct tp_server *s, struct tp_hw_pointer *pointer,
 	emit_button(s, pointer, button, WL_POINTER_BUTTON_STATE_PRESSED, 201);
 }
 
+static bool dock_settle(struct tp_server *s, struct test_client *client);
+
 /* Park the pointer on the bar's leading edge piece: every row variant
  * starts with one, it never matches a panel widget, and panels never cover
  * the bar, so an ephemeral popup always closes out its grace here. Pinned
@@ -555,10 +557,7 @@ static bool dock_park_edge(struct tp_server *s, struct test_client *client,
 {
 	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + 1, bar_y);
 	emit_motion(s, pointer, 0, 0, 197);
-	for (int i = 0; i < 200; i++)
-		if (!pump(client, s))
-			return false;
-	return true;
+	return dock_settle(s, client);
 }
 
 static bool dock_popup_focused(struct tp_server *s, struct tp_wire_surface *popup)
@@ -863,6 +862,67 @@ static struct tp_rect dock_card_vertical_bounds(struct tp_wire_surface *surface)
 	return bounds;
 }
 
+static bool wait_prompt_command(pid_t pid, int expected, struct tp_server *s,
+	struct test_client *client);
+static uint64_t dock_bar_pixels(struct tp_server *s, struct tp_monitor *m, int y);
+static const char *dock_binary;
+
+/* Send the dock one control command, pump until it answers, and compare. */
+static int dock_ask(struct tp_server *s, struct test_client *client,
+	const char *method, const char *want)
+{
+	int fds[2];
+	if (pipe2(fds, O_CLOEXEC) < 0)
+		return -1;
+	pid_t pid = fork();
+	if (pid == 0) {
+		dup2(fds[1], STDOUT_FILENO);
+		execl(dock_binary, dock_binary, "shell", method, (char *)NULL);
+		_exit(127);
+	}
+	close(fds[1]);
+	char reply[64] = "";
+	bool ok = wait_prompt_command(pid, 0, s, client);
+	ssize_t size = ok ? read(fds[0], reply, sizeof(reply) - 1) : -1;
+	close(fds[0]);
+	if (size <= 0)
+		return -1;
+	reply[strcspn(reply, "\n")] = '\0';
+	return strcmp(reply, want) == 0;
+}
+
+/* Return once the dock has handled everything sent to it so far and has no
+ * job or hover timer pending. The first answer can share a loop pass with
+ * the input, so ask twice; by the second, what it drew has been flushed. */
+static bool dock_settle(struct tp_server *s, struct test_client *client)
+{
+	int idle = 0;
+	for (int i = 0; i < 200 && idle < 2; i++) {
+		int answer = dock_ask(s, client, "idle", "ok");
+		if (answer < 0)
+			return false;
+		idle = answer ? idle + 1 : 0;
+	}
+	return idle == 2 && pump(client, s);
+}
+
+/* Return once every bar follows the layout and settings files as written. */
+static bool dock_reload(struct tp_server *s, struct test_client *client)
+{
+	if (dock_ask(s, client, "reload", "ok") != 1 || !dock_settle(s, client))
+		return false;
+	struct tp_monitor *m;
+	tp_list_for_each(m, &s->monitors, link) {
+		int y = m->area.y + (m->usable.y > m->area.y ? 15 : m->area.h - 15);
+		for (int i = 0; i < 900 && !dock_bar_pixels(s, m, y); i++)
+			if (!pump(client, s))
+				return false;
+		if (!dock_bar_pixels(s, m, y))
+			return false;
+	}
+	return dock_settle(s, client);
+}
+
 static bool dock_start_height_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool short_output)
@@ -907,9 +967,8 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 		 * to Bar Position and reveals it in the scroller. */
 		dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 		dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
-		for (int i = 0; i < 20; i++)
-			if (!pump(client, s))
-				return false;
+		if (!dock_settle(s, client))
+			return false;
 	}
 	/* The last Settings button must now be visible at the bottom. */
 	int x = m->area.x + m->area.w / 2;
@@ -1102,9 +1161,8 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 		case 0:
 			dock_key(keyboard, KEY_Z);
 			dock_key(keyboard, KEY_ENTER);
-			for (int i = 0; i < 20; i++)
-				if (!pump(client, s))
-					return false;
+			if (!dock_settle(s, client))
+				return false;
 			if (!dock_menu_layer(s) || access(done, F_OK) == 0) {
 				fprintf(stderr, "dock prompt: Enter closed the no-match result\n");
 				return false;
@@ -1310,10 +1368,8 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	}
 	if (tp_desktop_count(s) != 4 || !tp_desktop_select(m, 1, false))
 		return false;
-	for (unsigned int i = 0; i < 550; i++) {
-		if (!pump(client, s))
-			return false;
-	}
+	if (!dock_reload(s, client))
+		return false;
 	for (unsigned int i = 0; i < 900 && tp_desktop_selection(m) != tp_tag_mask(2); i++) {
 		if (i % 80 == 0) {
 			if (tp_native_grab_window(s))
@@ -1370,16 +1426,16 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	}
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 203);
-	for (int i = 0; i < 200; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	uint64_t selected = dock_bar_pixels(s, m, y);
 	tp_desktop_select(m, tp_tags_first(old_view), false);
 	if (!selected || !dock_wait_pixels(s, client, m, y, selected, false)) {
 		fputs("dock workspace: restoring the original tag did not redraw the bar\n", stderr);
 		return false;
 	}
-	for (int i = 0; i < 100; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	struct tp_client *window = tp_focused(s);
 	if (window && window->mon == m) {
 		const tp_tags_t previous_tags = window->tags;
@@ -1394,12 +1450,12 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	}
 	if (!dock_write_file(invalid, ""))
 		return false;
-	for (int i = 0; i < 700; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	dock_press(s, pointer, x + (tag == 2 ? 34 : 0), y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
-	for (int i = 0; i < 60; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	if (tp_tagview_current(&m->view) != old_view || tp_native_grab_window(s) || unlink(invalid) < 0) {
 		fputs("dock workspace: invalid snapshot left a workspace enabled\n", stderr);
 		return false;
@@ -1412,8 +1468,8 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	if (!dock_write_file(settings, "{\"version\":1,\"entries\":{\"tamlinux.indicators\":{\"items\":[\"Dnd\"]}}}") ||
 	    !dock_write_file(layout, config))
 		return false;
-	for (int i = 0; i < 700; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	uint64_t hidden = dock_bar_pixels(s, m, y);
 	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w - 20, y);
 	emit_motion(s, pointer, 0, 0, 204);
@@ -1429,8 +1485,8 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		fputs("dock indicators: revealed DND did not invoke its helper\n", stderr);
 		return false;
 	}
-	for (int i = 0; i < 150; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	dock_press(s, pointer, x, y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 206);
 	for (int i = 0; i < 900 && access(dnd, F_OK) == 0; i++)
@@ -1452,12 +1508,12 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		fputs("dock indicators: alwaysShow did not display DND after reload\n", stderr);
 		return false;
 	}
-	for (int i = 0; i < 150; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	dock_press(s, pointer, x, y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
-	for (int i = 0; i < 200; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client))
+		return false;
 	bool ok = access(dnd, F_OK) != 0 && !tp_native_grab_window(s);
 	if (!ok)
 		fputs("dock indicators: unavailable DND accepted a press\n", stderr);
@@ -1478,8 +1534,8 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	fputs("],\"center\":[\"fred.clock\"]}}", file);
 	if (fclose(file) != 0)
 		return false;
-	for (int i = 0; i < 700; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	int popup_x, popup_y;
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom,
 		&popup_x, &popup_y);
@@ -1577,8 +1633,8 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	int outside = m->area.y + m->area.h / 2;
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 219);
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	uint64_t before = dock_bar_pixels(s, m, y);
 	if (!before || !dock_write_file(settings,
 	    "{\"version\":1,\"entries\":{\"fred.tamversion\":{\"milestoneVersion\":\"0.7.8\"}}}") ||
@@ -1686,8 +1742,8 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	fputs("],\"center\":[\"fred.clock\"]}}", file);
 	if (fclose(file) != 0)
 		return false;
-	for (int i = 0; i < 700; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	if (dock_passive_at(s, x, y))
 		return false;
 	int px, py;
@@ -1742,8 +1798,8 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	    "{\"version\":1,\"entries\":{\"fred.clock\":{\"format\":\"HH:mm\"}}}") ||
 	    !dock_write_file(layout, config))
 		return false;
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	int x = m->area.x + m->area.w / 2;
 	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
 	int other_y = other->area.y + (bottom ? other->area.h - 12 : 12);
@@ -1817,8 +1873,8 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	if (fclose(file) != 0)
 		return false;
 	struct tp_monitor *narrow = bottom ? m : other;
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	int px, py;
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
 	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
@@ -1853,8 +1909,8 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	int inside = y + (bottom ? -28 : 28);
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 240);
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	/* Hover opens the forecast ephemeral with focus; mouse out closes it. */
 	struct tp_wire_surface *hover = dock_hover_panel(s, client, pointer,
 		x, y, inside, 241);
@@ -1943,8 +1999,8 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
 	fputs("]}}", file);
 	if (fclose(file) != 0) return false;
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	int px, py;
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
 	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
@@ -1984,8 +2040,8 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	int inside = y + (bottom ? -28 : 28);
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 250);
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	/* Hover opens the tides panel ephemeral with focus; mouse out closes it. */
 	struct tp_wire_surface *hover = dock_hover_panel(s, client, pointer,
 		x, y, inside, 251);
@@ -2059,8 +2115,8 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 			/* Location, Units, Refresh, Notify, then the curve. */
 			for (int i = 0; i < 4; i++)
 				dock_key(keyboard, KEY_TAB);
-			for (int i = 0; i < 50; i++)
-				if (!pump(client, s)) return false;
+			if (!dock_settle(s, client))
+				return false;
 			seq = dock_wire_seq(popup);
 			dock_key(keyboard, KEY_RIGHT); /* Scrub the curve forward. */
 			if (!dock_redrawn(s, client, popup, x, inside, seq)) {
@@ -2092,8 +2148,8 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
 	fputs("]}}", file);
 	if (fclose(file) != 0) return false;
-	for (int i = 0; i < 650; i++)
-		if (!pump(client, s)) return false;
+	if (!dock_reload(s, client))
+		return false;
 	int px, py;
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
 	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
@@ -2131,9 +2187,8 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 			return go_test_failed(__LINE__);
 		tp_cursor_warp(s->cursor, &pointer->base, x, inside);
 		emit_motion(s, pointer, 0, 0, 211);
-		for (int i = 0; i < 90; i++)
-			if (!pump(client, s))
-				return go_test_failed(__LINE__);
+		if (!dock_settle(s, client))
+			return go_test_failed(__LINE__);
 		if (!dock_popup_focused(s, popup))
 			return go_test_failed(__LINE__);
 		if (pin == 1) {
@@ -2208,9 +2263,8 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 				return go_test_failed(__LINE__);
 			dock_press(s, pointer, x, inside, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
-			for (int i = 0; i < 30; i++)
-				if (!pump(client, s))
-					return go_test_failed(__LINE__);
+			if (!dock_settle(s, client))
+				return go_test_failed(__LINE__);
 			if (!dock_desktop_open(s))
 				return go_test_failed(__LINE__);
 			unsigned buttons = client->pointer_buttons;
@@ -2230,9 +2284,8 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	}
 	dock_press(s, pointer, app_x, app_y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 206);
-	for (int i = 0; i < 80; i++)
-		if (!pump(client, s))
-			return go_test_failed(__LINE__);
+	if (!dock_settle(s, client))
+		return go_test_failed(__LINE__);
 	if (dock_desktop_open(s))
 		return go_test_failed(__LINE__);
 
@@ -2255,9 +2308,8 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 		return go_test_failed(__LINE__);
 	dock_press(s, pointer, x, y + 499, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
-	for (int i = 0; i < 30; i++)
-		if (!pump(client, s))
-			return go_test_failed(__LINE__);
+	if (!dock_settle(s, client))
+		return go_test_failed(__LINE__);
 	if (!dock_desktop_open(s))
 		return go_test_failed(__LINE__);
 	dock_press(s, pointer, x, y - 1, BTN_LEFT);
@@ -2269,6 +2321,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	struct tp_hw_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
 	struct test_client client = { .shm_fd = -1 };
+	dock_binary = dock;
 	struct tp_monitor *primary = s->selmon;
 	pid_t child = -1;
 	int result = 1;
@@ -2338,6 +2391,11 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		goto cleanup;
 	if (getenv("TAM_DOCK_TEST_TIMEZONE") && !dock_clock_cache(runtime))
 		goto cleanup;
+	/* A run proves either Go and Overflow, or the one part it is given. */
+	const bool part = getenv("TAM_DOCK_START_HEIGHT_PROOF") ||
+		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
+		getenv("TAM_DOCK_VERSION_PROOF") || getenv("TAM_DOCK_TEST_TIMEZONE") ||
+		weather_fixture || tides_fixture;
 	for (int bottom = 0; bottom < 2; bottom++) {
 		struct tp_monitor *m = bottom ? narrow : primary;
 		if (!dock_layout(layout, bottom))
@@ -2378,13 +2436,13 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			if (!pump(&client, s)) goto cleanup;
 		if (m->area.h - m->usable.h != 34)
 			goto cleanup;
-		if (!dock_go_hover_trial(s, &client, pointer, keyboard, m, bottom) ||
-		    !dock_desktop_trial(s, &client, pointer, keyboard, primary, narrow, bottom)) {
+		if (!part && (!dock_go_hover_trial(s, &client, pointer, keyboard, m, bottom) ||
+		    !dock_desktop_trial(s, &client, pointer, keyboard, primary, narrow, bottom))) {
 			fprintf(stderr, "headless: Go entry points failed on %s edge\n",
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
-		for (int trial = 0; trial < (bottom ? 7 : 5); trial++) {
+		for (int trial = 0; !part && trial < (bottom ? 7 : 5); trial++) {
 			int bar_y = m->area.y + (bottom ? m->area.h - 10 : 10);
 			int popup_y = m->area.y + (bottom ? m->area.h - 39 : 39);
 			bool right = trial % 2;
@@ -2447,10 +2505,13 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				if (fd < 0)
 					goto cleanup;
 				close(fd);
+				if (dock_ask(s, &client, "reload", "ok") != 1)
+					goto cleanup;
 				break;
 			}
 			case 4:
-				if (!dock_layout(layout, !bottom))
+				if (!dock_layout(layout, !bottom) ||
+				    dock_ask(s, &client, "reload", "ok") != 1)
 					goto cleanup;
 				break;
 			case 5:
@@ -2487,6 +2548,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			    !tp_monitor_set_enabled(s, output->name, true, NULL, 0))
 				goto cleanup;
 			if (trial >= 3 && trial <= 5) {
+				if (dock_ask(s, &client, "reload", "ok") != 1)
+					goto cleanup;
 				for (int i = 0; i < 900; i++) {
 					if ((bottom ? m->area.h - m->usable.h == 34 &&
 					     m->usable.y == m->area.y :
@@ -2496,12 +2559,12 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				}
 			}
 		}
-		if (bottom) {
+		if (bottom && !part) {
 			configure_window(&client, &client.windows[0], "before-overflow");
 			for (int i = 0; i < 200 && !client.keyboard_focus; i++)
 				if (!pump(&client, s)) goto cleanup;
 		}
-		if (preview && !dock_shortcut_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
+		if (preview && !part && !dock_shortcut_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
 			fprintf(stderr, "headless: dock shortcut proof failed on %s edge\n",
 				bottom ? "bottom" : "top");
 			goto cleanup;
@@ -2526,10 +2589,9 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		}
 		if (!dock_overflow_layout(layout, bottom))
 			goto cleanup;
-		/* Allow the dock's one-second config refresh to see the fixture. */
-		for (int i = 0; i < 650; i++)
-			if (!pump(&client, s)) goto cleanup;
-		if (!dock_overflow_trial(s, &client, pointer, keyboard, narrow, primary, bottom)) {
+		if (!dock_reload(s, &client))
+			goto cleanup;
+		if (!part && !dock_overflow_trial(s, &client, pointer, keyboard, narrow, primary, bottom)) {
 			fprintf(stderr, "headless: dock overflow failed on %s edge\n",
 				bottom ? "bottom" : "top");
 			goto cleanup;
@@ -2575,8 +2637,9 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		puts("headless: dock weather hover, gestures and Overflow on both edges");
 	if (tides_fixture)
 		puts("headless: dock tides hover, gestures, curve keys and Overflow on both edges");
-	puts("headless: Go and Overflow take input and return focus on both edges");
-	if (preview)
+	if (!part)
+		puts("headless: Go and Overflow take input and return focus on both edges");
+	if (preview && !part)
 		puts("headless: dock shortcut routes take input on both edges");
 	if (preview && getenv("TAM_DOCK_START_HEIGHT_PROOF"))
 		puts("headless: Start menu fits tall and short outputs");
