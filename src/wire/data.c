@@ -3,9 +3,12 @@
 #include "tam-pane/wire/ext-data-control-v1.h"
 #include "tam-pane/wire/primary-selection-unstable-v1.h"
 #include "tam-pane/wire/wlr-data-control-unstable-v1.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam_wire_protocol.h>
+#include <unistd.h>
 
 struct data_protocol {
 	const struct tam_wire_interface *manager, *offer;
@@ -66,6 +69,90 @@ static void offer_destroy(void *data) {
 	free(o);
 }
 
+struct inline_write {
+	tam_loop_t *loop;
+	char *buf;
+	size_t len, off;
+};
+
+static void inline_write_cb(int fd, unsigned events, void *data) {
+	struct inline_write *w = data;
+	if (events & TAM_FD_ERROR)
+		goto done;
+	while (w->off < w->len) {
+		ssize_t n = write(fd, w->buf + w->off, w->len - w->off);
+		if (n > 0) {
+			w->off += (size_t)n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return;
+		break;
+	}
+done:
+	tam_loop_unwatch(w->loop, fd);
+	close(fd);
+	free(w->buf);
+	free(w);
+}
+
+static void send_inline_text(struct tp_wire_display *display, int fd,
+	const char *text, size_t len) {
+	if (fd < 0 || !text || len == 0)
+		return;
+	int flags = fcntl(fd, F_GETFL);
+	if (flags >= 0 && !(flags & O_NONBLOCK))
+		(void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+	size_t off = 0;
+	while (off < len) {
+		ssize_t n = write(fd, text + off, len - off);
+		if (n > 0) {
+			off += (size_t)n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			break;
+		return;
+	}
+	if (off >= len || !display || !display->loop)
+		return;
+	int dupfd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+	if (dupfd < 0)
+		return;
+	size_t rem = len - off;
+	struct inline_write *w = calloc(1, sizeof(*w));
+	char *buf = malloc(rem);
+	if (!w || !buf) {
+		free(w);
+		free(buf);
+		close(dupfd);
+		return;
+	}
+	memcpy(buf, text + off, rem);
+	*w = (struct inline_write){
+		.loop = display->loop, .buf = buf, .len = rem, .off = 0,
+	};
+	if (tam_loop_watch(display->loop, dupfd, TAM_FD_WRITE, inline_write_cb, w) != 0) {
+		close(dupfd);
+		free(buf);
+		free(w);
+	}
+}
+
+static void free_inline_source(struct tp_wire_data_source *s) {
+	if (!s)
+		return;
+	for (size_t i = 0; i < s->count; ++i)
+		free(s->mimes[i]);
+	free(s->mimes);
+	free(s->inline_text);
+	free(s);
+}
+
 static void offer_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
 	struct tp_wire_data_offer *o = data;
 	bool core = o->kind == TP_DATA_CORE;
@@ -79,8 +166,12 @@ static void offer_request(struct tp_wire_client *c, struct tam_wire_closure *r, 
 	}
 	if (r->opcode == (core ? 1 : 0)) {
 		struct tp_wire_data_source *s = o->source;
-		if (tp_wire_data_mime(s, r->args[0].s))
-			tp_wire_event(s->client, s->id, protocols[s->kind].send, r->args, 2);
+		if (tp_wire_data_mime(s, r->args[0].s)) {
+			if (s->client)
+				tp_wire_event(s->client, s->id, protocols[s->kind].send, r->args, 2);
+			else if (s->inline_text)
+				send_inline_text(c->display, r->args[1].h, s->inline_text, s->inline_len);
+		}
 		/* The dispatch closure closes the received FD, including on rejection.
 		 * tam_wire_send owns its duplicate if the event was queued. */
 		return;
@@ -187,7 +278,10 @@ void tp_wire_data_cancel_source(struct tp_wire_data_source *s) {
 	if (!s || s->cancelled)
 		return;
 	s->cancelled = true;
-	tp_wire_event(s->client, s->id, protocols[s->kind].cancelled, NULL, 0);
+	if (s->client)
+		tp_wire_event(s->client, s->id, protocols[s->kind].cancelled, NULL, 0);
+	else
+		free_inline_source(s);
 }
 
 static void replace(struct tp_wire_data *d, enum tp_selection slot,
@@ -427,7 +521,67 @@ bool tp_wire_data_enable(struct tp_wire_display *display, const struct tp_wire_d
 	return true;
 }
 
+bool tp_wire_data_set_clipboard_text(struct tp_wire_display *display,
+	const char *text, size_t len) {
+	if (!display || !display->data_device || display->data_device->locked)
+		return false;
+	if (len > 0 && !text)
+		return false;
+	static const char *const mimes[] = {
+		"text/plain;charset=utf-8",
+		"text/plain",
+		"UTF8_STRING",
+	};
+	const size_t nmimes = sizeof(mimes) / sizeof(mimes[0]);
+	struct tp_wire_data_source *src = calloc(1, sizeof(*src));
+	char **mime_list = calloc(nmimes, sizeof(*mime_list));
+	char *copy = malloc(len + 1);
+	if (!src || !mime_list || !copy) {
+		free(src);
+		free(mime_list);
+		free(copy);
+		return false;
+	}
+	for (size_t i = 0; i < nmimes; ++i) {
+		mime_list[i] = strdup(mimes[i]);
+		if (!mime_list[i]) {
+			for (size_t j = 0; j < i; ++j)
+				free(mime_list[j]);
+			free(mime_list);
+			free(copy);
+			free(src);
+			return false;
+		}
+	}
+	if (len > 0)
+		memcpy(copy, text, len);
+	copy[len] = '\0';
+	*src = (struct tp_wire_data_source){
+		.client = NULL,
+		.mimes = mime_list,
+		.count = nmimes,
+		.inline_text = copy,
+		.inline_len = len,
+		.kind = TP_DATA_CORE,
+		.used = true,
+	};
+	replace(display->data_device, TP_CLIPBOARD, src,
+		tp_wire_data_serial(display), true);
+	return true;
+}
+
 void tp_wire_data_finish(struct tp_wire_display *d) {
+	if (d->data_device) {
+		for (unsigned i = 0; i < TP_SELECTION_COUNT; ++i) {
+			struct tp_wire_data_source *s = d->data_device->selection[i];
+			if (s && !s->client) {
+				while (s->offers)
+					tp_wire_data_offer_revoke(s->offers);
+				free_inline_source(s);
+				d->data_device->selection[i] = NULL;
+			}
+		}
+	}
 	free(d->data_device);
 	d->data_device = NULL;
 }

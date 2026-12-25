@@ -124,6 +124,11 @@ bool tp_binding_parse_mouse(const char *str, struct tp_mouse_spec *out,
 /* Execute a single compositor dispatcher action on s. */
 void tp_action_run(struct tp_server *s, const struct tp_action *act);
 
+/* Run a loaded keyboard action interactively (from a chord, sequence, or
+ * composer menu), handling text-insertion refusals and guarded clipboard
+ * fallback centrally. */
+void tp_actions_run_interactive(struct tp_server *s, const char *id);
+
 /* Run the one binding a built chord names, with TP_MOD_* bits and the evdev
  * code of its key: a press binding first, else a release binding. */
 bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,

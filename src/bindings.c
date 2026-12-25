@@ -30,7 +30,9 @@
 #include "tam-pane/workspace.h"
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <tam.h>
 
 static bool contains_icase(const char *haystack, const char *needle) {
 	if (!haystack || !needle || !*needle)
@@ -465,6 +467,121 @@ enum tp_action_run_kind tp_actions_run_id(struct tp_server *s, const char *id,
 	return TP_ACTION_RUN_UNSUPPORTED;
 }
 
+static bool client_is_terminal(const struct tp_client *c) {
+	const char *app_id = c ? tp_client_app_id(c) : NULL;
+	if (!app_id || !*app_id)
+		return false;
+	char cls[256];
+	size_t n = strlen(app_id);
+	if (n >= sizeof(cls))
+		n = sizeof(cls) - 1;
+	for (size_t i = 0; i < n; i++)
+		cls[i] = (char)tolower((unsigned char)app_id[i]);
+	cls[n] = '\0';
+
+	if (strcmp(cls, "tam-last") == 0 ||
+	    strcmp(cls, "foot") == 0 ||
+	    strcmp(cls, "org.codeberg.dnkl.foot") == 0 ||
+	    strcmp(cls, "kitty") == 0 ||
+	    strcmp(cls, "alacritty") == 0 ||
+	    strcmp(cls, "wezterm") == 0 ||
+	    strcmp(cls, "ghostty") == 0 ||
+	    strcmp(cls, "konsole") == 0 ||
+	    strcmp(cls, "xterm") == 0 ||
+	    strcmp(cls, "urxvt") == 0 ||
+	    strcmp(cls, "st") == 0)
+		return true;
+	return strncmp(cls, "org.tamlinux.", 13) == 0 ||
+	       strncmp(cls, "tui.", 4) == 0;
+}
+
+static void action_notice(const char *summary, const char *body) {
+	if (!summary)
+		summary = "Keyboard action";
+	if (!body)
+		body = "";
+	tam_log_warn("action: %s: %s", summary, body);
+	const char *dbus = getenv("DBUS_SESSION_BUS_ADDRESS");
+	if (!dbus || !*dbus)
+		return;
+	const char *argv[] = {
+		"notify-send", "-a", "tam-pane", "-u", "low", "-t", "4000",
+		summary, body, NULL,
+	};
+	tp_spawn_argv(argv);
+}
+
+void tp_actions_run_interactive(struct tp_server *s, const char *id) {
+	const char *text_status = NULL;
+	char err[256] = {0};
+	enum tp_action_run_kind rk =
+		tp_actions_run_id(s, id, 0, &text_status, err, sizeof(err));
+	if (rk == TP_ACTION_RUN_RAN)
+		return;
+	if (rk != TP_ACTION_RUN_TEXT_RESULT) {
+		action_notice("Action not run",
+					  err[0] ? err : "Action could not be executed");
+		return;
+	}
+	if (text_status && strcmp(text_status, "inserted") == 0)
+		return;
+
+	if (text_status &&
+		(strcmp(text_status, "terminal-multiline") == 0 ||
+		 strcmp(text_status, "no-editor") == 0)) {
+		struct tp_client *focused = tp_focused(s);
+		const struct tam_action_entry *e = tp_actions_find_id(&s->actions, id);
+		if (!focused || s->locked || !e || e->kind != TAM_ACTION_TEXT ||
+			e->disabled) {
+			action_notice("Macro not inserted",
+						  "Focused window changed before fallback paste");
+			return;
+		}
+		bool is_term = strcmp(text_status, "terminal-multiline") == 0 ||
+					   client_is_terminal(focused);
+		if (!tp_native_set_clipboard_text(s, e->text ? e->text : "",
+										  e->text_len)) {
+			action_notice("Macro not inserted",
+						  "Could not set clipboard for fallback paste");
+			return;
+		}
+		if (s->locked || tp_focused(s) != focused) {
+			action_notice("Macro copied only",
+						  "Replaced clipboard, but focus changed before paste");
+			return;
+		}
+		uint32_t mods = TP_MOD_CTRL | (is_term ? TP_MOD_SHIFT : 0u);
+		if (!tp_keyboard_send_key(s, mods, (tp_keysym_t)'v')) {
+			action_notice("Macro copied only",
+						  "Replaced clipboard, but could not send paste key");
+			return;
+		}
+		const char *reason =
+			strcmp(text_status, "terminal-multiline") == 0
+				? "Replaced clipboard: multiline text in terminal"
+				: "Replaced clipboard: focused window has no text-input editor";
+		action_notice("Macro pasted via clipboard", reason);
+		return;
+	}
+
+	const char *reason = "Direct insertion was refused";
+	if (text_status) {
+		if (strcmp(text_status, "sensitive") == 0)
+			reason = "Focused field is sensitive (password or hidden text)";
+		else if (strcmp(text_status, "locked") == 0)
+			reason = "Session is locked";
+		else if (strcmp(text_status, "composing") == 0)
+			reason = "Composition sequence is in progress";
+		else if (strcmp(text_status, "focus-changed") == 0)
+			reason = "Focused window changed before insertion";
+		else if (strcmp(text_status, "no-focus") == 0)
+			reason = "Focus an application text field first";
+		else if (strcmp(text_status, "invalid") == 0)
+			reason = "Macro text is invalid or exceeds size limit";
+	}
+	action_notice("Macro not inserted", reason);
+}
+
 bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,
 							  tp_keysym_t sym, uint32_t evdev) {
 	if (!s)
@@ -487,7 +604,7 @@ bool tp_bindings_handle_chord(struct tp_server *s, uint32_t mods,
 		ae = tp_actions_find_chord(&s->actions, mods, sym, evdev + 8, true);
 	if (!ae)
 		return false;
-	tp_actions_run_id(s, ae->id, 0, NULL, NULL, 0);
+	tp_actions_run_interactive(s, ae->id);
 	return true;
 }
 

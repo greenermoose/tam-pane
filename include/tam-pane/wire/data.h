@@ -19,5 +19,7 @@ struct tp_wire_data_options {
 
 /* Enable once, after the seat and before accepting clients. */
 bool tp_wire_data_enable(struct tp_wire_display *, const struct tp_wire_data_options *);
+/* Replace the clipboard selection with a compositor-owned UTF-8 buffer. */
+bool tp_wire_data_set_clipboard_text(struct tp_wire_display *, const char *text, size_t len);
 
 #endif

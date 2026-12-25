@@ -154,3 +154,14 @@ UTF-8 codepoint boundaries into pieces of at most 4,000 bytes, each emitted
 as `commit_string` followed by `done` carrying the client's commit count.
 Because `ime->enabled` is tracked independently of `ime->method`, direct
 insertion works with `tam-input`, with another input method, and with none.
+
+Interactive keyboard and composer triggers route through
+`tp_actions_run_interactive()` (`src/bindings.c`). On `terminal-multiline`
+(an unknown terminal) or `no-editor` (an unlocked, valid-text request on a
+focused window without an enabled `zwp_text_input_v3`), it falls back to a
+compositor-owned clipboard selection (`tp_wire_data_set_clipboard_text`),
+re-checks lock and focus, sends `Ctrl+Shift+v` (terminals) or `Ctrl+v`, and
+emits a visible notice that the clipboard was replaced. Every other refusal
+(`sensitive`, `locked`, `composing`, `focus-changed`, `no-focus`, `invalid`)
+never touches the clipboard and emits a visible explanation without exposing
+the macro text.

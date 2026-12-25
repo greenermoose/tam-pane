@@ -1,6 +1,6 @@
 # B57: Multiline text macro silently fails in a terminal after actions import
 
-- **Status:** In progress
+- **Status:** Fix available
 - **Severity:** medium
 - **Affected versions:** 0.9.1, 0.9.2
 - **Fixed in:**
@@ -66,9 +66,16 @@ Option B compatibility fallback):
     (`invalid`) from `TP_WIRE_IME_NO_EDITOR` (`no-editor`), so `no-editor`
     strictly means an unlocked, valid-text request on a focused window that
     lacks an enabled `zwp_text_input_v3`.
-- **Step 2 (Option B — next):**
-  - Centralize refusal handling for keyboard/composer `tp_actions_run_id()`
-    callers, show visible explanations on refusal or clipboard replacement,
-    and add guarded clipboard-paste fallback for unknown terminals
-    (`terminal-multiline`) and eligible focused clients without
-    `text-input-v3` (`no-editor`).
+- **Step 2 (Option B — implemented on `dev`):**
+  - Added compositor-owned UTF-8 clipboard source support
+    (`tp_wire_data_set_clipboard_text()` in `src/wire/data.c`,
+    `tp_native_set_clipboard_text()` in `src/native_scene.c`) with
+    non-blocking pipe writes and `tam_loop` fallback for partial writes.
+  - Added `tp_actions_run_interactive()` in `src/bindings.c` and wired all
+    keyboard/composer callers (`src/input/keyboard.c`, `src/bindings.c`) to
+    it. On `terminal-multiline` or `no-editor`, it performs guarded
+    clipboard paste (`Ctrl+Shift+v` for terminals, `Ctrl+v` otherwise) and
+    logs/notifies that the clipboard was replaced. On every other refusal
+    (`sensitive`, `locked`, `composing`, `focus-changed`, `no-focus`,
+    `invalid`), it never touches the clipboard and logs/notifies the reason
+    without exposing macro text.

@@ -1897,3 +1897,12 @@ enum tp_wire_ime_insert_result tp_native_ime_insert(struct tp_server *server,
 		tp_client_wire_surface(expected_focus), text, len,
 		allow_terminal_multiline);
 }
+
+bool tp_native_set_clipboard_text(struct tp_server *server,
+	const char *text, size_t len) {
+	if (!server || server->locked || !server->native_scene ||
+		!server->native_scene->display)
+		return false;
+	return tp_wire_data_set_clipboard_text(server->native_scene->display,
+		text, len);
+}

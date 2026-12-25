@@ -15,6 +15,8 @@ struct tp_wire_data_source {
 	struct tp_wire_data_offer *offers;
 	char **mimes;
 	size_t count, bytes;
+	char *inline_text;
+	size_t inline_len;
 	uint32_t id, version, actions;
 	enum tp_data_kind kind;
 	bool used, actions_set, cancelled;

@@ -338,7 +338,7 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 				bool moved = s->kb_release_focus[ev->keycode] !=
 							 tp_native_focus_generation(s);
 				if (!inhibited && !s->locked && !moved)
-					tp_actions_run_id(s, act_id, 0, NULL, NULL, 0);
+					tp_actions_run_interactive(s, act_id);
 				s->kb_consumed_keys[word] &= ~mask;
 				return;
 			}
@@ -397,7 +397,7 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "sequence",
 								 cr.item.action_id);
 			if (!inhibited && cr.item.action_id[0])
-				tp_actions_run_id(s, cr.item.action_id, 0, NULL, NULL, 0);
+				tp_actions_run_interactive(s, cr.item.action_id);
 			return;
 		}
 		if (cr.kind == TP_CHORD_RES_RUN_ITEM) {
@@ -405,7 +405,7 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "menu", cr.item.desc);
 			if (!inhibited) {
 				if (cr.item.action_id[0])
-					tp_actions_run_id(s, cr.item.action_id, 0, NULL, NULL, 0);
+					tp_actions_run_interactive(s, cr.item.action_id);
 				else if (s->lua)
 					tp_lua_run_bind_index(s->lua, cr.item.bind_index, s->locked);
 			}
@@ -463,7 +463,7 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 				if (word < consumed_words)
 					s->kb_consumed_keys[word] |= mask;
 				if (ap)
-					tp_actions_run_id(s, ap->id, 0, NULL, NULL, 0);
+					tp_actions_run_interactive(s, ap->id);
 				return;
 			}
 		}
