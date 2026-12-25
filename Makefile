@@ -694,7 +694,14 @@ build/tests/test_input_headless_client.o: tests/test_input_headless_client.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags $(CLIENT_PKGS) xkbcommon) -Ibuild/protocols -Ibuild/wire/client -c -o $@ $<
 
-build/tests/test_input_headless: tests/test_input_headless.c build/tests/test_input_headless_client.o \
+# Compiled apart from the link, so a compositor edit only relinks it, and
+# without optimization: at -O2 this one file takes longer than the rest of
+# the build. The compositor objects it links keep their own flags.
+build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -O0 -c -o $@ $<
+
+build/tests/test_input_headless: build/tests/test_input_headless.o build/tests/test_input_headless_client.o \
 	$(TEST_PROTO_OBJS) \
 	build/wire/client/linux-dmabuf-v1.o $(CLIENT_PROTO_SRCS) \
 	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
