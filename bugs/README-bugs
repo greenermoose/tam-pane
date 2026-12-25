@@ -258,3 +258,6 @@ IN THIS REPOSITORY
     B56-built-chord-misses-release-and-keycode-bindings.md
                                       a macro does not run from a chord
                                       built one key at a time
+    B57-multiline-macro-silently-dropped-in-terminal.md
+                                      a multiline text macro silently
+                                      fails in a terminal after import
