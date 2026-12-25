@@ -51,6 +51,11 @@ tam-last logs `waited N ms for frame done from the compositor` and
 `had no free buffer for N ms` at 1 s or more, counting only time its
 window was on an output.
 
+Correction, 2026-12-25: tam-last 0.3.12 to 0.3.26 could never log these.
+It did not bind the outputs, so it never learned that its window was on
+one. Their absence from an older journal shows nothing. tam-last 0.3.27
+logs them (tried with a frozen headless tam-pane).
+
 Next time: `journalctl -b --since <time> -t tam-pane`. Lines from
 tam-last without tam-pane lines point at frame scheduling in the scene
 (frame done never sent although frames run); tam-pane lines point at
