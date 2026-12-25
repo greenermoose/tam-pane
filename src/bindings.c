@@ -370,9 +370,9 @@ enum tp_action_run_kind tp_actions_run_id(struct tp_server *s, const char *id,
 			if (window_id != 0 && (!focused || focused->id != window_id)) {
 				res = TP_WIRE_IME_FOCUS_CHANGED;
 			} else if (!focused) {
-				res = TP_WIRE_IME_NO_EDITOR;
+				res = TP_WIRE_IME_NO_FOCUS;
 			} else {
-				res = tp_native_ime_insert(s, tp_client_wire_surface(focused),
+				res = tp_native_ime_insert(s, focused,
 										   e->text ? e->text : "", e->text_len);
 			}
 		}

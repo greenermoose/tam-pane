@@ -13,6 +13,8 @@ enum {
 enum tp_wire_ime_insert_result {
 	TP_WIRE_IME_INSERTED,
 	TP_WIRE_IME_NO_EDITOR,
+	TP_WIRE_IME_NO_FOCUS,
+	TP_WIRE_IME_INVALID,
 	TP_WIRE_IME_SENSITIVE,
 	TP_WIRE_IME_TERMINAL_MULTILINE,
 	TP_WIRE_IME_FOCUS_CHANGED,
@@ -37,5 +39,10 @@ const char *tp_wire_ime_insert_result_name(enum tp_wire_ime_insert_result);
  * enabled text input on expected_focus (or any focused surface when NULL). */
 enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *,
 	const struct tp_wire_surface *expected_focus, const char *text, size_t len);
+/* Same as tp_wire_ime_insert, optionally allowing multiline commits when the
+ * focused client has terminal content purpose and handles them as paste. */
+enum tp_wire_ime_insert_result tp_wire_ime_insert_ex(struct tp_wire_display *,
+	const struct tp_wire_surface *expected_focus, const char *text, size_t len,
+	bool allow_terminal_multiline);
 
 #endif

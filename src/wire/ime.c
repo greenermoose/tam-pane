@@ -523,6 +523,10 @@ const char *tp_wire_ime_insert_result_name(enum tp_wire_ime_insert_result r) {
 		return "inserted";
 	case TP_WIRE_IME_NO_EDITOR:
 		return "no-editor";
+	case TP_WIRE_IME_NO_FOCUS:
+		return "no-focus";
+	case TP_WIRE_IME_INVALID:
+		return "invalid";
 	case TP_WIRE_IME_SENSITIVE:
 		return "sensitive";
 	case TP_WIRE_IME_TERMINAL_MULTILINE:
@@ -537,17 +541,21 @@ const char *tp_wire_ime_insert_result_name(enum tp_wire_ime_insert_result r) {
 	return "no-editor";
 }
 
-enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *d,
-	const struct tp_wire_surface *expected_focus, const char *text, size_t len) {
+enum tp_wire_ime_insert_result tp_wire_ime_insert_ex(struct tp_wire_display *d,
+	const struct tp_wire_surface *expected_focus, const char *text, size_t len,
+	bool allow_terminal_multiline) {
 	if (!d)
-		return TP_WIRE_IME_NO_EDITOR;
+		return TP_WIRE_IME_NO_FOCUS;
 	if (tp_wire_session_locked(d))
 		return TP_WIRE_IME_LOCKED;
+	if (len > 0 && (!text || len > TP_WIRE_IME_INSERT_MAX || !tam_utf8_valid(text, len)))
+		return TP_WIRE_IME_INVALID;
 	struct tp_wire_ime *ime = d->ime;
 	if (expected_focus && (!ime || ime->focus != expected_focus))
 		return TP_WIRE_IME_FOCUS_CHANGED;
-	if (!ime || !ime->focus || !ime->enabled ||
-		ime->enabled->client != ime->focus->client)
+	if (!ime || !ime->focus)
+		return TP_WIRE_IME_NO_FOCUS;
+	if (!ime->enabled || ime->enabled->client != ime->focus->client)
 		return TP_WIRE_IME_NO_EDITOR;
 	struct tp_wire_text_input *t = ime->enabled;
 	const struct text_state *s = &t->current;
@@ -557,10 +565,8 @@ enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *d,
 		return TP_WIRE_IME_SENSITIVE;
 	if (ime->preedit_active || (ime->preedit && ime->preedit[0] != '\0'))
 		return TP_WIRE_IME_COMPOSING;
-	if (len > 0 && (!text || len > TP_WIRE_IME_INSERT_MAX || !tam_utf8_valid(text, len)))
-		return TP_WIRE_IME_NO_EDITOR;
 	/* zwp_text_input_v3: content_purpose terminal=13. */
-	if (s->purpose == 13u && len > 0 &&
+	if (!allow_terminal_multiline && s->purpose == 13u && len > 0 &&
 		(memchr(text, '\n', len) != NULL || memchr(text, '\r', len) != NULL))
 		return TP_WIRE_IME_TERMINAL_MULTILINE;
 	if (len == 0)
@@ -582,4 +588,9 @@ enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *d,
 		off += chunk;
 	}
 	return TP_WIRE_IME_INSERTED;
+}
+
+enum tp_wire_ime_insert_result tp_wire_ime_insert(struct tp_wire_display *d,
+	const struct tp_wire_surface *expected_focus, const char *text, size_t len) {
+	return tp_wire_ime_insert_ex(d, expected_focus, text, len, false);
 }

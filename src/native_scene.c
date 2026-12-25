@@ -1882,12 +1882,18 @@ bool tp_server_adopt_native_peer(struct tp_server *server, int fd, unsigned role
 }
 
 enum tp_wire_ime_insert_result tp_native_ime_insert(struct tp_server *server,
-	const struct tp_wire_surface *expected_focus, const char *text, size_t len) {
+	const struct tp_client *expected_focus, const char *text, size_t len) {
 	if (!server)
-		return TP_WIRE_IME_NO_EDITOR;
+		return TP_WIRE_IME_NO_FOCUS;
 	if (server->locked)
 		return TP_WIRE_IME_LOCKED;
+	if (!expected_focus)
+		return TP_WIRE_IME_NO_FOCUS;
 	if (!server->native_scene || !server->native_scene->display)
 		return TP_WIRE_IME_NO_EDITOR;
-	return tp_wire_ime_insert(server->native_scene->display, expected_focus, text, len);
+	const char *app_id = tp_client_app_id(expected_focus);
+	bool allow_terminal_multiline = app_id && strcmp(app_id, "tam-last") == 0;
+	return tp_wire_ime_insert_ex(server->native_scene->display,
+		tp_client_wire_surface(expected_focus), text, len,
+		allow_terminal_multiline);
 }

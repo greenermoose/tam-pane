@@ -117,8 +117,11 @@ replaced with a space. Every record is guaranteed to occupy one line.
   - For `text` actions: performs the same lock, focus, editor, sensitivity,
     preedit, and terminal-multiline checks as `insert-text` (requiring
     focused window `0xID` when supplied) and replies `OK\n<status>\nEND\n`
-    with one of `inserted`, `no-editor`, `sensitive`, `terminal-multiline`,
-    `focus-changed`, `composing`, or `locked`. Never logs the text body.
+    with one of `inserted`, `no-editor`, `no-focus`, `invalid`, `sensitive`,
+    `terminal-multiline`, `focus-changed`, `composing`, or `locked`.
+    Multiline text is delivered directly when the focused client is
+    `tam-last` (which routes multiline commits through bracketed paste).
+    Never logs the text body.
   - For `command` and `forward` actions: replies `OK\nran\nEND\n` (or
     `ERR session is locked` while locked).
   - For `template` actions: replies `ERR template actions require tam-input`.
@@ -168,16 +171,17 @@ replaced with a space. Every record is guaranteed to occupy one line.
   - Checks lock state, focus identity (`0xID` and active Wayland keyboard
     focus), enabled `zwp_text_input_v3` editor, sensitivity (`password`/`pin`
     purpose or `hidden_text`/`sensitive_data` hint), active IME preedit, and
-    terminal multiline rules (`purpose == terminal` with `\n` or `\r`) before
-    sending the first byte.
+    terminal multiline rules (`purpose == terminal` with `\n` or `\r`,
+    allowed directly for `tam-last` which handles multiline commits as paste)
+    before sending the first byte.
   - Splits text at UTF-8 codepoint boundaries into pieces of at most 4,000
     bytes and delivers each piece as `commit_string` + `done` on the enabled
     text input. Works with `tam-input`, another input method, or none. Never
     logs the text body.
   - Reply (`OK\n<status>\nEND\n`): one of `inserted`, `no-editor`,
-    `sensitive`, `terminal-multiline`, `focus-changed`, `composing`, or
-    `locked`. Malformed headers, lengths above 40,000, NUL bytes, or invalid
-    UTF-8 return `ERR <message>\n`.
+    `no-focus`, `invalid`, `sensitive`, `terminal-multiline`,
+    `focus-changed`, `composing`, or `locked`. Malformed headers, lengths
+    above 40,000, NUL bytes, or invalid UTF-8 return `ERR <message>\n`.
 
 ### Event subscription
 

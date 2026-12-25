@@ -137,13 +137,17 @@ touching the clipboard or reading typed text.
 Before sending the first piece it checks, in order:
 
 - session lock (`locked`),
+- valid UTF-8 within `TP_WIRE_IME_INSERT_MAX` (`invalid`),
 - expected focus surface match (`focus-changed`),
+- a focused surface (`no-focus`),
 - an enabled text input on the focused client (`no-editor`),
 - `password`/`pin` content purpose or `hidden_text`/`sensitive_data` hint
   (`sensitive`),
 - an active or pending IME preedit (`composing`), and
 - `terminal` content purpose when the text contains `\n` or `\r`
-  (`terminal-multiline`).
+  (`terminal-multiline`), except when the caller allows terminal multiline
+  delivery for a terminal known to handle multiline commits as paste
+  (`tam-last`, KB05).
 
 Every refusal sends nothing. When all checks pass, the text is split at
 UTF-8 codepoint boundaries into pieces of at most 4,000 bytes, each emitted

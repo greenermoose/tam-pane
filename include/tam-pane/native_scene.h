@@ -67,6 +67,6 @@ bool tp_native_pointer_scroll(struct tp_server *, const struct tp_wire_scroll *)
 void tp_native_pointer_frame(struct tp_server *);
 void tp_native_frame_done(struct tp_monitor *, uint32_t time);
 enum tp_wire_ime_insert_result tp_native_ime_insert(struct tp_server *,
-	const struct tp_wire_surface *expected_focus, const char *text, size_t len);
+	const struct tp_client *expected_focus, const char *text, size_t len);
 
 #endif

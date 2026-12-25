@@ -1,6 +1,6 @@
 # B57: Multiline text macro silently fails in a terminal after actions import
 
-- **Status:** Confirmed
+- **Status:** In progress
 - **Severity:** medium
 - **Affected versions:** 0.9.1, 0.9.2
 - **Fixed in:**
@@ -52,11 +52,23 @@ in a client without `zwp_text_input_v3`.
 
 ## Fix and verification
 
-Pending Fred's choice of direction:
+Two-step plan agreed with Fred (Option A first to unblock KT2, then narrow
+Option B compatibility fallback):
 
-- **Option A:** Allow direct multiline `commit_string` delivery to `tam-last`
-  (preserving the clipboard), while keeping the `terminal-multiline` refusal
-  for unknown terminals.
-- **Option B:** Handle `TP_WIRE_IME_TERMINAL_MULTILINE` (and optionally
-  `TP_WIRE_IME_NO_EDITOR`) in `tp_actions_run_id()` with a guarded paste
-  fallback (replacing the clipboard on fallback).
+- **Step 1 (Option A — implemented on `dev`):**
+  - Added `tp_wire_ime_insert_ex()` with `allow_terminal_multiline` in
+    `src/wire/ime.c`, and updated `tp_native_ime_insert()` in
+    `src/native_scene.c` to allow direct multiline `commit_string` delivery
+    when the focused client's `app_id` is `"tam-last"` (which handles
+    multiline commits as bracketed paste via KB05). Unknown terminals still
+    receive `terminal-multiline` and send nothing.
+  - Separated `TP_WIRE_IME_NO_FOCUS` (`no-focus`) and `TP_WIRE_IME_INVALID`
+    (`invalid`) from `TP_WIRE_IME_NO_EDITOR` (`no-editor`), so `no-editor`
+    strictly means an unlocked, valid-text request on a focused window that
+    lacks an enabled `zwp_text_input_v3`.
+- **Step 2 (Option B — next):**
+  - Centralize refusal handling for keyboard/composer `tp_actions_run_id()`
+    callers, show visible explanations on refusal or clipboard replacement,
+    and add guarded clipboard-paste fallback for unknown terminals
+    (`terminal-multiline`) and eligible focused clients without
+    `text-input-v3` (`no-editor`).

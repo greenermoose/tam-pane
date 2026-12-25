@@ -712,8 +712,7 @@ static bool handle_insert_text(struct tp_ipc_client *c, uint64_t window_id,
 		if (!focused || focused->id != window_id) {
 			res = TP_WIRE_IME_FOCUS_CHANGED;
 		} else {
-			res = tp_native_ime_insert(s, tp_client_wire_surface(focused),
-									   text, len);
+			res = tp_native_ime_insert(s, focused, text, len);
 		}
 	}
 	tam_str_t reply = tam_str_new("OK\n");
