@@ -60,6 +60,214 @@ static bool ci_strstr(const char *hay, const char *needle) {
 	return false;
 }
 
+static bool is_ascii_printable(const char *s) {
+	if (!s || !*s)
+		return false;
+	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+		if (*p < 0x20 || *p > 0x7e)
+			return false;
+	}
+	return true;
+}
+
+void tp_chord_seq_next_label(const struct tp_chord_seq_next *next, char *buf,
+							 size_t buf_size) {
+	if (!buf || buf_size == 0)
+		return;
+	buf[0] = '\0';
+	if (!next)
+		return;
+	if (next->action_id[0]) {
+		const char *label =
+			is_ascii_printable(next->title) ? next->title : next->action_id;
+		snprintf(buf, buf_size, "%s", label);
+	} else {
+		size_t n = next->leaf_count >= 2 ? next->leaf_count : 2;
+		snprintf(buf, buf_size, "+%zu actions", n);
+	}
+}
+
+static bool action_key_eq(const struct tam_action_key *a,
+						  const struct tam_action_key *b) {
+	if (a->mods != b->mods)
+		return false;
+	if (a->keycode != 0 || b->keycode != 0)
+		return a->keycode == b->keycode;
+	return tam_keysym_to_lower(a->keysym) == tam_keysym_to_lower(b->keysym);
+}
+
+static int cmp_seq_next(const void *pa, const void *pb) {
+	const struct tp_chord_seq_next *a = pa;
+	const struct tp_chord_seq_next *b = pb;
+	return strcmp(a->key_str, b->key_str);
+}
+
+static size_t count_seq_leaves(const tam_actions_t *set,
+							   const struct tam_action_key *steps,
+							   size_t step_count,
+							   const struct tam_action_key *next_key) {
+	if (!set || !next_key)
+		return 0;
+	size_t total = 0;
+	size_t count = tam_actions_count(set);
+	for (size_t i = 0; i < count; i++) {
+		const struct tam_action_entry *e = tam_actions_get(set, i);
+		if (!tp_actions_entry_is_compositor(e))
+			continue;
+		for (size_t ti = 0; ti < e->trigger_count; ti++) {
+			const struct tam_action_trigger *t = &e->triggers[ti];
+			if (t->kind != TAM_ACTION_TRIGGER_SEQUENCE)
+				continue;
+			if (t->sequence.count <= step_count)
+				continue;
+			bool match = true;
+			for (size_t k = 0; k < step_count; k++) {
+				if (!action_key_eq(&t->sequence.steps[k], &steps[k])) {
+					match = false;
+					break;
+				}
+			}
+			if (match &&
+				action_key_eq(&t->sequence.steps[step_count], next_key))
+				total++;
+		}
+	}
+	return total;
+}
+
+static enum tam_action_seq_match
+lookup_sequence_compositor(const struct tp_actions *actions,
+						   const struct tam_action_key *steps,
+						   size_t step_count,
+						   const struct tam_action_entry **exact_out,
+						   struct tp_chord_seq_next **next_out,
+						   size_t *next_len_out, size_t *next_cap_out) {
+	if (exact_out)
+		*exact_out = NULL;
+	if (next_len_out)
+		*next_len_out = 0;
+	if (!actions || !actions->set)
+		return TAM_ACTION_SEQ_NONE;
+
+	static const char *const contexts[2] = {"desktop", "editor"};
+	for (size_t c = 0; c < 2; c++) {
+		const struct tam_action_entry *exact = NULL;
+		enum tam_action_seq_match m = tam_actions_lookup_sequence(
+			actions->set, contexts[c], steps, step_count, &exact, NULL, 0,
+			NULL);
+		if (m == TAM_ACTION_SEQ_EXACT && exact) {
+			if (exact_out)
+				*exact_out = exact;
+			return TAM_ACTION_SEQ_EXACT;
+		}
+	}
+
+	if (!next_out || !next_len_out || !next_cap_out) {
+		for (size_t c = 0; c < 2; c++) {
+			size_t n = 0;
+			if (tam_actions_lookup_sequence(actions->set, contexts[c], steps,
+											step_count, NULL, NULL, 0, &n) ==
+					TAM_ACTION_SEQ_PREFIX &&
+				n > 0)
+				return TAM_ACTION_SEQ_PREFIX;
+		}
+		return TAM_ACTION_SEQ_NONE;
+	}
+
+	size_t out_len = 0;
+	for (size_t c = 0; c < 2; c++) {
+		size_t needed = 0;
+		enum tam_action_seq_match m = tam_actions_lookup_sequence(
+			actions->set, contexts[c], steps, step_count, NULL, NULL, 0,
+			&needed);
+		if (m != TAM_ACTION_SEQ_PREFIX || needed == 0)
+			continue;
+		struct tam_action_seq_next *tmp = calloc(needed, sizeof(*tmp));
+		if (!tmp)
+			continue;
+		size_t got = 0;
+		tam_actions_lookup_sequence(actions->set, contexts[c], steps,
+									step_count, NULL, tmp, needed, &got);
+		size_t lim = got < needed ? got : needed;
+		for (size_t i = 0; i < lim; i++) {
+			bool dup = false;
+			for (size_t j = 0; j < out_len; j++) {
+				if (action_key_eq(&(*next_out)[j].key, &tmp[i].next_key)) {
+					(*next_out)[j].action_id[0] = '\0';
+					(*next_out)[j].title[0] = '\0';
+					dup = true;
+					break;
+				}
+			}
+			if (dup)
+				continue;
+			if (out_len == *next_cap_out) {
+				size_t ncap = *next_cap_out ? *next_cap_out * 2 : 16;
+				struct tp_chord_seq_next *grown =
+					realloc(*next_out, ncap * sizeof(*grown));
+				if (!grown)
+					break;
+				*next_out = grown;
+				*next_cap_out = ncap;
+			}
+			struct tp_chord_seq_next *dst = &(*next_out)[out_len++];
+			memset(dst, 0, sizeof(*dst));
+			dst->key = tmp[i].next_key;
+			if (tam_actions_format_key(&dst->key, dst->key_str,
+									   sizeof(dst->key_str)) < 0)
+				snprintf(dst->key_str, sizeof(dst->key_str), "?");
+			if (tmp[i].entry) {
+				snprintf(dst->action_id, sizeof(dst->action_id), "%s",
+						 tmp[i].entry->id ? tmp[i].entry->id : "");
+				snprintf(dst->title, sizeof(dst->title), "%s",
+						 tmp[i].entry->title ? tmp[i].entry->title : "");
+				dst->leaf_count = 1;
+			}
+		}
+		free(tmp);
+	}
+
+	for (size_t i = 0; i < out_len; i++) {
+		if (!(*next_out)[i].action_id[0]) {
+			(*next_out)[i].leaf_count = count_seq_leaves(
+				actions->set, steps, step_count, &(*next_out)[i].key);
+		}
+	}
+
+	if (out_len > 1)
+		qsort(*next_out, out_len, sizeof(**next_out), cmp_seq_next);
+
+	*next_len_out = out_len;
+	return out_len > 0 ? TAM_ACTION_SEQ_PREFIX : TAM_ACTION_SEQ_NONE;
+}
+
+static void format_seq_prefix(struct tp_chord_state *st) {
+	st->seq_prefix[0] = '\0';
+	size_t pos = 0;
+	for (uint8_t i = 0; i < st->seq_len; i++) {
+		char ks[32];
+		if (tam_actions_format_key(&st->seq_steps[i], ks, sizeof(ks)) < 0)
+			snprintf(ks, sizeof(ks), "?");
+		int w = snprintf(st->seq_prefix + pos, sizeof(st->seq_prefix) - pos,
+						 "%s%s", i > 0 ? " " : "", ks);
+		if (w < 0 || pos + (size_t)w >= sizeof(st->seq_prefix))
+			break;
+		pos += (size_t)w;
+	}
+}
+
+static void refresh_sequence_next(struct tp_chord_state *st) {
+	format_seq_prefix(st);
+	lookup_sequence_compositor(st->actions, st->seq_steps, st->seq_len, NULL,
+							   &st->seq_next, &st->seq_next_len,
+							   &st->seq_next_cap);
+}
+
+static bool is_untouched(const struct tp_chord_state *st) {
+	return st->mods == 0 && st->sym == TP_KEYSYM_NoSymbol &&
+		   st->filter_len == 0 && !st->menu_navigated;
+}
+
 static void clear_pending(struct tp_chord_state *st) {
 	st->menu_navigated = false;
 	st->mods = 0;
@@ -71,6 +279,10 @@ static void clear_pending(struct tp_chord_state *st) {
 	st->filter_len = 0;
 	st->selected = 0;
 	st->scroll = 0;
+	st->seq_len = 0;
+	st->seq_from_pluripotent = false;
+	st->seq_prefix[0] = '\0';
+	st->seq_next_len = 0;
 }
 
 static void refilter(struct tp_chord_state *st) {
@@ -298,6 +510,7 @@ void tp_chord_finish(struct tp_chord_state *st) {
 		return;
 	free(st->items);
 	free(st->filtered);
+	free(st->seq_next);
 	memset(st, 0, sizeof(*st));
 }
 
@@ -319,11 +532,13 @@ void tp_chord_configure(struct tp_chord_state *st, bool enabled,
 
 bool tp_chord_is_composing(const struct tp_chord_state *st) {
 	return st && (st->mode == TP_CHORD_PLURIPOTENT ||
-				  st->mode == TP_CHORD_BUILDING);
+				  st->mode == TP_CHORD_BUILDING ||
+				  st->mode == TP_CHORD_SEQUENCE);
 }
 
 bool tp_chord_menu_ready(const struct tp_chord_state *st) {
-	return st->mods == 0 && st->sym == TP_KEYSYM_NoSymbol &&
+	return st->mode == TP_CHORD_BUILDING && st->mods == 0 &&
+		   st->sym == TP_KEYSYM_NoSymbol &&
 		   (st->menu_navigated || st->filter_len > 0) &&
 		   st->selected < st->filtered_len;
 }
@@ -340,6 +555,8 @@ const char *tp_chord_mode_name(enum tp_chord_mode mode) {
 		return "pluripotent";
 	case TP_CHORD_BUILDING:
 		return "building";
+	case TP_CHORD_SEQUENCE:
+		return "sequence";
 	case TP_CHORD_CAPS_LOCK:
 		return "caps_lock";
 	}
@@ -488,8 +705,94 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 		return res;
 
 	uint32_t mod_bit = keysym_to_mod(raw_sym);
-	if (st->mods == 0 && (sym == TP_KEYSYM_Return || sym == TP_KEYSYM_KP_Enter))
+
+	if (st->mode == TP_CHORD_SEQUENCE) {
+		if (mod_bit != 0)
+			return res;
+		if (sym == TP_KEYSYM_Escape) {
+			if (phys_mods != 0) {
+				res.kind = TP_CHORD_RES_FINISH_CHORD;
+				res.mods = phys_mods;
+				res.sym = sym;
+				res.keycode = keycode;
+				res.ended = true;
+				tp_chord_cancel(st);
+				return res;
+			}
+			tp_chord_cancel(st);
+			res.cancelled = true;
+			return res;
+		}
+		if (phys_mods == 0 && sym == TP_KEYSYM_BackSpace) {
+			if (st->seq_len > 0) {
+				st->seq_len--;
+				refresh_sequence_next(st);
+			} else {
+				st->mode = st->seq_from_pluripotent ? TP_CHORD_PLURIPOTENT
+													: TP_CHORD_BUILDING;
+				st->seq_from_pluripotent = false;
+				st->seq_prefix[0] = '\0';
+				st->seq_next_len = 0;
+			}
+			res.updated = true;
+			return res;
+		}
+		if (st->seq_len < TAM_ACTIONS_MAX_STEPS) {
+			struct tam_action_key cand[TAM_ACTIONS_MAX_STEPS];
+			if (st->seq_len > 0) {
+				memcpy(cand, st->seq_steps,
+					   st->seq_len * sizeof(cand[0]));
+			}
+			struct tam_action_key step = {
+				.mods = tp_actions_mods_from_tp(phys_mods),
+				.keysym = sym,
+				.keycode = 0,
+			};
+			cand[st->seq_len] = step;
+			const struct tam_action_entry *exact = NULL;
+			enum tam_action_seq_match m = lookup_sequence_compositor(
+				st->actions, cand, (size_t)st->seq_len + 1, &exact, NULL, NULL,
+				NULL);
+			if (m == TAM_ACTION_SEQ_NONE && keycode != 0) {
+				step.keysym = TAM_KEYSYM_NO_SYMBOL;
+				step.keycode = keycode + 8;
+				cand[st->seq_len] = step;
+				m = lookup_sequence_compositor(st->actions, cand,
+											   (size_t)st->seq_len + 1, &exact,
+											   NULL, NULL, NULL);
+			}
+			if (m == TAM_ACTION_SEQ_EXACT && exact) {
+				res.kind = TP_CHORD_RES_RUN_SEQUENCE;
+				res.ended = true;
+				snprintf(res.item.action_id, sizeof(res.item.action_id), "%s",
+						 exact->id ? exact->id : "");
+				snprintf(res.item.desc, sizeof(res.item.desc), "%s",
+						 (exact->title && exact->title[0])
+							 ? exact->title
+							 : (exact->id ? exact->id : ""));
+				tp_chord_cancel(st);
+				return res;
+			}
+			if (m == TAM_ACTION_SEQ_PREFIX) {
+				st->seq_steps[st->seq_len++] = step;
+				refresh_sequence_next(st);
+				res.updated = true;
+				return res;
+			}
+		}
 		return res;
+	}
+
+	if (st->mods == 0 && (sym == TP_KEYSYM_Return || sym == TP_KEYSYM_KP_Enter)) {
+		if (phys_mods == 0 && is_untouched(st)) {
+			st->seq_from_pluripotent = (st->mode == TP_CHORD_PLURIPOTENT);
+			st->mode = TP_CHORD_SEQUENCE;
+			st->seq_len = 0;
+			refresh_sequence_next(st);
+			res.updated = true;
+		}
+		return res;
+	}
 
 	if (st->mode == TP_CHORD_PLURIPOTENT && sym == TP_KEYSYM_BackSpace)
 		return res;

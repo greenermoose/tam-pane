@@ -1,0 +1,54 @@
+W190 SHOW AND RUN SEQUENCES IN THE COMPOSER (0.9.2)
+
+Date: 2026-12-24
+AI harness: Antigravity
+AI model: Gemini
+
+GUIDANCE
+
+  Fred: "/plan Do the next work slice of tam-pane"
+  Fred: "[Approved] implementation_plan.md"
+
+DONE
+
+  - Added `TP_CHORD_SEQUENCE` state, `TP_CHORD_RES_RUN_SEQUENCE`, and
+    `struct tp_chord_seq_next` to `include/tam-pane/chord.h` and
+    `src/chord.c`, backed by `tam_actions_lookup_sequence()` across
+    `desktop` and `editor` contexts.
+  - Implemented all KB12 trial defaults: unmodified `Return`/`KP_Enter`
+    from untouched `pluripotent` or `building` enters `sequence`; prefix
+    steps advance and list sorted next keys with ASCII titles (or action
+    ID when a title contains non-ASCII bytes); prefix-free leaves run
+    immediately; unmatched keys are consumed without leaking; `BackSpace`
+    steps up and returns to the untouched composer at depth 0; unmodified
+    `Escape` or the opening key cancels; held modifier + `Escape` exits
+    and dispatches/forwards as a chord; no timeouts.
+  - Updated `src/chord_overlay.c` to render `TP_CHORD_SEQUENCE` (steps
+    so far, next keys with ASCII title or action ID, and how to leave)
+    and added `Enter: seq` discoverability hints.
+  - Extended `struct tp_event_chord` (`include/tam-pane/events.h`),
+    `src/events.c`, `src/lua_events.c`, `src/ipc_proto.c`, and
+    `arch/ipc.md` with `sequence` and `next` fields (never exposing text
+    bodies), and wired `TP_CHORD_RES_RUN_SEQUENCE` execution in
+    `src/input/keyboard.c`.
+  - Added unconditional composer cancellation on focus change, screen
+    lock, keymap/layout change (`src/events.c`, `src/input/keyboard.c`),
+    and config/actions reload.
+  - Documented compositor key ownership and five-state composer rules in
+    `keys/keybindings.md`.
+  - Added unit tests in `tests/test_chord.c` covering all 18 KB12
+    sequence fixtures, `KP_Enter`, non-ASCII title fallback to action ID,
+    and all 26 letters (`a`–`z`) from both opening keys; added a live
+    headless KB13 integration test in `tests/test_input_headless.c`.
+  - Bumped `VERSION` to `0.9.2` and updated `ROADMAP.md`,
+    `plans/P09-composer.md`, and `work/WHATNOW`.
+
+VERIFIED
+
+  - `make -j4 test-unit`, `make -j4 test-input`, and
+    `make -j4 test-headless` all pass on `0.9.2`.
+
+NOT TRIED
+
+  - Not installed in `~/.local/bin` on `bosgame-tamlinux`; physical
+    trial is KT4 after KB13, KB14, and KB15.

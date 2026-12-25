@@ -164,8 +164,12 @@ static void test_cancel_paths(struct tp_lua *lua) {
 	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
 	r = tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
 	assert(!r.cancelled && st.mode == TP_CHORD_PLURIPOTENT);
+	/* KB12: unmodified Return at untouched pluripotent enters sequence mode;
+	 * BackSpace at depth 0 returns to pluripotent. */
 	r = tap(&st, lua, TAM_KEYSYM_Return, 28);
-	assert(!r.ended && st.mode == TP_CHORD_PLURIPOTENT);
+	assert(r.updated && !r.ended && st.mode == TP_CHORD_SEQUENCE);
+	r = tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
+	assert(r.updated && !r.cancelled && st.mode == TP_CHORD_PLURIPOTENT);
 	tap(&st, lua, TAM_KEYSYM_Control_L, 29);
 	r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
 	assert(!r.cancelled && !r.ended && st.mode == TP_CHORD_BUILDING);
@@ -347,6 +351,457 @@ static void test_actions_catalog_and_filter(struct tp_lua *lua) {
 	unlink(path);
 }
 
+static void format_next_keys(const struct tp_chord_state *st, char *buf,
+							 size_t cap) {
+	buf[0] = '\0';
+	size_t pos = 0;
+	for (size_t i = 0; i < st->seq_next_len; i++) {
+		int w = snprintf(buf + pos, cap - pos, "%s%s", i > 0 ? "," : "",
+						 st->seq_next[i].key_str);
+		if (w < 0 || pos + (size_t)w >= cap)
+			break;
+		pos += (size_t)w;
+	}
+}
+
+static struct tp_chord_result tap_right_alt(struct tp_chord_state *st,
+											struct tp_lua *lua) {
+	tp_chord_on_key(st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100, true, 0);
+	return tp_chord_on_key(st, lua, TAM_KEYSYM_Alt_R, TAM_KEYSYM_Alt_R, 100,
+						   false, 0);
+}
+
+static void assert_seq_state(const struct tp_chord_state *st, uint8_t depth,
+							 const char *prefix, const char *expected_next) {
+	assert(st->mode == TP_CHORD_SEQUENCE);
+	assert(st->seq_len == depth);
+	assert(strcmp(st->seq_prefix, prefix) == 0);
+	char got_next[128];
+	format_next_keys(st, got_next, sizeof(got_next));
+	assert(strcmp(got_next, expected_next) == 0);
+}
+
+/* Exercises all 18 cases from tam-idol/keys/fixtures/sequences/cases.txt
+ * against actions.actions. */
+static void test_kb12_sequence_fixtures(struct tp_lua *lua) {
+	const char *idol_actions = "../tam-idol/keys/fixtures/sequences/actions.actions";
+	char tmp_path[] = "/tmp/tp-kb12-actions-XXXXXX";
+	const char *use_path = idol_actions;
+	bool made_tmp = false;
+
+	if (access(idol_actions, R_OK) != 0) {
+		int fd = mkstemp(tmp_path);
+		assert(fd >= 0);
+		const char *doc =
+			"version 1\n"
+			"action signature\n"
+			"  title Signature\n"
+			"  context editor\n"
+			"  chord Meta+Alt+m\n"
+			"  sequence m s\n"
+			"  text <<END\n"
+			"Best wishes,\n"
+			"Sam\n"
+			"END\n"
+			"end\n"
+			"action greeting\n"
+			"  title Greeting\n"
+			"  context editor\n"
+			"  sequence m g\n"
+			"  text Hello there,\n"
+			"end\n"
+			"action date-stamp\n"
+			"  title Date stamp\n"
+			"  context editor\n"
+			"  sequence d t\n"
+			"  template ${date}\n"
+			"end\n"
+			"action window-menu\n"
+			"  title Window menu\n"
+			"  context desktop\n"
+			"  chord Ctrl+Escape\n"
+			"  command show-menu\n"
+			"end\n";
+		assert(write(fd, doc, strlen(doc)) == (ssize_t)strlen(doc));
+		close(fd);
+		use_path = tmp_path;
+		made_tmp = true;
+	}
+
+	struct tp_actions acts;
+	tp_actions_init(&acts);
+	assert(tp_actions_load_dirs(&acts, NULL, NULL, use_path, lua, NULL, 0));
+
+	struct tp_chord_state st;
+	struct tp_chord_result r;
+
+	/* 1. entry-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_PLURIPOTENT);
+	r = tap(&st, lua, TAM_KEYSYM_Return, 28);
+	assert(r.kind == TP_CHORD_RES_CONSUME && r.updated);
+	assert_seq_state(&st, 0, "", "d,m");
+	tp_chord_finish(&st);
+
+	/* 2. entry-right-alt */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	r = tap_right_alt(&st, lua);
+	assert(r.started && st.mode == TP_CHORD_BUILDING);
+	r = tap(&st, lua, TAM_KEYSYM_Return, 28);
+	assert(r.kind == TP_CHORD_RES_CONSUME && r.updated);
+	assert_seq_state(&st, 0, "", "d,m");
+	tp_chord_finish(&st);
+
+	/* 3. entry-rejected-when-touched */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Control_L, 29);
+	assert(st.mode == TP_CHORD_BUILDING && st.mods == TP_MOD_CTRL);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	assert(st.mode == TP_CHORD_BUILDING && st.mods == TP_MOD_CTRL &&
+		   st.sym == TAM_KEYSYM_Return);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_FINISH_CHORD && r.mods == TP_MOD_CTRL &&
+		   r.sym == TAM_KEYSYM_Return && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 4. step-and-unmatched */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	assert_seq_state(&st, 0, "", "d,m");
+	r = tap(&st, lua, 'm', 50);
+	assert(r.kind == TP_CHORD_RES_CONSUME && r.updated);
+	assert_seq_state(&st, 1, "m", "g,s");
+	r = tap(&st, lua, 'z', 44);
+	assert(r.kind == TP_CHORD_RES_CONSUME && !r.ended && !r.cancelled);
+	assert_seq_state(&st, 1, "m", "g,s");
+	tp_chord_finish(&st);
+
+	/* 5. back-step-and-root-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	assert_seq_state(&st, 1, "m", "g,s");
+	r = tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
+	assert(r.updated);
+	assert_seq_state(&st, 0, "", "d,m");
+	r = tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
+	assert(r.updated && st.mode == TP_CHORD_PLURIPOTENT);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 6. back-root-right-alt */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap_right_alt(&st, lua);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	assert_seq_state(&st, 0, "", "d,m");
+	r = tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
+	assert(r.updated && st.mode == TP_CHORD_BUILDING);
+	r = tap_right_alt(&st, lua);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 7. cancel-escape-depth0 */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 'a', 30);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 8. cancel-escape-mid-sequence */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 9. cancel-opening-key-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 10. cancel-opening-key-right-alt */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap_right_alt(&st, lua);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap_right_alt(&st, lua);
+	assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH && st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	/* 11. cancel-returns-to-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, 'a', 30);
+	assert(st.mode == TP_CHORD_CAPS_LOCK);
+	tap_right_alt(&st, lua);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
+	assert(r.cancelled && st.mode == TP_CHORD_CAPS_LOCK);
+	r = tap(&st, lua, 'a', 30);
+	assert(r.kind == TP_CHORD_RES_CAPS_LETTER && r.sym == 'a');
+	tp_chord_finish(&st);
+
+	/* 12-15. cancel-on-focus-change / lock / keymap-change / reload
+	 * (pure state cancel; live compositor hooks verified in test_input_headless) */
+	for (int ev_i = 0; ev_i < 4; ev_i++) {
+		tp_chord_init(&st);
+		tp_chord_set_actions(&st, &acts);
+		tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+		tap(&st, lua, TAM_KEYSYM_Return, 28);
+		if (ev_i < 2)
+			tap(&st, lua, 'm', 50);
+		assert(tp_chord_cancel(&st));
+		assert(st.mode == TP_CHORD_IDLE);
+		r = tap(&st, lua, 's', 31);
+		assert(r.kind == TP_CHORD_RES_PASSTHROUGH);
+		tp_chord_finish(&st);
+	}
+
+	/* 16. complete-signature-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap(&st, lua, 's', 31);
+	assert(r.kind == TP_CHORD_RES_RUN_SEQUENCE && r.ended);
+	assert(strcmp(r.item.action_id, "signature") == 0);
+	assert(st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 'x', 45);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH);
+	tp_chord_finish(&st);
+
+	/* 17. complete-greeting-right-alt */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap_right_alt(&st, lua);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	r = tap(&st, lua, 'g', 34);
+	assert(r.kind == TP_CHORD_RES_RUN_SEQUENCE && r.ended);
+	assert(strcmp(r.item.action_id, "greeting") == 0);
+	assert(st.mode == TP_CHORD_IDLE);
+	r = tap(&st, lua, 'x', 45);
+	assert(r.kind == TP_CHORD_RES_PASSTHROUGH);
+	tp_chord_finish(&st);
+
+	/* 18. complete-returns-to-caps-lock */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, 'a', 30);
+	assert(st.mode == TP_CHORD_CAPS_LOCK);
+	tap_right_alt(&st, lua);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'd', 32);
+	assert_seq_state(&st, 1, "d", "t");
+	r = tap(&st, lua, 't', 20);
+	assert(r.kind == TP_CHORD_RES_RUN_SEQUENCE && r.ended);
+	assert(strcmp(r.item.action_id, "date-stamp") == 0);
+	assert(st.mode == TP_CHORD_CAPS_LOCK);
+	r = tap(&st, lua, 'a', 30);
+	assert(r.kind == TP_CHORD_RES_CAPS_LETTER && r.sym == 'a');
+	tp_chord_finish(&st);
+
+	/* 19-21. preserved-caps-letter, latched Ctrl+Escape, held Ctrl+Escape in sequence */
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	r = tap(&st, lua, 'a', 30);
+	assert(r.kind == TP_CHORD_RES_CAPS_LETTER && st.mode == TP_CHORD_CAPS_LOCK);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_IDLE);
+
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Control_L, 29);
+	tap(&st, lua, TAM_KEYSYM_Escape, 1);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_FINISH_CHORD && r.mods == TP_MOD_CTRL &&
+		   r.sym == TAM_KEYSYM_Escape && st.mode == TP_CHORD_IDLE);
+
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Return, 28);
+	tap(&st, lua, 'm', 50);
+	/* Bare Ctrl press consumed, then Ctrl+Escape dispatches as chord. */
+	r = tp_chord_on_key(&st, lua, TAM_KEYSYM_Control_L, TAM_KEYSYM_Control_L,
+						29, true, 0);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_SEQUENCE);
+	r = tp_chord_on_key(&st, lua, TAM_KEYSYM_Escape, TAM_KEYSYM_Escape,
+						1, true, TP_MOD_CTRL);
+	assert(r.kind == TP_CHORD_RES_FINISH_CHORD && r.ended && !r.cancelled);
+	assert(r.mods == TP_MOD_CTRL && r.sym == TAM_KEYSYM_Escape);
+	assert(st.mode == TP_CHORD_IDLE);
+	tp_chord_finish(&st);
+
+	tp_actions_finish(&acts);
+	if (made_tmp)
+		unlink(tmp_path);
+}
+
+static void test_sequence_non_ascii_and_kp_enter(struct tp_lua *lua) {
+	char path[] = "/tmp/tp-seq-utf8-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	const char *doc =
+		"version 1\n"
+		"action cafe-id\n"
+		"  title Caf\xc3\xa9 Greeting\n"
+		"  context editor\n"
+		"  sequence c a\n"
+		"  text Bonjour\n"
+		"end\n"
+		"action plain-id\n"
+		"  title Plain ASCII\n"
+		"  context desktop\n"
+		"  sequence c b\n"
+		"  command toggle_floating\n"
+		"end\n";
+	assert(write(fd, doc, strlen(doc)) == (ssize_t)strlen(doc));
+	close(fd);
+
+	struct tp_actions acts;
+	tp_actions_init(&acts);
+	assert(tp_actions_load_dirs(&acts, NULL, NULL, path, lua, NULL, 0));
+
+	struct tp_chord_state st;
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+
+	/* KP_Enter enters sequence mode identically to Return. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	struct tp_chord_result r = tap(&st, lua, TAM_KEYSYM_KP_Enter, 96);
+	assert(r.updated && st.mode == TP_CHORD_SEQUENCE);
+	assert(st.seq_next_len == 1 && strcmp(st.seq_next[0].key_str, "c") == 0);
+	char label[128];
+	tp_chord_seq_next_label(&st.seq_next[0], label, sizeof(label));
+	assert(strcmp(label, "+2 actions") == 0);
+
+	/* Step 'c' reveals 'a' (non-ASCII title -> action_id) and 'b' (ASCII title). */
+	r = tap(&st, lua, 'c', 46);
+	assert(r.updated && st.seq_next_len == 2);
+	tp_chord_seq_next_label(&st.seq_next[0], label, sizeof(label));
+	assert(strcmp(label, "cafe-id") == 0);
+	tp_chord_seq_next_label(&st.seq_next[1], label, sizeof(label));
+	assert(strcmp(label, "Plain ASCII") == 0);
+
+	tp_chord_finish(&st);
+	tp_actions_finish(&acts);
+	unlink(path);
+}
+
+static void test_every_letter_both_openers(struct tp_lua *lua) {
+	char path[] = "/tmp/tp-seq-alpha-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	const char *doc =
+		"version 1\n"
+		"action seq-ms\n"
+		"  title Sig\n"
+		"  context editor\n"
+		"  sequence m s\n"
+		"  text Hi\n"
+		"end\n";
+	assert(write(fd, doc, strlen(doc)) == (ssize_t)strlen(doc));
+	close(fd);
+
+	struct tp_actions acts;
+	tp_actions_init(&acts);
+	assert(tp_actions_load_dirs(&acts, NULL, NULL, path, lua, NULL, 0));
+
+	struct tp_chord_state st;
+	tp_chord_init(&st);
+	tp_chord_set_actions(&st, &acts);
+
+	for (tp_keysym_t ch = 'a'; ch <= 'z'; ch++) {
+		uint32_t code = (uint32_t)(30 + (ch - 'a'));
+
+		/* 1. Caps_Lock -> letter -> Regular Caps Lock */
+		struct tp_chord_result r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+		assert(st.mode == TP_CHORD_PLURIPOTENT);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_CAPS_LETTER && r.sym == ch);
+		assert(st.mode == TP_CHORD_CAPS_LOCK);
+		tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+		assert(st.mode == TP_CHORD_IDLE);
+
+		/* 2. Caps_Lock -> Return -> letter -> prefix ('m') or consumed no-op */
+		tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+		tap(&st, lua, TAM_KEYSYM_Return, 28);
+		assert(st.mode == TP_CHORD_SEQUENCE);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_SEQUENCE);
+		if (ch == 'm')
+			assert(st.seq_len == 1);
+		else
+			assert(st.seq_len == 0);
+		r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
+		assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_PASSTHROUGH);
+
+		/* 3. Right_Alt_tap -> letter -> menu filter (never Caps Lock) */
+		tap_right_alt(&st, lua);
+		assert(st.mode == TP_CHORD_BUILDING);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_BUILDING);
+		assert(st.filter_len == 1 && st.filter[0] == (char)ch);
+		tap(&st, lua, TAM_KEYSYM_BackSpace, 14);
+		r = tap_right_alt(&st, lua);
+		assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+
+		/* 4. Right_Alt_tap -> Return -> letter -> prefix ('m') or consumed no-op */
+		tap_right_alt(&st, lua);
+		tap(&st, lua, TAM_KEYSYM_Return, 28);
+		assert(st.mode == TP_CHORD_SEQUENCE);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_CONSUME && st.mode == TP_CHORD_SEQUENCE);
+		if (ch == 'm')
+			assert(st.seq_len == 1);
+		else
+			assert(st.seq_len == 0);
+		r = tap(&st, lua, TAM_KEYSYM_Escape, 1);
+		assert(r.cancelled && st.mode == TP_CHORD_IDLE);
+		r = tap(&st, lua, ch, code);
+		assert(r.kind == TP_CHORD_RES_PASSTHROUGH);
+	}
+
+	tp_chord_finish(&st);
+	tp_actions_finish(&acts);
+	unlink(path);
+}
+
 int main(void) {
 	struct tp_lua *lua = tp_lua_create();
 	assert(lua != NULL);
@@ -358,6 +813,9 @@ int main(void) {
 	test_menu_confirmation(lua);
 	test_marks_and_compose(lua);
 	test_actions_catalog_and_filter(lua);
+	test_kb12_sequence_fixtures(lua);
+	test_sequence_non_ascii_and_kp_enter(lua);
+	test_every_letter_both_openers(lua);
 
 	tp_lua_destroy(lua);
 	puts("test_chord: ok");

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/server_events.h"
+#include "tam-pane/chord_overlay.h"
 #include "tam-pane/client.h"
 #include "tam-pane/ipc.h"
 #include "tam-pane/layout/arrange.h"
@@ -178,8 +179,17 @@ void tp_events_emit(struct tp_server *s, const struct tp_event *ev) {
 	}
 }
 
+static void cancel_chord_on_reset(struct tp_server *s) {
+	if (!s || !tp_chord_cancel(&s->chord))
+		return;
+	tp_chord_overlay_update(s);
+	tp_events_emit_chord(s, TP_EVENT_CHORD_CANCEL, NULL, NULL);
+}
+
 void tp_events_emit_window(struct tp_server *s, enum tp_event_kind kind,
 						   const struct tp_client *c, bool focused) {
+	if (kind == TP_EVENT_WINDOW_FOCUS)
+		cancel_chord_on_reset(s);
 	if (!event_has_listeners(s, kind))
 		return;
 	if (c && c->mon && c->mon->arrange_dirty && kind != TP_EVENT_WINDOW_CLOSE &&
@@ -254,6 +264,7 @@ void tp_events_emit_output_power(struct tp_server *s, const char *monitor,
 void tp_events_emit_keyboard_layout(struct tp_server *s, const char *name,
 									const char *active_keymap,
 									uint32_t active_layout_index) {
+	cancel_chord_on_reset(s);
 	if (!event_has_listeners(s, TP_EVENT_KEYBOARD_LAYOUT))
 		return;
 	struct tp_event ev = {.kind = TP_EVENT_KEYBOARD_LAYOUT};
@@ -265,10 +276,31 @@ void tp_events_emit_keyboard_layout(struct tp_server *s, const char *name,
 }
 
 void tp_events_emit_config_reload(struct tp_server *s) {
+	cancel_chord_on_reset(s);
 	if (!event_has_listeners(s, TP_EVENT_CONFIG_RELOAD))
 		return;
 	struct tp_event ev = {.kind = TP_EVENT_CONFIG_RELOAD};
 	tp_events_emit(s, &ev);
+}
+
+static void format_chord_seq_next(const struct tp_chord_state *st, char *buf,
+								  size_t cap) {
+	if (!buf || cap == 0)
+		return;
+	buf[0] = '\0';
+	if (!st || st->mode != TP_CHORD_SEQUENCE || st->seq_next_len == 0)
+		return;
+	size_t pos = 0;
+	for (size_t i = 0; i < st->seq_next_len; i++) {
+		const struct tp_chord_seq_next *sn = &st->seq_next[i];
+		char label[128];
+		tp_chord_seq_next_label(sn, label, sizeof(label));
+		int w = snprintf(buf + pos, cap - pos, "%s%s:%s", i > 0 ? "," : "",
+						 sn->key_str, label);
+		if (w < 0 || pos + (size_t)w >= cap)
+			break;
+		pos += (size_t)w;
+	}
 }
 
 void tp_events_emit_chord(struct tp_server *s, enum tp_event_kind kind,
@@ -282,14 +314,24 @@ void tp_events_emit_chord(struct tp_server *s, enum tp_event_kind kind,
 	tp_chord_format(s->chord.mods, s->chord.sym, ev.chord.chord,
 					sizeof(ev.chord.chord));
 	copy_str(ev.chord.filter, sizeof(ev.chord.filter), s->chord.filter);
+	if (s->chord.mode == TP_CHORD_SEQUENCE) {
+		copy_str(ev.chord.sequence, sizeof(ev.chord.sequence),
+				 s->chord.seq_prefix);
+		format_chord_seq_next(&s->chord, ev.chord.next, sizeof(ev.chord.next));
+		ev.chord.matches = s->chord.seq_next_len;
+		ev.chord.selected = 0;
+	} else {
+		ev.chord.matches = s->chord.filtered_len;
+		ev.chord.selected = s->chord.selected;
+	}
 	copy_str(ev.chord.result, sizeof(ev.chord.result), result);
 	copy_str(ev.chord.action, sizeof(ev.chord.action), action);
-	ev.chord.matches = s->chord.filtered_len;
-	ev.chord.selected = s->chord.selected;
 	tp_events_emit(s, &ev);
 }
 
 void tp_events_emit_session_lock(struct tp_server *s, bool locked) {
+	if (locked)
+		cancel_chord_on_reset(s);
 	enum tp_event_kind kind =
 		locked ? TP_EVENT_SESSION_LOCK : TP_EVENT_SESSION_UNLOCK;
 	if (!event_has_listeners(s, kind))

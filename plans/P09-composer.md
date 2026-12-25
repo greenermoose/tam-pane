@@ -1,6 +1,6 @@
 # P09 — Reach the same action with held keys or one hand
 
-**Status** — In progress, 0.8.55 to 0.9.2. Next: KB13 (needs KB12 in tam-idol). Tamlinux P40 owns the
+**Status** — Complete in Develop, 0.8.55 to 0.9.2 (KB03, KB04, KB09, KB13 done). Tamlinux P40 owns the
 order across repositories.
 
 ## Goal
@@ -93,7 +93,7 @@ next free one and keep the KB number.
 
 ### KB13 — Show and run sequences in the composer (0.9.2)
 
-- **Status:** todo
+- **Status:** done 2026-12-24, 0.9.2 ([W190](../work/W190-composer-sequences))
 - **Who:** agent
 - **Needs:** KB09, KB12
 - **Claim:** src/chord.c, src/chord_overlay.c, src/input/keyboard.c,

@@ -43,6 +43,8 @@ struct tp_event_chord {
 	char mode[24];
 	char chord[64];
 	char filter[64];
+	char sequence[128];
+	char next[256];
 	char result[24];
 	char action[128];
 	size_t matches;

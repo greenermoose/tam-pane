@@ -3,10 +3,26 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-24, with W189
+Updated: 2026-12-24, with W190
 
 
 STATE
+
+  W190 on dev (0.9.2): Show and run keyboard action sequences in the
+  one-handed composer (KB13, D329). Adds the `sequence` state over
+  `libtam-actions` prefix lookup (`tam_actions_lookup_sequence`) across
+  `desktop` and `editor` contexts with KB12 trial defaults: unmodified
+  `Return`/`KP_Enter` from untouched `pluripotent` or `building` opens
+  sequences; prefix steps show next keys with ASCII titles or action ID
+  for non-ASCII titles; prefix-free leaves run immediately; unmatched
+  keys are consumed; `Backspace` steps up (and returns to the untouched
+  composer at depth 0); unmodified `Escape` or the opening key cancels;
+  held modifier + `Escape` dispatches/forwards as a chord. Emits
+  `sequence` and `next` in `chord.*` events (never text bodies), renders
+  the sequence overlay, and cancels composing on focus change, screen
+  lock, keymap/layout change, and config/actions reload. Not installed in
+  ~/.local/bin on bosgame-tamlinux. Next ready slice in tam-pane waits on
+  SP05 in tam-atom (for SP06); KB14 in tam-keys (with KB11) is unblocked.
 
   W189 on dev (0.9.1): Load keyboard action files through libtam-actions
   on start and reload (KB09, D329). Enabled desktop and editor chords

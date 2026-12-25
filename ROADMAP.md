@@ -295,7 +295,7 @@ Say "Do the next work slice for tam-pane" to continue.
 | **0.8.55** | Run the same macro by held, built and menu chord (KB03) | Done in Develop |
 | **0.9.0** | Insert text into the focused editor (KB04). [W188](work/W188-insert-text) | Done in Develop |
 | **0.9.1** | Load action files and run by ID (KB09). [W189](work/W189-load-action-files) | Done in Develop |
-| **0.9.2** | Show and run sequences in the composer (KB13) | Planned |
+| **0.9.2** | Show and run sequences in the composer (KB13). [W190](work/W190-composer-sequences) | Done in Develop |
 
 ## How a milestone is done
 

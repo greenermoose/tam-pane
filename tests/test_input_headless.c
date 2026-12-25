@@ -4284,6 +4284,250 @@ static int test_native_ime(struct tp_server *server, struct tp_hw_keyboard *keyb
 		ih_client_text_input_commit(ti);
 		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
 	}
+
+	/* KB13: show and run sequences in the composer, emit sequence chord events,
+	 * draw non-ASCII titles as action IDs, preserve Ctrl+Escape as a chord,
+	 * and clear on focus change, lock, keymap change, and reload. */
+	{
+		const char *ipc_sock = getenv("TAM_PANE_SOCKET");
+		assert(ipc_sock && *ipc_sock);
+		struct tp_client *fc = tp_focused(server);
+		assert(fc != NULL);
+		char reply[8192];
+		char saved_cfg[PATH_MAX];
+		snprintf(saved_cfg, sizeof(saved_cfg), "%s", server->config_path);
+
+		char tmp_cfg[] = "/tmp/tp-kb13-cfg-XXXXXX";
+		int cfg_fd = mkstemp(tmp_cfg);
+		assert(cfg_fd >= 0);
+		close(cfg_fd);
+		tp_server_set_config_path(server, tmp_cfg);
+
+		char tmp_act[] = "/tmp/tp-kb13-act-XXXXXX";
+		int act_fd = mkstemp(tmp_act);
+		assert(act_fd >= 0);
+		const char *seq_doc =
+			"version 1\n"
+			"action signature\n"
+			"  title Signature\n"
+			"  context editor\n"
+			"  sequence m s\n"
+			"  text <<END\n"
+			"Best wishes,\n"
+			"Sam\n"
+			"END\n"
+			"end\n"
+			"action greeting\n"
+			"  title Greeting\n"
+			"  context editor\n"
+			"  sequence m g\n"
+			"  text Hello there,\n"
+			"end\n"
+			"action cafe-id\n"
+			"  title Caf\xc3\xa9\n"
+			"  context editor\n"
+			"  sequence c a\n"
+			"  text Bonjour\n"
+			"end\n"
+			"action toggle-f\n"
+			"  title Toggle Float\n"
+			"  context desktop\n"
+			"  sequence d f\n"
+			"  command toggle_float\n"
+			"end\n"
+			"action ctrl-esc-float\n"
+			"  title Escape Float\n"
+			"  context desktop\n"
+			"  chord Ctrl+Escape\n"
+			"  command toggle_float\n"
+			"end\n";
+		assert(write(act_fd, seq_doc, strlen(seq_doc)) == (ssize_t)strlen(seq_doc));
+		close(act_fd);
+		setenv("TAMLINUX_ACTIONS_FILE", tmp_act, 1);
+
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+
+		/* Subscribe to chord events over IPC. */
+		int sub_fd = ipc_test_connect(ipc_sock);
+		assert(sub_fd >= 0);
+		const char *sub_req = "subscribe chord\n";
+		assert(write(sub_fd, sub_req, strlen(sub_req)) == (ssize_t)strlen(sub_req));
+		char evbuf[8192];
+		size_t evlen = 0;
+		evbuf[0] = '\0';
+		for (unsigned j = 0; j < 20; j++) {
+			assert(pump(&editor, server));
+			ssize_t n = read(sub_fd, evbuf + evlen, sizeof(evbuf) - 1 - evlen);
+			if (n > 0) {
+				evlen += (size_t)n;
+				evbuf[evlen] = '\0';
+				if (strstr(evbuf, "OK\n"))
+					break;
+			}
+			usleep(1000);
+		}
+		CHECK(strstr(evbuf, "OK\n") != NULL);
+		evlen = 0;
+		evbuf[0] = '\0';
+
+		/* 1. CapsLock -> Return -> m -> s runs signature and emits chord events. */
+		unsigned before_commits = text.commits;
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		tap_key(keyboard, KEY_M);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE && server->chord.seq_len == 1);
+		tap_key(keyboard, KEY_S);
+		assert(client_roundtrip(&editor, server));
+		for (unsigned j = 0; j < 20; j++) {
+			assert(pump(&editor, server));
+			ssize_t n = read(sub_fd, evbuf + evlen, sizeof(evbuf) - 1 - evlen);
+			if (n > 0) {
+				evlen += (size_t)n;
+				evbuf[evlen] = '\0';
+			}
+			usleep(1000);
+		}
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Best wishes,\nSam") == 0);
+		CHECK(strstr(evbuf, "event\tchord.start\tmode=pluripotent") != NULL);
+		CHECK(strstr(evbuf, "event\tchord.update\tmode=sequence\t") != NULL);
+		CHECK(strstr(evbuf, "\tsequence=\tnext=c:+2 actions,d:+2 actions,m:+2 actions") != NULL ||
+			  strstr(evbuf, "\tsequence=\tnext=c:") != NULL);
+		CHECK(strstr(evbuf, "\tsequence=m\tnext=g:Greeting,s:Signature") != NULL);
+		CHECK(strstr(evbuf, "event\tchord.end\t") != NULL &&
+			  strstr(evbuf, "\tresult=sequence\taction=signature\t") != NULL);
+		/* Text bodies must never appear in chord events. */
+		CHECK(strstr(evbuf, "Best wishes") == NULL);
+
+		/* 2. Non-ASCII title ('Café') falls back to action ID 'cafe-id' in events. */
+		evlen = 0;
+		evbuf[0] = '\0';
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		tap_key(keyboard, KEY_C);
+		tap_key(keyboard, KEY_ESC);
+		assert(client_roundtrip(&editor, server));
+		for (unsigned j = 0; j < 20; j++) {
+			assert(pump(&editor, server));
+			ssize_t n = read(sub_fd, evbuf + evlen, sizeof(evbuf) - 1 - evlen);
+			if (n > 0) {
+				evlen += (size_t)n;
+				evbuf[evlen] = '\0';
+			}
+			usleep(1000);
+		}
+		CHECK(strstr(evbuf, "\tsequence=c\tnext=a:cafe-id") != NULL);
+		CHECK(strstr(evbuf, "event\tchord.cancel\t") != NULL);
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+
+		/* After Escape cancel, next key types normally into focused client/IME. */
+		unsigned keys_before = keys.key_events;
+		tap_key(keyboard, KEY_A);
+		assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+		CHECK(keys.key_events > keys_before && keys.last_key == KEY_A);
+
+		/* 3. Right Alt tap -> Return -> m -> g runs greeting. */
+		before_commits = text.commits;
+		tap_key(keyboard, KEY_RIGHTALT);
+		tap_key(keyboard, KEY_ENTER);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		tap_key(keyboard, KEY_M);
+		tap_key(keyboard, KEY_G);
+		assert(client_roundtrip(&editor, server));
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+		CHECK(text.commits == before_commits + 1 &&
+			  strcmp(text.commit, "Hello there,") == 0);
+
+		/* 4. Held Ctrl+Escape in sequence dispatches chord (not cancel). */
+		bool was_floating = fc->floating;
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		tap_key(keyboard, KEY_M);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_PRESSED, 113);
+		send_key(keyboard, KEY_ESC, WL_KEYBOARD_KEY_STATE_PRESSED, 114);
+		send_key(keyboard, KEY_ESC, WL_KEYBOARD_KEY_STATE_RELEASED, 115);
+		send_key(keyboard, KEY_LEFTCTRL, WL_KEYBOARD_KEY_STATE_RELEASED, 116);
+		assert(client_roundtrip(&editor, server));
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+		CHECK(fc->floating != was_floating);
+		/* Restore floating state via sequence d f. */
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		tap_key(keyboard, KEY_D);
+		tap_key(keyboard, KEY_F);
+		assert(client_roundtrip(&editor, server));
+		CHECK(fc->floating == was_floating);
+
+		/* 5. Context resets: focus change, lock, keymap change, reload. */
+		/* 5a. Focus change */
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		tap_key(keyboard, KEY_M);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		tp_focus(server, NULL);
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+		tp_focus(server, fc);
+		assert(client_roundtrip(&editor, server));
+
+		/* 5b. Screen lock */
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		tap_key(keyboard, KEY_M);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		struct test_lock_state k13_locked = {0};
+		void *k13_lock = ih_client_session_lock(&native_locker, &k13_locked);
+		struct wl_surface *k13_cover = ih_client_create_surface(&native_locker);
+		struct test_lock_surf_state k13_lstate = {.client = &native_locker, .surface = k13_cover};
+		void *k13_lrole = ih_client_session_lock_surface(k13_lock, k13_cover, native_locker.output, &k13_lstate);
+		for (unsigned j = 0; j < 200 && (!k13_locked.locked || !k13_lstate.configured); j++) {
+			assert(client_roundtrip(&native_locker, server));
+			usleep(1000);
+		}
+		CHECK(server->locked && server->chord.mode == TP_CHORD_IDLE);
+		ih_client_session_lock_unlock_and_destroy(k13_lock);
+		assert(client_roundtrip(&native_locker, server));
+		ih_client_proxy_destroy(k13_lrole);
+		ih_client_surface_destroy(k13_cover);
+		assert(client_roundtrip(&native_locker, server) && client_roundtrip(&editor, server));
+
+		/* 5c. Keymap change */
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		tp_keyboards_apply_settings(server);
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+
+		/* 5d. Reload */
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_ENTER);
+		assert(server->chord.mode == TP_CHORD_SEQUENCE);
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+		CHECK(server->chord.mode == TP_CHORD_IDLE);
+
+		/* Next key after reset types normally. */
+		keys_before = keys.key_events;
+		tap_key(keyboard, KEY_X);
+		assert(client_roundtrip(&method, server) && client_roundtrip(&editor, server));
+		CHECK(keys.key_events > keys_before && keys.last_key == KEY_X);
+
+		close(sub_fd);
+		unlink(tmp_act);
+		unsetenv("TAMLINUX_ACTIONS_FILE");
+		CHECK(ipc_test_exchange(&editor, server, ipc_sock, "reload\n",
+								reply, sizeof(reply)));
+		CHECK(strcmp(reply, "OK\nEND\n") == 0);
+		unlink(tmp_cfg);
+		tp_server_set_config_path(server, saved_cfg);
+		ih_client_text_input_enable(ti);
+		ih_client_text_input_commit(ti);
+		assert(client_roundtrip(&editor, server) && client_roundtrip(&method, server));
+	}
 	float_window_at_origin(server, &editor, "Native IME editor", 64, 64);
 	ih_client_surface_attach(window.surface, window.buffer, 0, 0);
 	ih_client_surface_commit(window.surface);
@@ -5065,7 +5309,8 @@ int main(int argc, char **argv) {
 	CHECK(client.keys[3] == 45 &&
 		client.key_states[3] == WL_KEYBOARD_KEY_STATE_RELEASED);
 
-	/* CapsLock pairs disappear from client input, including across focus. */
+	/* CapsLock pairs disappear from client input; focus change clears
+	 * pluripotent back to idle (KB12/KB13), so the next key types normally. */
 	client.key_events = 0;
 	client.seen_locked = 0;
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 30);
@@ -5074,9 +5319,8 @@ int main(int argc, char **argv) {
 		if (!pump(&client, &server)) goto fail;
 	CHECK(client.keyboard_focus == client.windows[1].surface);
 	CHECK(!client.caps_on_enter && !(client.seen_locked & TP_HW_MODIFIER_CAPS));
+	CHECK(server.chord.mode == TP_CHORD_IDLE);
 	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 31);
-	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 32);
-	send_key(&keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 33);
 	send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_PRESSED, 34);
 	send_key(&keyboard, KEY_A, WL_KEYBOARD_KEY_STATE_RELEASED, 35);
 	for (unsigned int i = 0; i < 10; i++)

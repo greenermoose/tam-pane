@@ -180,6 +180,10 @@ tam_str_t tp_ipc_format_event(tam_str_t s, const struct tp_event *ev) {
 		s = tp_ipc_escape_append(s, ev->chord.result);
 		s = tam_str_cat(s, "\taction=");
 		s = tp_ipc_escape_append(s, ev->chord.action);
+		s = tam_str_cat(s, "\tsequence=");
+		s = tp_ipc_escape_append(s, ev->chord.sequence);
+		s = tam_str_cat(s, "\tnext=");
+		s = tp_ipc_escape_append(s, ev->chord.next);
 		return tam_str_cat_len(s, "\n", 1);
 	case TP_EVENT_SESSION_LOCK:
 	case TP_EVENT_SESSION_UNLOCK:

@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <tam_actions.h>
 #include "tam-pane/platform/native.h"
 
 enum {
@@ -24,6 +25,7 @@ enum tp_chord_mode {
 	TP_CHORD_IDLE = 0,
 	TP_CHORD_PLURIPOTENT,
 	TP_CHORD_BUILDING,
+	TP_CHORD_SEQUENCE,
 	TP_CHORD_CAPS_LOCK,
 };
 
@@ -33,7 +35,16 @@ enum tp_chord_result_kind {
 	TP_CHORD_RES_CAPS_LETTER,
 	TP_CHORD_RES_FINISH_CHORD,
 	TP_CHORD_RES_RUN_ITEM,
+	TP_CHORD_RES_RUN_SEQUENCE,
 	TP_CHORD_RES_COMPOSE,
+};
+
+struct tp_chord_seq_next {
+	struct tam_action_key key;
+	char key_str[32];
+	char action_id[65]; /* non-empty when next key completes an action */
+	char title[128];    /* raw title for leaf, empty for branch prefix */
+	size_t leaf_count;  /* 1 for leaf, >1 for shared prefix branch */
 };
 
 struct tp_actions;
@@ -98,6 +109,14 @@ struct tp_chord_state {
 	size_t filtered_cap;
 	size_t selected;
 	size_t scroll;
+
+	struct tam_action_key seq_steps[TAM_ACTIONS_MAX_STEPS];
+	uint8_t seq_len;
+	bool seq_from_pluripotent;
+	char seq_prefix[128];
+	struct tp_chord_seq_next *seq_next;
+	size_t seq_next_len;
+	size_t seq_next_cap;
 };
 
 void tp_chord_init(struct tp_chord_state *st);
@@ -117,8 +136,15 @@ bool tp_chord_menu_ready(const struct tp_chord_state *st);
 /* True when Regular Caps Lock mode is active. */
 bool tp_chord_is_caps_lock(const struct tp_chord_state *st);
 
-/* Human-readable mode name ("idle", "pluripotent", "building", "caps_lock"). */
+/* Human-readable mode name ("idle", "pluripotent", "building", "sequence",
+ * "caps_lock"). */
 const char *tp_chord_mode_name(enum tp_chord_mode mode);
+
+/* Format the display label for a next sequence key: ASCII title when drawable
+ * by the bitmap font, action ID when the title is empty or non-ASCII, or
+ * "+N actions" for a shared prefix branch. */
+void tp_chord_seq_next_label(const struct tp_chord_seq_next *next, char *buf,
+							 size_t buf_size);
 
 /* Format (mods, sym) as "Meta+Shift+1" (or "Meta+" if sym == NoSymbol). */
 void tp_chord_format(uint32_t mods, tp_keysym_t sym, char *buf,

@@ -199,6 +199,10 @@ static void push_event_table(lua_State *L, const struct tp_event *ev) {
 		lua_setfield(L, -2, "chord");
 		lua_pushstring(L, ev->chord.filter);
 		lua_setfield(L, -2, "filter");
+		lua_pushstring(L, ev->chord.sequence);
+		lua_setfield(L, -2, "sequence");
+		lua_pushstring(L, ev->chord.next);
+		lua_setfield(L, -2, "next");
 		lua_pushstring(L, ev->chord.result);
 		lua_setfield(L, -2, "result");
 		lua_pushstring(L, ev->chord.action);

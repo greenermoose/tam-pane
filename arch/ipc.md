@@ -194,8 +194,14 @@ replaced with a space. Every record is guaranteed to occupy one line.
     - `session.lock`, `session.unlock` (0.2.16; `locked=<0|1>`)
     - `gamma.change` (0.2.16; `temperature=<K>\tenabled=<0|1>`)
     - `chord.start`, `chord.update`, `chord.end`, `chord.cancel` (or shorthand `chord`)
+      - Carries `mode` (`idle`, `pluripotent`, `building`, `sequence`,
+        `caps_lock`), `chord`, `filter`, `matches`, `selected`, `result`,
+        `action`, `sequence` (steps so far), and `next` (comma-separated
+        `key:label` next steps using ASCII title or action ID, never text
+        bodies).
       - `chord.end` reports `compose` when a mark and another key went to the
-        Compose handler. It does not say which keys.
+        Compose handler (without saying which keys), or `sequence` with the
+        completed action ID when a sequence finishes.
   - Events are delivered even when Lua has no hooks registered for them.
 
 ## Session-lock policy

@@ -174,7 +174,8 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	const uint32_t hdr_bg = 0xFF21252Bu;
 	const uint32_t sel_bg = 0xFF2C3646u;
 	const uint32_t border =
-		(st->mode == TP_CHORD_PLURIPOTENT) ? 0xFFE5C07Bu : 0xFF56B6C2u;
+		(st->mode == TP_CHORD_PLURIPOTENT) ? 0xFFE5C07Bu :
+		(st->mode == TP_CHORD_SEQUENCE)    ? 0xFF98C379u : 0xFF56B6C2u;
 	const uint32_t fg = 0xFFE6EDF3u;
 	const uint32_t fg_dim = 0xFF9DA5B4u;
 	const uint32_t fg_accent = border;
@@ -190,8 +191,13 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	fill_rect(pb->pixels, panel_w, panel_h, 2, 2, panel_w - 4, 34, hdr_bg);
 	int max_cols = (panel_w - 24) / 8;
 
-	char header[128];
-	if (st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol) {
+	char header[160];
+	if (st->mode == TP_CHORD_SEQUENCE) {
+		if (st->seq_len > 0)
+			snprintf(header, sizeof(header), "SEQUENCE: %s _", st->seq_prefix);
+		else
+			snprintf(header, sizeof(header), "SEQUENCE: _");
+	} else if (st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol) {
 		char cbuf[64];
 		tp_chord_format(st->mods, st->sym, cbuf, sizeof(cbuf));
 		snprintf(header, sizeof(header), "CHORD: %s%s", cbuf,
@@ -206,7 +212,7 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	draw_text(pb->pixels, panel_w, panel_h, 12, 11, max_cols, header,
 			  fg_accent);
 
-	/* Command rows */
+	/* Command or sequence rows */
 	int list_top = 44;
 	int row_h = 20;
 	int footer_h = 30;
@@ -216,7 +222,26 @@ void tp_chord_overlay_update(struct tp_server *s) {
 	if (avail_rows < 1)
 		avail_rows = 1;
 
-	if (st->filtered_len == 0) {
+	if (st->mode == TP_CHORD_SEQUENCE) {
+		if (st->seq_next_len == 0) {
+			draw_text(pb->pixels, panel_w, panel_h, 12, list_top + 4, max_cols,
+					  "  (no sequences defined)", fg_dim);
+		} else {
+			for (int r = 0; r < avail_rows; r++) {
+				size_t si = (size_t)r;
+				if (si >= st->seq_next_len)
+					break;
+				const struct tp_chord_seq_next *sn = &st->seq_next[si];
+				int ry = list_top + r * row_h;
+				char label[128];
+				tp_chord_seq_next_label(sn, label, sizeof(label));
+				char line[192];
+				snprintf(line, sizeof(line), "  %-12s %s", sn->key_str, label);
+				draw_text(pb->pixels, panel_w, panel_h, 12, ry + 2, max_cols,
+						  line, fg);
+			}
+		}
+	} else if (st->filtered_len == 0) {
 		const char *msg =
 			(st->mods != 0 || st->sym != TP_KEYSYM_NoSymbol)
 				? "  (no compositor binding -- Chord key will send to app)"
@@ -256,16 +281,32 @@ void tp_chord_overlay_update(struct tp_server *s) {
 		snprintf(key, sizeof(key), "Tap Right Alt");
 	else
 		tp_chord_format(0, confirm_sym, key, sizeof(key));
-	char hint[96];
-	const char *action = st->sym != TP_KEYSYM_NoSymbol ? "send" :
-						 tp_chord_menu_ready(st) ? "run" : "cancel";
-	if (confirm_sym == TP_KEYSYM_NoSymbol)
-		snprintf(hint, sizeof(hint), "Use chord_cancel to close");
-	else
-		snprintf(hint, sizeof(hint), "%s: %s | %s", key, action,
-				 st->mode == TP_CHORD_PLURIPOTENT ? "Mod: chord | A-Z: CAPS | Up/Dn: menu" :
-				 st->mods != 0 ? "Type chord key | Mod: toggle" :
-				 "Up/Dn: menu | Type: filter");
+	char hint[128];
+	if (st->mode == TP_CHORD_SEQUENCE) {
+		const char *back_label = st->seq_len > 0 ? "back" : "composer";
+		if (confirm_sym == TP_KEYSYM_NoSymbol)
+			snprintf(hint, sizeof(hint), "Esc: cancel | Backspace: %s",
+					 back_label);
+		else
+			snprintf(hint, sizeof(hint), "Esc/%s: cancel | Backspace: %s",
+					 key, back_label);
+	} else {
+		const char *action = st->sym != TP_KEYSYM_NoSymbol ? "send" :
+							 tp_chord_menu_ready(st) ? "run" : "cancel";
+		bool untouched = st->mods == 0 && st->sym == TP_KEYSYM_NoSymbol &&
+						 st->filter_len == 0 && !st->menu_navigated;
+		if (confirm_sym == TP_KEYSYM_NoSymbol)
+			snprintf(hint, sizeof(hint), "Use chord_cancel to close");
+		else
+			snprintf(hint, sizeof(hint), "%s: %s | %s", key, action,
+					 st->mode == TP_CHORD_PLURIPOTENT
+						 ? "Enter: seq | Mod: chord | A-Z: CAPS"
+					 : st->mods != 0
+						 ? "Type chord key | Mod: toggle"
+					 : untouched
+						 ? "Enter: seq | Up/Dn: menu | Type: filter"
+						 : "Up/Dn: menu | Type: filter");
+	}
 
 	draw_text(pb->pixels, panel_w, panel_h, 12, fy + 6, max_cols, hint, fg_dim);
 

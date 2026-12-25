@@ -392,6 +392,14 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "compose", NULL);
 			return;
 		}
+		if (cr.kind == TP_CHORD_RES_RUN_SEQUENCE) {
+			tp_chord_overlay_update(s);
+			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "sequence",
+								 cr.item.action_id);
+			if (!inhibited && cr.item.action_id[0])
+				tp_actions_run_id(s, cr.item.action_id, 0, NULL, NULL, 0);
+			return;
+		}
 		if (cr.kind == TP_CHORD_RES_RUN_ITEM) {
 			tp_chord_overlay_update(s);
 			tp_events_emit_chord(s, TP_EVENT_CHORD_END, "menu", cr.item.desc);
@@ -660,8 +668,13 @@ void tp_keyboards_apply_settings(struct tp_server *s) {
 	}
 	if (compiled && s->native_public && s->kb_group)
 		publish_native_state(s);
-	if (compiled)
+	if (compiled) {
+		if (tp_chord_cancel(&s->chord)) {
+			tp_chord_overlay_update(s);
+			tp_events_emit_chord(s, TP_EVENT_CHORD_CANCEL, NULL, NULL);
+		}
 		tp_native_keymap(s);
+	}
 }
 
 bool tp_keyboard_send_key(struct tp_server *s, uint32_t mods, uint32_t sym) {
