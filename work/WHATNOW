@@ -20,8 +20,9 @@ STATE
   held modifier + `Escape` dispatches/forwards as a chord. Emits
   `sequence` and `next` in `chord.*` events (never text bodies), renders
   the sequence overlay, and cancels composing on focus change, screen
-  lock, keymap/layout change, and config/actions reload. Not installed in
-  ~/.local/bin on bosgame-tamlinux. Next ready slice in tam-pane waits on
+  lock, keymap/layout change, and config/actions reload. Installed in
+  ~/.local/bin on bosgame since 2026-12-24; it starts with the next
+  tam-desktop. Fred has not tried it. Next ready slice in tam-pane waits on
   SP05 in tam-atom (for SP06); KB14 in tam-keys (with KB11) is unblocked.
 
   W189 on dev (0.9.1): Load keyboard action files through libtam-actions
@@ -49,8 +50,7 @@ STATE
   W187 on dev (0.8.55): A macro runs from a held chord, a chord built one
   key at a time and the menu (B56, KB03). A held release macro is dropped
   if focus moves first. Installed in ~/.local/bin on bosgame; it starts
-  with the next tam-desktop. Fred has not tried it. Next keyboard slice:
-  KB04. P40's KB03 row still says 0.8.48 (another session holds P40).
+  with the next tam-desktop. Fred has not tried it. KB04 followed.
 
   W186 on dev (0.8.54): Without a usable graphics card, tam-pane draws in
   ordinary memory and copies the changed parts to the display. Chromium's
