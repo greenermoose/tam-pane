@@ -35,7 +35,7 @@ struct peer {
 	struct wl_surface *surface;
 	unsigned enters, leaves, text_done, methods_done, activates, deactivates;
 	unsigned edits, unavailable, keys, keymaps, repeats, modifiers, rectangles;
-	uint32_t serial;
+	uint32_t serial, removed;
 	char text[64], surround[64];
 	char *accum;
 	size_t accum_len, accum_cap, max_piece;
@@ -59,7 +59,8 @@ static void text_leave(void *data, struct zwp_text_input_v3 *t, struct wl_surfac
 	++((struct peer *)data)->leaves;
 }
 static void preedit(void *data, struct zwp_text_input_v3 *t, const char *s, int32_t a, int32_t b) {
-	if (s)
+	/* tam-input shows its pending keys, starting with a middle dot. */
+	if (s && strncmp(s, "·", strlen("·")))
 		assert(!strcmp(s, "かな") && a == 0 && b == 6);
 }
 static void insert(void *data, struct zwp_text_input_v3 *t, const char *s) {
@@ -82,7 +83,8 @@ static void insert(void *data, struct zwp_text_input_v3 *t, const char *s) {
 	}
 }
 static void deletion(void *data, struct zwp_text_input_v3 *t, uint32_t a, uint32_t b) {
-	assert(a == 2 && b == 0);
+	assert(b == 0);
+	((struct peer *)data)->removed = a;
 }
 static void text_done(void *data, struct zwp_text_input_v3 *t, uint32_t serial) {
 	struct peer *p = data;
@@ -351,7 +353,8 @@ static void editor_leave(void *data, struct wl_keyboard *k, uint32_t serial,
 static void editor_key(void *data, struct wl_keyboard *k, uint32_t serial,
 	uint32_t time, uint32_t code, uint32_t state) {
 	struct peer *p = data;
-	assert(code == KEY_DOWN && state == (p->keys == 0));
+	assert((code == KEY_DOWN || code == KEY_X || code == KEY_S || code == KEY_I ||
+		code == KEY_G || code == KEY_SPACE) && state == !(p->keys & 1));
 	p->keys++;
 }
 static void editor_mods(void *data, struct wl_keyboard *k, uint32_t serial,
@@ -463,8 +466,23 @@ static void native_compose(struct fixture *f, struct peer *app, const char *prog
 	puts("Native input method committed é exactly once");
 }
 
+static void tap(struct fixture *f, struct peer *app, uint32_t code) {
+	tp_wire_seat_key(f->seat, 100 + code, code, true);
+	tp_wire_seat_key(f->seat, 101 + code, code, false);
+	for (int i = 0; i < 10; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	sync_peer(f, app);
+}
+
 static void native_compose_and_insert(struct fixture *f, struct peer *app,
-	struct tp_wire_surface *focus, const char *program) {
+	struct zwp_text_input_v3 *t, struct tp_wire_surface *focus,
+	const char *program) {
+	char actions[] = "/tmp/tam-wire-actions-XXXXXX";
+	static const char rules[] = "version 1\n\naction t-sig\n  title Sig\n"
+		"  context editor\n  token xsig\n  text Kind regards, Sam\nend\n";
+	int file = mkstemp(actions);
+	assert(file >= 0 && write(file, rules, sizeof(rules) - 1) == sizeof(rules) - 1);
+	close(file);
 	struct wl_keyboard *editor = wl_seat_get_keyboard(app->wire.seat);
 	wl_keyboard_add_listener(editor, &editor_events, app);
 	sync_peer(f, app);
@@ -482,6 +500,8 @@ static void native_compose_and_insert(struct fixture *f, struct peer *app,
 		snprintf(fd, sizeof(fd), "%d", pair[1]);
 		assert(fcntl(pair[1], F_SETFD, 0) == 0);
 		setenv("WAYLAND_SOCKET", fd, 1);
+		setenv("TAMLINUX_ACTIONS_FILE", actions, 1);
+		setenv("XDG_DATA_HOME", "/nonexistent", 1);
 		execl(program, program, (char *)NULL);
 		_exit(127);
 	}
@@ -506,10 +526,30 @@ static void native_compose_and_insert(struct fixture *f, struct peer *app,
 	sync_peer(f, app);
 	assert(app->edits == 2 && !strcmp(app->text, direct));
 
+	/* A typed token and Space become the expansion, once. */
+	const unsigned token[] = {KEY_X, KEY_S, KEY_I, KEY_G};
+	for (unsigned i = 0; i < sizeof(token) / sizeof(token[0]); i++)
+		tap(f, app, token[i]);
+	assert(app->keys == 10);
+	zwp_text_input_v3_set_surrounding_text(t, "Bye. xsig", 9, 9);
+	zwp_text_input_v3_commit(t);
+	sync_peer(f, app);
+	for (int i = 0; i < 10; i++)
+		assert(tam_loop_iterate(f->loop, 5) == 0);
+	tap(f, app, KEY_SPACE);
+	assert(app->edits == 3 && app->removed == 4);
+	assert(!strcmp(app->text, "Kind regards, Sam "));
+	assert(app->keys == 10);
+
+	/* The same Space again is just a space. */
+	tap(f, app, KEY_SPACE);
+	assert(app->edits == 3 && app->keys == 12);
+
+	unlink(actions);
 	kill(child, SIGTERM);
 	assert(waitpid(child, NULL, 0) == child);
 	wl_keyboard_destroy(editor);
-	puts("Native input method committed é and direct insert succeeded");
+	puts("Native input method committed é, direct insert and a token succeeded");
 }
 
 static void test_direct_insert(struct fixture *f, struct peer *app,
@@ -670,7 +710,7 @@ int main(void) {
 	assert(app.serial == 1);
 	if (getenv("TAM_TEST_INPUT")) {
 		(void)native_compose;
-		native_compose_and_insert(&f, &app, focus, getenv("TAM_TEST_INPUT"));
+		native_compose_and_insert(&f, &app, t, focus, getenv("TAM_TEST_INPUT"));
 		zwp_text_input_v3_destroy(t);
 		disconnect_peer(&ime);
 		disconnect_peer(&locker);
@@ -696,6 +736,7 @@ int main(void) {
 	sync_peer(&f, &ime);
 	sync_peer(&f, &app);
 	assert(app.edits == 1 && app.serial == 2 && !strcmp(app.text, "漢字"));
+	assert(app.removed == 2);
 
 	struct zwp_input_method_keyboard_grab_v2 *g = zwp_input_method_v2_grab_keyboard(im);
 	struct zwp_input_method_keyboard_grab_v2 *extra = zwp_input_method_v2_grab_keyboard(im);
