@@ -5032,6 +5032,59 @@ static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *k
 }
 
 /* Type with the chord composer through the real tam-input. */
+static void tap(struct tp_hw_keyboard *keyboard, uint32_t code) {
+	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_PRESSED, 40);
+	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_RELEASED, 41);
+}
+
+/* Dispatch until the editor shows `want` as its preedit. */
+static bool preedit_becomes(struct tp_server *server, struct test_client *editor,
+		const struct test_ti_state *text, const char *want) {
+	for (unsigned n = 0; n < 1000; n++) {
+		assert(tp_server_dispatch(server, 5) >= 0);
+		assert(client_roundtrip(editor, server));
+		if (!strcmp(text->preedit, want))
+			return true;
+	}
+	fprintf(stderr, "preedit: wanted '%s', got '%s'\n", want, text->preedit);
+	return false;
+}
+
+/* Compose, apostrophe, waiting until the engine shows it pending. */
+static bool start_accent(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+		struct test_client *editor, const struct test_ti_state *text) {
+	tap(keyboard, KEY_COMPOSE);
+	tap(keyboard, KEY_APOSTROPHE);
+	return preedit_becomes(server, editor, text, "\xc2\xb7'");
+}
+
+static bool engine_owns_keys(struct tp_server *server,
+		struct tp_hw_keyboard *keyboard, bool want) {
+	for (unsigned i = 0; i < 1000; i++) {
+		assert(tp_server_dispatch(server, 5) >= 0);
+		send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_PRESSED, 20);
+		bool owns = tp_native_ime_owns_key(server, KEY_F9);
+		send_key(keyboard, KEY_F9, WL_KEYBOARD_KEY_STATE_RELEASED, 21);
+		if (owns == want)
+			return true;
+	}
+	return false;
+}
+
+/* No accent survives: e is an ordinary key again and nothing is committed. */
+static bool plain_e(struct tp_server *server, struct tp_hw_keyboard *keyboard,
+		struct test_client *editor, struct test_ti_state *text) {
+	text->commit[0] = '\0';
+	unsigned passed = editor->key_events;
+	tap(keyboard, KEY_E);
+	for (unsigned n = 0; n < 1000 && editor->key_events == passed &&
+			!text->commit[0]; n++) {
+		assert(tp_server_dispatch(server, 5) >= 0);
+		assert(client_roundtrip(editor, server));
+	}
+	return editor->key_events > passed && !text->commit[0];
+}
+
 static int test_native_compose(struct tp_server *server, struct tp_hw_keyboard *keyboard,
 	struct tp_hw_pointer *pointer, const char *program) {
 	snprintf(server->settings.kb_options, sizeof(server->settings.kb_options), "compose:menu");
@@ -5087,7 +5140,7 @@ static int test_native_compose(struct tp_server *server, struct tp_hw_keyboard *
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
 		text.commit[0] = '\0';
-		unsigned dones = text.dones, passed = editor.key_events;
+		unsigned commits = text.commits, passed = editor.key_events;
 		send_key(keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_PRESSED, 30);
 		send_key(keyboard, KEY_CAPSLOCK, WL_KEYBOARD_KEY_STATE_RELEASED, 31);
 		for (size_t k = 0; k < 5 && cases[i].keys[k]; k++) {
@@ -5102,14 +5155,79 @@ static int test_native_compose(struct tp_server *server, struct tp_hw_keyboard *
 		}
 		if (strcmp(text.commit, cases[i].want))
 			fprintf(stderr, "compose: wanted %s, got '%s'\n", cases[i].want, text.commit);
-		CHECK(!strcmp(text.commit, cases[i].want) && text.dones == dones + 1);
+		CHECK(!strcmp(text.commit, cases[i].want) && text.commits == commits + 1);
 		/* Only Shift may reach the editor as a key. */
 		for (unsigned n = passed; n < editor.key_events && n < 8; n++)
 			CHECK(editor.keys[n] == KEY_LEFTSHIFT);
 	}
+	/* Escape clears what is pending. */
+	CHECK(start_accent(server, keyboard, &editor, &text));
+	tap(keyboard, KEY_ESC);
+	CHECK(preedit_becomes(server, &editor, &text, ""));
+	CHECK(plain_e(server, keyboard, &editor, &text));
+
+	/* A new keymap mid-sequence: the engine reads it and carries on. */
+	CHECK(start_accent(server, keyboard, &editor, &text));
+	snprintf(server->settings.kb_layout, sizeof(server->settings.kb_layout), "us,de");
+	tp_keyboards_apply_settings(server);
+	CHECK(preedit_becomes(server, &editor, &text, ""));
+	CHECK(plain_e(server, keyboard, &editor, &text));
+	CHECK(waitpid(child, NULL, WNOHANG) == 0);
+
+	/* So does a switch between the two layouts. */
+	CHECK(start_accent(server, keyboard, &editor, &text));
+	CHECK(tp_keyboard_next_layout(server, NULL));
+	CHECK(preedit_becomes(server, &editor, &text, ""));
+	CHECK(plain_e(server, keyboard, &editor, &text));
+	CHECK(tp_keyboard_next_layout(server, NULL));
+
+	/* A password field gets no grab and keeps nothing pending. */
+	CHECK(start_accent(server, keyboard, &editor, &text));
+	ih_client_text_input_set_content_type(ti, 0, 8);
+	ih_client_text_input_commit(ti);
+	assert(client_roundtrip(&editor, server));
+	CHECK(engine_owns_keys(server, keyboard, false));
+	CHECK(preedit_becomes(server, &editor, &text, ""));
+	ih_client_text_input_set_content_type(ti, 0, 0);
+	ih_client_text_input_commit(ti);
+	assert(client_roundtrip(&editor, server));
+	CHECK(engine_owns_keys(server, keyboard, true));
+	CHECK(plain_e(server, keyboard, &editor, &text));
+
+	/* Locking drops the sequence. */
+	CHECK(start_accent(server, keyboard, &editor, &text));
+	struct test_client locker = {0};
+	native_connect(&locker, server, TP_WIRE_ROLE_LOCKER, false);
+	struct test_lock_state locked = {0};
+	unsigned leaves = text.leaves;
+	void *lock = ih_client_session_lock(&locker, &locked);
+	assert(client_roundtrip(&locker, server));
+	CHECK(engine_owns_keys(server, keyboard, false));
+	/* The editor is left, which discards its preedit (text-input-v3). */
+	assert(client_roundtrip(&editor, server));
+	CHECK(text.leaves == leaves + 1);
+	text.preedit[0] = '\0';
+	/* Unlocking is valid once the lock has reached the screen. */
+	for (unsigned n = 0; n < 200 && !locked.locked; n++) {
+		usleep(1000);
+		tp_hw_output_send_frame(server->selmon->output);
+		assert(client_roundtrip(&locker, server));
+	}
+	CHECK(locked.locked);
+	ih_client_session_lock_unlock_and_destroy(lock);
+	assert(client_roundtrip(&locker, server));
+	assert(client_roundtrip(&editor, server));
+	ih_client_text_input_enable(ti);
+	ih_client_text_input_commit(ti);
+	assert(client_roundtrip(&editor, server));
+	CHECK(engine_owns_keys(server, keyboard, true));
+	CHECK(preedit_becomes(server, &editor, &text, ""));
+	CHECK(plain_e(server, keyboard, &editor, &text));
+
 	kill(child, SIGTERM);
 	assert(waitpid(child, NULL, 0) == child);
 	ih_client_text_input_destroy(ti);
+	ih_client_disconnect(&locker);
 	ih_client_disconnect(&editor);
 	tp_server_dispatch(server, 0);
 	tp_hw_pointer_finish(pointer);
