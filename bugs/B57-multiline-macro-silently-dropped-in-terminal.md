@@ -1,9 +1,9 @@
 # B57: Multiline text macro silently fails in a terminal after actions import
 
-- **Status:** Fix available
+- **Status:** Verified
 - **Severity:** medium
 - **Affected versions:** 0.9.1, 0.9.2
-- **Fixed in:**
+- **Fixed in:** 0.9.3; Fred's desktop trial passed 2026-12-26
 - **Reported:** 2026-12-25, Fred
 - **Found by:** KT2 desktop trial (after KT3 `tam-macro import`).
 
