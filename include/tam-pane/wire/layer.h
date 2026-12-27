@@ -22,6 +22,9 @@ struct tp_wire_layer_options {
 	void (*destroyed)(struct tp_wire_layer *, void *);
 	void (*usable)(struct tp_wire_output *, const struct tp_wire_shell_box *, void *);
 	void (*focus_changed)(void *);
+	/* A mapped layer went from exclusive to on-demand keyboard use. Called
+	 * before focus_changed, while the seat still shows who had the keys. */
+	void (*yielded)(struct tp_wire_layer *, void *);
 };
 
 /* Enable after xdg-shell and before clients. Callbacks run on the display

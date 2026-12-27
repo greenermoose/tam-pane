@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W194
+Updated: 2026-12-27, with W195
 
 
 STATE
+
+  0.9.7 on dev (W195): an applet's panel keeps the keyboard until a press
+  elsewhere. Needed by tam-atom 0.6.23 and tam-lets. Not installed.
 
   0.9.6 on dev (W194): Meta+left drag moves the dock to the other edge.
   Needs tam-twig 0.4.65 and tam-atom 0.6.22. Fred has not tried it: run

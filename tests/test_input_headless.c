@@ -5527,6 +5527,137 @@ static void bar_open(struct test_client *client, struct tp_server *s,
 		assert(client_roundtrip(client, s));
 }
 
+static void rounds(struct test_client *client, struct tp_server *s) {
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(client, s));
+}
+
+/* A panel as another program than the bar's opens it: it takes the keyboard,
+ * then asks only on demand. */
+static void panel_open(struct test_client *client, struct tp_server *s,
+	struct test_layer *panel, uint32_t keyboard) {
+	create_layer_on(client, panel, client->outputs[0], ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+		IH_LAYER_ANCHOR_TOP | IH_LAYER_ANCHOR_LEFT, 50, 40, 0, keyboard);
+	for (int i = 0; i < 200 && !panel->configured; i++)
+		assert(client_roundtrip(client, s));
+	ih_client_surface_attach(panel->surface, create_sized_buffer(client, 50, 40), 0, 0);
+	ih_client_surface_damage(panel->surface, 0, 0, 50, 40);
+	ih_client_surface_commit(panel->surface);
+	rounds(client, s);
+	if (keyboard != IH_LAYER_KB_EXCLUSIVE)
+		return;
+	CHECK(client->keyboard_focus == panel->surface);
+	ih_client_layer_set_keyboard(panel->layer_surface, IH_LAYER_KB_ON_DEMAND);
+	ih_client_surface_commit(panel->surface);
+	rounds(client, s);
+	CHECK(client->keyboard_focus == panel->surface);
+}
+
+static void press_at(struct test_client *client, struct tp_server *s,
+	struct tp_hw_pointer *pointer, double x, double y) {
+	emit_motion(s, pointer, x - s->cursor->x, y - s->cursor->y, 70);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 71);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 72);
+	rounds(client, s);
+}
+
+static int test_panel_keyboard(struct tp_server *s, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
+	struct test_client client = {.shm_fd = -1};
+	assert(ih_client_connect_native_socket(&client, s->socket));
+	assert(client_roundtrip(&client, s));
+	struct tp_monitor *m = s->selmon;
+	struct tp_hw_output *extra = tp_headless_add_output(m->output->backend, 640, 480);
+	struct tp_monitor *empty = extra ? extra->data : NULL;
+	assert(empty);
+	rounds(&client, s);
+	CHECK(create_shm_buffer(&client) == 0);
+	struct test_window first, second;
+	configure_window_app(&client, &first, "panel.first", "First");
+	configure_window_app(&client, &second, "panel.second", "Second");
+	first.buffer = create_sized_buffer(&client, 96, 72);
+	second.buffer = create_sized_buffer(&client, 96, 72);
+	rounds(&client, s);
+	rounds(&client, s);
+	struct tp_client *a = NULL, *b = NULL, *c;
+	tp_list_for_each(c, &s->clients, link) {
+		if (!strcmp(tp_client_app_id(c), "panel.first"))
+			a = c;
+		else
+			b = c;
+	}
+	assert(a && b);
+	s->settings.focus_follows_mouse = true;
+	struct test_layer bar, panel;
+	bar_open(&client, s, &bar, client.outputs[0], m, IH_LAYER_ANCHOR_BOTTOM);
+	tp_focus(s, b);
+	rounds(&client, s);
+	CHECK(client.keyboard_focus == second.surface);
+
+	/* A layer that only ever asks on demand does not take the keyboard. */
+	panel_open(&client, s, &panel, IH_LAYER_KB_ON_DEMAND);
+	CHECK(client.keyboard_focus == second.surface);
+	destroy_layer(&panel);
+	rounds(&client, s);
+
+	/* The pointer passing over the other window leaves the panel its keys. */
+	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
+	/* Inside the windows' small buffers and clear of the panel. */
+	const double ax = a->geom.x + 60, ay = a->geom.y + 60;
+	emit_motion(s, pointer, ax - s->cursor->x, ay - s->cursor->y, 69);
+	rounds(&client, s);
+	CHECK(client.keyboard_focus == panel.surface && tp_focused(s) == b);
+	/* So does a press on the bar, which belongs to another program. */
+	press_at(&client, s, pointer, m->area.x + 5, m->area.y + m->area.h - 5);
+	CHECK(client.keyboard_focus == panel.surface);
+	/* A press on the window takes them, and reaches the window. */
+	unsigned buttons = client.pointer_buttons;
+	press_at(&client, s, pointer, ax, ay);
+	CHECK(client.keyboard_focus == first.surface && tp_focused(s) == a);
+	CHECK(client.pointer_buttons == buttons + 2);
+	/* The panel has let go: focus follows the pointer again. */
+	emit_motion(s, pointer, b->geom.x + 60 - s->cursor->x,
+		b->geom.y + 60 - s->cursor->y, 73);
+	rounds(&client, s);
+	CHECK(client.keyboard_focus == second.surface);
+	destroy_layer(&panel);
+	rounds(&client, s);
+
+	/* A press on the empty desktop only lets the panel go. */
+	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
+	hook_event_count = 0;
+	press_at(&client, s, pointer, empty->area.x + 20, empty->area.y + 20);
+	CHECK(client.keyboard_focus != panel.surface);
+	destroy_layer(&panel);
+	rounds(&client, s);
+
+	/* A command that focuses a window takes the keyboard too. */
+	tp_focus(s, b);
+	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
+	tp_focus(s, a);
+	rounds(&client, s);
+	CHECK(client.keyboard_focus == first.surface);
+	destroy_layer(&panel);
+
+	/* Closing the panel gives the keyboard back. */
+	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
+	destroy_layer(&panel);
+	rounds(&client, s);
+	CHECK(client.keyboard_focus == first.surface);
+
+	destroy_layer(&bar);
+	ih_client_buffer_destroy(client.buffer);
+	munmap(client.shm_data, 16);
+	close(client.shm_fd);
+	ih_client_disconnect(&client);
+	for (int i = 0; i < 8; i++)
+		tp_server_dispatch(s, 0);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
+	tp_server_finish(s);
+	CHECK_DONE("test_panel_keyboard");
+}
+
 /* Where the bar is drawn, which during a drag is not where it rests. The
  * outline is in front of it, so look without the outline. */
 static int bar_drawn_y(struct tp_server *s, struct tp_monitor *m) {
@@ -5994,6 +6125,8 @@ int main(int argc, char **argv) {
 	}
 	if (argc == 2 && strcmp(argv[1], "--bar-drag") == 0)
 		return test_bar_drag(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--panel-keyboard") == 0)
+		return test_panel_keyboard(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-ime") == 0)
 		return test_native_ime(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)

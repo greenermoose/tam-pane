@@ -1259,6 +1259,10 @@ void create_layer_on(struct test_client *client, struct test_layer *l,
 	wl_surface_commit(l->surface);
 }
 
+void ih_client_layer_set_keyboard(void *layer, uint32_t kb) {
+	zwlr_layer_surface_v1_set_keyboard_interactivity(layer, kb);
+}
+
 void create_layer(struct test_client *client, struct test_layer *l,
 		uint32_t layer, uint32_t anchor, uint32_t w, uint32_t h,
 		int32_t excl, uint32_t kb) {

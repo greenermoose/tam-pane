@@ -466,6 +466,8 @@ void tp_wire_layer_committed(struct tp_wire_surface *s) {
 	bool mapped = s->current.state.buffer != NULL;
 	bool focus = mapped != l->current.mapped || l->current.layer != l->pending.layer ||
 		l->current.keyboard != l->pending.keyboard;
+	bool yielded = mapped && l->current.mapped && l->current.keyboard == EXCLUSIVE &&
+		l->pending.keyboard == ON_DEMAND;
 	if (!mapped && l->current.mapped) {
 		unmap(l);
 		l->current = (struct tp_wire_layer_state){.output = l->current.output,
@@ -500,6 +502,8 @@ void tp_wire_layer_committed(struct tp_wire_surface *s) {
 			l->changed = false;
 		}
 	}
+	if (yielded && layers->ops.yielded)
+		layers->ops.yielded(l, layers->ops.data);
 	if (focus)
 		tp_wire_layer_focus_changed(layers->display);
 }

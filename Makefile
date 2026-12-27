@@ -863,7 +863,7 @@ INPUT_RUNS = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/t
 # name is the main suite; --desktop-selector uses the surface-leaf copy op
 # (0.7.41). TAM_TEST_INPUT=1 adds the compose suite.
 INPUT_SUITES = --native-public --native-scene --native-lock-idle --native-data \
-	--native-desktop --native-output-control --native-capture --native-ime --bar-drag \
+	--native-desktop --native-output-control --native-capture --native-ime --bar-drag --panel-keyboard \
 	$(if $(TAM_TEST_INPUT),--native-compose) \
 	= --desktop-selector --mirror build/tam-pane=1 build/tam-pane=1.25
 

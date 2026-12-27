@@ -26,6 +26,7 @@ struct tp_native_scene {
 	struct native_output *placement;
 	struct tp_wire_seat *seat;
 	struct tp_wire_surface *keyboard, *pointer, *lock_keyboard, *ime_focus;
+	struct tp_wire_surface *panel; /* took the keyboard, then asked on demand */
 	struct tp_wire_surface *cursor_surface, *drag_icon;
 	struct tp_scene_node *drag_overlay, *ime_overlay;
 	int32_t drag_x, drag_y;

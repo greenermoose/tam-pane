@@ -616,6 +616,7 @@ struct native_ime_rectangle {
 };
 void ih_client_im_popup_listen(void *popup, struct native_ime_rectangle *rect);
 void ih_client_layer_set_anchor_size(void *layer_surface, uint32_t anchor, uint32_t w, uint32_t h);
+void ih_client_layer_set_keyboard(void *layer_surface, uint32_t keyboard);
 void ih_client_toplevel_set_app_id(struct xdg_toplevel *toplevel, const char *app_id);
 enum { IH_WS_STATE_ACTIVE = 1 };
 enum {

@@ -330,6 +330,8 @@ static void surface_destroyed(struct tp_wire_surface *surface, void *data) {
 		scene->lock_keyboard = NULL;
 	if (scene->keyboard == surface)
 		scene->keyboard = NULL;
+	if (scene->panel == surface)
+		scene->panel = NULL;
 	if (scene->ime_focus == surface)
 		scene->ime_focus = NULL;
 	if (scene->pointer == surface)
@@ -1271,6 +1273,16 @@ static void layer_focus_changed(void *data) {
 	schedule_sync(data);
 }
 
+/* A panel that took the keyboard and then asks only on demand keeps it, until
+ * a press or a command gives it to something else. The pointer passing over a
+ * window does not count (tp_native_pointer_busy). */
+static void layer_yielded(struct tp_wire_layer *layer, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_wire_surface *surface = tp_wire_layer_surface(layer);
+	if (tp_wire_seat_keyboard_focused(scene->display) == surface)
+		scene->keyboard = scene->panel = surface;
+}
+
 static void grab_changed(struct tp_wire_window *window, void *data) {
 	struct tp_native_scene *scene = data;
 	scene->grab = window;
@@ -1313,12 +1325,21 @@ static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double
 	return NULL;
 }
 
+/* Whether an on-demand panel still has the keyboard it took when it opened. */
+static bool panel_holds_keyboard(const struct tp_native_scene *scene) {
+	const struct tp_wire_layer *layer = scene->panel && scene->panel == scene->keyboard ?
+		tp_wire_surface_layer(scene->panel) : NULL;
+	const struct tp_wire_layer_state *state = layer ? tp_wire_layer_current(layer) : NULL;
+	return state && state->mapped && state->keyboard != 0;
+}
+
 /* A press at the cursor lands on the desktop when no native surface above
  * the background layer is under it and no popup grab would take the press.
  * Legacy tp_client_at cannot see native layer surfaces or popups (B48). */
 bool tp_native_pointer_busy(const struct tp_server *s) {
 	const struct tp_native_scene *scene = s->native_scene;
-	return scene && (scene->grab || tp_wire_seat_buttons_held(scene->seat));
+	return scene && (scene->grab || tp_wire_seat_buttons_held(scene->seat) ||
+		panel_holds_keyboard(scene));
 }
 
 bool tp_native_desktop_at(struct tp_server *s) {
@@ -1462,6 +1483,8 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 		if ((!native && !s->native_public) || (allowed &&
 			(allowed == requested || !tp_wire_surface_layer(requested))))
 			scene->keyboard = requested;
+		else if (panel_holds_keyboard(scene) && tp_native_desktop_at(s))
+			scene->keyboard = tp_client_wire_surface(tp_focused(s));
 		struct surface_tree *owner = tp_wire_surface_data(requested);
 		if (s->native_public && owner && owner->client && tp_client_visible(owner->client))
 			tp_focus(s, owner->client);
@@ -1866,7 +1889,8 @@ static bool start_native_scene(struct tp_server *server) {
 		}) ||
 		!tp_wire_layer_enable(scene->display, &(struct tp_wire_layer_options){
 			.created = layer_created, .changed = layer_changed, .destroyed = layer_destroyed,
-			.usable = layer_usable, .focus_changed = layer_focus_changed, .data = scene,
+			.usable = layer_usable, .focus_changed = layer_focus_changed,
+			.yielded = layer_yielded, .data = scene,
 		}) ||
 		!tp_wire_desktop_enable(scene->display, &(struct tp_wire_desktop_options){
 			.window_request = desktop_window_request,

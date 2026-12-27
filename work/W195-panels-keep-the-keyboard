@@ -1,0 +1,32 @@
+W195 A PANEL KEEPS THE KEYBOARD IT TOOK (0.9.7)
+
+Date: 2026-12-27
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+Continues: W194
+
+GUIDANCE
+
+  Fred: "Approved, create the tam-lets repo and start with tides"
+
+  An applet is a program of its own, so its panel cannot be a popup of the
+  dock (tam-twig plans/P15-applets.md). It has to feel like one: take the
+  keyboard when it opens, and lose it when Fred turns to something else.
+
+DONE
+
+  - A panel that had the keyboard exclusively and then asks for it on demand
+    keeps it. Before, tam-pane gave the keyboard back to the window at once.
+  - Focus does not follow the pointer while such a panel has the keyboard.
+    The windows under it would take it as the pointer passes.
+  - A press on the empty desktop also takes the keyboard back.
+
+CHECKED
+
+  - A new headless suite, --panel-keyboard: window, bar and desktop presses,
+    focus that follows the pointer, a focus command and closing.
+  - make test passes.
+
+NOT TRIED
+
+  - Not installed.
