@@ -33,7 +33,8 @@ static uint32_t all_subscribable_mask(void) {
 		   (1u << TP_EVENT_CHORD_START) | (1u << TP_EVENT_CHORD_UPDATE) |
 		   (1u << TP_EVENT_CHORD_END) | (1u << TP_EVENT_CHORD_CANCEL) |
 		   (1u << TP_EVENT_SESSION_LOCK) | (1u << TP_EVENT_SESSION_UNLOCK) |
-		   (1u << TP_EVENT_GAMMA_CHANGE) | (1u << TP_EVENT_DESKTOP_CLICK);
+		   (1u << TP_EVENT_GAMMA_CHANGE) | (1u << TP_EVENT_DESKTOP_CLICK) |
+		   (1u << TP_EVENT_LAYER_MOVE);
 }
 
 bool tp_ipc_socket_path(char *out, size_t out_size, const char *runtime_dir,
@@ -198,6 +199,13 @@ tam_str_t tp_ipc_format_event(tam_str_t s, const struct tp_event *ev) {
 		s = tp_ipc_escape_append(s, ev->desktop_click.monitor);
 		return tam_str_cat_printf(s, "\tx=%d\ty=%d\n",
 								  ev->desktop_click.x, ev->desktop_click.y);
+	case TP_EVENT_LAYER_MOVE:
+		s = tam_str_cat(s, "event\tlayer.move\tname=");
+		s = tp_ipc_escape_append(s, ev->layer_move.name);
+		s = tam_str_cat(s, "\tmonitor=");
+		s = tp_ipc_escape_append(s, ev->layer_move.monitor);
+		return tam_str_cat_printf(s, "\tedge=%s\n",
+								  ev->layer_move.bottom ? "bottom" : "top");
 	case TP_EVENT_STARTUP:
 		return tam_str_cat(s, "event\tstartup\n");
 	case TP_EVENT_COUNT:

@@ -330,6 +330,7 @@ outside config load.
 | `"session.lock"` (0.2.16) | `event`, `locked` (`true`) |
 | `"session.unlock"` (0.2.16) | `event`, `locked` (`false`) |
 | `"gamma.change"` (0.2.16) | `event`, `temperature` (Kelvin), `enabled` (`true` when `temperature ~= 6500`) |
+| `"layer.move"` (0.9.6) | `event`, `name` (the bar's layer-shell namespace), `monitor`, `edge` (`"top"` or `"bottom"`). Meta+left drag moved a full-width bar to the other edge. tam-pane puts the bar back; the hook asks the bar's own program to move it |
 | `"startup"` (0.1.7) | `event`; fires once per session, after the Wayland socket is up (never on reload) |
 
 ### `tp.off(id)`

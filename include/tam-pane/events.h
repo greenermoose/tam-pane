@@ -36,6 +36,7 @@ enum tp_event_kind {
 	TP_EVENT_SESSION_UNLOCK,
 	TP_EVENT_GAMMA_CHANGE,
 	TP_EVENT_DESKTOP_CLICK,
+	TP_EVENT_LAYER_MOVE, /* a bar was dragged to the other edge */
 	TP_EVENT_COUNT,
 };
 
@@ -100,6 +101,12 @@ struct tp_event_desktop_click {
 	int x, y; /* Output-local logical pixels. */
 };
 
+struct tp_event_layer_move {
+	char name[64]; /* the bar's layer-shell namespace */
+	char monitor[64];
+	bool bottom;
+};
+
 struct tp_event {
 	enum tp_event_kind kind;
 	union {
@@ -112,6 +119,7 @@ struct tp_event {
 		struct tp_event_session_lock session_lock;
 		struct tp_event_gamma gamma;
 		struct tp_event_desktop_click desktop_click;
+		struct tp_event_layer_move layer_move;
 	};
 };
 

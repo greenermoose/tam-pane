@@ -13,6 +13,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/scene.h"
+#include "tam-pane/wire/layer.h"
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/presentation.h"
@@ -134,6 +135,8 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 		tp_scene_node_destroy(s->grab.move_outline);
 	if (s->grab.drop_preview)
 		tp_scene_node_destroy(s->grab.drop_preview);
+	if (s->grab.bar)
+		tp_native_bar_draw_at(s, s->grab.bar, s->grab.start_geom.y);
 	s->grab = (struct tp_pointer_grab){0};
 	if (s->cursor) {
 		s->cursor_shape_name = "default";
@@ -144,8 +147,25 @@ void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c) {
 	tp_pointer_refocus_now(s);
 }
 
+void tp_pointer_cancel_grab_on(struct tp_server *s, const struct tp_monitor *m) {
+	if ((s->grab.client && s->grab.client->mon == m) ||
+		(s->grab.bar && s->grab.bar_monitor == m))
+		tp_pointer_cancel_grab(s, NULL);
+}
+
+void tp_pointer_cancel_bar(struct tp_server *s, const struct tp_wire_surface *bar) {
+	if (s->grab.bar && s->grab.bar == bar)
+		tp_pointer_cancel_grab(s, NULL);
+}
+
+static void update_bar_grab(struct tp_server *s);
+
 static void update_grab(struct tp_server *s) {
 	struct tp_pointer_grab *g = &s->grab;
+	if (g->mode == TP_GRAB_BAR) {
+		update_bar_grab(s);
+		return;
+	}
 	struct tp_client *c = g->client;
 	if (!c || !c->mapped) {
 		tp_pointer_cancel_grab(s, NULL);
@@ -400,6 +420,73 @@ static void update_drop_preview(struct tp_server *s) {
 	}
 }
 
+/* The bar follows the pointer up and down inside its own display. The
+ * outline is where it will rest: the edge of the half holding the pointer. */
+static void update_bar_grab(struct tp_server *s) {
+	struct tp_pointer_grab *g = &s->grab;
+	const struct tp_rect area = g->bar_monitor->area;
+	const struct tp_rect home = g->start_geom;
+	int32_t last = area.y + area.h - home.h;
+	int32_t y = home.y + (int32_t)(s->cursor->y - g->start_y);
+	if (y > last)
+		y = last;
+	if (y < area.y)
+		y = area.y;
+	tp_native_bar_draw_at(s, g->bar, y);
+
+	g->to_bottom = s->cursor->y >= area.y + area.h / 2.0;
+	struct tp_rect rest = home;
+	/* The gap to the edge, if the bar has one, is the same on both edges. */
+	if (g->to_bottom != g->from_bottom)
+		rest.y = area.y + last - home.y;
+	if (g->drop_preview && rest.y == g->drop_preview_box.y)
+		return;
+	clear_drop_preview(g);
+	static const float rest_fill[4] = {0.07f, 0.24f, 0.12f, 0.25f};
+	g->drop_preview = outline_tree(s, rest, rest_fill);
+	if (g->drop_preview)
+		g->drop_preview_box = rest;
+}
+
+/* Meta+left drag on a bar. The compositor draws the move; the session
+ * decides what it means when layer.move arrives. */
+static bool try_begin_bar_grab(struct tp_server *s, uint32_t time, uint32_t button) {
+	struct tp_native_bar bar;
+	if (button != BTN_LEFT || !tp_native_bar_at(s, &bar))
+		return false;
+	s->grab = (struct tp_pointer_grab){
+		.mode = TP_GRAB_BAR,
+		.button = button,
+		.start_x = s->cursor->x,
+		.start_y = s->cursor->y,
+		.start_geom = {bar.x, bar.y, bar.w, bar.h},
+		.bar = bar.surface,
+		.bar_monitor = bar.monitor,
+		.from_bottom = bar.bottom,
+		.to_bottom = bar.bottom,
+	};
+	if (!tp_native_bar_hold(s, time) || !set_cursor_named(s, "grabbing")) {
+		tp_pointer_cancel_grab(s, NULL);
+		return false;
+	}
+	return true;
+}
+
+static void end_bar_grab(struct tp_server *s) {
+	const struct tp_pointer_grab *g = &s->grab;
+	bool moved = g->to_bottom != g->from_bottom;
+	struct tp_event ev = {.kind = TP_EVENT_LAYER_MOVE};
+	const struct tp_wire_layer *layer = tp_wire_surface_layer(g->bar);
+	const char *name = layer ? tp_wire_layer_current(layer)->name : NULL;
+	snprintf(ev.layer_move.name, sizeof(ev.layer_move.name), "%s", name ? name : "");
+	snprintf(ev.layer_move.monitor, sizeof(ev.layer_move.monitor), "%s",
+			 g->bar_monitor->output->name);
+	ev.layer_move.bottom = g->to_bottom;
+	tp_pointer_cancel_grab(s, NULL);
+	if (moved)
+		tp_events_emit(s, &ev);
+}
+
 /* End a tiled move where the pointer was released: on another monitor the
  * window moves there, and over another tiled window it splits that window's
  * tile, as a new window opened at the pointer would. */
@@ -537,6 +624,10 @@ static void on_button(struct tp_listener *l, void *data) {
 	if (s->grab.mode != TP_GRAB_NONE) {
 		if (ev->state == WL_POINTER_BUTTON_STATE_RELEASED &&
 			ev->button == s->grab.button) {
+			if (s->grab.mode == TP_GRAB_BAR) {
+				end_bar_grab(s);
+				return;
+			}
 			struct tp_pointer_grab grab = s->grab;
 			tp_pointer_cancel_grab(s, NULL);
 			if (grab.mode == TP_GRAB_MOVE && grab.tiled) {
@@ -565,6 +656,10 @@ static void on_button(struct tp_listener *l, void *data) {
 			if (tp_bindings_handle_mouse(s, tp_mods, ev->button, &grab)) {
 				if (grab.kind == TP_ACT_MOUSE_MOVE ||
 					grab.kind == TP_ACT_MOUSE_RESIZE) {
+					/* The bar is in front of any window below it. */
+					if (grab.kind == TP_ACT_MOUSE_MOVE &&
+						try_begin_bar_grab(s, ev->time_msec, ev->button))
+						return;
 					if (try_begin_grab(s, c, ev->button, grab.kind))
 						return;
 					if (grab.kind == TP_ACT_MOUSE_MOVE && !c && grab.cmd[0]) {

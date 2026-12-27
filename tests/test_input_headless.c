@@ -14,6 +14,7 @@
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "../src/native_scene_internal.h"
@@ -2317,6 +2318,92 @@ static bool dock_desktop_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client) && !dock_desktop_open(s);
 }
 
+static bool dock_reserved(struct tp_monitor *m, bool bottom)
+{
+	return m->area.h - m->usable.h == 34 &&
+		m->usable.y - m->area.y == (bottom ? 0 : 34);
+}
+
+/* Meta+left drag the real dock from one edge to the other. */
+static bool dock_drag_trial(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
+	struct tp_monitor *m, struct tp_monitor *other, const char *layout, bool bottom)
+{
+	int x = m->area.x + 1;
+	int from_y = m->area.y + (bottom ? m->area.h - 10 : 10);
+	int to_y = m->area.y + (bottom ? 10 : m->area.h - 10);
+	struct tp_wire_surface *bar = dock_layer_ancestor(dock_wire_at(s, x, from_y));
+	if (!bar || !dock_reserved(m, bottom) || !dock_reserved(other, bottom))
+		return false;
+
+	/* An open Go menu closes when the drag starts. */
+	dock_press(s, pointer, x, from_y, BTN_LEFT);
+	for (int i = 0; i < 200 && !tp_native_grab_window(s); i++)
+		if (!pump(client, s)) return false;
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+	if (!tp_native_grab_window(s))
+		return false;
+	send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 203);
+	dock_press(s, pointer, x, from_y, BTN_LEFT);
+	if (s->grab.mode != TP_GRAB_BAR || tp_native_grab_window(s)) {
+		fputs("dock drag: did not start\n", stderr);
+		return false;
+	}
+	tp_cursor_warp(s->cursor, &pointer->base, x, to_y);
+	emit_motion(s, pointer, 0, 0, 204);
+	for (int i = 0; i < 20; i++)
+		if (!pump(client, s)) return false;
+	if (!dock_reserved(m, bottom))
+		return false;
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 205);
+	send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 206);
+
+	/* The windows make room once: the space is never given up in between. */
+	for (int i = 0; i < 5000 && !(dock_reserved(m, !bottom) &&
+			dock_reserved(other, !bottom)); i++) {
+		if (!pump(client, s)) return false;
+		if (m->usable.h != m->area.h - 34 || other->usable.h != other->area.h - 34) {
+			fputs("dock drag: the bar closed on its way\n", stderr);
+			return false;
+		}
+		usleep(1000);
+	}
+	if (!dock_reserved(m, !bottom) || !dock_reserved(other, !bottom) ||
+	    dock_layer_ancestor(dock_wire_at(s, x, to_y)) != bar) {
+		fputs("dock drag: the bar did not arrive\n", stderr);
+		return false;
+	}
+	char saved[4096] = {0};
+	FILE *file = fopen(layout, "r");
+	if (!file)
+		return false;
+	size_t length = fread(saved, 1, sizeof(saved) - 1, file);
+	fclose(file);
+	if (!length || !strstr(saved, bottom ? "\"position\": \"top\"" : "\"position\": \"bottom\"")) {
+		fprintf(stderr, "dock drag: saved %s\n", saved);
+		return false;
+	}
+
+	/* Its menu now opens the other way. */
+	dock_press(s, pointer, x, to_y, BTN_LEFT);
+	struct tp_wire_surface *popup = NULL;
+	int popup_y = m->area.y + (bottom ? 39 : m->area.h - 39);
+	for (int i = 0; i < 200 && !popup; i++) {
+		if (!pump(client, s)) return false;
+		popup = dock_popup_at(s, x, popup_y);
+	}
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 208);
+	struct tp_rect box = dock_popup_geometry(popup);
+	if (!popup || (bottom ? box.y != 34 : box.y != -box.h)) {
+		fprintf(stderr, "dock drag: menu %d at %d\n", popup != NULL, box.y);
+		return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	for (int i = 0; i < 900 && tp_native_grab_window(s); i++)
+		if (!pump(client, s)) return false;
+	return !tp_native_grab_window(s);
+}
+
 static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	struct tp_hw_keyboard *keyboard, const char *dock, const char *menu, const char *preview)
 {
@@ -2394,6 +2481,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	/* A run proves either Go and Overflow, or the one part it is given. */
 	const bool part = getenv("TAM_DOCK_START_HEIGHT_PROOF") ||
 		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
+		getenv("TAM_DOCK_DRAG_PROOF") ||
 		getenv("TAM_DOCK_VERSION_PROOF") || getenv("TAM_DOCK_TEST_TIMEZONE") ||
 		weather_fixture || tides_fixture;
 	for (int bottom = 0; bottom < 2; bottom++) {
@@ -2581,6 +2669,13 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (preview && getenv("TAM_DOCK_DRAG_PROOF") &&
+		    !dock_drag_trial(s, &client, pointer, keyboard, m,
+			bottom ? primary : narrow, layout, bottom)) {
+			fprintf(stderr, "headless: dock drag proof failed from the %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		const char *helper = getenv("TAM_DOCK_SELECT_HELPER");
 		if (!bottom && preview && helper &&
 		    !dock_legacy_select_trial(s, &client, keyboard, helper)) {
@@ -2645,6 +2740,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		puts("headless: Start menu fits tall and short outputs");
 	if (preview && getenv("TAM_DOCK_PROMPT_PROOF"))
 		puts("headless: dock select and input return results and cancel on both edges");
+	if (preview && getenv("TAM_DOCK_DRAG_PROOF"))
+		puts("headless: Meta+left drag moves the dock both ways");
 	if (getenv("TAM_DOCK_WIDGET_PROOF"))
 		puts("headless: workspaces and indicator hover on both edges");
 	if (getenv("TAM_DOCK_VERSION_PROOF"))
@@ -5413,6 +5510,237 @@ static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *k
 	CHECK_DONE("test_native_public");
 }
 
+/* A bar as wide as its display, with real content on it. */
+static void bar_open(struct test_client *client, struct tp_server *s,
+	struct test_layer *bar, struct wl_output *output, struct tp_monitor *m,
+	uint32_t edge) {
+	create_layer_on(client, bar, output, ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+		edge | IH_LAYER_ANCHOR_LEFT | IH_LAYER_ANCHOR_RIGHT, 0, 30, 30,
+		IH_LAYER_KB_NONE);
+	for (int i = 0; i < 200 && !bar->configured; i++)
+		assert(client_roundtrip(client, s));
+	CHECK((int)bar->width == m->area.w);
+	ih_client_surface_attach(bar->surface,
+		create_sized_buffer(client, (int)bar->width, 30), 0, 0);
+	ih_client_surface_commit(bar->surface);
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(client, s));
+}
+
+/* Where the bar is drawn, which during a drag is not where it rests. The
+ * outline is in front of it, so look without the outline. */
+static int bar_drawn_y(struct tp_server *s, struct tp_monitor *m) {
+	struct tp_native_bar bar;
+	double x = s->cursor->x, y = s->cursor->y;
+	int found = -1;
+	enum tp_grab_mode mode = s->grab.mode;
+	s->grab.mode = TP_GRAB_NONE;
+	if (s->grab.drop_preview)
+		tp_scene_node_set_enabled(s->grab.drop_preview, false);
+	for (int at = m->area.y; at < m->area.y + m->area.h && found < 0; at++) {
+		s->cursor->x = m->area.x + 5;
+		s->cursor->y = at + 0.5;
+		if (tp_native_bar_at(s, &bar) && bar.monitor == m)
+			found = at - m->area.y;
+	}
+	s->grab.mode = mode;
+	if (s->grab.drop_preview)
+		tp_scene_node_set_enabled(s->grab.drop_preview, true);
+	s->cursor->x = x;
+	s->cursor->y = y;
+	return found;
+}
+
+static void bar_point(struct tp_server *s, struct tp_hw_pointer *pointer,
+	struct tp_monitor *m, double y) {
+	double to = m->area.y + y;
+	emit_motion(s, pointer, m->area.x + 40 - s->cursor->x, to - s->cursor->y, 60);
+}
+
+static int bar_moves(struct test_client *client, struct tp_server *s) {
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(client, s));
+	return hook_event_count;
+}
+
+static int test_bar_drag(struct tp_server *s, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
+	struct test_client client = {.shm_fd = -1};
+	assert(ih_client_connect_native_socket(&client, s->socket));
+	assert(client_roundtrip(&client, s));
+	struct tp_monitor *one = s->selmon;
+	struct tp_hw_output *extra = tp_headless_add_output(one->output->backend, 1280, 960);
+	struct tp_monitor *two = extra ? extra->data : NULL;
+	assert(two);
+	CHECK(tp_monitor_set_scale(s, two->output->name, 1.25f));
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(&client, s));
+	CHECK(create_shm_buffer(&client) == 0);
+
+	char config[PATH_MAX];
+	snprintf(config, sizeof(config), "%s/bar-drag.lua", getenv("XDG_RUNTIME_DIR"));
+	FILE *file = fopen(config, "wb");
+	assert(file);
+	fputs("tp.mouse_bind('Meta+mouse:272', tp.dsp.mouse_move())\n"
+		"tp.mouse_bind('Meta+mouse:273', tp.dsp.mouse_move('start-menu'))\n"
+		"tp.on('layer.move', function(ev)\n"
+		"  tp.spawn(ev.name .. ' ' .. ev.monitor .. ' ' .. ev.edge)\n"
+		"end)\n", file);
+	fclose(file);
+	CHECK(tp_lua_load_file(s->lua, config, true, &s->settings, &s->settings));
+	unlink(config);
+	tp_lua_set_spawn_fn(s->lua, record_hook_spawn);
+
+	struct test_layer bar, other;
+	bar_open(&client, s, &bar, client.outputs[0], one, IH_LAYER_ANCHOR_TOP);
+	bar_open(&client, s, &other, client.outputs[1], two, IH_LAYER_ANCHOR_BOTTOM);
+	const int h1 = one->area.h, h2 = two->area.h;
+	CHECK(bar_drawn_y(s, one) == 0 && bar_drawn_y(s, two) == h2 - 30);
+	char expect[128];
+	hook_event_count = 0;
+
+	/* A plain press belongs to the bar. */
+	bar_point(s, pointer, one, 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 61);
+	CHECK(s->grab.mode == TP_GRAB_NONE);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 62);
+	CHECK(bar_moves(&client, s) == 0 && client.pointer_buttons == 2);
+	CHECK(client.pointer_focus == bar.surface);
+
+	/* So does Meta with the right button. */
+	send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 63);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED, 64);
+	CHECK(s->grab.mode == TP_GRAB_NONE);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 65);
+	CHECK(bar_moves(&client, s) == 0 && client.pointer_buttons == 4);
+
+	/* Meta and a click without a drag changes nothing. */
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 66);
+	CHECK(s->grab.mode == TP_GRAB_BAR);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 67);
+	CHECK(s->grab.mode == TP_GRAB_NONE);
+	CHECK(bar_moves(&client, s) == 0 && client.pointer_buttons == 4);
+
+	/* Down: the bar follows, the windows' area waits, the bar is told once. */
+	const struct tp_rect usable = one->usable;
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 68);
+	for (int i = 0; i < 4; i++)
+		assert(client_roundtrip(&client, s));
+	CHECK(!client.pointer_focus);
+	bar_point(s, pointer, one, 60);
+	CHECK(bar_drawn_y(s, one) == 50);
+	CHECK(s->grab.drop_preview && s->grab.drop_preview_box.y == one->area.y);
+	bar_point(s, pointer, one, h1 / 2 + 5);
+	CHECK(bar_drawn_y(s, one) == h1 / 2 - 5);
+	CHECK(s->grab.drop_preview_box.y == one->area.y + h1 - 30);
+	CHECK(s->grab.drop_preview_box.h == 30);
+	bar_point(s, pointer, one, h1 - 1);
+	CHECK(bar_drawn_y(s, one) == h1 - 30);
+	CHECK(!memcmp(&usable, &one->usable, sizeof(usable)));
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 69);
+	CHECK(bar_moves(&client, s) == 1);
+	snprintf(expect, sizeof(expect), "test-panel %s bottom", one->output->name);
+	CHECK(!strcmp(hook_events[0], expect));
+	/* This client ignores the event, so its bar is back where it was. */
+	CHECK(bar_drawn_y(s, one) == 0 && !s->grab.drop_preview);
+
+	/* Now let the client answer, as the dock does: one commit, one arrange. */
+	ih_client_layer_set_anchor_size(bar.layer_surface, IH_LAYER_ANCHOR_BOTTOM |
+		IH_LAYER_ANCHOR_LEFT | IH_LAYER_ANCHOR_RIGHT, 0, 30);
+	ih_client_surface_commit(bar.surface);
+	for (int i = 0; i < 8; i++)
+		assert(client_roundtrip(&client, s));
+	CHECK(bar_drawn_y(s, one) == h1 - 30);
+	CHECK(one->usable.y == one->area.y && one->usable.h == h1 - 30);
+
+	/* Down and back again keeps the edge. */
+	hook_event_count = 0;
+	bar_point(s, pointer, one, h1 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 70);
+	bar_point(s, pointer, one, 20);
+	bar_point(s, pointer, one, h1 - 60);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 71);
+	CHECK(bar_moves(&client, s) == 0 && bar_drawn_y(s, one) == h1 - 30);
+
+	/* Up, with other buttons ignored until the drag ends. */
+	bar_point(s, pointer, one, h1 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 72);
+	bar_point(s, pointer, one, 20);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED, 73);
+	emit_button(s, pointer, BTN_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED, 74);
+	CHECK(s->grab.mode == TP_GRAB_BAR);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 75);
+	CHECK(bar_moves(&client, s) == 1);
+	snprintf(expect, sizeof(expect), "test-panel %s top", one->output->name);
+	CHECK(!strcmp(hook_events[0], expect));
+
+	/* The scaled display: the pointer may wander onto the other display. */
+	hook_event_count = 0;
+	bar_point(s, pointer, two, h2 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 76);
+	CHECK(s->grab.bar_monitor == two);
+	bar_point(s, pointer, two, 40);
+	CHECK(bar_drawn_y(s, two) == 20);
+	emit_motion(s, pointer, one->area.x + 5 - s->cursor->x, 0, 77);
+	CHECK(s->grab.mode == TP_GRAB_BAR);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 78);
+	CHECK(bar_moves(&client, s) == 1);
+	snprintf(expect, sizeof(expect), "test-panel %s top", two->output->name);
+	CHECK(!strcmp(hook_events[0], expect));
+
+	/* Mirror Mode: each display still has its own bar to drag. */
+	hook_event_count = 0;
+	while (s->desktop_mode != TP_DESKTOP_MIRROR)
+		CHECK(tp_desktop_cycle(s));
+	CHECK(tp_mirror_active(s));
+	bar_point(s, pointer, two, h2 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 79);
+	bar_point(s, pointer, two, 40);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 80);
+	CHECK(bar_moves(&client, s) == 1 && !strcmp(hook_events[0], expect));
+
+	/* A cancelled drag, as when the screen locks, puts the bar back. */
+	hook_event_count = 0;
+	bar_point(s, pointer, two, h2 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 81);
+	bar_point(s, pointer, two, 40);
+	tp_pointer_cancel_grab(s, NULL);
+	CHECK(s->grab.mode == TP_GRAB_NONE && bar_drawn_y(s, two) == h2 - 30);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 82);
+	CHECK(bar_moves(&client, s) == 0);
+
+	/* So does the bar closing, and the display going away. */
+	bar_point(s, pointer, one, h1 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 83);
+	CHECK(s->grab.mode == TP_GRAB_BAR);
+	bar_point(s, pointer, one, 40);
+	destroy_layer(&bar);
+	for (int i = 0; i < 4; i++)
+		assert(client_roundtrip(&client, s));
+	CHECK(s->grab.mode == TP_GRAB_NONE && !s->grab.bar);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 84);
+	bar_point(s, pointer, two, h2 - 10);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 85);
+	bar_point(s, pointer, two, 40);
+	CHECK(s->grab.mode == TP_GRAB_BAR);
+	tp_hw_output_destroy(extra);
+	for (int i = 0; i < 4; i++)
+		assert(client_roundtrip(&client, s));
+	CHECK(s->grab.mode == TP_GRAB_NONE && !s->grab.bar);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 86);
+	CHECK(bar_moves(&client, s) == 0);
+	send_key(keyboard, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 87);
+
+	destroy_layer(&other);
+	ih_client_disconnect(&client);
+	for (int i = 0; i < 8; i++)
+		tp_server_dispatch(s, 0);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
+	tp_server_finish(s);
+	CHECK_DONE("test_bar_drag");
+}
+
 /* Type with the chord composer through the real tam-input. */
 static void tap(struct tp_hw_keyboard *keyboard, uint32_t code) {
 	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_PRESSED, 40);
@@ -5664,6 +5992,8 @@ int main(int argc, char **argv) {
 		assert(program && *program);
 		return test_native_compose(&server, &keyboard, &pointer, program);
 	}
+	if (argc == 2 && strcmp(argv[1], "--bar-drag") == 0)
+		return test_bar_drag(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-ime") == 0)
 		return test_native_ime(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)

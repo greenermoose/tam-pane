@@ -109,7 +109,8 @@ DEFAULT KEYS (CUSTOMIZABLE IN INIT.LUA)
   Meta+Shift+Arrow      swap the focused tiled window in that direction
   Meta+Ctrl+Arrow       move the focused tiled window in that direction
   Meta+Alt+Arrow        resize the focused split or floating window
-  Meta+Left-drag        move a floating window
+  Meta+Left-drag        move a floating window, or move the dock between
+                        the top and bottom edges
   Meta+Right-drag       resize a floating window or tiled split
   Meta+V                toggle floating
   Meta+F                toggle fullscreen

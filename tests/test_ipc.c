@@ -475,6 +475,18 @@ static void test_parse_dispatch(void) {
 		s = tp_ipc_format_event(tam_str_new(""), &ev);
 		CHECK(s && strcmp(s, "event\tgamma.change\ttemperature=4000\tenabled=1\n") == 0);
 		tam_str_free(s);
+
+		/* layer.move: a bar dragged to the other edge */
+		CHECK(tp_ipc_parse_subscribe("layer.move", &mask, err, sizeof(err)));
+		CHECK(mask == (1u << TP_EVENT_LAYER_MOVE));
+		ev = (struct tp_event){.kind = TP_EVENT_LAYER_MOVE};
+		snprintf(ev.layer_move.name, sizeof(ev.layer_move.name), "a\tbar");
+		snprintf(ev.layer_move.monitor, sizeof(ev.layer_move.monitor), "DP-1");
+		ev.layer_move.bottom = true;
+		s = tp_ipc_format_event(tam_str_new(""), &ev);
+		CHECK(s && strcmp(s, "event\tlayer.move\tname=a\\tbar\tmonitor=DP-1\t"
+			"edge=bottom\n") == 0);
+		tam_str_free(s);
 	}
 
 	/* 0.2.17: monitor enable/disable and targeted window dispatches */

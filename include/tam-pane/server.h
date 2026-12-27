@@ -45,6 +45,7 @@ enum tp_grab_mode {
 	TP_GRAB_NONE,
 	TP_GRAB_MOVE,
 	TP_GRAB_RESIZE,
+	TP_GRAB_BAR, /* a bar, between the top and bottom edges */
 };
 
 struct tp_pointer_grab {
@@ -59,6 +60,10 @@ struct tp_pointer_grab {
 	struct tp_scene_node *drop_preview;
 	struct tp_rect drop_preview_box;
 	struct tp_layout_drag drag;
+	/* TP_GRAB_BAR has no client. start_geom is the bar's resting box. */
+	struct tp_wire_surface *bar;
+	struct tp_monitor *bar_monitor;
+	bool from_bottom, to_bottom;
 };
 
 /* Scene layers, bottom to top. */

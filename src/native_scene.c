@@ -758,6 +758,7 @@ static void layer_changed(struct tp_wire_layer *layer, void *data) {
 	struct tp_native_scene *scene = data;
 	const struct tp_wire_layer_state *state = tp_wire_layer_current(layer);
 	struct tp_wire_surface *surface = tp_wire_layer_surface(layer);
+	tp_pointer_cancel_bar(scene->server, surface);
 	struct surface_tree *tree = surface_tree(scene, surface);
 	if (tree)
 		tree->keyboard_owner = surface;
@@ -767,6 +768,8 @@ static void layer_changed(struct tp_wire_layer *layer, void *data) {
 
 static void layer_destroyed(struct tp_wire_layer *layer, void *data) {
 	struct tp_wire_surface *surface = tp_wire_layer_surface(layer);
+	struct tp_native_scene *scene = data;
+	tp_pointer_cancel_bar(scene->server, surface);
 	detach(surface, data);
 	struct surface_tree *tree = tp_wire_surface_data(surface);
 	if (tree)
@@ -1333,6 +1336,59 @@ bool tp_native_desktop_at(struct tp_server *s) {
 			return false;
 	}
 	return true;
+}
+
+bool tp_native_bar_at(struct tp_server *s, struct tp_native_bar *bar) {
+	struct tp_native_scene *scene = s->native_scene;
+	if (!scene || scene->finishing || scene->dragging || s->locked)
+		return false;
+	double x, y;
+	struct tp_wire_surface *surface = pointer_hit(scene, &x, &y);
+	while (surface && !tp_wire_surface_layer(surface))
+		surface = tp_wire_surface_parent(surface);
+	if (!surface)
+		return false;
+	const struct tp_wire_layer_state *state =
+		tp_wire_layer_current(tp_wire_surface_layer(surface));
+	struct native_output *output = find_wire_output(scene, state->output);
+	const uint32_t top = 1, bottom = 2;
+	uint32_t edge = state->anchor & (top | bottom);
+	if (!output || !state->mapped || !state->visible ||
+		(edge != top && edge != bottom) ||
+		state->box.width + state->margin[1] + state->margin[3] <
+			output->monitor->area.w)
+		return false;
+	*bar = (struct tp_native_bar){
+		.surface = surface, .monitor = output->monitor, .name = state->name,
+		.x = state->box.x, .y = state->box.y,
+		.w = state->box.width, .h = state->box.height,
+		.bottom = edge == bottom,
+	};
+	return true;
+}
+
+bool tp_native_bar_hold(struct tp_server *s, uint32_t time) {
+	struct tp_native_scene *scene = s->native_scene;
+	if (scene->button_count)
+		return false;
+	if (scene->grab)
+		tp_wire_popup_dismiss(scene->grab);
+	/* The grab hides every surface from pointer_hit, so this sends leave. */
+	tp_native_pointer_motion(s, time);
+	return true;
+}
+
+void tp_native_bar_draw_at(struct tp_server *s, struct tp_wire_surface *surface,
+	int32_t y) {
+	struct surface_tree *tree = tp_wire_surface_data(surface);
+	if (!s->native_scene || !tree)
+		return;
+	int old_x, old_y;
+	tp_scene_node_position(tree->outer, &old_x, &old_y);
+	if (y == old_y)
+		return;
+	tp_scene_node_set_position(tree->outer, old_x, y, NULL, NULL);
+	schedule_sync(s->native_scene);
 }
 
 bool tp_native_pointer_motion(struct tp_server *s, uint32_t time) {

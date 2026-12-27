@@ -7,6 +7,8 @@
 #include "tam-pane/platform/native.h"
 
 struct tp_client;
+struct tp_monitor;
+struct tp_wire_surface;
 struct tp_server;
 struct tp_hw_input_device;
 struct tp_hw_keyboard;
@@ -89,5 +91,9 @@ void tp_pointer_refocus_now(struct tp_server *s);
 
 /* End an active pointer grab if it belongs to `c` (or any client when NULL). */
 void tp_pointer_cancel_grab(struct tp_server *s, struct tp_client *c);
+/* End a grab of a window or bar on monitor m. */
+void tp_pointer_cancel_grab_on(struct tp_server *s, const struct tp_monitor *m);
+/* End a drag of this bar, because it moved, resized or closed. */
+void tp_pointer_cancel_bar(struct tp_server *s, const struct tp_wire_surface *bar);
 
 #endif

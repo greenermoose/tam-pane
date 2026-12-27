@@ -1,0 +1,40 @@
+W194 DRAG THE DOCK TO THE OTHER EDGE (0.9.6)
+
+Date: 2026-12-27
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Start my having Meta + left click drag be able to move the dock bar
+    to either the bottom or top of the page. If the dock is currently at the
+    top of the display, Meta + left mouse click and drag down will show the
+    bar being moved to the bottom. Vice versa is the dock is currentlt at
+    the bottom of the display."
+  Fred: "Start the plan"
+
+DONE
+
+  - Meta+left drag on a bar as wide as its display: the bar follows the
+    pointer up and down, and an outline shows the edge where it will rest
+    (src/input/pointer.c). Release in the other half to move it.
+  - The new layer.move event carries the bar's name, display and edge. The
+    session asks the dock to move, so the dock keeps and saves its edge.
+  - A click, a release in the same half, the lock, a tag change, the bar
+    closing and the display going away all leave the bar where it was.
+  - Windows keep their size until the release.
+
+VERIFIED
+
+  - The new --bar-drag suite: both ways, two displays, a scaled display,
+    Mirror Mode and each way to cancel.
+  - tam-twig's drag proof runs the same gesture with the real dock.
+  - make test passes.
+
+FAILED
+
+  Nothing.
+
+NOT TRIED
+
+  - Real displays. Fred's trial is tests/drag-preview in tam-twig.

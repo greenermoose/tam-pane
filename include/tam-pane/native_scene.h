@@ -61,6 +61,21 @@ uint64_t tp_native_focus_generation(const struct tp_server *);
 void tp_native_focus_surface(struct tp_server *, struct tp_wire_surface *);
 bool tp_native_pointer_busy(const struct tp_server *);
 bool tp_native_desktop_at(struct tp_server *);
+/* A bar: a layer surface as wide as its display, on the top or bottom edge. */
+struct tp_native_bar {
+	struct tp_wire_surface *surface;
+	struct tp_monitor *monitor;
+	const char *name;
+	int32_t x, y, w, h;
+	bool bottom;
+};
+/* The bar under the cursor, unless something else is in front of it. */
+bool tp_native_bar_at(struct tp_server *, struct tp_native_bar *);
+/* Take the pointer from clients for a bar drag. Closes an open popup, as a
+ * press elsewhere would. False while a client holds a button. */
+bool tp_native_bar_hold(struct tp_server *, uint32_t time);
+/* Draw the bar at y without telling its client. */
+void tp_native_bar_draw_at(struct tp_server *, struct tp_wire_surface *, int32_t y);
 bool tp_native_pointer_motion(struct tp_server *, uint32_t time);
 bool tp_native_pointer_button(struct tp_server *, uint32_t time, uint32_t button, bool pressed);
 bool tp_native_pointer_scroll(struct tp_server *, const struct tp_wire_scroll *);

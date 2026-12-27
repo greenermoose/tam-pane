@@ -197,6 +197,7 @@ replaced with a space. Every record is guaranteed to occupy one line.
     - `monitor.remove`
     - `session.lock`, `session.unlock` (0.2.16; `locked=<0|1>`)
     - `gamma.change` (0.2.16; `temperature=<K>\tenabled=<0|1>`)
+    - `layer.move` (0.9.6; `name=<namespace>\tmonitor=<name>\tedge=<top|bottom>`)
     - `chord.start`, `chord.update`, `chord.end`, `chord.cancel` (or shorthand `chord`)
       - Carries `mode` (`idle`, `pluripotent`, `building`, `sequence`,
         `caps_lock`), `chord`, `filter`, `matches`, `selected`, `result`,

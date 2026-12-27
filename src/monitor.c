@@ -417,8 +417,7 @@ static void on_destroy(struct tp_listener *l, void *data) {
 	tp_scene_output_abandon(m);
 	tp_output_layout_remove(s->output_layout, m->output);
 
-	if (s->grab.client && s->grab.client->mon == m)
-		tp_pointer_cancel_grab(s, NULL);
+	tp_pointer_cancel_grab_on(s, m);
 	if (s->frozen)
 		tp_capture_unfreeze(s);
 	tp_visuals_notify_monitor_destroy(s, m);
@@ -863,8 +862,7 @@ bool tp_monitor_set_scale(struct tp_server *s, const char *name, float scale) {
 
 static struct tp_monitor *deactivate_disabled_monitor(struct tp_server *s,
 	struct tp_monitor *m) {
-	if (s->grab.client && s->grab.client->mon == m)
-		tp_pointer_cancel_grab(s, NULL);
+	tp_pointer_cancel_grab_on(s, m);
 	if (s->frozen)
 		tp_capture_unfreeze(s);
 	tp_visuals_notify_monitor_destroy(s, m);
@@ -923,8 +921,7 @@ bool tp_monitor_set_enabled(struct tp_server *s, const char *name, bool enabled,
 			set_err(err, err_size, "cannot disable nested Wayland output");
 			return false;
 		}
-		if (s->grab.client && s->grab.client->mon == m)
-			tp_pointer_cancel_grab(s, NULL);
+		tp_pointer_cancel_grab_on(s, m);
 		if (s->frozen)
 			tp_capture_unfreeze(s);
 
