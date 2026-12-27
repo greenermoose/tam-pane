@@ -447,8 +447,25 @@ static bool dock_wire_is_popup(struct tp_wire_surface *w)
 	return win && tp_wire_window_current(win)->role == TP_WIRE_POPUP;
 }
 
+/* The panel an applet of the dock opens is a layer surface, not a popup. */
+static const struct tp_wire_layer_state *dock_applet_panel(struct tp_wire_surface *w)
+{
+	struct tp_wire_layer *layer = w ? tp_wire_surface_layer(w) : NULL;
+	const struct tp_wire_layer_state *st = layer ? tp_wire_layer_current(layer) : NULL;
+	return st && st->name && !strncmp(st->name, "org.tamlinux.lets.", 18) ? st : NULL;
+}
+
+/* Relative to the bar, for a popup and an applet's panel alike. */
 static struct tp_rect dock_popup_geometry(struct tp_wire_surface *popup)
 {
+	const struct tp_wire_layer_state *st = dock_applet_panel(popup);
+	if (st && st->mapped && st->output) {
+		const struct tp_wire_output_state *o = tp_wire_output_current(st->output);
+		const int bar = st->anchor & 2 /* bottom */ ?
+			o->y + o->logical_height - 34 : o->y;
+		return (struct tp_rect){.x = st->box.x - o->x, .y = st->box.y - bar,
+			.w = st->box.width, .h = st->box.height};
+	}
 	struct tp_wire_window *win = popup ? tp_wire_surface_window(popup) : NULL;
 	if (!win)
 		return (struct tp_rect){0};
@@ -536,7 +553,7 @@ static struct tp_wire_surface *dock_find_popup_of(struct tp_client *c)
 static struct tp_wire_surface *dock_popup_at(struct tp_server *s, int x, int y)
 {
 	struct tp_wire_surface *w = dock_wire_at(s, x, y);
-	return w && dock_wire_is_popup(w) ? w : NULL;
+	return w && (dock_wire_is_popup(w) || dock_applet_panel(w)) ? w : NULL;
 }
 
 static void dock_press(struct tp_server *s, struct tp_hw_pointer *pointer,
@@ -563,8 +580,8 @@ static bool dock_park_edge(struct tp_server *s, struct test_client *client,
 
 static bool dock_popup_focused(struct tp_server *s, struct tp_wire_surface *popup)
 {
-	return popup && tp_native_grab_window(s) == tp_wire_surface_window(popup) &&
-		tp_native_keyboard_surface(s) == popup;
+	return popup && tp_native_keyboard_surface(s) == popup && (dock_applet_panel(popup) ||
+		tp_native_grab_window(s) == tp_wire_surface_window(popup));
 }
 
 /* Hover the bar widget at (x, y) through the hover dwell and return the
@@ -2019,7 +2036,23 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client);
 }
 
-/* Native tides: passive hover, middle refresh, right-click notice, the
+/* Wait for the panel of an applet, or a popup of the dock, to replace the
+ * other one at (x, y) with the keyboard. */
+static struct tp_wire_surface *dock_replaced(struct tp_server *s,
+	struct test_client *client, bool applet, int x, int y)
+{
+	for (int i = 0; i < 900; i++) {
+		struct tp_wire_surface *at = dock_popup_at(s, x, y);
+		if (at && !dock_applet_panel(at) == !applet && dock_popup_geometry(at).w > 0 &&
+		    dock_popup_focused(s, at))
+			return at;
+		if (!pump(client, s))
+			return NULL;
+	}
+	return NULL;
+}
+
+/* Tides, an applet of tam-lets: passive hover, middle refresh, right-click notice, the
  * inward panel with its location editor and keyboard curve scrubbing, and
  * the same panel from Overflow. */
 static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
@@ -2158,10 +2191,25 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 	dock_key(keyboard, KEY_TAB);
-	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_ENTER);
-	if (!dock_redrawn(s, client, popup, px, py, seq)) {
-		fputs("dock tides: panel did not open from Overflow\n", stderr);
+	struct tp_wire_surface *panel = dock_replaced(s, client, true, px, py);
+	if (!version_popup_fits(panel, narrow, bottom)) {
+		struct tp_rect box = dock_popup_geometry(panel);
+		fprintf(stderr, "dock tides: panel from Overflow %d,%d %dx%d on %dx%d, input %d\n",
+			box.x, box.y, box.w, box.h, narrow->area.w, narrow->area.h,
+			panel && dock_wire_input_nonempty(panel));
+		return false;
+	}
+	/* Back to Overflow is before Location, which has the keyboard. */
+	dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
+	dock_key(keyboard, KEY_ENTER);
+	if (!dock_replaced(s, client, false, px, py)) {
+		fputs("dock tides: Back did not return to Overflow\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
+	if (!dock_replaced(s, client, true, px, py)) {
+		fputs("dock tides: panel did not open again from Overflow\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ESC);

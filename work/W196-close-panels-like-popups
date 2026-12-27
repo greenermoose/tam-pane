@@ -1,4 +1,4 @@
-W196 CLOSE AN APPLET'S PANEL LIKE A POPUP (0.9.8)
+W196 CLOSE AN APPLET'S PANEL LIKE A POPUP (0.9.8, 0.9.9)
 
 Date: 2026-12-27
 AI harness: Claude Code 2.1.358
@@ -19,6 +19,11 @@ DONE
     press outside a popup does.
   - A press on a bar or panel no longer focuses a window beneath it. That
     would have closed a panel at the first press inside it.
+
+  - 0.9.9: the dock's tides test accepts the panel of an applet, and also
+    goes back to Overflow and opens the panel again. This changes only the
+    test. It found two faults, fixed in tam-atom 0.6.24 and tam-dock: a panel
+    too tall for a small display, and a first frame at the wrong scale.
 
 CHECKED
 
