@@ -87,7 +87,7 @@ BUILDING
     make clean        remove build/
 
   Protocol maintenance uses a libtam source checkout (LIBTAM_SRC,
-  default ../libtam) alongside the installed libtam 0.29.0 or later.
+  default ../libtam) alongside the installed libtam 0.43.0 or later.
   Use make regen-protocols after updating a pinned XML. Run make
   check-protocols to check both generated file drift and wire parity
   against wayland-scanner. Use make test-wire-server for the native

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "data_internal.h"
 #include "tam-pane/wire/ext-data-control-v1.h"
-#include "tam-pane/wire/primary-selection-unstable-v1.h"
+#include <tam_wire_primary_selection_protocol.h>
 #include "tam-pane/wire/wlr-data-control-unstable-v1.h"
 #include <errno.h>
 #include <fcntl.h>

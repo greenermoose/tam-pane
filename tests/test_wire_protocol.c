@@ -4,6 +4,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam_wire.h>
+#include <tam_wire_cursor_shape_protocol.h>
+#include <tam_wire_tablet_protocol.h>
+#include <tam_wire_primary_selection_protocol.h>
+#include <tam_wire_text_input_protocol.h>
+#include <tam_wire_layer_shell_protocol.h>
+#include <tam_wire_shortcuts_inhibit_protocol.h>
 #include <tam_wire_fractional_protocol.h>
 #include <tam_wire_viewporter_protocol.h>
 #include <tam_wire_xdg_protocol.h>

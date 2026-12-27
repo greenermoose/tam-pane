@@ -146,20 +146,19 @@ WIRE_SERVER_OBJS = build/wire/display.o build/wire/registry.o \
 	build/wire/shm.o build/wire/surface.o build/wire/surface_extensions.o \
 	build/wire/dmabuf.o build/wire/linux-dmabuf-v1.o build/wire/presentation-time.o \
 	build/wire/output.o build/wire/output_management.o build/wire/output_controls.o build/wire/seat.o build/wire/xdg-output-unstable-v1.o \
-	build/wire/cursor-shape-v1.o build/wire/tablet-v2.o \
 	build/wire/shell.o build/wire/shell_popup.o build/wire/shell_policy.o \
-	build/wire/layer.o build/wire/wlr-layer-shell-unstable-v1.o \
-	build/wire/data.o build/wire/drag.o build/wire/primary-selection-unstable-v1.o \
+	build/wire/layer.o \
+	build/wire/data.o build/wire/drag.o \
 	build/wire/wlr-data-control-unstable-v1.o build/wire/ext-data-control-v1.o \
 	build/wire/xdg-activation-v1.o build/wire/xdg-decoration-unstable-v1.o \
 	build/wire/foreign.o build/wire/workspaces.o build/wire/ext-workspace-v1.o \
 	build/wire/ext-foreign-toplevel-list-v1.o build/wire/wlr-foreign-toplevel-management-unstable-v1.o \
 	build/wire/session_lock.o build/wire/idle.o build/wire/shortcuts.o \
 	build/wire/ext-session-lock-v1.o build/wire/ext-idle-notify-v1.o \
-	build/wire/idle-inhibit-unstable-v1.o build/wire/keyboard-shortcuts-inhibit-unstable-v1.o \
+	build/wire/idle-inhibit-unstable-v1.o \
 	build/wire/wlr-output-management-unstable-v1.o build/wire/wlr-output-power-management-unstable-v1.o \
 	build/wire/wlr-gamma-control-unstable-v1.o \
-	build/wire/virtual-keyboard-unstable-v1.o build/wire/ime.o build/wire/ime_popup.o build/wire/text-input-unstable-v3.o build/wire/input-method-unstable-v2.o \
+	build/wire/virtual-keyboard-unstable-v1.o build/wire/ime.o build/wire/ime_popup.o build/wire/input-method-unstable-v2.o \
 	build/wire/capture.o build/wire/wlr-screencopy-unstable-v1.o \
 	build/wire/ext-image-capture-source-v1.o build/wire/ext-image-copy-capture-v1.o
 TESTS = build/tests/test_region build/tests/test_tags build/tests/test_gamma build/tests/test_visuals \
@@ -903,10 +902,9 @@ clean:
 _clean:
 	@$(RUN_STAGE) "Remove build output" rm -rf build
 
-# Native extension tables. Core Wayland and the nested client's three
-# extensions are supplied by libtam-wire. The reference objects below are
-# test-only and use the XML pinned by the corresponding owner.
-WIRE_PROTOCOLS = cursor-shape-v1 ext-data-control-v1 \
+# libtam-wire supplies the shared tables. Keep our pinned XML as an
+# independent test reference and for the libwayland test clients.
+WIRE_REFERENCES = cursor-shape-v1 ext-data-control-v1 \
 	ext-foreign-toplevel-list-v1 ext-idle-notify-v1 ext-image-capture-source-v1 \
 	ext-image-copy-capture-v1 ext-session-lock-v1 ext-workspace-v1 \
 	idle-inhibit-unstable-v1 input-method-unstable-v2 virtual-keyboard-unstable-v1 \
@@ -917,10 +915,13 @@ WIRE_PROTOCOLS = cursor-shape-v1 ext-data-control-v1 \
 	wlr-layer-shell-unstable-v1 wlr-output-management-unstable-v1 \
 	wlr-output-power-management-unstable-v1 wlr-screencopy-unstable-v1 \
 	xdg-activation-v1 xdg-decoration-unstable-v1 xdg-output-unstable-v1
+WIRE_FROM_LIBTAM = cursor-shape-v1 tablet-v2 primary-selection-unstable-v1 \
+	text-input-unstable-v3 wlr-layer-shell-unstable-v1 keyboard-shortcuts-inhibit-unstable-v1
+WIRE_PROTOCOLS = $(filter-out $(WIRE_FROM_LIBTAM),$(WIRE_REFERENCES))
 WIRE_SHARED_PROTOCOLS = xdg-shell viewporter fractional-scale-v1
 WIRE_HEADERS = $(addprefix include/tam-pane/wire/,$(addsuffix .h,$(WIRE_PROTOCOLS)))
 WIRE_OBJS = $(addprefix build/wire/,$(addsuffix .o,$(WIRE_PROTOCOLS)))
-WIRE_LOCAL_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_PROTOCOLS)))
+WIRE_LOCAL_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_REFERENCES)))
 WIRE_SHARED_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_SHARED_PROTOCOLS)))
 WIRE_REF_SRCS = $(WIRE_LOCAL_REF) $(WIRE_SHARED_REF)
 WIRE_REF_OBJS = $(WIRE_REF_SRCS:.c=.o)
@@ -942,10 +943,9 @@ regen-protocols check-generated-protocols: build/wire/gen-wire-protocol
 
 # The scanner includes libtam's core declarations. Supply the remaining
 # imports to the generated translation units that refer to them.
-build/wire/cursor-shape-v1.o: private WIRE_IMPORT = include/tam-pane/wire/tablet-v2.h
 build/wire/ext-image-capture-source-v1.o: private WIRE_IMPORT = include/tam-pane/wire/ext-foreign-toplevel-list-v1.h
 build/wire/ext-image-copy-capture-v1.o: private WIRE_IMPORT = include/tam-pane/wire/ext-image-capture-source-v1.h
-build/wire/wlr-layer-shell-unstable-v1.o build/wire/xdg-decoration-unstable-v1.o: private WIRE_IMPORT = tam_wire_xdg_protocol.h
+build/wire/xdg-decoration-unstable-v1.o: private WIRE_IMPORT = tam_wire_xdg_protocol.h
 
 $(WIRE_OBJS): build/wire/%.o: src/wire/%.c build/.sanitize
 	@mkdir -p $(@D)

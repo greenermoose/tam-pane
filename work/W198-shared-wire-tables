@@ -1,0 +1,29 @@
+W198 SHARED WIRE TABLES (0.9.12)
+
+Date: 2026-12-27
+AI harness: codex 0.180.0, then Claude Code 2.1.358
+AI model: gpt-6.3-astra, then claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Reduce duplicated code, shorten clean Grow builds and everyday
+  rebuilds, and make libtam the common foundation for functionality shared
+  across Tamlinux."
+
+  The plan is tamlinux plans/P41-faster-builds.md.
+  Codex began the work and Claude finished it.
+
+DONE
+
+  - The nested backend uses the six protocol tables in libtam-wire. The
+    copies here (cursor-shape, tablet, primary-selection, text-input,
+    layer-shell and keyboard-shortcuts-inhibit) are gone, about 900 lines.
+  - The protocol XML files stay. make check-protocols still compares the
+    shared tables with what wayland-scanner makes from them.
+  - Needs libtam 0.43.0 or later.
+
+CHECKED
+
+  make test, check-protocols and test-wire-server pass.
+
+The measurements are in tamlinux work/W145-faster-builds.

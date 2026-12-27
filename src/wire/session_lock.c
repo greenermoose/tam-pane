@@ -8,7 +8,7 @@
 #include "tam-pane/wire/ext-session-lock-v1.h"
 #include "tam-pane/wire/ext-idle-notify-v1.h"
 #include "tam-pane/wire/idle-inhibit-unstable-v1.h"
-#include "tam-pane/wire/keyboard-shortcuts-inhibit-unstable-v1.h"
+#include <tam_wire_shortcuts_inhibit_protocol.h>
 #include "tam-pane/wire/shell.h"
 
 #include <stdlib.h>

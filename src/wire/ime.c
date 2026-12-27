@@ -5,7 +5,7 @@
 #include "lock_idle_internal.h"
 #include "tam-pane/wire/virtual-keyboard-unstable-v1.h"
 #include "tam-pane/wire/input-method-unstable-v2.h"
-#include "tam-pane/wire/text-input-unstable-v3.h"
+#include <tam_wire_text_input_protocol.h>
 #include <stdlib.h>
 #include <string.h>
 #include <tam_uni.h>

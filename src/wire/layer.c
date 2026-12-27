@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "layer_internal.h"
 #include "tam-pane/security.h"
-#include "tam-pane/wire/wlr-layer-shell-unstable-v1.h"
+#include <tam_wire_layer_shell_protocol.h>
 #include <limits.h>
 #include <tam.h>
 #include <stdlib.h>

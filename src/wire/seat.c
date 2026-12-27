@@ -6,7 +6,7 @@
 #include "shell_internal.h"
 #include "data_internal.h"
 #include <tam_wire_protocol.h>
-#include "tam-pane/wire/cursor-shape-v1.h"
+#include <tam_wire_cursor_shape_protocol.h>
 #include "tam-pane/wire/seat.h"
 #include <fcntl.h>
 #include <limits.h>
