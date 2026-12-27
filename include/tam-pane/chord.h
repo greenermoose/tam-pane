@@ -37,6 +37,8 @@ enum tp_chord_result_kind {
 	TP_CHORD_RES_RUN_ITEM,
 	TP_CHORD_RES_RUN_SEQUENCE,
 	TP_CHORD_RES_COMPOSE,
+	/* Run this key's own binding now and stay open (PrtSc). */
+	TP_CHORD_RES_RUN_KEY,
 };
 
 struct tp_chord_seq_next {

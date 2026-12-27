@@ -84,6 +84,7 @@ LIBTAM_ACTIONS := $(LIBTAM_PREFIX)/lib/libtam-actions.a
 LIBTAM_KEYMAP := $(LIBTAM_PREFIX)/lib/libtam-keymap.a
 LIBTAM_SESSION := $(LIBTAM_PREFIX)/lib/libtam-session.a
 LIBTAM_WIRE := $(LIBTAM_PREFIX)/lib/libtam-wire.a
+LIBTAM_VTE := $(LIBTAM_PREFIX)/lib/libtam-vte.a
 
 # Vendored Lua 5.5 core + safe standard libraries only (no io/os/package/debug).
 LUA_SRCS = third_party/lua/lapi.c third_party/lua/lauxlib.c \
@@ -255,8 +256,8 @@ check-output-client:
 _check-output-client: _all
 	@$(RUN_STAGE) "Check output client" sh tests/output-client-headless.sh
 
-build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
-	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
+build/tam-pane: $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) Makefile
+	$(CC) $(LDFLAGS) -o $@ $(PROD_WM_OBJS) $(WIRE_SERVER_OBJS) $(LUA_OBJS) $(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) $(PROD_LIBS) -lm
 
 # TP_VERSION is compiled into these, so a VERSION bump rebuilds them.
 build/main.o build/lua.o build/ipc.o build/prod/main.o build/prod/lua.o build/prod/ipc.o: VERSION
@@ -712,7 +713,7 @@ build/tests/test_input_headless_client.o: tests/test_input_headless_client.c \
 # Compiled apart from the link, so a compositor edit only relinks it, and
 # without optimization: at -O2 this one file takes longer than the rest of
 # the build. The compositor objects it links keep their own flags.
-build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize \
+build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize VERSION \
 	$(wildcard include/tam-pane/*.h include/tam-pane/*/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -O0 -c -o $@ $<
@@ -726,12 +727,12 @@ build/tests/test_input_headless: build/tests/idle.o build/tests/test_input_headl
 	$(TEST_PROTO_OBJS) \
 	build/wire/client/linux-dmabuf-v1.o $(CLIENT_PROTO_SRCS) \
 	$(filter-out build/prod/main.o build/prod/idle.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ build/tests/idle.o build/tests/test_input_headless.o build/tests/test_input_headless_client.o \
 		$(CLIENT_PROTO_SRCS) build/wire/client/linux-dmabuf-v1.o $(TEST_PROTO_OBJS) \
 		$(filter-out build/prod/main.o build/prod/idle.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
 		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS) xkbcommon) -lm
 
 build/tests/test_visuals_gles2_client.o: tests/test_visuals_gles2_client.c \
@@ -747,12 +748,12 @@ build/protocols/wlr-layer-shell-unstable-v1-protocol.o: build/protocols/wlr-laye
 build/tests/test_visuals_gles2: tests/test_visuals_gles2.c build/tests/test_visuals_gles2_client.o \
 	$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
 	$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) \
-	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
+	$(LUA_OBJS) $(LIBTAM) $(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -o $@ $< build/tests/test_visuals_gles2_client.o \
 		$(TEST_PROTO_OBJS) build/protocols/wlr-layer-shell-unstable-v1-protocol.o \
 		$(filter-out build/prod/main.o,$(PROD_WM_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS) \
-		$(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
+		$(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM) \
 		$(PROD_LIBS) $(shell $(PKG_CONFIG) --libs $(CLIENT_PKGS)) -lm
 
 build/playpen/demo-locker: playpen/demo-locker.c \
@@ -804,7 +805,7 @@ _test-unit: _test-platform
 	@$(RUN_EACH) "Unit tests" $(TESTS)
 
 PLATFORM_TEST_OBJS = $(filter-out build/prod/main.o,$(PROD_OBJS)) $(WIRE_SERVER_OBJS) $(LUA_OBJS)
-PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
+PLATFORM_TEST_LIBS = $(LIBTAM_KMS) $(LIBTAM_VTE) $(LIBTAM_ACTIONS) $(LIBTAM_KEYMAP) $(LIBTAM_SESSION) $(LIBTAM_WIRE) $(LIBTAM)
 
 build/tests/test_platform_output: tests/test_platform_output.c $(PLATFORM_TEST_OBJS) $(PLATFORM_TEST_LIBS)
 	@mkdir -p $(@D)
@@ -863,7 +864,7 @@ INPUT_RUNS = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/t
 # name is the main suite; --desktop-selector uses the surface-leaf copy op
 # (0.7.41). TAM_TEST_INPUT=1 adds the compose suite.
 INPUT_SUITES = --native-public --native-scene --native-lock-idle --native-data \
-	--native-desktop --native-output-control --native-capture --native-ime --bar-drag --panel-keyboard \
+	--native-desktop --native-output-control --native-capture --native-ime --bar-drag --panel-keyboard --composer \
 	$(if $(TAM_TEST_INPUT),--native-compose) \
 	= --desktop-selector --mirror build/tam-pane=1 build/tam-pane=1.25
 

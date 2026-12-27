@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/capture.h"
+#include "tam-pane/chord_overlay.h"
 #include "tam-pane/client.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/wire/server.h"
@@ -151,6 +152,8 @@ bool tp_capture_freeze(struct tp_server *s) {
 
 	s->freeze_tree = tree;
 	s->frozen = true;
+	/* The picture already shows an open composer. */
+	tp_chord_overlay_update(s);
 	tp_list_for_each(m, &s->monitors, link) {
 		if (m->output && m->output->enabled)
 			tp_monitor_schedule_frame(m);
@@ -168,6 +171,7 @@ void tp_capture_unfreeze(struct tp_server *s) {
 	bool was_frozen = s->frozen;
 	s->frozen = false;
 	if (was_frozen && !s->stopping) {
+		tp_chord_overlay_update(s);
 		struct tp_monitor *m;
 		tp_list_for_each(m, &s->monitors, link) {
 			if (m->output && m->output->enabled)

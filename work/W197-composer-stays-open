@@ -1,0 +1,46 @@
+W197 THE COMPOSER STAYS OPEN, IN A REAL FONT (0.9.11)
+
+Date: 2026-12-27
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "My caps lock composer is not working right. For one thing, the
+  fonts are weird. For another, it's not staying open. I tried Caps Lock
+  then PrtSc and it just closed. That should not happen. Now when I do Caps
+  Lock and move the mouse at all, it just closes. Find the root cause of
+  these bugs and fix."
+  Fred: "PrtSc should photograph the open composer."
+  Fred: "Start the plan"
+
+DONE
+
+  - Moving the mouse leaves the composer, the focused window and the
+    selected display alone while the composer is open (bugs/B59).
+  - PrtSc without a modifier runs its binding at once from any state of the
+    composer. The frozen screen shows the composer, the live panel hides
+    until the picture is taken, and the keys go to the picker meanwhile.
+  - A key that was down before the composer opened gets its release in the
+    program that got the press.
+  - The panel uses the monospace font of tam-last at the display's own pixel
+    size (bugs/B60). It is 640 wide instead of 560, to fit 11 point text.
+    tam-pane now links libtam-vte.
+  - The input test is compiled again when VERSION changes. Before, its
+    version check failed after a bump.
+
+CHECKED
+
+  - The new suite --composer failed before the fix and passes now, also with
+    no font file. test-unit, test-input and test-headless pass.
+  - Pictures at scales 1 and 1.25, with and without a font file.
+  - AddressSanitizer reports no error in --composer. Its leak report is the
+    same as for --bar-drag and --panel-keyboard, and names nothing in the
+    composer.
+
+NOT TRIED
+
+  - Not installed: the Tamlinux 0.9.0 Test on bosgame has 0.9.5 and was
+    waiting for its desktop check.
+  - The real picker (slurp) with a real keyboard and mouse. The test uses
+    its own client in place of the picker.

@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W196
+Updated: 2026-12-27, with W197
 
 
 STATE
+
+  0.9.11 on dev (W197): the Caps Lock composer stays open when the mouse
+  moves (bugs/B59), PrtSc photographs it, and its text uses a real font
+  (bugs/B60). Fred has not tried it. Not installed.
 
   0.9.10 on dev (W196): the dock's tides test follows tides into tam-lets,
   and checks that locking the screen closes its panel.

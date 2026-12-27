@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * Minimal 8x8 ASCII bitmap font (0x20..0x7E) for the built-in chord composer
- * overlay. Rendered at 1x2 (8x16) or 2x2 (16x16) with zero external libraries.
+ * overlay, drawn at 1x2 (8x16) when no font file can be read.
  * Bit 7 (0x80) is the leftmost pixel of each row.
  */
 #ifndef TAM_PANE_FONT8X16_H

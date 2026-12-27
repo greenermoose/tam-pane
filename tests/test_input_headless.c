@@ -4,6 +4,7 @@
 #include "check.h"
 #include <assert.h>
 #include "tam-pane/capture.h"
+#include "tam-pane/chord_overlay.h"
 #include "tam-pane/client.h"
 #include "test_input_headless_client.h"
 #include "tam-pane/input.h"
@@ -5741,6 +5742,183 @@ static int test_panel_keyboard(struct tp_server *s, struct tp_hw_keyboard *keybo
 	CHECK_DONE("test_panel_keyboard");
 }
 
+static void composer_point(struct test_client *client, struct tp_server *s,
+	struct tp_hw_pointer *pointer, double x, double y) {
+	emit_motion(s, pointer, x - s->cursor->x, y - s->cursor->y, 80);
+	rounds(client, s);
+}
+
+/* The composer stays open while the mouse moves (B59), PrtSc photographs it,
+ * and its text is drawn at the display's own pixel size (B60). */
+static int test_composer(struct tp_server *s, struct tp_hw_keyboard *keyboard,
+	struct tp_hw_pointer *pointer) {
+	struct test_client client = {.shm_fd = -1};
+	assert(ih_client_connect_native_socket(&client, s->socket));
+	assert(client_roundtrip(&client, s));
+	struct tp_monitor *m = s->selmon;
+	struct tp_hw_output *extra = tp_headless_add_output(m->output->backend, 1600, 900);
+	struct tp_monitor *scaled = extra ? extra->data : NULL;
+	assert(scaled);
+	CHECK(tp_monitor_set_scale(s, extra->name, 1.25f));
+	rounds(&client, s);
+	CHECK(create_shm_buffer(&client) == 0);
+	const char binds[] =
+		"tp.config{ focus_follows_mouse = true }\n"
+		"tp.bind('Print', function() tp.spawn('picture') end, { desc = 'Picture' })\n"
+		"tp.bind('Meta+Print', function() tp.spawn('color') end)\n";
+	CHECK(tp_lua_exec_string(s->lua, binds, sizeof(binds) - 1, "composer-binds",
+		100000, 100, &s->settings, &s->settings, NULL, 0));
+	tp_lua_set_spawn_fn(s->lua, record_hook_spawn);
+	struct test_window first, second;
+	configure_window_app(&client, &first, "composer.first", "First");
+	configure_window_app(&client, &second, "composer.second", "Second");
+	first.buffer = create_sized_buffer(&client, 600, 600);
+	second.buffer = create_sized_buffer(&client, 600, 600);
+	rounds(&client, s);
+	rounds(&client, s);
+	struct tp_client *a = NULL, *b = NULL, *c;
+	tp_list_for_each(c, &s->clients, link) {
+		if (!strcmp(tp_client_app_id(c), "composer.first"))
+			a = c;
+		else
+			b = c;
+	}
+	assert(a && b);
+	/* The panel is in the middle of the display, over both windows. */
+	const double ux = m->area.x + m->area.w / 2 + 60, uy = m->area.y + m->area.h / 2;
+	CHECK(tp_rect_contains(b->geom, ux, uy));
+	const struct { double x, y; const char *what; } moves[] = {
+		{ux + 1, uy, "under the panel"},
+		{a->geom.x + 20, a->geom.y + 20, "into another window"},
+		{scaled->area.x + 50, scaled->area.y + 50, "onto another display"},
+	};
+	for (int prtsc = 0; prtsc < 2; prtsc++) {
+		for (size_t i = 0; i < sizeof(moves) / sizeof(moves[0]); i++) {
+			composer_point(&client, s, pointer, ux, uy);
+			CHECK(tp_focused(s) == b && s->selmon == m);
+			hook_event_count = 0;
+			tap_key(keyboard, KEY_CAPSLOCK);
+			CHECK(tp_chord_is_composing(&s->chord));
+			if (prtsc)
+				tap_key(keyboard, KEY_SYSRQ);
+			CHECK(hook_event_count == prtsc);
+			composer_point(&client, s, pointer, moves[i].x, moves[i].y);
+			bool open = s->chord.mode == TP_CHORD_PLURIPOTENT &&
+				tp_focused(s) == b && s->selmon == m;
+			CHECK(open);
+			if (!open)
+				fprintf(stderr, "composer: mouse moved %s, PrtSc %d: %s\n",
+					moves[i].what, prtsc, tp_chord_mode_name(s->chord.mode));
+			/* The chord still runs on the window that had the keyboard. */
+			if (tp_chord_is_composing(&s->chord))
+				tap_key(keyboard, KEY_CAPSLOCK);
+			CHECK(s->chord.mode == TP_CHORD_IDLE);
+		}
+	}
+	/* Closed again: focus follows the next move. */
+	composer_point(&client, s, pointer, a->geom.x + 21, a->geom.y + 20);
+	CHECK(tp_focused(s) == a);
+
+	/* A press on another window still closes it. */
+	tap_key(keyboard, KEY_CAPSLOCK);
+	composer_point(&client, s, pointer, b->geom.x + b->geom.w - 60, b->geom.y + 30);
+	CHECK(tp_chord_is_composing(&s->chord));
+	press_at(&client, s, pointer, b->geom.x + 500, b->geom.y + 30);
+	CHECK(s->chord.mode == TP_CHORD_IDLE && tp_focused(s) == b);
+
+	/* PrtSc acts at once in every state and leaves the state alone. */
+	hook_event_count = 0;
+	tap_key(keyboard, KEY_CAPSLOCK);
+	tap_key(keyboard, KEY_DOWN);
+	tap_key(keyboard, KEY_P);
+	tap_key(keyboard, KEY_SYSRQ);
+	CHECK(hook_event_count == 1 && has_hook_event("picture"));
+	CHECK(s->chord.mode == TP_CHORD_BUILDING && !strcmp(s->chord.filter, "p"));
+	tap_key(keyboard, KEY_BACKSPACE);
+	tap_key(keyboard, KEY_CAPSLOCK);
+	CHECK(s->chord.mode == TP_CHORD_IDLE && hook_event_count == 1);
+	tap_key(keyboard, KEY_CAPSLOCK);
+	tap_key(keyboard, KEY_ENTER);
+	tap_key(keyboard, KEY_SYSRQ);
+	CHECK(s->chord.mode == TP_CHORD_SEQUENCE && hook_event_count == 2);
+	tap_key(keyboard, KEY_ESC);
+	CHECK(s->chord.mode == TP_CHORD_IDLE);
+	/* With a modifier it is a chord to confirm, as before. */
+	hook_event_count = 0;
+	tap_key(keyboard, KEY_CAPSLOCK);
+	tap_key(keyboard, KEY_LEFTMETA);
+	tap_key(keyboard, KEY_SYSRQ);
+	CHECK(hook_event_count == 0 && s->chord.sym == TAM_KEYSYM_Print);
+	tap_key(keyboard, KEY_CAPSLOCK);
+	CHECK(hook_event_count == 1 && has_hook_event("color"));
+
+	/* The frozen screen the picker works on shows the composer once; the live
+	 * one waits under it, and the keys go to the picker. */
+	for (int d = 0; d < 2; d++) {
+		struct tp_monitor *on = d ? scaled : m;
+		if (d) {
+			composer_point(&client, s, pointer, on->area.x + 50, on->area.y + 50);
+			CHECK(s->selmon == on);
+		} else {
+			tp_focus(s, b);
+		}
+		tap_key(keyboard, KEY_CAPSLOCK);
+		tap_key(keyboard, KEY_LEFTSHIFT);
+		rounds(&client, s);
+		struct tp_rect box;
+		CHECK(tp_chord_overlay_box(s, &box));
+		CHECK(tp_rect_contains(on->area, box.x, box.y));
+		/* Its corners are on whole pixels of the display. */
+		double px = (box.x - on->area.x) * (double)on->output->scale;
+		double py = (box.y - on->area.y) * (double)on->output->scale;
+		CHECK(fabs(px - round(px)) < 0.01 && fabs(py - round(py)) < 0.01);
+		uint8_t live[3], still[3];
+		CHECK(tp_capture_sample_pixel(s, box.x + box.w / 2, box.y, live, NULL, 0));
+		CHECK(live[0] == 0x56 && live[1] == 0xB6 && live[2] == 0xC2);
+		CHECK(tp_capture_freeze(s));
+		CHECK(!tp_chord_overlay_box(s, NULL));
+		CHECK(tp_capture_sample_pixel(s, box.x + box.w / 2, box.y, still, NULL, 0));
+		CHECK(!memcmp(live, still, 3));
+		if (!d) {
+			struct test_layer picker;
+			panel_open(&client, s, &picker, IH_LAYER_KB_EXCLUSIVE);
+			CHECK(client.keyboard_focus == picker.surface);
+			client.key_events = 0;
+			send_key(keyboard, KEY_ESC, WL_KEYBOARD_KEY_STATE_PRESSED, 81);
+			rounds(&client, s);
+			CHECK(client.key_events == 1 && client.keys[0] == KEY_ESC);
+			/* The picker ends on the press; the release still arrives. */
+			tp_capture_unfreeze(s);
+			send_key(keyboard, KEY_ESC, WL_KEYBOARD_KEY_STATE_RELEASED, 82);
+			rounds(&client, s);
+			CHECK(client.key_events == 2);
+			destroy_layer(&picker);
+			rounds(&client, s);
+		} else {
+			tp_capture_unfreeze(s);
+		}
+		struct tp_rect again;
+		CHECK(tp_chord_overlay_box(s, &again) && !memcmp(&box, &again, sizeof(box)));
+		CHECK(s->chord.mode == TP_CHORD_BUILDING && s->chord.mods == TP_MOD_SHIFT);
+		tap_key(keyboard, KEY_CAPSLOCK);
+		CHECK(s->chord.mode == TP_CHORD_IDLE && !tp_chord_overlay_box(s, NULL));
+	}
+	destroy_window(&first);
+	destroy_window(&second);
+	rounds(&client, s);
+	ih_client_buffer_destroy(client.buffer);
+	munmap(client.shm_data, 16);
+	close(client.shm_fd);
+	ih_client_disconnect(&client);
+	for (int i = 0; i < 8; i++)
+		tp_server_dispatch(s, 0);
+	tp_hw_pointer_finish(pointer);
+	tp_hw_keyboard_finish(keyboard);
+	tp_server_finish(s);
+	puts("headless: the composer stays open and can be photographed");
+	CHECK_DONE("test_composer");
+}
+
 /* Where the bar is drawn, which during a drag is not where it rests. The
  * outline is in front of it, so look without the outline. */
 static int bar_drawn_y(struct tp_server *s, struct tp_monitor *m) {
@@ -6210,6 +6388,8 @@ int main(int argc, char **argv) {
 		return test_bar_drag(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--panel-keyboard") == 0)
 		return test_panel_keyboard(&server, &keyboard, &pointer);
+	if (argc == 2 && strcmp(argv[1], "--composer") == 0)
+		return test_composer(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-ime") == 0)
 		return test_native_ime(&server, &keyboard, &pointer);
 	if (argc == 2 && strcmp(argv[1], "--native-scene") == 0)

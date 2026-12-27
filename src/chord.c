@@ -597,6 +597,20 @@ static bool starts_compose(const struct tp_chord_state *st, tp_keysym_t sym,
 		   sym >= 0x20 && sym <= 0x7e;
 }
 
+/* PrtSc alone photographs the composer, so its binding runs at once instead
+ * of waiting for the opening key. With a modifier it is an ordinary chord. */
+static bool is_picture_key(const struct tp_chord_state *st,
+						   const struct tp_lua *lua, tp_keysym_t raw_sym,
+						   uint32_t keycode, uint32_t phys_mods) {
+	if (raw_sym != TAM_KEYSYM_Print || st->mods != 0 || phys_mods != 0)
+		return false;
+	if (lua && tp_lua_find_key_binding(lua, 0, raw_sym, keycode + 8, false,
+									   false) != SIZE_MAX)
+		return true;
+	return st->actions && tp_actions_find_chord(st->actions, 0, raw_sym,
+												keycode + 8, false);
+}
+
 static struct tp_chord_result finish_or_cancel(struct tp_chord_state *st) {
 	struct tp_chord_result res = {.kind = TP_CHORD_RES_CONSUME};
 	if (st->mode == TP_CHORD_BUILDING && st->sym != TP_KEYSYM_NoSymbol) {
@@ -703,6 +717,13 @@ struct tp_chord_result tp_chord_on_key(struct tp_chord_state *st,
 	res.kind = TP_CHORD_RES_CONSUME;
 	if (!pressed)
 		return res;
+
+	if (is_picture_key(st, lua, raw_sym, keycode, phys_mods)) {
+		res.kind = TP_CHORD_RES_RUN_KEY;
+		res.sym = raw_sym;
+		res.keycode = keycode;
+		return res;
+	}
 
 	uint32_t mod_bit = keysym_to_mod(raw_sym);
 

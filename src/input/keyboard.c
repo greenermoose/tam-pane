@@ -345,8 +345,13 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 		}
 	}
 
-	/* Route through one-handed chord composer when unlocked. */
-	if (!s->locked && s->chord.enabled) {
+	/* Route through one-handed chord composer when unlocked. While the screen
+	 * is frozen for a picture, the keys belong to the picker and an open
+	 * composer waits. A release goes where its press went, so a key that was
+	 * down before the composer opened is not left stuck in a client. */
+	bool stray_release = !pressed && tp_chord_is_composing(&s->chord) &&
+		!tp_keyboard_key_consumed(s, ev->keycode);
+	if (!s->locked && !s->frozen && !stray_release && s->chord.enabled) {
 		const tp_keysym_t *syms = NULL;
 		tam_keysym_t tam_sym = TAM_KEYSYM_NO_SYMBOL;
 		int n = level0_syms(s, ev->keycode, &syms, &tam_sym);
@@ -380,6 +385,11 @@ static void route_key(struct tp_server *s, struct tp_hw_keyboard *wlr,
 			tp_events_emit_chord(s, TP_EVENT_CHORD_CANCEL, NULL, NULL);
 		}
 
+		if (cr.kind == TP_CHORD_RES_RUN_KEY) {
+			if (inhibited || !tp_bindings_handle_chord(s, 0, cr.sym, cr.keycode))
+				type_key(s, wlr, 0, cr.keycode, ev->time_msec);
+			return;
+		}
 		if (cr.kind == TP_CHORD_RES_CAPS_LETTER) {
 			synthesize_chord(s, wlr, TP_MOD_SHIFT, cr.keycode, ev->time_msec);
 			return;

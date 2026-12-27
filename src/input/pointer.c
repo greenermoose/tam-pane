@@ -263,6 +263,13 @@ static void update_grab(struct tp_server *s) {
 }
 
 static void after_motion(struct tp_server *s, uint32_t time_msec) {
+	/* The composer builds a chord for the window that has the keyboard, so
+	 * moving the pointer changes neither that window nor the display until
+	 * the composer closes (B59). */
+	if (tp_chord_is_composing(&s->chord) && s->grab.mode == TP_GRAB_NONE) {
+		tp_pointer_refocus(s, time_msec);
+		return;
+	}
 	struct tp_monitor *m = tp_monitor_at(s, s->cursor->x, s->cursor->y);
 	if (m)
 		s->selmon = m;

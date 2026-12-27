@@ -264,3 +264,9 @@ IN THIS REPOSITORY
     B58-mirror-mode-arrangements-differ.md
                                       Mirror mode shows a different
                                       arrangement on each display
+    B59-composer-closes-when-the-mouse-moves.md
+                                      the Caps Lock composer closes at
+                                      the first mouse movement
+    B60-composer-text-is-distorted.md
+                                      the composer draws stretched and
+                                      blurred letters

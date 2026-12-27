@@ -16,10 +16,12 @@ The composer has five states (`idle`, `pluripotent`, `building`, `sequence`, and
 - **Secondary opening key (solo `Right Alt` tap):** Press and release with no intervening key opens untouched `building` (preserving held `AltGr`). From `caps_lock`, it returns to `caps_lock` on completion or cancel.
 - **Sequences *(trial defaults until KT4)*:**
   - Unmodified `Enter` (`Return` or `KP_Enter`) at the untouched composer (`pluripotent` or untouched `building`) enters `sequence` at depth 0.
-  - Matching prefix steps advance the sequence and display the next valid keys with their ASCII titles (or action ID when non-ASCII cannot be drawn in the built-in bitmap font).
+  - Matching prefix steps advance the sequence and display the next valid keys with their ASCII titles (or the action ID when no font file can be read and the title is not ASCII).
   - Matching prefix-free leaves run immediately and return to `idle` (or `caps_lock`).
   - Unmatched keys are consumed without leaking to the focused application.
   - Unmodified `Backspace` steps up one level; at depth 0 it returns to the untouched composer (`pluripotent` if opened by `Caps Lock`, untouched `building` if opened by `Right Alt`).
   - Unmodified `Escape` or the opening key cancels and returns to `idle` (or `caps_lock`).
   - Held modifier + `Escape` (e.g. `Ctrl+Escape`) exits `sequence` and dispatches or forwards as a chord, never as a sequence cancel.
+- **Mouse:** Moving the mouse never closes the composer and never changes the focused window or the display while it is open. Clicking another window closes it.
+- **`PrtSc`:** Without a modifier it takes a screenshot at once, with the composer in the picture, and leaves the composer as it was. While you pick the area, the keys go to the picker. With a modifier built or held it is a chord like any other.
 - **Context resets:** Focus change, screen lock, keymap/layout change, and config/actions reload cancel any active composer state immediately without running an action.

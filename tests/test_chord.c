@@ -802,6 +802,42 @@ static void test_every_letter_both_openers(struct tp_lua *lua) {
 	unlink(path);
 }
 
+static void test_picture_key(struct tp_lua *lua) {
+	const tp_keysym_t print = TAM_KEYSYM_Print;
+	struct tp_chord_state st;
+	tp_chord_init(&st);
+
+	/* Unbound, PrtSc is a key like any other. */
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	struct tp_chord_result r = tap(&st, lua, print, 99);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.sym == print);
+	r = tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	assert(r.kind == TP_CHORD_RES_FINISH_CHORD && r.sym == print);
+
+	/* Bound, it runs at once and changes nothing. */
+	struct tp_settings settings;
+	tp_settings_defaults(&settings);
+	const char bind[] = "tp.bind('Print', function() end)";
+	assert(tp_lua_exec_string(lua, bind, sizeof(bind) - 1, "print", 100000, 100,
+							  &settings, &settings, NULL, 0));
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	r = tap(&st, lua, print, 99);
+	assert(r.kind == TP_CHORD_RES_RUN_KEY && r.sym == print && r.keycode == 99);
+	assert(!r.ended && !r.updated && !r.cancelled);
+	assert(st.mode == TP_CHORD_PLURIPOTENT && st.sym == TP_KEYSYM_NoSymbol);
+
+	/* With a modifier, built or held, it waits for Caps Lock. */
+	r = tp_chord_on_key(&st, lua, print, print, 99, true, TP_MOD_META);
+	assert(r.kind == TP_CHORD_RES_CONSUME);
+	tp_chord_cancel(&st);
+	tap(&st, lua, TAM_KEYSYM_Caps_Lock, 58);
+	tap(&st, lua, TAM_KEYSYM_Super_L, 125);
+	r = tap(&st, lua, print, 99);
+	assert(r.kind == TP_CHORD_RES_CONSUME && st.mods == TP_MOD_META &&
+		   st.sym == print);
+	tp_chord_finish(&st);
+}
+
 int main(void) {
 	struct tp_lua *lua = tp_lua_create();
 	assert(lua != NULL);
@@ -816,6 +852,7 @@ int main(void) {
 	test_kb12_sequence_fixtures(lua);
 	test_sequence_non_ascii_and_kp_enter(lua);
 	test_every_letter_both_openers(lua);
+	test_picture_key(lua);
 
 	tp_lua_destroy(lua);
 	puts("test_chord: ok");
