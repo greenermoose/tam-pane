@@ -5345,6 +5345,19 @@ static bool wait_for_launch_probe(struct tp_server *server, const char *path) {
 	return false;
 }
 
+static void watch_desktop_clicks(struct tp_server *s) {
+	char hook_cfg[PATH_MAX];
+	snprintf(hook_cfg, sizeof(hook_cfg), "%s/desktop-click.lua", getenv("XDG_RUNTIME_DIR"));
+	FILE *hf = fopen(hook_cfg, "wb");
+	assert(hf);
+	fputs("tp.on('desktop.click', function() tp.spawn('desktop-click') end)\n", hf);
+	fclose(hf);
+	CHECK(tp_lua_load_file(s->lua, hook_cfg, true, &s->settings, &s->settings));
+	unlink(hook_cfg);
+	tp_lua_set_spawn_fn(s->lua, record_hook_spawn);
+	hook_event_count = 0;
+}
+
 static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *keyboard,
 	struct tp_hw_pointer *pointer) {
 	struct test_client client = {.shm_fd = -1};
@@ -5466,17 +5479,7 @@ static int test_native_public(struct tp_server *server, struct tp_hw_keyboard *k
 	CHECK(secondary->usable.y == secondary->area.y);
 	/* A click on a layer surface is not a desktop click; the dock closes
 	 * its Go menu on desktop.click. Empty space still is one (B48). */
-	char hook_cfg[PATH_MAX];
-	snprintf(hook_cfg, sizeof(hook_cfg), "%s/desktop-click.lua", getenv("XDG_RUNTIME_DIR"));
-	FILE *hf = fopen(hook_cfg, "wb");
-	assert(hf);
-	fputs("tp.on('desktop.click', function() tp.spawn('desktop-click') end)\n", hf);
-	fclose(hf);
-	CHECK(tp_lua_load_file(server->lua, hook_cfg, true, &server->settings,
-		&server->settings));
-	unlink(hook_cfg);
-	tp_lua_set_spawn_fn(server->lua, record_hook_spawn);
-	hook_event_count = 0;
+	watch_desktop_clicks(server);
 	/* The panel centers its 2x2 buffer in the top strip. */
 	assert(tp_cursor_warp(server->cursor, &pointer->base,
 		primary->area.x + (primary->area.w - 2) / 2 + 1, primary->area.y + 1));
@@ -5610,10 +5613,23 @@ static int test_panel_keyboard(struct tp_server *s, struct tp_hw_keyboard *keybo
 	/* So does a press on the bar, which belongs to another program. */
 	press_at(&client, s, pointer, m->area.x + 5, m->area.y + m->area.h - 5);
 	CHECK(client.keyboard_focus == panel.surface);
-	/* A press on the window takes them, and reaches the window. */
+	/* So does a press on the panel, which reaches it and not the window. */
+	CHECK(tp_rect_intersection(&(struct tp_rect){0}, &a->geom,
+		&(struct tp_rect){m->area.x, m->area.y, 50, 40}));
+	tp_focus(s, b);
+	destroy_layer(&panel);
+	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
 	unsigned buttons = client.pointer_buttons;
+	press_at(&client, s, pointer, m->area.x + 25, m->area.y + 20);
+	CHECK(client.keyboard_focus == panel.surface && tp_focused(s) == b);
+	CHECK(client.pointer_buttons == buttons + 2);
+	/* A press on the window takes them and does nothing else. */
+	buttons = client.pointer_buttons;
 	press_at(&client, s, pointer, ax, ay);
 	CHECK(client.keyboard_focus == first.surface && tp_focused(s) == a);
+	CHECK(client.pointer_buttons == buttons);
+	/* The next one reaches the window. */
+	press_at(&client, s, pointer, ax, ay);
 	CHECK(client.pointer_buttons == buttons + 2);
 	/* The panel has let go: focus follows the pointer again. */
 	emit_motion(s, pointer, b->geom.x + 60 - s->cursor->x,
@@ -5625,9 +5641,12 @@ static int test_panel_keyboard(struct tp_server *s, struct tp_hw_keyboard *keybo
 
 	/* A press on the empty desktop only lets the panel go. */
 	panel_open(&client, s, &panel, IH_LAYER_KB_EXCLUSIVE);
-	hook_event_count = 0;
+	watch_desktop_clicks(s);
 	press_at(&client, s, pointer, empty->area.x + 20, empty->area.y + 20);
-	CHECK(client.keyboard_focus != panel.surface);
+	CHECK(client.keyboard_focus == second.surface);
+	CHECK(!has_hook_event("desktop-click"));
+	press_at(&client, s, pointer, empty->area.x + 20, empty->area.y + 20);
+	CHECK(has_hook_event("desktop-click"));
 	destroy_layer(&panel);
 	rounds(&client, s);
 

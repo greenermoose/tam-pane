@@ -643,7 +643,10 @@ static void on_button(struct tp_listener *l, void *data) {
 		struct tp_hw_surface *surface = NULL;
 		struct tp_client *c =
 			tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
-		if (c) {
+		/* A window under a bar or panel is not what was pressed. */
+		const bool on_layer = tp_native_layer_at(s);
+		const bool dismiss = !on_layer && tp_native_panel_open(s);
+		if (c && !on_layer) {
 			if (c != tp_focused(s) || c->mon != s->selmon)
 				tp_focus(s, c);
 		}
@@ -672,6 +675,11 @@ static void on_button(struct tp_listener *l, void *data) {
 					return;
 				}
 			}
+		}
+		/* The press that closes a panel does nothing else. */
+		if (dismiss) {
+			tp_native_panel_dismiss(s);
+			return;
 		}
 	}
 	if (s->native_public && tp_native_pointer_button(s, ev->time_msec, ev->button,

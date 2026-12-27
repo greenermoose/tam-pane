@@ -121,7 +121,8 @@ placement, and lock handling on the native display.
   and strictly gated to `locker_client`.
 - **Panels that ask for the keyboard on demand (0.9.7):** a `TOP` or
   `OVERLAY` surface that had the keyboard exclusively and then asks for it on
-  demand keeps it. It loses it to a press on a window or the empty desktop, a
+  demand keeps it. It loses it to a press on a window or the empty desktop,
+  which does nothing else (0.9.8, as with a popup), a
   command that focuses a window, another surface that asks for it
   exclusively, and the lock. A press on a bar that takes no keyboard leaves
   it. While the panel has it, focus does not follow the pointer. A surface

@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W195
+Updated: 2026-12-27, with W196
 
 
 STATE
+
+  0.9.8 on dev (W196): a press outside an applet's panel closes it and does
+  nothing else, as with a popup. A panel over a window can be pressed.
+  Needed by tam-lets. Not installed.
 
   0.9.7 on dev (W195): an applet's panel keeps the keyboard until a press
   elsewhere. Needed by tam-atom 0.6.23 and tam-lets. Not installed.

@@ -61,6 +61,12 @@ uint64_t tp_native_focus_generation(const struct tp_server *);
 void tp_native_focus_surface(struct tp_server *, struct tp_wire_surface *);
 bool tp_native_pointer_busy(const struct tp_server *);
 bool tp_native_desktop_at(struct tp_server *);
+/* A layer surface, such as a bar or panel, is under the pointer. */
+bool tp_native_layer_at(struct tp_server *);
+/* A panel that took the keyboard still has it. A press elsewhere than on a
+ * layer surface dismisses it, as it would a popup. */
+bool tp_native_panel_open(const struct tp_server *);
+void tp_native_panel_dismiss(struct tp_server *);
 /* A bar: a layer surface as wide as its display, on the top or bottom edge. */
 struct tp_native_bar {
 	struct tp_wire_surface *surface;

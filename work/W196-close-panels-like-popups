@@ -1,0 +1,29 @@
+W196 CLOSE AN APPLET'S PANEL LIKE A POPUP (0.9.8)
+
+Date: 2026-12-27
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+Continues: W195
+
+GUIDANCE
+
+  Fred: "Approved, create the tam-lets repo and start with tides"
+
+  The design asks that an applet's panel feels like today's popups.
+
+DONE
+
+  - A press on a window or the empty desktop closes the panel and does
+    nothing else. The window gets the focus but not the press, and no
+    desktop click is sent, so the dock does not open Go. This is what a
+    press outside a popup does.
+  - A press on a bar or panel no longer focuses a window beneath it. That
+    would have closed a panel at the first press inside it.
+
+CHECKED
+
+  - --panel-keyboard covers both. make test passes.
+
+NOT TRIED
+
+  - Not installed.

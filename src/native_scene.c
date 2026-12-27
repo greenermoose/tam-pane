@@ -1359,14 +1359,35 @@ bool tp_native_desktop_at(struct tp_server *s) {
 	return true;
 }
 
-bool tp_native_bar_at(struct tp_server *s, struct tp_native_bar *bar) {
-	struct tp_native_scene *scene = s->native_scene;
-	if (!scene || scene->finishing || scene->dragging || s->locked)
-		return false;
+/* The layer surface at the pointer, itself or through a popup of it. */
+static struct tp_wire_surface *layer_at(struct tp_native_scene *scene) {
 	double x, y;
 	struct tp_wire_surface *surface = pointer_hit(scene, &x, &y);
 	while (surface && !tp_wire_surface_layer(surface))
 		surface = tp_wire_surface_parent(surface);
+	return surface;
+}
+
+bool tp_native_layer_at(struct tp_server *s) {
+	return s->native_scene && !s->native_scene->finishing && layer_at(s->native_scene);
+}
+
+bool tp_native_panel_open(const struct tp_server *s) {
+	return s->native_scene && panel_holds_keyboard(s->native_scene);
+}
+
+void tp_native_panel_dismiss(struct tp_server *s) {
+	struct tp_native_scene *scene = s->native_scene;
+	scene->panel = NULL;
+	scene->keyboard = tp_client_wire_surface(tp_focused(s));
+	keyboard_focus(scene);
+}
+
+bool tp_native_bar_at(struct tp_server *s, struct tp_native_bar *bar) {
+	struct tp_native_scene *scene = s->native_scene;
+	if (!scene || scene->finishing || scene->dragging || s->locked)
+		return false;
+	struct tp_wire_surface *surface = layer_at(scene);
 	if (!surface)
 		return false;
 	const struct tp_wire_layer_state *state =
@@ -1483,8 +1504,6 @@ bool tp_native_pointer_button(struct tp_server *s, uint32_t time, uint32_t butto
 		if ((!native && !s->native_public) || (allowed &&
 			(allowed == requested || !tp_wire_surface_layer(requested))))
 			scene->keyboard = requested;
-		else if (panel_holds_keyboard(scene) && tp_native_desktop_at(s))
-			scene->keyboard = tp_client_wire_surface(tp_focused(s));
 		struct surface_tree *owner = tp_wire_surface_data(requested);
 		if (s->native_public && owner && owner->client && tp_client_visible(owner->client))
 			tp_focus(s, owner->client);
