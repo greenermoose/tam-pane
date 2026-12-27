@@ -10,7 +10,7 @@ STATE
 
   0.9.11 on dev (W197): the Caps Lock composer stays open when the mouse
   moves (bugs/B59), PrtSc photographs it, and its text uses a real font
-  (bugs/B60). Fred has not tried it. Not installed.
+  (bugs/B60). Installed on bosgame for trial; Fred has not tried it.
 
   0.9.10 on dev (W196): the dock's tides test follows tides into tam-lets,
   and checks that locking the screen closes its panel.

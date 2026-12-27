@@ -40,7 +40,8 @@ CHECKED
 
 NOT TRIED
 
-  - Not installed: the Tamlinux 0.9.0 Test on bosgame has 0.9.5 and was
-    waiting for its desktop check.
+  - Installed in ~/.local/bin on bosgame at Fred's request; it starts with
+    the next desktop. Fred: "We're going to go right to Tamlinux 0.9.1
+    without testing 0.9.0 on bosgame."
   - The real picker (slurp) with a real keyboard and mouse. The test uses
     its own client in place of the picker.
