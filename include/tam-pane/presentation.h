@@ -26,6 +26,6 @@ bool tp_presentation_copy_bounds(const struct tp_client *, const struct tp_monit
 	const struct tp_scene_node *, struct tp_rect *);
 
 struct tp_rect tp_presentation_float_box(const struct tp_client *c,
-                                          const struct tp_monitor *m);
+                                          struct tp_monitor *m);
 
 #endif

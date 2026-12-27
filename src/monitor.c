@@ -2,6 +2,7 @@
 #include "tam-pane/cursor.h"
 #include "tam-pane/gamma.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/nested.h"
 #include "tam-pane/scene.h"
@@ -444,6 +445,7 @@ static void on_destroy(struct tp_listener *l, void *data) {
 	if (s->selmon == m)
 		s->selmon = heir;
 	tp_gamma_clear_native_client(m);
+	tp_mirror_reset(s, m);
 	free(m);
 
 	if (s->stopping)
@@ -728,7 +730,8 @@ void tp_monitor_focus(struct tp_server *s, struct tp_monitor *m) {
 }
 
 struct tp_layout *tp_monitor_layout(struct tp_monitor *m) {
-	return &m->layouts[tp_tags_slot(tp_tagview_current(&m->view))];
+	return &tp_mirror_lead(m)->layouts[tp_tags_slot(
+		tp_tagview_current(&m->view))];
 }
 
 void tp_monitor_forget(struct tp_monitor *m, struct tp_client *c) {

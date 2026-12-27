@@ -1,0 +1,37 @@
+W192 ONE ARRANGEMENT IN MIRROR MODE (0.9.4)
+
+Date: 2026-12-26
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Plan: Do the next open work slice of tamlinux 0.9. Coordinate with
+    the other agents."
+  Fred: "Start the plan"
+
+DONE
+
+  - Mirror Mode shows one arrangement on every display (bugs/B58). A tag is
+    arranged on its lead display; the others show it at one even scale
+    (src/mirror.c).
+  - A command or a drag on any display changes the one arrangement. Moving
+    a window to another display in Mirror Mode keeps its place.
+  - Black covers the strips beside a fullscreen copy on a display of
+    another shape.
+  - test_input_headless.o is built again when a header changes. Before, a
+    changed struct made the test crash.
+
+VERIFIED
+
+  - The new --mirror suite fails on 0.9.3 and passes on 0.9.4.
+  - make test, make test-headless and make test-input pass.
+
+FAILED
+
+  - Fred's first report did not say what he saw. The fault was found by
+    putting several windows on displays shaped like his.
+
+NOT TRIED
+
+  - Real displays. Fred tries Mirror Mode in Tamlinux slice NB30.

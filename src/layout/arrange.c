@@ -5,6 +5,7 @@
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
 #include "tam-pane/layout/layout.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/server.h"
@@ -19,7 +20,10 @@ static bool is_tiled(const struct tp_client *c, const struct tp_monitor *m) {
 
 static void place_tile(void *item, struct tp_rect box, bool visible, void *data) {
 	struct tp_client *c = item;
-	tp_presentation_place(c, data, box, visible);
+	struct tp_monitor *m = data, *lead = tp_mirror_lead(m);
+	if (lead != m)
+		box = tp_mirror_map(box, lead->usable, tp_mirror_view(m));
+	tp_presentation_place(c, m, box, visible);
 }
 
 /* The most recently focused window on m that is already in the layout. A
@@ -57,10 +61,15 @@ static void sync_layout(struct tp_monitor *m, struct tp_layout *layout) {
 	}
 
 	struct tp_client *near = focused_in_layout(s, m, layout);
+	double x = s->cursor ? s->cursor->x : 0.0;
+	double y = s->cursor ? s->cursor->y : 0.0;
+	struct tp_monitor *under = tp_monitor_at(s, x, y);
+	if (under)
+		tp_mirror_to_lead(under, &x, &y);
 	struct tp_layout_insert_ctx ctx = {
 		.fallback_box = m->usable,
-		.cursor_x = s->cursor ? s->cursor->x : 0.0,
-		.cursor_y = s->cursor ? s->cursor->y : 0.0,
+		.cursor_x = x,
+		.cursor_y = y,
 		.smart_split = s->settings.smart_split,
 		.split_ratio = s->settings.split_ratio,
 	};
@@ -98,14 +107,16 @@ static void arrange_monitor(struct tp_monitor *m) {
 		if (!show)
 			continue;
 		if (c->fullscreen)
-			tp_presentation_place(c, m, m->area, true);
+			tp_presentation_place(c, m, tp_mirror_active(s) && c->mon && c->mon != m
+				? tp_mirror_fit(c->mon->area, m->area) : m->area, true);
 		else if (c->floating)
 			tp_presentation_place(c, m, tp_presentation_float_box(c, m), true);
 	}
 
-	sync_layout(m, layout);
-	struct tp_client *foc = focused_in_layout(s, m, layout);
-	tp_layout_layout(layout, tp_rect_inset(m->usable, s->settings.gap_outer),
+	struct tp_monitor *lead = tp_mirror_lead(m);
+	sync_layout(lead, layout);
+	struct tp_client *foc = focused_in_layout(s, lead, layout);
+	tp_layout_layout(layout, tp_rect_inset(lead->usable, s->settings.gap_outer),
 					 s->settings.gap_inner, foc, place_tile, m);
 }
 
@@ -124,6 +135,11 @@ static void schedule_arrange(struct tp_server *s) {
 void tp_arrange(struct tp_monitor *m) {
 	if (!m || !m->server || m->server->stopping)
 		return;
+	if (tp_mirror_active(m->server)) {
+		/* One arrangement, shown everywhere. */
+		tp_arrange_all(m->server);
+		return;
+	}
 	m->arrange_dirty = true;
 	schedule_arrange(m->server);
 }

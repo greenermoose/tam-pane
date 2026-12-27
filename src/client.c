@@ -6,6 +6,7 @@
 #include "tam-pane/input.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/scene_node.h"
@@ -904,9 +905,15 @@ void tp_client_set_monitor(struct tp_client *c, struct tp_monitor *m,
 	struct tp_monitor *old = c->mon;
 	tp_pointer_cancel_grab(s, c);
 
-	if (old)
-		tp_client_carry_float(c, old->usable, m->usable);
-	tp_client_attach(c, m, tp_tagview_current(&m->view));
+	if (tp_mirror_active(s) && tp_client_visible_on(c, m)) {
+		/* Already shown there: keep its tags and its place in the one
+		 * arrangement. */
+		tp_client_present_on(c, m);
+	} else {
+		if (old)
+			tp_client_carry_float(c, old->usable, m->usable);
+		tp_client_attach(c, m, tp_tagview_current(&m->view));
+	}
 	tp_client_clear_home(c);
 
 	if (old)

@@ -4,6 +4,7 @@
 #include "tam-pane/focus.h"
 #include "tam-pane/input.h"
 #include "tam-pane/layout/arrange.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/server.h"
@@ -221,6 +222,7 @@ bool tp_desktop_cycle(struct tp_server *s) {
 		}
 	}
 	s->desktop_mode = next;
+	tp_mirror_reset(s, NULL);
 	tp_pointer_cancel_grab(s, NULL);
 	tp_desktop_update(s);
 	tp_focus_refresh(s);

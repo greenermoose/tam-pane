@@ -2,6 +2,7 @@
 #include "tam-pane/presentation.h"
 #include "tam-pane/wire/surface.h"
 #include "tam-pane/client.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
@@ -18,6 +19,7 @@ struct presentation {
 	struct tp_monitor *monitor;
 	struct tp_rect box;
 	struct tp_scene_node *tp_tree;
+	struct tp_scene_node *backing; /* black behind a fullscreen copy */
 	struct tp_list copies;
 };
 
@@ -227,6 +229,27 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	tp_scene_buffer_set_opacity(copy->tp_node, tp_scene_node_opacity(node));
 }
 
+/* A fullscreen copy on a display of another shape leaves two strips. Cover
+ * them, so the windows behind do not show. */
+static void sync_backing(struct presentation *p) {
+	struct tp_rect area = p->monitor->area;
+	bool show = p->client->fullscreen &&
+		(p->box.w < area.w || p->box.h < area.h);
+	if (show && !p->backing) {
+		static const float black[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+		p->backing = tp_scene_rect_create(p->tp_tree, area.w, area.h, black);
+	}
+	if (!p->backing)
+		return;
+	if (show) {
+		tp_scene_rect_set_size(p->backing, area.w, area.h);
+		tp_scene_node_set_position(p->backing, area.x - p->box.x,
+			area.y - p->box.y, NULL, NULL);
+		tp_scene_node_lower_to_bottom(p->backing);
+	}
+	tp_scene_node_set_enabled(p->backing, show);
+}
+
 static void sync_client(struct tp_client *c) {
 	if (tp_list_empty(&c->presentations) || c->geom.w <= 0 || c->geom.h <= 0)
 		return;
@@ -261,6 +284,7 @@ static void sync_client(struct tp_client *c) {
 			if (!copy->seen)
 				free_copy(copy);
 		}
+		sync_backing(p);
 	}
 }
 
@@ -349,19 +373,11 @@ bool tp_presentation_copy_bounds(const struct tp_client *c, const struct tp_moni
 }
 
 struct tp_rect tp_presentation_float_box(const struct tp_client *c,
-                                          const struct tp_monitor *m) {
+                                          struct tp_monitor *m) {
 	struct tp_rect box = c->float_geom;
 	if (!c->mon || c->mon == m)
 		return box;
-	struct tp_rect src = c->mon->usable, dst = m->usable;
-	if (src.w <= 0 || src.h <= 0 || dst.w <= 0 || dst.h <= 0)
-		return box;
-	double sx = (double)dst.w / src.w, sy = (double)dst.h / src.h;
-	box.x = dst.x + lround((box.x - src.x) * sx);
-	box.y = dst.y + lround((box.y - src.y) * sy);
-	box.w = lround(box.w * sx);
-	box.h = lround(box.h * sy);
-	return box;
+	return tp_mirror_map(box, tp_mirror_view(c->mon), tp_mirror_view(m));
 }
 
 void tp_presentations_clear_hidden(struct tp_monitor *m) {

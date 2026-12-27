@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-25
+Updated: 2026-12-26, with W192
 
 
 STATE
+
+  0.9.4 on dev (W192): Mirror Mode shows one arrangement on every display
+  (bugs/B58). Fred has not tried it on real displays.
 
   0.9.3 on dev: the idle clock is a build value for the tests. Headless
   suites run side by side and wait for state instead of pausing: 8 seconds

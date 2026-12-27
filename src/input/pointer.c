@@ -9,6 +9,7 @@
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/layout/layout.h"
+#include "tam-pane/mirror.h"
 #include "tam-pane/monitor.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/scene.h"
@@ -203,7 +204,12 @@ static void update_grab(struct tp_server *s) {
 			g->start_y = s->cursor->y;
 			return;
 		}
-		if (tp_layout_drag_update(&g->drag, dx, dy))
+		/* The drag is measured in the lead display's layout. */
+		double lead_x = s->cursor->x, lead_y = s->cursor->y;
+		double from_x = g->start_x, from_y = g->start_y;
+		tp_mirror_to_lead(c->mon, &lead_x, &lead_y);
+		tp_mirror_to_lead(c->mon, &from_x, &from_y);
+		if (tp_layout_drag_update(&g->drag, lead_x - from_x, lead_y - from_y))
 			tp_arrange(c->mon);
 		return;
 	}
@@ -362,8 +368,10 @@ static void update_drop_preview(struct tp_server *s) {
 		clear_drop_preview(g);
 		return;
 	}
+	tp_mirror_to_lead(dest, &x, &y);
+	struct tp_monitor *lead = tp_mirror_lead(dest);
 	struct tp_layout_insert_ctx ctx = {
-		.fallback_box = dest->usable,
+		.fallback_box = lead->usable,
 		.cursor_x = x,
 		.cursor_y = y,
 		.smart_split = s->settings.smart_split,
@@ -375,6 +383,8 @@ static void update_drop_preview(struct tp_server *s) {
 		clear_drop_preview(g);
 		return;
 	}
+	if (lead != dest)
+		preview = tp_mirror_map(preview, lead->usable, tp_mirror_view(dest));
 	if (g->drop_preview && preview.x == g->drop_preview_box.x &&
 		preview.y == g->drop_preview_box.y &&
 		preview.w == g->drop_preview_box.w &&
@@ -405,8 +415,9 @@ static void drop_tiled(struct tp_server *s, struct tp_client *c) {
 		tp_client_set_monitor(c, dest, true);
 	if (!target || c->mon != dest || c->floating)
 		return;
+	tp_mirror_to_lead(dest, &x, &y);
 	struct tp_layout_insert_ctx ctx = {
-		.fallback_box = dest->usable,
+		.fallback_box = tp_mirror_lead(dest)->usable,
 		.cursor_x = x,
 		.cursor_y = y,
 		.smart_split = s->settings.smart_split,

@@ -24,7 +24,8 @@ WHAT IT DOES
   Tags on windows, like MangoWM and dwm. A window carries one or more of
   nine tags; a monitor shows every window whose tags meet the set it is
   viewing. In Set Mode, each numbered set assigns consecutive tags from
-  left to right. Mirror Mode shows a shared tag view on every display.
+  left to right. Mirror Mode shows a shared tag view on every display,
+  arranged the same way on each.
   Omarchy Mode lets each display choose its own tags and shows shared
   windows wherever their tags match. With one display, use tags 1–9
   directly. The dock exposes the mode switch when multiple displays are

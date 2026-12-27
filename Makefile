@@ -112,7 +112,7 @@ LUA_HOST_SRCS = src/lua.c src/lua_bindings.c src/lua_events.c src/lua_rules.c \
 WM_SRCS = src/main.c src/server.c src/native_scene.c src/native_capture.c src/security_policy.c src/events.c src/ipc.c \
 	src/monitor.c src/layer.c src/client.c src/focus.c src/bindings.c \
 	src/chord_overlay.c src/layout/arrange.c \
-	src/workspace.c src/presentation.c src/session_lock.c src/idle.c \
+	src/workspace.c src/mirror.c src/presentation.c src/session_lock.c src/idle.c \
 	src/output_power.c \
 	src/capture.c src/gamma.c src/visuals.c src/visuals_anim.c src/output_mgmt.c \
 	src/input/input.c \
@@ -712,7 +712,8 @@ build/tests/test_input_headless_client.o: tests/test_input_headless_client.c \
 # Compiled apart from the link, so a compositor edit only relinks it, and
 # without optimization: at -O2 this one file takes longer than the rest of
 # the build. The compositor objects it links keep their own flags.
-build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize
+build/tests/test_input_headless.o: tests/test_input_headless.c build/.sanitize \
+	$(wildcard include/tam-pane/*.h include/tam-pane/*/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(PROD_TEST_CFLAGS) -O0 -c -o $@ $<
 
@@ -864,7 +865,7 @@ INPUT_RUNS = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/t
 INPUT_SUITES = --native-public --native-scene --native-lock-idle --native-data \
 	--native-desktop --native-output-control --native-capture --native-ime \
 	$(if $(TAM_TEST_INPUT),--native-compose) \
-	= --desktop-selector build/tam-pane=1 build/tam-pane=1.25
+	= --desktop-selector --mirror build/tam-pane=1 build/tam-pane=1.25
 
 build/.sanitize: FORCE
 	@mkdir -p build

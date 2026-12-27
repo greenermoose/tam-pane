@@ -261,3 +261,6 @@ IN THIS REPOSITORY
     B57-multiline-macro-silently-dropped-in-terminal.md
                                       a multiline text macro silently
                                       fails in a terminal after import
+    B58-mirror-mode-arrangements-differ.md
+                                      Mirror mode shows a different
+                                      arrangement on each display
