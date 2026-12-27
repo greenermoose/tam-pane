@@ -2114,7 +2114,7 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 
-	for (int trial = 0; trial < 2; trial++) {
+	for (int trial = 0; trial < 3; trial++) {
 		struct tp_wire_surface *popup = NULL;
 		dock_press(s, pointer, x, y, BTN_LEFT);
 		for (int i = 0; i < 400 && !popup; i++) {
@@ -2164,9 +2164,25 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 				return false;
 			}
 			dock_key(keyboard, KEY_ESC);
-		} else {
+		} else if (trial == 1) {
 			dock_press(s, pointer, other->area.x + 10, other->area.y + other->area.h / 2, BTN_LEFT);
 			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 255);
+		} else {
+			/* Locking the screen closes the panel for good. */
+			tp_session_lock_set_native(s, true);
+			for (int i = 0; i < 400 && dock_popup_at(s, x, inside); i++)
+				if (!pump(client, s)) return false;
+			bool closed = !dock_popup_at(s, x, inside);
+			/* Off the item, or unlocking counts as hovering over it. Unlocking
+			 * looks for a window on the selected display, which can be empty. */
+			struct tp_client *window = tp_focused(s);
+			tp_cursor_warp(s->cursor, &pointer->base, x, outside);
+			tp_session_lock_set_native(s, false);
+			tp_focus(s, window);
+			if (!closed || !dock_settle(s, client) || dock_popup_at(s, x, inside)) {
+				fprintf(stderr, "dock tides: the panel stayed open (%d) under the lock\n", closed);
+				return false;
+			}
 		}
 		if (!dock_wait_dismissal(s, client)) {
 			fprintf(stderr, "dock tides: dismissal %d did not return focus\n", trial);

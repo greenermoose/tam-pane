@@ -8,7 +8,8 @@ Updated: 2026-12-27, with W196
 
 STATE
 
-  0.9.9 on dev (W196): the dock's tides test follows tides into tam-lets.
+  0.9.10 on dev (W196): the dock's tides test follows tides into tam-lets,
+  and checks that locking the screen closes its panel.
 
   0.9.8 on dev (W196): a press outside an applet's panel closes it and does
   nothing else, as with a popup. A panel over a window can be pressed.

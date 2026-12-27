@@ -1,4 +1,4 @@
-W196 CLOSE AN APPLET'S PANEL LIKE A POPUP (0.9.8, 0.9.9)
+W196 CLOSE AN APPLET'S PANEL LIKE A POPUP (0.9.8 to 0.9.10)
 
 Date: 2026-12-27
 AI harness: Claude Code 2.1.358
@@ -24,6 +24,8 @@ DONE
     goes back to Overflow and opens the panel again. This changes only the
     test. It found two faults, fixed in tam-atom 0.6.24 and tam-dock: a panel
     too tall for a small display, and a first frame at the wrong scale.
+  - 0.9.10: the same test locks the screen with the panel open, and the
+    panel stays closed after unlocking.
 
 CHECKED
 
