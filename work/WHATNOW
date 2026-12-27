@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-26, with W192
+Updated: 2026-12-27, with W193
 
 
 STATE
+
+  0.9.5 on dev (W193): Meta+number focuses the requested tag in Set Mode.
+  Pair with tam-twig 0.4.64 for matching dock numbers. Not installed.
 
   0.9.4 on dev (W192): Mirror Mode shows one arrangement on every display
   (bugs/B58). Fred has not tried it on real displays.

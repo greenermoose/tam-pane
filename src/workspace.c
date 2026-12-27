@@ -234,7 +234,8 @@ bool tp_desktop_cycle(struct tp_server *s) {
 	return true;
 }
 
-static void change_selection(struct tp_monitor *m, tp_tags_t before) {
+static void change_selection(struct tp_monitor *m, tp_tags_t before,
+		struct tp_monitor *target) {
 	struct tp_server *s = m->server;
 	tp_pointer_cancel_grab(s, NULL);
 	if (s->desktop_outputs < 2 || s->desktop_mode == TP_DESKTOP_OMARCHY) {
@@ -246,12 +247,16 @@ static void change_selection(struct tp_monitor *m, tp_tags_t before) {
 	} else {
 		apply_views(s);
 	}
-	if (s->selmon == m || (s->desktop_outputs > 1 &&
+	/* Refresh focus once, on the destination, after all views are ready. */
+	if (target)
+		tp_monitor_focus(s, target);
+	else if (s->selmon == m || (s->desktop_outputs > 1 &&
 		s->desktop_mode != TP_DESKTOP_OMARCHY))
 		tp_focus_refresh(s);
 }
 
-bool tp_desktop_select(struct tp_monitor *m, unsigned int number, bool toggle) {
+static bool select_number(struct tp_monitor *m, unsigned int number, bool toggle,
+		struct tp_monitor *target) {
 	if (!m || m->desktop_index == UINT_MAX || !number || number > tp_desktop_count(m->server))
 		return false;
 	tp_tags_t before = tp_tagview_current(&m->view);
@@ -259,8 +264,14 @@ bool tp_desktop_select(struct tp_monitor *m, unsigned int number, bool toggle) {
 	tp_tags_t mask = tp_tag_mask(number);
 	bool changed = toggle ? tp_tagview_toggle(view, mask) : tp_tagview_show(view, mask);
 	if (changed)
-		change_selection(m, before);
+		change_selection(m, before, target);
+	else if (target && target != m->server->selmon)
+		tp_monitor_focus(m->server, target);
 	return true;
+}
+
+bool tp_desktop_select(struct tp_monitor *m, unsigned int number, bool toggle) {
+	return select_number(m, number, toggle, NULL);
 }
 
 void tp_desktop_back(struct tp_monitor *m) {
@@ -271,16 +282,26 @@ void tp_desktop_back(struct tp_monitor *m) {
 	tp_tags_t selection = tp_tagview_current(view);
 	tp_tagview_back(view);
 	if (selection != tp_tagview_current(view))
-		change_selection(m, before);
+		change_selection(m, before, NULL);
 }
 
-/* External workspace handles address a real tag even in Set Mode. */
-bool tp_desktop_tag(struct tp_monitor *m, unsigned int tag, bool toggle) {
+static bool select_tag(struct tp_monitor *m, unsigned int tag, bool toggle, bool focus) {
 	if (!m || !tag || tag > TP_TAG_COUNT)
 		return false;
-	if (in_set_mode(m->server))
-		tag = (tag - 1) / set_width(m->server) + 1;
-	return tp_desktop_select(m, tag, toggle);
+	struct tp_server *s = m->server;
+	if (!in_set_mode(s))
+		return tp_desktop_select(m, tag, toggle);
+	unsigned int width = set_width(s);
+	struct tp_monitor *target = focus ? tp_desktop_output(s, (tag - 1) % width) : NULL;
+	return select_number(m, (tag - 1) / width + 1, toggle, target);
+}
+
+bool tp_desktop_tag(struct tp_monitor *m, unsigned int tag, bool toggle) {
+	return select_tag(m, tag, toggle, false);
+}
+
+void tp_desktop_key(struct tp_server *s, unsigned int tag, bool toggle) {
+	select_tag(s->selmon, tag, toggle, !toggle);
 }
 
 bool tp_desktop_reveal(struct tp_client *c) {

@@ -2695,6 +2695,14 @@ static int test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *key
 	}
 	CHECK(!tp_desktop_select(left, 5, false));
 	CHECK(!tp_desktop_tag(left, 9, false));
+	for (unsigned int tag = 1; tag <= 8; tag++) {
+		chord(keyboard, KEY_1 + tag - 1, false, false);
+		CHECK(s->selmon == (tag % 2 ? left : center));
+		CHECK(tp_tagview_current(&s->selmon->view) == tp_tag_mask(tag));
+		CHECK(tp_monitor_at(s, s->cursor->x, s->cursor->y) == s->selmon);
+	}
+	chord(keyboard, KEY_9, false, false);
+	CHECK(s->selmon == center && tp_tagview_current(&center->view) == tp_tag_mask(8));
 
 	struct tp_hw_output *third = tp_headless_add_output(left->output->backend, 960, 600);
 	if (!third || !third->data)
@@ -2709,7 +2717,21 @@ static int test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *key
 		CHECK(tp_tagview_current(&center->view) == tp_tag_mask(i * 3 - 1));
 		CHECK(tp_tagview_current(&right->view) == tp_tag_mask(i * 3));
 	}
-	chord(keyboard, KEY_2, false, false);
+	for (unsigned int tag = 1; tag <= 9; tag++) {
+		chord(keyboard, KEY_1 + tag - 1, false, false);
+		CHECK(s->selmon == tp_desktop_output(s, (tag - 1) % 3));
+		CHECK(tp_tagview_current(&s->selmon->view) == tp_tag_mask(tag));
+		CHECK(tp_monitor_at(s, s->cursor->x, s->cursor->y) == s->selmon);
+	}
+	chord(keyboard, KEY_1, false, false);
+	chord(keyboard, KEY_5, false, false);
+	CHECK(s->selmon == center);
+	chord(keyboard, KEY_9, false, true);
+	CHECK(s->selmon == center && tp_desktop_selection(center) == (tp_tag_mask(2) | tp_tag_mask(3)));
+	chord(keyboard, KEY_7, false, true);
+	CHECK(s->selmon == center && tp_desktop_selection(center) == tp_tag_mask(2));
+	chord(keyboard, KEY_4, false, false);
+	CHECK(s->selmon == left);
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(4));
 	CHECK(tp_tagview_current(&center->view) == tp_tag_mask(5));
 	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(6));
@@ -2727,6 +2749,12 @@ static int test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *key
 		goto fail;
 	CHECK(c->tags == tp_tag_mask(4));
 	tp_client_set_tags(c, tp_tag_mask(9));
+	chord(keyboard, KEY_9, false, false);
+	CHECK(s->selmon == right && tp_focused(s) == c);
+	tp_desktop_back(right);
+	CHECK(tp_tagview_current(&right->view) == tp_tag_mask(6));
+	chord(keyboard, KEY_4, false, false);
+	CHECK(s->selmon == left);
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
 	CHECK(strstr(reply, "window\t256\t\tThe ninth tag"));
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));

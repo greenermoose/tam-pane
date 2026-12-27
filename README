@@ -23,8 +23,13 @@ WHAT IT DOES
 
   Tags on windows, like MangoWM and dwm. A window carries one or more of
   nine tags; a monitor shows every window whose tags meet the set it is
-  viewing. In Set Mode, each numbered set assigns consecutive tags from
-  left to right. Mirror Mode shows a shared tag view on every display,
+  viewing. In Set Mode, Meta+number selects the group containing that
+  tag and moves focus and the pointer to its display. On three displays
+  Meta+5 shows 4, 5 and 6 and focuses the center. On two displays it
+  shows 5 and 6 and focuses the left. Tag 9 has no pair on two displays.
+  The toggle_view action toggles the whole group without moving focus.
+  The desktop IPC still numbers groups from 1 in Set Mode.
+  Mirror Mode shows a shared tag view on every display,
   arranged the same way on each.
   Omarchy Mode lets each display choose its own tags and shows shared
   windows wherever their tags match. With one display, use tags 1–9

@@ -25,6 +25,7 @@ tp_tags_t tp_desktop_selection(struct tp_monitor *m);
 bool tp_desktop_select(struct tp_monitor *m, unsigned int number, bool toggle);
 void tp_desktop_back(struct tp_monitor *m);
 bool tp_desktop_tag(struct tp_monitor *m, unsigned int tag, bool toggle);
+void tp_desktop_key(struct tp_server *s, unsigned int tag, bool toggle);
 bool tp_desktop_reveal(struct tp_client *c);
 struct tp_monitor *tp_desktop_output(struct tp_server *s, unsigned int index);
 

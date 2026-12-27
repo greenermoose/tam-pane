@@ -173,7 +173,7 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 	}
 	case TP_ACT_TAG_VIEW:
 	case TP_ACT_TAG_TOGGLE_VIEW:
-		tp_desktop_select(s->selmon, act->tag, act->kind == TP_ACT_TAG_TOGGLE_VIEW);
+		tp_desktop_key(s, act->tag, act->kind == TP_ACT_TAG_TOGGLE_VIEW);
 		break;
 	case TP_ACT_TAG_MOVE: {
 		struct tp_client *c = tp_focused(s);
