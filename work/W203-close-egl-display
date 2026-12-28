@@ -1,0 +1,50 @@
+W203 CLOSE THE EGL DISPLAY AFTER ITS LAST RENDERER (0.9.17)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+Commits: This record accompanies the change.
+Continues: W201
+
+GUIDANCE
+
+  Fred: "Plan: Fix the leaks inside Mesa's eglInitialize", then
+  "Start the plan".
+
+DONE
+
+  - The leaks were ours, not Mesa's (bugs/B62). A small EGL program that
+    calls eglTerminate leaks nothing in 200 cycles on the device, GBM and
+    surfaceless platforms.
+  - egl_platform.c counts the users of each display and terminates it after
+    the last. This replaces the EGL_KHR_display_reference condition.
+  - New test_egl_display. It fails on 0.9.16.
+  - test_wire_scene's client destroys its viewporter (96 bytes).
+  - test_shadow_target keeps its first GBM device until EGL has loaded the
+    driver. The driver loses 256 bytes each time gbm_create_device loads it
+    and the last user unloads it. That one is not ours and stays. It is
+    not suppressed: that could hide a GBM device of ours.
+
+CHECKED
+
+  - make test, test-capture-egl, test-platform, check-protocols and
+    check-output-client pass on Arch, built with libtam 0.51.3.
+  - Every command of make SANITIZE=1 test, run one by one with the leak
+    checker on: 21 of 68 failed on 0.9.16, and 17 of 69 fail now.
+
+FAILED
+
+  - Those 17 are all runs of test_input_headless. Every leak left is a
+    96-byte object of libwayland-client that tests/
+    test_input_headless_client.c never destroys, made in about 40 places.
+    None is in the compositor: with LSan ignoring only libwayland-client,
+    all 69 pass.
+
+HANDOFF
+
+  Not installed. Not built on Alpine, Void or Gentoo.
+
+  To make make SANITIZE=1 test pass, either destroy those objects before
+  disconnecting, or ignore libwayland-client in that one test. The
+  compositor's own code does not use that library. Some tests disconnect
+  without cleaning up on purpose, as a crashed program does.

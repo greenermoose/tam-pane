@@ -58,11 +58,12 @@ graphics reset status and emits the renderer's `lost` signal, which
 `server.c` GPU-reset recovery already handles (destroy and recreate
 renderer and allocator).
 
-The EGL display is never terminated on renderer destroy. Platform
-displays are process-shared in Mesa, and wlroots only terminates
-with `EGL_KHR_display_reference` tracking, which we do not request.
-The context is destroyed; the next renderer after a reset reuses
-the display.
+EGL gives every renderer in the process the same display for the same
+device, and `eglTerminate` ends it for all of them. So `egl_platform.c`
+counts the renderers that use each display and terminates it after the
+last one (B62). After a reset the new renderer is created before the old
+one is destroyed, so the display stays open throughout. The display
+closes before its GBM device is destroyed, because it uses the device.
 
 ## Buffer and texture cache (the data-structure choice)
 

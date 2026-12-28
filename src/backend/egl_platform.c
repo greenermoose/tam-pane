@@ -352,12 +352,61 @@ static EGLDeviceEXT find_egl_device(struct tp_egl *egl, int drm_fd,
 	return found;
 }
 
+/* EGL hands every caller in the process the same display for the same
+ * device, and eglTerminate ends it for all of them. After a graphics reset
+ * the new renderer opens the display before the old one lets go of it, so
+ * count the users and terminate after the last (B62). */
+struct display_users {
+	EGLDisplay display;
+	unsigned count;
+	struct display_users *next;
+};
+static struct display_users *open_displays;
+
+static bool egl_open_display(struct tp_egl *egl, EGLDisplay display,
+		EGLint *major, EGLint *minor) {
+	if (eglInitialize(display, major, minor) == EGL_FALSE) {
+		tam_log_error("tam egl: eglInitialize failed");
+		return false;
+	}
+	struct display_users *users = open_displays;
+	while (users && users->display != display) {
+		users = users->next;
+	}
+	if (!users) {
+		users = calloc(1, sizeof(*users));
+		if (!users) {
+			eglTerminate(display);
+			return false;
+		}
+		users->display = display;
+		users->next = open_displays;
+		open_displays = users;
+	}
+	users->count++;
+	egl->display = display;
+	return true;
+}
+
+/* Does nothing when egl has no open display. */
+static void egl_close_display(struct tp_egl *egl) {
+	struct display_users **link = &open_displays;
+	while (*link && (*link)->display != egl->display) {
+		link = &(*link)->next;
+	}
+	struct display_users *users = *link;
+	if (users && --users->count == 0) {
+		*link = users->next;
+		free(users);
+		eglTerminate(egl->display);
+	}
+	egl->display = EGL_NO_DISPLAY;
+}
+
 static bool egl_init_display(struct tp_egl *egl, EGLDisplay display,
 		bool allow_software) {
-	egl->display = display;
 	EGLint major = 0, minor = 0;
-	if (eglInitialize(display, &major, &minor) == EGL_FALSE) {
-		tam_log_error("tam egl: eglInitialize failed");
+	if (!egl_open_display(egl, display, &major, &minor)) {
 		return false;
 	}
 	const char *display_exts = eglQueryString(display, EGL_EXTENSIONS);
@@ -452,21 +501,14 @@ static void egl_reset_display_state(struct tp_egl *egl) {
 
 static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 		void *remote_display, bool allow_software) {
-	const EGLint ref_attribs[] = {
-		EGL_TRACK_REFERENCES_KHR, EGL_TRUE,
-		EGL_NONE,
-	};
 	EGLDisplay display = egl->eglGetPlatformDisplayEXT(platform,
-		remote_display, egl->ext_display_reference ? ref_attribs : NULL);
+		remote_display, NULL);
 	if (display == EGL_NO_DISPLAY) {
 		tam_log_error("tam egl: eglGetPlatformDisplayEXT failed");
 		return false;
 	}
 	if (!egl_init_display(egl, display, allow_software)) {
-		if (egl->ext_display_reference) {
-			eglTerminate(display);
-		}
-		egl->display = EGL_NO_DISPLAY;
+		egl_close_display(egl);
 		return false;
 	}
 	const char *display_exts = eglQueryString(display, EGL_EXTENSIONS);
@@ -487,10 +529,7 @@ static bool egl_init_platform(struct tp_egl *egl, EGLenum platform,
 		EGL_NO_CONTEXT, attribs);
 	if (egl->context == EGL_NO_CONTEXT) {
 		tam_log_error("tam egl: eglCreateContext failed");
-		if (egl->ext_display_reference) {
-			eglTerminate(display);
-		}
-		egl->display = EGL_NO_DISPLAY;
+		egl_close_display(egl);
 		return false;
 	}
 	return true;
@@ -512,8 +551,6 @@ static struct tp_egl *egl_create_common(void) {
 	}
 	egl->device = EGL_NO_DEVICE_EXT;
 	egl->gbm_fd = -1;
-	egl->ext_display_reference =
-		check_ext(client_exts, "EGL_KHR_display_reference");
 	load_proc(&egl->eglGetPlatformDisplayEXT, "eglGetPlatformDisplayEXT");
 	if (!egl->eglGetPlatformDisplayEXT) {
 		tam_log_error("tam egl: eglGetPlatformDisplayEXT missing");
@@ -617,9 +654,8 @@ void tp_egl_destroy(struct tp_egl *egl) {
 	if (egl->context != EGL_NO_CONTEXT) {
 		eglDestroyContext(egl->display, egl->context);
 	}
-	if (egl->ext_display_reference && egl->display != EGL_NO_DISPLAY) {
-		eglTerminate(egl->display);
-	}
+	/* Before the GBM device goes: the display uses it. */
+	egl_close_display(egl);
 	eglReleaseThread();
 	if (egl->gbm_device) {
 		gbm_device_destroy(egl->gbm_device);

@@ -3,10 +3,17 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W202
+Updated: 2026-12-28, with W203
 
 
 STATE
+
+  W203 on dev (0.9.17) closes the EGL display after its last renderer
+  (bugs/B62), which removes the leaks blamed on Mesa. Not installed.
+  make SANITIZE=1 test still fails, only on client objects that
+  test_input_headless never destroys. To check everything else, put
+  "leak:libwayland-client" in a file and name it in
+  LSAN_OPTIONS=suppressions=FILE. Do not turn leak detection off.
 
   W202 on dev (0.9.16): the dock's weather test expects an applet, so it
   needs tam-twig 0.4.70 and tam-lets 0.2.0. The compositor is unchanged.
@@ -14,9 +21,8 @@ STATE
 
   W201 on dev (0.9.15) describes programs and tests once in the Makefile
   (FB02 of tamlinux P41). Edits build faster and the programs are the same.
-  Not installed. make SANITIZE=1 test still fails on leaks, mostly an EGL
-  display we do not close; W201 says how to fix it. Until then, add
-  ASAN_OPTIONS=detect_leaks=0.
+
+  Not installed.
 
   W200 on dev (0.9.14) keeps the pointer on a control across a panel
   resize. Needs libtam 0.51.2 and a panel built with tam-atom 0.6.26.

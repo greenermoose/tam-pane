@@ -273,3 +273,5 @@ IN THIS REPOSITORY
     B61-dragged-window-lands-elsewhere.md
                                       a dragged window lands on another
                                       side than the indicator showed
+    B62-egl-display-never-closed.md   the EGL display is never closed,
+                                      which looked like leaks in Mesa

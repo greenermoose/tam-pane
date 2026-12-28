@@ -160,12 +160,10 @@ int main(void) {
 	}
 	struct tp_hw_allocator *allocator;
 	struct tp_hw_buffer *probe = make_buffer(card, &allocator);
-	if (probe)
-		tp_hw_buffer_drop(probe);
-	if (allocator)
-		tp_hw_allocator_destroy(allocator);
 	if (!probe) {
 		printf("test_shadow_target: skipped, no software display buffer\n");
+		if (allocator)
+			tp_hw_allocator_destroy(allocator);
 		close(card);
 		return 0;
 	}
@@ -173,6 +171,10 @@ int main(void) {
 	check_drawing(card, true);
 	setenv("TAM_PANE_SHADOW", "0", 1);
 	check_drawing(card, false);
+	/* Kept until EGL has loaded the graphics driver too. The driver loses 256
+	 * bytes of its own each time its last user goes and it is unloaded. */
+	tp_hw_buffer_drop(probe);
+	tp_hw_allocator_destroy(allocator);
 	close(card);
 	CHECK_DONE("test_shadow_target");
 }

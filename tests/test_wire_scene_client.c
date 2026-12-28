@@ -87,6 +87,7 @@ void ws_client_sync(struct ws_client *c) {
 }
 
 void ws_client_destroy(struct ws_client *c) {
+	wp_viewporter_destroy(c->viewporter);
 	zwp_linux_dmabuf_v1_destroy(c->dmabuf);
 	wl_shm_destroy(c->shm);
 	wl_compositor_destroy(c->compositor);
