@@ -995,6 +995,7 @@ static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
 				outputs[i]->output->name);
 			return false;
 		}
+		dock_key(keyboard, KEY_ESC); /* clears the search */
 		dock_key(keyboard, KEY_ESC);
 		if (!dock_wait_dismissal(s, client))
 			return false;
@@ -1215,9 +1216,13 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 		if (!dock_settle(s, client))
 			return false;
 	}
-	/* The last Settings button must now be visible at the bottom. */
-	int x = m->area.x + m->area.w / 2;
-	int y = m->area.y + card.y + card.h - 22;
+	/* About, first in the bottom row, must be visible on both heights.
+	 * Go is 680 wide, centred, and inset 34 on a narrower output. */
+	int left = (m->area.w - 680) / 2;
+	if (left < 34)
+		left = 34;
+	int x = m->area.x + left + 36;
+	int y = m->area.y + card.y + card.h - 47;
 	dock_press(s, pointer, x, y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
 	/* Activating the fixture action closes the menu. */
@@ -1273,7 +1278,7 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 		}
 		/* The fixtures give each route a matching row. A search edit and
 		 * a focus move must each commit a new buffer. */
-		const uint32_t queries[] = {KEY_Q, KEY_B, KEY_P, KEY_T};
+		const uint32_t queries[] = {KEY_Q, KEY_B, KEY_P, KEY_K}; /* k: Quick Launch and its entries */
 		const uint32_t keys[] = {queries[trial], KEY_TAB, KEY_ENTER};
 		size_t key_count = trial == 3 ? 3 : 2;
 		for (size_t k = 0; k < key_count; k++) {
@@ -1303,6 +1308,8 @@ static bool dock_shortcut_trial(struct tp_server *s, struct test_client *client,
 			if (!tp_monitor_set_enabled(s, m->output->name, false, NULL, 0))
 				return false;
 		} else {
+			if (trial == 2 || trial == 3) /* first Esc: search or submenu */
+				dock_key(keyboard, KEY_ESC);
 			dock_key(keyboard, KEY_ESC);
 		}
 		for (int i = 0; i < 900 && dock_menu_layer(s); i++)
@@ -2736,6 +2743,9 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 		if (pin) {
 			if (!dock_popup_focused(s, popup))
 				return go_test_failed(__LINE__);
+			/* Go steps out: the first Esc clears a search. */
+			if (pin == 2)
+				dock_key(keyboard, KEY_ESC);
 			dock_key(keyboard, KEY_ESC);
 		}
 		if (!dock_wait_dismissal(s, client))
@@ -3120,7 +3130,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				/* Hit another client, then a bar on the other output. */
 				struct tp_monitor *other = bottom ? primary : narrow;
 				int outside_x = trial == 2 ? other->area.x + 1 :
-					primary->area.x + primary->area.w / 2;
+					primary->area.x + 100; /* clear of the wide Go menu */
 				int outside_y = trial == 2 ? other->area.y +
 					(bottom ? other->area.h - 10 : 10) :
 					primary->area.y + primary->area.h / 2;
