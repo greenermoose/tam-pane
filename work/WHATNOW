@@ -8,12 +8,10 @@ Updated: 2026-12-28, with W203
 
 STATE
 
-  W203 on dev (0.9.17) closes the EGL display after its last renderer
-  (bugs/B62), which removes the leaks blamed on Mesa. Not installed.
-  make SANITIZE=1 test still fails, only on client objects that
-  test_input_headless never destroys. To check everything else, put
-  "leak:libwayland-client" in a file and name it in
-  LSAN_OPTIONS=suppressions=FILE. Do not turn leak detection off.
+  W203 on dev (0.9.18) closes the EGL display after its last renderer
+  (bugs/B62), which removes the leaks blamed on Mesa. make SANITIZE=1 test
+  passes with the leak checker on, so do not turn it off: a leak it reports
+  is new. Not installed.
 
   W202 on dev (0.9.16): the dock's weather test expects an applet, so it
   needs tam-twig 0.4.70 and tam-lets 0.2.0. The compositor is unchanged.

@@ -62,6 +62,15 @@
 /* tests/version.c */
 extern const char test_version_reply[];
 
+/* The leak checker of a SANITIZE=1 build calls this. The test clients leave
+ * objects of libwayland-client behind, some on purpose, as a program that
+ * crashes does. The compositor does not use that library, so its own leaks
+ * are still reported. */
+const char *__lsan_default_suppressions(void);
+const char *__lsan_default_suppressions(void) {
+	return "leak:libwayland-client\n";
+}
+
 static const struct tp_hw_keyboard_impl keyboard_impl = {
 	.name = "test keyboard",
 };
