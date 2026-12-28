@@ -110,15 +110,6 @@ static bool damage_transformed_box(struct tp_scene_output_state *st,
 	return true;
 }
 
-
-static void on_output_needs_frame(struct tp_listener *listener, void *data) {
-	(void)data;
-	struct tp_scene_output_state *st =
-		tp_container_of(listener, st, needs_frame);
-	if (st->monitor && st->monitor->output)
-		tp_monitor_schedule_frame(st->monitor);
-}
-
 static void on_output_commit(struct tp_listener *listener, void *data) {
 	struct tp_scene_output_state *st =
 		tp_container_of(listener, st, commit);

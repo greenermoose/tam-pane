@@ -195,12 +195,6 @@ static void on_session_destroy(struct tp_listener *l, void *data) {
 	tp_hw_backend_destroy(&b->wlr);
 }
 
-static void on_loop_destroy(struct tp_listener *l, void *data) {
-	(void)data;
-	struct tp_kms_backend *b = tp_container_of(l, b, loop_destroy);
-	tp_hw_backend_destroy(&b->wlr);
-}
-
 static bool backend_start(struct tp_hw_backend *wlr) {
 	struct tp_kms_backend *b = backend_from_wlr(wlr);
 	if (!b)

@@ -32,14 +32,6 @@ static struct tp_layout_entry *entry_from_addon(struct tp_hw_addon *addon) {
 		offsetof(struct tp_layout_entry, addon));
 }
 
-static void tp_layout_handle_display_destroy(struct tp_listener *listener,
-		void *data) {
-	struct tp_output_layout *layout =
-		tp_container_of(listener, layout, display_destroy);
-	(void)data;
-	tp_output_layout_destroy(layout);
-}
-
 struct tp_output_layout *tp_output_layout_create(struct tp_hw_display *display) {
 	struct tp_output_layout *layout = calloc(1, sizeof(*layout));
 	if (!layout)

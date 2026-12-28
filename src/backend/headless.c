@@ -317,13 +317,6 @@ static const struct tp_hw_backend_impl tp_headless_backend_impl = {
 	.destroy = backend_destroy,
 };
 
-static void handle_event_loop_destroy(struct tp_listener *listener, void *data) {
-	(void)data;
-	struct tp_headless_backend *backend =
-		tp_container_of(listener, backend, event_loop_destroy);
-	backend_destroy(&backend->wlr);
-}
-
 struct tp_hw_backend *tp_headless_backend_create(tam_loop_t *loop,
 	struct tp_hw_event_loop *output_loop) {
 	if (!loop)

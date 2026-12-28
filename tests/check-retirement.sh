@@ -2,6 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
 export LC_ALL=C
+# "tests <program>...": the native server tests must not use the old server
+# libraries either.
+if [ "$1" = tests ]; then
+	shift
+	for file in "$@"; do
+		if readelf -d "$file" | grep -E 'NEEDED.*(wlroots|wayland-server|xkbcommon|pixman)'; then
+			echo "Retired library in $file" >&2
+			exit 1
+		fi
+	done
+	exit 0
+fi
+# "0", or "1" for a sanitizer build: the two programs.
 for file in build/tam-pane build/tam-pane-output; do
 	needed=$(readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort | xargs)
 	case $file in

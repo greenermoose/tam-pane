@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W200
+Updated: 2026-12-28, with W201
 
 
 STATE
+
+  W201 on dev (0.9.15) describes programs and tests once in the Makefile
+  (FB02 of tamlinux P41). Edits build faster and the programs are the same.
+  Not installed. make SANITIZE=1 test still fails on leaks, mostly an EGL
+  display we do not close; W201 says how to fix it. Until then, add
+  ASAN_OPTIONS=detect_leaks=0.
 
   W200 on dev (0.9.14) keeps the pointer on a control across a panel
   resize. Needs libtam 0.51.2 and a panel built with tam-atom 0.6.26.

@@ -59,6 +59,9 @@
 
 
 
+/* tests/version.c */
+extern const char test_version_reply[];
+
 static const struct tp_hw_keyboard_impl keyboard_impl = {
 	.name = "test keyboard",
 };
@@ -9870,7 +9873,7 @@ int main(int argc, char **argv) {
 		char rep[8192];
 		CHECK(ipc_test_exchange(&client, &server, ipc_sock_path, "version\n",
 								rep, sizeof(rep)));
-		CHECK(strstr(rep, "OK\nversion\tversion=" TP_VERSION "\tsocket=") !=
+		CHECK(strstr(rep, test_version_reply) !=
 			  NULL);
 		CHECK(strstr(rep, "\nEND\n") != NULL);
 

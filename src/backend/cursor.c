@@ -583,17 +583,6 @@ static struct tp_cursor_device *find_device_slot(struct tp_cursor_state *st,
 
 /* ---- Surface image ---- */
 
-
-static void on_surface_destroy(struct tp_listener *l, void *data) {
-	(void)data;
-	struct tp_cursor_state *st = tp_container_of(l, st, surface_destroy);
-	for (size_t i = 0; i < TP_CURSOR_MAX_OUTPUTS; i++)
-		st->outputs[i].surface_entered = false;
-	clear_surface_listeners(st);
-	drop_buffer(st);
-	hide_output_cursors(st->cursor);
-}
-
 /* ---- Create / destroy ---- */
 
 struct tp_cursor *tp_cursor_create_with_ops(const struct tp_cursor_ops *ops,

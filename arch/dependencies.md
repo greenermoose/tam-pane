@@ -93,7 +93,9 @@ subsystem implementations in `src/decoration.c`,
 longer asks pkg-config for `wlroots-0.20`, `pixman-1` or
 `wayland-server` (`PKGS` is `glesv2 egl gbm libinput`); the full
 test battery and every benchmark build and pass on bosgame with
-wlroots absent.
+wlroots absent. Since `0.9.15` (W201) every test links the
+compositor's objects from one archive, `build/obj/pane.a`, and
+`TP_NATIVE_PRODUCTION` is gone from the Makefile.
 
 ## Build-time only
 

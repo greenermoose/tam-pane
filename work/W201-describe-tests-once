@@ -1,0 +1,77 @@
+W201 DESCRIBE PROGRAMS AND TESTS ONCE (0.9.15)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Do the next work slice of P41, the code clean up project."
+
+  This is slice FB02 of tamlinux plans/P41-faster-builds.md.
+
+DONE
+
+  - The Makefile went from 1,295 lines to 343. One rule compiles the
+    sources and one links the tests. A new tests/test_*.c joins make test
+    without a change to the Makefile.
+  - Tests are compiled apart from linking, without optimization. They link
+    an archive of the compositor's objects, so none lists what it needs.
+  - The client code for each protocol is generated once. It was generated
+    up to three times, in three folders.
+  - SANITIZE=1 uses -Og and keeps its objects in build/san, so switching
+    back and forth compiles nothing again.
+  - A changed compiler or linker flag rebuilds what it affects, and
+    removing a source file links tam-pane again.
+  - A new version compiles main, ipc, lua and tests/version.c only.
+  - Seven unused functions are gone from src/backend. The Makefile had
+    turned off the warning about them. TP_NATIVE_PRODUCTION is gone too:
+    no source file used it.
+
+TIMES
+
+  Building the programs of make test on 16 CPUs, old and new in turn.
+  Medians of three, in seconds. The first row is the mean of two.
+
+                               before   after
+  Everything                     8.0     6.3
+  tests/test_lua.c               1.05    0.37
+  tests/test_input_headless.c    2.06    1.59
+  src/region.c                   2.47    0.90
+  src/wire/seat.c                1.76    1.07
+  src/client.c                   1.13    0.99
+  include/tam-pane/server.h      2.81    2.56
+  A new version                  2.24    1.12
+
+  make test itself still takes about 13 s to run. The --tiled-drop suite
+  alone takes 12 s, nearly all of it working rather than waiting.
+
+CHECKED
+
+  - Both installed programs are the same as the old Makefile makes, apart
+    from debug information. This was compared before the version changed,
+    with the objects linked in the old order. The order is now by name.
+  - make test, check-protocols, test-capture-egl, test-platform,
+    check-output-client, install and uninstall pass on Arch. Every
+    benchmark builds; bench-region and bench-wire-seat were run.
+  - With ASAN_OPTIONS=detect_leaks=0, make SANITIZE=1 test passes.
+
+FAILED
+
+  - make SANITIZE=1 test fails, as it did before this work, because of
+    leaks. Most are ours: tp_egl_destroy calls eglTerminate only when EGL
+    has EGL_KHR_display_reference, and this one does not. Calling it every
+    time cut test_shadow_target's leak from 62,974 bytes to 256, and
+    test_wire_scene's from 174,691 to 96. The 96 are in the test's client.
+    The 256 are not traced.
+  - It leaks once each time a renderer is destroyed: at exit, and after a
+    graphics reset.
+
+HANDOFF
+
+  Not installed. Not built on Alpine, Void or Gentoo.
+
+  To fix the leak, terminate the display when we opened its GBM device.
+  Count the users of a shared display and terminate it after the last one.
+  Do not terminate it every time: after a graphics reset the new renderer
+  is created before the old one is destroyed, and they can share a display.

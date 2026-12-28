@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Pure tests for the DRM-to-GL format table (src/backend/egl_format.c). */
 #include "check.h"
-#include "egl_internal.h"
+#include "../src/backend/egl_internal.h"
 
 #include <drm/drm_fourcc.h>
 #include <string.h>

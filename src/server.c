@@ -203,7 +203,7 @@ static bool server_focused_window(struct tp_lua_window_info *out,
 	return true;
 }
 
-static bool wlr_backends_requests_drm(const char *val) {
+static bool backends_env_requests_drm(const char *val) {
 	if (!val || !*val)
 		return false;
 	const char *p = val;
@@ -264,7 +264,7 @@ static bool create_backend(struct tp_server *s) {
 		return false;
 
 	const char *wlr_backends = getenv("WLR_BACKENDS");
-	if (wlr_backends_requests_drm(wlr_backends)) {
+	if (backends_env_requests_drm(wlr_backends)) {
 		tam_log_error("WLR_BACKENDS='%s' requests the retired wlroots DRM backend "
 					  "(P8 K5); unset WLR_BACKENDS to use tam KMS",
 					  wlr_backends);

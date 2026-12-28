@@ -474,14 +474,6 @@ static int tp_get_drm_fd(struct tp_hw_renderer *tp_hw_renderer) {
 	return renderer->drm_fd;
 }
 
-static struct tp_hw_render_timer *tp_render_timer_create(
-		struct tp_hw_renderer *renderer) {
-	(void)renderer;
-	/* No GL timer query in 0.7.51; callers handle NULL (presentation
-	 * timing falls back to CPU). See arch/renderer.md. */
-	return NULL;
-}
-
 static void tp_renderer_destroy(struct tp_hw_renderer *tp_hw_renderer) {
 	struct tp_egl_renderer *renderer = tp_get_renderer(tp_hw_renderer);
 	if (!renderer) {
