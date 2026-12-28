@@ -299,6 +299,7 @@ Say "Do the next work slice for tam-pane" to continue.
 | **0.9.15** | The Makefile describes programs and tests once, and edits build faster. [W201](work/W201-describe-tests-once) | Done in Develop |
 | **0.9.16** | The dock's weather test expects an applet of `tam-lets`. [W202](work/W202-weather-applet-test) | Done in Develop |
 | **0.9.21** | The dock's clock input test uses the calendar applet. [W206](work/W206-calendar-applet-test) | Done in Develop |
+| **0.9.22** | Input test for the Monitors applet. [W207](work/W207-monitor-applet-test) | Done in Develop |
 | **0.9.20** | A tam-pane in a window gets Meta keys and Meta+drag. [W205](work/W205-nested-takes-meta) | Done in Develop; Fred has not tried it |
 | **0.9.19** | The dock's Agents input test uses the applet. [W204](work/W204-agents-applet-test) | Done in Develop |
 | **0.9.18** | `make SANITIZE=1 test` passes with the leak checker on. [W203](work/W203-close-egl-display) | Done in Develop |

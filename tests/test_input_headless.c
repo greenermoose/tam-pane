@@ -2355,6 +2355,172 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client);
 }
 
+/* A click on the panel at (x, y) from its top left corner. */
+static void dock_click_in(struct tp_server *s, struct tp_hw_pointer *pointer,
+	struct tp_wire_surface *popup, struct tp_monitor *m, int x, int y)
+{
+	struct tp_rect bounds = dock_popup_geometry(popup);
+	/* A panel on a bottom bar is placed from the top of the bar. */
+	int top = bounds.y < 0 ? m->area.y + m->area.h - 34 + bounds.y : m->area.y + bounds.y;
+	dock_press(s, pointer, m->area.x + bounds.x + x, top + y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 250);
+}
+
+/* Monitors, an applet of tam-lets, with sample displays and no programs: the
+ * panel from its bar item, its buttons by pointer and keyboard, the saved
+ * layouts list, and the same panel from Overflow and back. */
+static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
+	struct tp_monitor *narrow, const char *layout, bool bottom)
+{
+	char config[256];
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"centerAnchor\":\"fred.monitor\","
+		"\"layout\":{\"center\":[\"fred.monitor\"]}}", bottom ? "bottom" : "top");
+	if (!dock_write_file(layout, config))
+		return false;
+	int x = m->area.x + m->area.w / 2;
+	int y = m->area.y + (bottom ? m->area.h - 12 : 12);
+	int inside = y + (bottom ? -28 : 28);
+	tp_cursor_warp(s->cursor, &pointer->base, x, m->area.y + m->area.h / 2);
+	emit_motion(s, pointer, 0, 0, 240);
+	if (!dock_reload(s, client))
+		return false;
+
+	struct tp_wire_surface *popup = NULL;
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s)) return false;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	for (int i = 0; i < 900 && !popup; i++) {
+		if (!pump(client, s)) return false;
+		popup = dock_popup_at(s, x, inside);
+	}
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 244);
+	if (!dock_popup_focused(s, popup) || !dock_settle(s, client)) {
+		fprintf(stderr, "dock monitor: panel not focused (%d)\n", popup != NULL);
+		return false;
+	}
+	struct tp_rect bounds = dock_popup_geometry(popup);
+
+	/* Align: by pointer, then by keyboard; each stages and redraws. */
+	uint32_t seq = dock_wire_seq(popup);
+	dock_click_in(s, pointer, popup, m, 379, 28);
+	if (!dock_redrawn(s, client, popup, x, inside, seq) || !dock_settle(s, client)) {
+		fputs("dock monitor: a click on Align did nothing\n", stderr);
+		return false;
+	}
+	/* The bar of staged changes makes the panel taller. */
+	if (dock_popup_geometry(popup).h <= bounds.h) {
+		fputs("dock monitor: Align staged nothing\n", stderr);
+		return false;
+	}
+	/* The saved layouts list, below the bar of staged changes or not: open
+	 * and close it; the panel stays. */
+	seq = dock_wire_seq(popup);
+	dock_click_in(s, pointer, popup, m, 101, 97);
+	bool redrawn = dock_redrawn(s, client, popup, x, inside, seq);
+	if (!dock_settle(s, client)) return false;
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s)) return false;
+	if (!redrawn || dock_popup_at(s, x, inside) != popup) {
+		fprintf(stderr, "dock monitor: the saved layouts list closed the panel (%d)\n", redrawn);
+		return false;
+	}
+	/* Escape with the list open closes what a popup of the dock's closes. */
+	dock_key(keyboard, KEY_ESC);
+	for (int i = 0; i < 400; i++)
+		if (!pump(client, s)) return false;
+	if (dock_popup_at(s, x, inside) != NULL)
+		dock_key(keyboard, KEY_ESC);
+	if (!dock_wait_dismissal(s, client)) {
+		fputs("dock monitor: Escape did not return focus\n", stderr);
+		return false;
+	}
+
+	/* A click elsewhere with the list open closes the panel too. */
+	popup = NULL;
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	for (int i = 0; i < 900 && !popup; i++) {
+		if (!pump(client, s)) return false;
+		popup = dock_popup_at(s, x, inside);
+	}
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 251);
+	if (!dock_popup_focused(s, popup) || !dock_settle(s, client)) {
+		fputs("dock monitor: panel did not open again\n", stderr);
+		return false;
+	}
+	seq = dock_wire_seq(popup);
+	dock_click_in(s, pointer, popup, m, 101, 97);
+	if (!dock_redrawn(s, client, popup, x, inside, seq) || !dock_settle(s, client)) {
+		fputs("dock monitor: the list did not open again\n", stderr);
+		return false;
+	}
+	for (int clicks = 0; clicks < 2 && dock_popup_at(s, x, inside) != NULL; clicks++) {
+		dock_press(s, pointer, m->area.x + 10, m->area.y + m->area.h / 2, BTN_LEFT);
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 252);
+		if (!dock_settle(s, client)) return false;
+		for (int i = 0; i < 200; i++)
+			if (!pump(client, s)) return false;
+	}
+	if (!dock_wait_dismissal(s, client)) {
+		fputs("dock monitor: a click elsewhere did not close the panel\n", stderr);
+		return false;
+	}
+
+	FILE *file = fopen(layout, "w");
+	if (!file) return false;
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.monitor\"", bottom ? "bottom" : "top");
+	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
+	fputs("]}}", file);
+	if (fclose(file) != 0) return false;
+	if (!dock_reload(s, client))
+		return false;
+	int px, py;
+	popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
+		fputs("dock monitor: Overflow did not open\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_TAB);
+	dock_key(keyboard, KEY_ENTER);
+	popup = dock_replaced(s, client, true, px, py);
+	for (int i = 0; i < 200; i++)
+		if (!pump(client, s)) return false;
+	if (!popup) {
+		fputs("dock monitor: no panel from Overflow\n", stderr);
+		return false;
+	}
+	bounds = dock_popup_geometry(popup);
+	/* Back to Overflow is at the top of the panel. A click there is the
+	 * applet's, so the dock has no input to open a popup with: Overflow is
+	 * then a surface of its own, with the keyboard. */
+	dock_click_in(s, pointer, popup, narrow, 60 - (bounds.x < 0 ? bounds.x : 0), 25);
+	struct tp_wire_surface *back = NULL;
+	for (int i = 0; i < 900 && !back; i++) {
+		if (!pump(client, s)) return false;
+		struct tp_wire_surface *at = dock_wire_at(s, px, py);
+		if (at && at != popup && !dock_applet_panel(at) &&
+		    tp_native_keyboard_surface(s) == at)
+			back = at;
+	}
+	if (!back) {
+		fputs("dock monitor: Back did not return to Overflow\n", stderr);
+		return false;
+	}
+	for (int i = 0; i < 100; i++)
+		if (!pump(client, s)) return false;
+	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
+	popup = dock_replaced(s, client, true, px, py);
+	if (!popup) {
+		fputs("dock monitor: the panel did not open again from Overflow\n", stderr);
+		return false;
+	}
+	for (int i = 0; i < 100; i++)
+		if (!pump(client, s)) return false;
+	dock_key(keyboard, KEY_ESC);
+	return dock_wait_dismissal(s, client);
+}
+
 /* Tides, an applet of tam-lets: passive hover, middle refresh, right-click notice, the
  * inward panel with its location editor and keyboard curve scrubbing, and
  * the same panel from Overflow. */
@@ -2809,6 +2975,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	const char *weather_fixture = getenv("TAM_DOCK_WEATHER_FIXTURE");
 	const char *tides_fixture = getenv("TAM_DOCK_TIDES_FIXTURE");
 	const char *agents_fixture = getenv("TAM_DOCK_AGENTS_FIXTURE");
+	const char *monitor_fixture = getenv("TAM_DOCK_MONITOR_FIXTURE");
 	const char *fixtures[] = {weather_fixture, tides_fixture, agents_fixture};
 	for (size_t f = 0; f < sizeof(fixtures) / sizeof(fixtures[0]); f++) {
 		if (!fixtures[f])
@@ -2851,7 +3018,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
 		getenv("TAM_DOCK_DRAG_PROOF") ||
 		getenv("TAM_DOCK_VERSION_PROOF") || getenv("TAM_DOCK_TEST_TIMEZONE") ||
-		weather_fixture || tides_fixture || agents_fixture;
+		weather_fixture || tides_fixture || agents_fixture || monitor_fixture;
 	for (int bottom = 0; bottom < 2; bottom++) {
 		struct tp_monitor *m = bottom ? narrow : primary;
 		if (!dock_layout(layout, bottom))
@@ -2870,7 +3037,11 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			setenv("TAMLINUX_TIDES_OFFLINE", "1", 1);
 			setenv("TAMLINUX_AGENTS_OFFLINE", "1", 1);
 			const char *weather_bin = getenv("TAM_DOCK_WEATHER_BIN");
-			if ((weather_fixture || tides_fixture || agents_fixture) && weather_bin) {
+			if (monitor_fixture) {
+				setenv("TAMLINUX_MONITOR_OFFLINE", "1", 1);
+				setenv("TAMLINUX_MONITOR_FIXTURE", monitor_fixture, 1);
+			}
+			if ((weather_fixture || tides_fixture || agents_fixture || monitor_fixture) && weather_bin) {
 				setenv("TAMLINUX_BIN", weather_bin, 1);
 				setenv("XDG_STATE_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			}
@@ -3071,6 +3242,11 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			fprintf(stderr, "headless: agent hover failed on %s edge\n", bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (monitor_fixture && !dock_monitor_trial(s, &client, pointer, keyboard, primary,
+		        narrow, layout, bottom)) {
+			fprintf(stderr, "headless: dock monitor failed on %s edge\n", bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		if (getenv("TAM_DOCK_VERSION_PROOF") &&
 		    !dock_version_trial(s, &client, pointer, keyboard, m, narrow,
 		bottom ? primary : narrow, layout, version_notes, bottom)) {
@@ -3103,6 +3279,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		puts("headless: pointer follows the agent tab on both edges");
 	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
 		puts("headless: dock clock gestures and Overflow on both edges");
+	if (monitor_fixture)
+		puts("headless: dock monitor panel, list and Overflow on both edges");
 	if (weather_fixture)
 		puts("headless: dock weather hover, gestures and Overflow on both edges");
 	if (tides_fixture)

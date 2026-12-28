@@ -1,0 +1,36 @@
+W207 INPUT TEST FOR THE MONITORS APPLET (0.9.22)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred: "Plan: do the next work slice of tam-lets" then "Start the plan".
+
+DONE
+
+  - dock_monitor_trial, with sample displays and no programs: the panel
+    from its bar item, Align by pointer, the saved layouts list, Escape
+    and a click elsewhere, the panel from Overflow, and Back by pointer,
+    on both edges. Run it with TAM_DOCK_MONITOR_FIXTURE set to a sample
+    in the format of fred-monitor-state, and TAM_DOCK_WEATHER_BIN set to
+    the folder that holds tam-lets.
+
+CHECKED
+
+  - It passed on the dock's own panel (tam-dock 0.4.76) before the move.
+  - With tam-dock 0.4.78, tam-lets 0.3.1 and tam-atom 0.6.29 it passes on
+    both edges, and so does the ordinary Go and Overflow proof.
+
+FAILED
+
+  - It found two faults in the applet: the saved layouts list closed the
+    panel (fixed in tam-atom 0.6.29), and a click on Back to Overflow
+    opened nothing (fixed in tam-dock 0.4.78).
+
+NOT DONE
+
+  - Keep and Revert of a layout preview are not clicked here. The helper
+    tests in tam-lets cover them without a panel.
