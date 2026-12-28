@@ -431,6 +431,8 @@ static void sync_children(struct tp_native_scene *scene,
 	tp_wire_surface_for_each_child(surface, place_child, &order);
 }
 
+static void preserve_panel_hover(struct tp_native_scene *, struct tp_wire_surface *);
+
 static void surface_committed(struct tp_wire_surface *surface, void *data) {
 	struct tp_native_scene *scene = data;
 	struct surface_tree *tree = tp_wire_surface_data(surface);
@@ -450,6 +452,7 @@ static void surface_committed(struct tp_wire_surface *surface, void *data) {
 		tp_wire_capture_damage(tree->capture, TP_WIRE_CAPTURE_CONTENT, NULL);
 	if (surface == scene->cursor_surface)
 		tp_native_publish_capture_cursors(scene);
+	preserve_panel_hover(scene, surface);
 }
 
 static void place_role(struct tp_native_scene *scene, struct tp_wire_surface *surface,
@@ -1305,24 +1308,52 @@ static int32_t fixed(double value) {
 	return (int32_t)llround(scaled);
 }
 
-static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double *x, double *y) {
+static struct tp_wire_surface *pointer_hit_at(struct tp_native_scene *scene,
+	double px, double py, double *x, double *y) {
 	struct tp_server *s = scene->server;
 	if ((s->locked && !s->native_lock) || s->grab.mode != TP_GRAB_NONE)
 		return NULL;
-	if (!tp_monitor_at(s, s->cursor->x, s->cursor->y))
+	if (!tp_monitor_at(s, px, py))
 		return NULL;
 	for (int layer = TP_LAYER_LOCK; layer >= (s->locked ? TP_LAYER_LOCK : TP_LAYER_BACKGROUND); --layer) {
 		if (!s->layer_enabled[layer])
 			continue;
 		struct tp_scene_hit hit;
-		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_AFTER, s->cursor->x, s->cursor->y, &hit) ||
-			tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_BEFORE, s->cursor->x, s->cursor->y, &hit)) {
+		if (tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_AFTER, px, py, &hit) ||
+			tp_scene_anchored_at(s, layer, TP_SCENE_ANCHOR_BEFORE, px, py, &hit)) {
 			*x = hit.sx;
 			*y = hit.sy;
 			return hit.wire_surface;
 		}
 	}
 	return NULL;
+}
+
+static struct tp_wire_surface *pointer_hit(struct tp_native_scene *scene, double *x, double *y) {
+	struct tp_cursor *cursor = scene->server->cursor;
+	return pointer_hit_at(scene, cursor->x, cursor->y, x, y);
+}
+
+/* The role and buffer have both moved. Check the new position against the
+ * actual scene, including clipping, output edges and intervening surfaces. */
+static void preserve_panel_hover(struct tp_native_scene *scene, struct tp_wire_surface *surface) {
+	double x, y;
+	if (!tp_wire_seat_resize_hover(scene->seat, surface, &x, &y))
+		return;
+	struct tp_server *s = scene->server;
+	struct tp_wire_window *popup = tp_wire_surface_window(surface);
+	bool panel_popup = popup && popup == scene->grab && tp_wire_window_current(popup)->layer_parent;
+	int lx, ly;
+	if ((!panel_popup && surface != scene->panel) || s->locked || scene->button_count ||
+	    scene->dragging || scene->pointer != surface || !surface_visible(surface, &lx, &ly))
+		return;
+	double px = lx + x, py = ly + y;
+	if (tp_monitor_at(s, px, py) != tp_monitor_at(s, s->cursor->x, s->cursor->y) ||
+	    pointer_hit_at(scene, px, py, &x, &y) != surface ||
+	    !tp_cursor_warp(s->cursor, NULL, px, py))
+		return;
+	tp_native_pointer_motion(s, (uint32_t)tam_monotonic_ms());
+	tp_native_pointer_frame(s);
 }
 
 /* Whether an on-demand panel still has the keyboard it took when it opened. */

@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W199
+Updated: 2026-12-27, with W200
 
 
 STATE
+
+  W200 on dev (0.9.14) keeps the pointer on a control across a panel
+  resize. Needs libtam 0.51.2 and a panel built with tam-atom 0.6.26.
+  Not installed.
 
   0.9.13 on dev (W199): a window dragged with Meta+left lands where the
   indicator shows it (bugs/B61). Installed in ~/.local/bin on bosgame; Fred

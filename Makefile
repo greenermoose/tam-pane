@@ -918,7 +918,7 @@ WIRE_REFERENCES = cursor-shape-v1 ext-data-control-v1 \
 WIRE_FROM_LIBTAM = cursor-shape-v1 tablet-v2 primary-selection-unstable-v1 \
 	text-input-unstable-v3 wlr-layer-shell-unstable-v1 keyboard-shortcuts-inhibit-unstable-v1
 WIRE_PROTOCOLS = $(filter-out $(WIRE_FROM_LIBTAM),$(WIRE_REFERENCES))
-WIRE_SHARED_PROTOCOLS = xdg-shell viewporter fractional-scale-v1
+WIRE_SHARED_PROTOCOLS = xdg-shell viewporter fractional-scale-v1 tam-panel-hover-v1
 WIRE_HEADERS = $(addprefix include/tam-pane/wire/,$(addsuffix .h,$(WIRE_PROTOCOLS)))
 WIRE_OBJS = $(addprefix build/wire/,$(addsuffix .o,$(WIRE_PROTOCOLS)))
 WIRE_LOCAL_REF = $(addprefix build/wire/ref/,$(addsuffix .c,$(WIRE_REFERENCES)))
@@ -1046,7 +1046,7 @@ _test-wire-server-run: $(WIRE_SERVER_TEST_BINS)
 
 WIRE_SURFACE_PROTOCOLS = linux-dmabuf-v1 presentation-time viewporter fractional-scale-v1 \
 	xdg-output-unstable-v1
-WIRE_SEAT_PROTOCOLS = cursor-shape-v1 tablet-v2
+WIRE_SEAT_PROTOCOLS = cursor-shape-v1 tablet-v2 tam-panel-hover-v1
 WIRE_SURFACE_HEADERS = $(addprefix build/wire/client/,$(addsuffix -client-protocol.h,$(WIRE_SURFACE_PROTOCOLS)))
 WIRE_SURFACE_REFS = $(addprefix build/wire/client/,$(addsuffix .o,$(WIRE_SURFACE_PROTOCOLS)))
 build/wire/client/%-client-protocol.h: protocols/%.xml

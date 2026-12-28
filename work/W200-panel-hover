@@ -1,0 +1,37 @@
+W200 KEEP THE POINTER ON THE RESIZED CONTROL
+
+Date: 2026-12-27
+AI harness: Codex 0.180.0
+AI model: gpt-6.3-astra
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred (excerpt): "I want there to be a smooth transition to show all
+  the agent details, not a stuttering glitchy UI."
+
+  Fred (excerpt): "Resizing the panel is okay, but we need to also move
+  the pointer if we resize."
+
+  Fred: "Solve this in a more general way that allows for panel resizing.
+  We can't always know the size of the panel beforehand. But we should
+  always be able to know the state of the UI before and after a resize
+  and move the pointer correctly to deliver a great UI/UX."
+
+DONE
+
+  - On commit, map the latest pointer position from the old control
+    bounds into the new ones. Check the focused surface, input state,
+    destination and output. The hint expires after one commit.
+  - make test and make check-protocols passed. Seat tests cover moving
+    during resize, stale serials, leaving the control and button presses.
+  - The dock test checks one new frame and the new pointer position on
+    both edges. Five consecutive runs passed.
+
+FAILED
+
+  Nothing.
+
+HANDOFF
+
+  Try with a dock built against tam-atom 0.6.26. No live switch made.

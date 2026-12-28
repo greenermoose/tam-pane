@@ -74,5 +74,9 @@ struct tp_wire_scroll {
 };
 void tp_wire_seat_scroll(struct tp_wire_seat *, const struct tp_wire_scroll *);
 void tp_wire_seat_pointer_frame(struct tp_wire_seat *);
+/* Consume the focused surface's one-shot hover hint after commit.
+ * The host checks the panel role and destination before moving the cursor. */
+bool tp_wire_seat_resize_hover(struct tp_wire_seat *, struct tp_wire_surface *,
+	double *x, double *y);
 
 #endif

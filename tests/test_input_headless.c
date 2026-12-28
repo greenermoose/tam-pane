@@ -1627,6 +1627,51 @@ static bool version_popup_fits(struct tp_wire_surface *popup, struct tp_monitor 
 		dock_wire_input_nonempty(popup);
 }
 
+static bool dock_agents_trial(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_monitor *m, const char *layout, bool bottom)
+{
+	char config[256];
+	snprintf(config, sizeof(config),
+		"{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.agents\"]}}",
+		bottom ? "bottom" : "top");
+	int x = m->area.x + 72, bar = m->area.y + (bottom ? m->area.h - 34 : 0);
+	if (!dock_write_file(layout, config) || !dock_reload(s, client))
+		return false;
+	struct tp_wire_surface *popup = dock_hover_panel(s, client, pointer,
+		x, bar + 15, bar + (bottom ? -10 : 44), 220);
+	if (!popup || !dock_settle(s, client))
+		return false;
+	struct tp_rect before = dock_popup_geometry(popup);
+	int y = bar + before.y + 36;
+	/* Cross Grok Build into Muse, near enough to the boundary that the
+	 * old pointer position would fall back onto Grok after the resize. */
+	x = m->area.x + before.x + before.w - 120;
+	tp_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 221);
+	if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
+		return false;
+	uint32_t grok_frame = dock_wire_seq(popup);
+	x += 60;
+	tp_cursor_warp(s->cursor, &pointer->base, x, y);
+	emit_motion(s, pointer, 0, 0, 222);
+	if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
+		return false;
+	struct tp_rect after = dock_popup_geometry(popup);
+	if (dock_wire_seq(popup) != grok_frame + 1) {
+		fprintf(stderr, "agents: expected one frame on resize, got %u\n",
+			dock_wire_seq(popup) - grok_frame);
+		return false;
+	}
+	double right = m->area.x + after.x + after.w;
+	if (after.w <= before.w || s->cursor->x <= x || right - s->cursor->x > 85 ||
+	    right - s->cursor->x < 55 || s->cursor->y != bar + after.y + 36) {
+		fprintf(stderr, "agents: width %d -> %d, pointer %d,%d -> %.2f,%.2f, right %.2f\n",
+			before.w, after.w, x, y, s->cursor->x, s->cursor->y, right);
+		return false;
+	}
+	return dock_park_edge(s, client, pointer, m, bar + 15) && dock_wait_dismissal(s, client);
+}
+
 static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout,
@@ -2506,7 +2551,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	}
 	const char *weather_fixture = getenv("TAM_DOCK_WEATHER_FIXTURE");
 	const char *tides_fixture = getenv("TAM_DOCK_TIDES_FIXTURE");
-	const char *fixtures[] = {weather_fixture, tides_fixture};
+	const char *agents_fixture = getenv("TAM_DOCK_AGENTS_FIXTURE");
+	const char *fixtures[] = {weather_fixture, tides_fixture, agents_fixture};
 	for (size_t f = 0; f < sizeof(fixtures) / sizeof(fixtures[0]); f++) {
 		if (!fixtures[f])
 			continue;
@@ -2548,7 +2594,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
 		getenv("TAM_DOCK_DRAG_PROOF") ||
 		getenv("TAM_DOCK_VERSION_PROOF") || getenv("TAM_DOCK_TEST_TIMEZONE") ||
-		weather_fixture || tides_fixture;
+		weather_fixture || tides_fixture || agents_fixture;
 	for (int bottom = 0; bottom < 2; bottom++) {
 		struct tp_monitor *m = bottom ? narrow : primary;
 		if (!dock_layout(layout, bottom))
@@ -2763,6 +2809,10 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (agents_fixture && !dock_agents_trial(s, &client, pointer, primary, layout, bottom)) {
+			fprintf(stderr, "headless: agent hover failed on %s edge\n", bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		if (getenv("TAM_DOCK_VERSION_PROOF") &&
 		    !dock_version_trial(s, &client, pointer, keyboard, m, narrow,
 		bottom ? primary : narrow, layout, version_notes, bottom)) {
@@ -2791,6 +2841,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		for (int i = 0; i < 200 && m->area.h != m->usable.h; i++)
 			if (!pump(&client, s)) goto cleanup;
 	}
+	if (agents_fixture)
+		puts("headless: pointer follows the agent tab on both edges");
 	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
 		puts("headless: dock clock gestures and Overflow on both edges");
 	if (weather_fixture)
@@ -8524,6 +8576,7 @@ int main(int argc, char **argv) {
 	/* Every global advertised by tam-pane must be explicitly classified. */
 	CHECK(client.unclassified_globals == 0);
 	CHECK(tp_security_classify_global("zwlr_layer_shell_v1") == TP_GLOBAL_PRIVILEGED);
+	CHECK(tp_security_classify_global("tam_panel_hover_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("wp_security_context_manager_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("ext_output_image_capture_source_manager_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("ext_foreign_toplevel_image_capture_source_manager_v1") == TP_GLOBAL_PRIVILEGED);

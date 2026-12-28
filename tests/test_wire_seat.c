@@ -3,6 +3,7 @@
 #include "tam-pane/wire/seat.h"
 #include "tam-pane/wire/surface.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "tam-panel-hover-v1-client-protocol.h"
 #include "wire_seat_client.h"
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -23,6 +24,7 @@ struct fixture {
 struct client {
 	struct wire_peer peer;
 	struct wp_cursor_shape_manager_v1 *shapes;
+	struct tam_panel_hover_v1 *hover;
 	struct wl_subcompositor *subcompositor;
 	struct wl_shm *shm;
 	struct wl_surface *surface;
@@ -97,6 +99,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 	const char *interface, uint32_t version) {
 	struct client *c = data;
 	seat_global(&c->peer, r, name, interface, version);
+	if (!strcmp(interface, "tam_panel_hover_v1"))
+		c->hover = wl_registry_bind(r, name, &tam_panel_hover_v1_interface, 1);
 	if (!strcmp(interface, "wl_subcompositor"))
 		c->subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
 	else if (!strcmp(interface, "wl_shm"))
@@ -181,6 +185,8 @@ static void disconnect_client(struct client *c) {
 	if (c->surface)
 		wl_proxy_destroy((struct wl_proxy *)c->surface);
 	wl_proxy_destroy((struct wl_proxy *)c->shapes);
+	if (c->hover)
+		wl_proxy_destroy((struct wl_proxy *)c->hover);
 	wl_seat_destroy(c->peer.seat);
 	wl_compositor_destroy(c->peer.compositor);
 	wl_proxy_destroy((struct wl_proxy *)c->subcompositor);
@@ -398,7 +404,56 @@ static void test_odd_cursor_image(void) {
 	finish(&f);
 }
 
+static void resize_hint(struct client *c, uint32_t serial) {
+	tam_panel_hover_v1_preserve(c->hover, c->surface, serial,
+		10 * 256, 10 * 256, 20 * 256, 20 * 256,
+		20 * 256, 15 * 256, 40 * 256, 10 * 256);
+}
+
+static void test_resize_hover(void) {
+	struct fixture f;
+	struct client c;
+	setup(&f, TP_WIRE_POINTER | TP_WIRE_KEYBOARD);
+	connect_client(&f, &c, 9, 2);
+	devices(&f, &c);
+	assert(c.hover);
+	struct wl_buffer *small = odd_image(&c, c.surface, 100, 100);
+	sync_client(&f, &c);
+	tp_wire_seat_pointer_focus(f.seat, f.surface[0], 15 * 256, 20 * 256);
+	sync_client(&f, &c);
+	uint32_t serial = c.pointer_trace.serial;
+	double x, y;
+	resize_hint(&c, serial);
+	sync_client(&f, &c);
+	/* Motion during negotiation changes the point to preserve. */
+	tp_wire_seat_motion(f.seat, 1, 22 * 256, 15 * 256);
+	struct wl_buffer *large = odd_image(&c, c.surface, 160, 120);
+	sync_client(&f, &c);
+	assert(tp_wire_seat_resize_hover(f.seat, f.surface[0], &x, &y));
+	assert(x == 44 && y == 17.5);
+	assert(!tp_wire_seat_resize_hover(f.seat, f.surface[0], &x, &y));
+	/* No resize, stale serial, pointer outside the old control, press. */
+	for (int i = 0; i < 4; ++i) {
+		tp_wire_seat_motion(f.seat, 2, 20 * 256, 20 * 256);
+		resize_hint(&c, serial + (i == 1));
+		sync_client(&f, &c);
+		if (i == 2)
+			tp_wire_seat_motion(f.seat, 3, 30 * 256, 20 * 256);
+		if (i == 3)
+			tp_wire_seat_button(f.seat, 4, BTN_LEFT, true);
+		struct wl_buffer *next = odd_image(&c, c.surface, 160 + 2 * i, 120);
+		sync_client(&f, &c);
+		assert(!tp_wire_seat_resize_hover(f.seat, f.surface[0], &x, &y));
+		wl_buffer_destroy(next);
+	}
+	wl_buffer_destroy(small);
+	wl_buffer_destroy(large);
+	disconnect_client(&c);
+	finish(&f);
+}
+
 int main(void) {
+	test_resize_hover();
 	test_focus();
 	test_errors();
 	test_odd_cursor_image();

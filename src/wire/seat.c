@@ -7,6 +7,7 @@
 #include "data_internal.h"
 #include <tam_wire_protocol.h>
 #include <tam_wire_cursor_shape_protocol.h>
+#include <tam_wire_panel_hover_protocol.h>
 #include "tam-pane/wire/seat.h"
 #include <fcntl.h>
 #include <limits.h>
@@ -49,6 +50,10 @@ struct tp_wire_seat {
 	struct selection_stamp stamps[32];
 	uint64_t pointer_generation, keyboard_focus_generation, pointer_focus_generation;
 	int32_t x, y;
+	struct {
+		int32_t width, height;
+		struct tp_wire_shell_box before, after; /* surface-local 24.8 */
+	} hover;
 	int64_t hotspot_x, hotspot_y;
 	struct axis_accumulator scroll[2];
 	uint32_t frame_source;
@@ -518,6 +523,7 @@ static void set_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *su
 	int32_t x, int32_t y, bool notify_leave) {
 	if (s->pointer_focus == surface)
 		return;
+	s->hover.width = 0;
 	if (notify_leave) {
 		tp_wire_seat_pointer_frame(s);
 		leave(s, pointers(s), s->pointer_focus, 1, true);
@@ -643,6 +649,7 @@ bool tp_wire_seat_buttons_held(const struct tp_wire_seat *s) {
 
 uint32_t tp_wire_seat_button(struct tp_wire_seat *s, uint32_t time,
 	uint32_t button, bool pressed) {
+	s->hover.width = 0;
 	if (s->display->data_device && drag_button(s, time, button, pressed))
 		return 0;
 	struct tp_wire_seat_resource *res = pointers(s);
@@ -873,6 +880,52 @@ static void shape_manager_bind(struct tp_wire_client *c, uint32_t id, uint32_t v
 	tp_wire_bind_child(c, id, &shape_manager_handlers, NULL);
 }
 
+static bool inside_surface(struct tp_wire_shell_box b, int32_t w, int32_t h) {
+	return b.x >= 0 && b.y >= 0 && b.width > 0 && b.height > 0 &&
+		(int64_t)b.x + b.width <= (int64_t)w * 256 &&
+		(int64_t)b.y + b.height <= (int64_t)h * 256;
+}
+
+static void hover_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
+	if (!r->opcode) {
+		tp_wire_destroy_request(c, r, data);
+		return;
+	}
+	struct tp_wire_seat *s = c->display->seat;
+	union tam_wire_arg *a = r->args;
+	if (!cursor_serial(s, c, a[1].u) || s->pointer_focus->id != a[0].o || s->button_count)
+		return;
+	const struct tp_wire_surface_state *st = tp_wire_surface_current(s->pointer_focus);
+	s->hover.before = (struct tp_wire_shell_box){a[2].f, a[3].f, a[4].f, a[5].f};
+	s->hover.after = (struct tp_wire_shell_box){a[6].f, a[7].f, a[8].f, a[9].f};
+	s->hover.width = inside_surface(s->hover.before, st->width, st->height) ? st->width : 0;
+	s->hover.height = st->height;
+}
+
+static const struct tp_wire_handlers hover_handlers = {.request = hover_request};
+
+static void hover_bind(struct tp_wire_client *c, uint32_t id, uint32_t version, void *data) {
+	tp_wire_bind_child(c, id, &hover_handlers, NULL);
+}
+
+bool tp_wire_seat_resize_hover(struct tp_wire_seat *s, struct tp_wire_surface *surface,
+	double *x, double *y) {
+	if (!s || s->pointer_focus != surface || !s->hover.width)
+		return false;
+	const struct tp_wire_surface_state *st = tp_wire_surface_current(surface);
+	bool resized = st->width != s->hover.width || st->height != s->hover.height;
+	s->hover.width = 0;
+	struct tp_wire_shell_box a = s->hover.before, b = s->hover.after;
+	int64_t dx = (int64_t)s->x - a.x, dy = (int64_t)s->y - a.y;
+	if (!resized || !inside_surface(b, st->width, st->height) ||
+	    dx < 0 || dx >= a.width || dy < 0 || dy >= a.height)
+		return false;
+	/* Use the latest motion, even if it arrived after the resize request. */
+	*x = (b.x + dx * b.width / a.width) / 256.0;
+	*y = (b.y + dy * b.height / a.height) / 256.0;
+	return true;
+}
+
 struct tp_wire_seat *tp_wire_seat_enable(struct tp_wire_display *d,
 	const struct tp_wire_seat_options *options) {
 	if (!d || d->seat || d->clients || d->socket.fd >= 0 || !options ||
@@ -887,7 +940,11 @@ struct tp_wire_seat *tp_wire_seat_enable(struct tp_wire_display *d,
 	s->keymap_fd = -1;
 	uint32_t manager = s->options.name ? tp_wire_global_add(d,
 		&tam_wire_wp_cursor_shape_manager_v1_interface, 2, shape_manager_bind, NULL, NULL) : 0;
-	if (!manager || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+	uint32_t hover = manager ? tp_wire_global_add(d,
+		&tam_wire_tam_panel_hover_v1_interface, 1, hover_bind, NULL, NULL) : 0;
+	if (!hover || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+		if (hover)
+			tp_wire_global_remove(d, hover);
 		if (manager)
 			tp_wire_global_remove(d, manager);
 		free((void *)s->options.name);
