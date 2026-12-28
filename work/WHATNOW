@@ -3,10 +3,16 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W207
+Updated: 2026-12-28, with W208
 
 
 STATE
+
+  W208 on dev (0.9.23): built-in Large Tamlinux tree backdrop wallpaper
+  on every enabled monitor below windows and layer-shell BACKGROUND
+  surfaces (subdued green leaves #364a2a, subdued tan trunk #584b3b,
+  configurable via wallpaper_builtin = true). make test and sanitized
+  test_wallpaper pass. Installed in ~/.local/bin for Fred's trial.
 
   W207 on dev (0.9.22): an input test for the Monitors applet. It needs
   tam-twig 0.4.78, tam-lets 0.3.1 and tam-atom 0.6.29. The compositor is

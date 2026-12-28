@@ -22,6 +22,7 @@
 #include "tam-pane/session_lock.h"
 #include "tam-pane/visuals.h"
 #include "tam-pane/visuals_math.h"
+#include "tam-pane/wallpaper.h"
 #include "tam-pane/workspace.h"
 #include "tam-pane/presentation.h"
 #include "tam-pane/tp_output.h"
@@ -421,6 +422,7 @@ static void on_destroy(struct tp_listener *l, void *data) {
 	if (s->frozen)
 		tp_capture_unfreeze(s);
 	tp_visuals_notify_monitor_destroy(s, m);
+	tp_wallpaper_monitor_destroy(m);
 	tp_workspace_monitor_finish(m);
 	tp_presentations_monitor_finish(m);
 	tp_session_lock_monitor_destroy(s, m);

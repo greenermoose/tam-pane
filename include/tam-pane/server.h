@@ -32,6 +32,7 @@ struct tp_hw_seat;
 struct tp_session;
 struct tp_hw_xdg_popup;
 struct tp_chord_overlay;
+struct tp_wallpaper;
 struct tp_client;
 struct tp_ipc_server;
 struct tp_layer_surface;
@@ -86,6 +87,7 @@ struct tp_server {
 	struct tp_actions actions;
 	struct tp_chord_state chord;
 	struct tp_chord_overlay *chord_overlay;
+	struct tp_wallpaper *wallpaper;
 	char config_path[PATH_MAX];
 	struct tp_event_queue events;
 

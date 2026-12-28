@@ -94,6 +94,7 @@ void tp_settings_defaults(struct tp_settings *s) {
 		.scroll_factor = 1.0f,
 		.chord_enabled = true,
 		.chord_overlay_builtin = true,
+		.wallpaper_builtin = true,
 	};
 	snprintf(s->terminal, sizeof(s->terminal), "%s", term);
 	s->cursor_theme[0] = '\0';

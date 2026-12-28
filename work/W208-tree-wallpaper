@@ -1,0 +1,39 @@
+W208 TREE BACKDROP WALLPAPER
+
+Date: 2026-12-28
+AI harness: agy 1.6.4
+AI model: gemini-neon-medium
+Commits: (this commit)
+
+GUIDANCE
+
+  Fred: "Add a large Tamlinux tree (see ASCII art for source) to the
+  backdrop as wallpaper. Make the leaves green and the trunk tan (brown
+  or gold on text consoles). Wallpaper should show subdued text to make
+  it clear that this is wall paper and not active text. This wallpaper
+  should appear for text sessions (tam-balm) and graphical sessions
+  (tam-pane). Include the wallpaper in Tamlinux 0.9.3."
+
+DONE
+
+  - Added src/wallpaper.c and include/tam-pane/wallpaper.h to render the
+    Large Tamlinux tree (6 rows x 8 cols from tamlinux/ASCII-ART) into a
+    tight, cached premultiplied ARGB8888 buffer per enabled monitor using
+    libtam's tam_vte_font_cache (with tp_font8x8 fallback).
+  - Leaves use subdued green (#364a2a) and the trunk uses subdued tan
+    (#584b3b) over a transparent buffer anchored at TP_LAYER_BACKGROUND
+    (TP_SCENE_ANCHOR_BEFORE) with input disabled, so desktop clicks pass
+    through and layer-shell BACKGROUND clients cover it when present.
+  - Wired wallpaper lifecycle into server.c, monitor.c, layer.c,
+    settings.c, and lua.c (wallpaper_builtin = true by default).
+  - Added tests/test_wallpaper.c and verified make test and sanitized
+    test_wallpaper (ASan/UBSan).
+  - Bumped VERSION to 0.9.23 and installed to ~/.local/bin for trial.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Ready for Fred's live trial and Tamlinux 0.9.3 inclusion.

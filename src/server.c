@@ -4,6 +4,7 @@
 #include "tam-pane/backend.h"
 #include "tam-pane/capture.h"
 #include "tam-pane/chord_overlay.h"
+#include "tam-pane/wallpaper.h"
 #include "tam-pane/client.h"
 #include "tam-pane/focus.h"
 #include "tam-pane/gamma.h"
@@ -431,7 +432,7 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		return false;
 	tp_monitors_init(s);
 	if (!tp_input_init(s) || !tp_pointer_init(s) ||
-		!tp_chord_overlay_init(s))
+		!tp_chord_overlay_init(s) || !tp_wallpaper_init(s))
 		return false;
 	return true;
 }
@@ -552,6 +553,7 @@ bool tp_server_reload(struct tp_server *s, char *err_buf, size_t err_buf_size) {
 					   s->settings.chord_key, s->settings.chord_secondary_key,
 					   s->settings.chord_cancel_key);
 	tp_chord_overlay_update(s);
+	tp_wallpaper_update_all(s);
 	if (prev.repeat_rate != s->settings.repeat_rate ||
 		prev.repeat_delay != s->settings.repeat_delay ||
 		strcmp(prev.kb_layout, s->settings.kb_layout) != 0 ||
@@ -629,6 +631,7 @@ void tp_server_finish(struct tp_server *s) {
 	tp_events_finish(s);
 
 	tp_chord_overlay_finish(s);
+	tp_wallpaper_finish(s);
 	tp_chord_finish(&s->chord);
 	tp_actions_finish(&s->actions);
 	tp_pointer_finish(s);

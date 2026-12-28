@@ -14,6 +14,7 @@ struct tp_server;
 struct tp_client;
 struct tp_color_transform;
 struct tp_monitor_workspaces;
+struct tp_monitor_wallpaper;
 struct tp_hw_output;
 
 struct tp_monitor {
@@ -44,6 +45,7 @@ struct tp_monitor {
 	float host_scale;
 	int32_t host_w, host_h;
 	struct tp_monitor_workspaces *workspaces;
+	struct tp_monitor_wallpaper *wallpaper;
 	bool disabled; /* logically disabled (clamshell / tp.monitor disabled) */
 	bool idle_powered_off; /* DPMS off owned by the compositor idle timer */
 	bool arrange_dirty;

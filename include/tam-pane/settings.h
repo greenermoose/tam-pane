@@ -78,6 +78,7 @@ struct tp_settings {
 	float scroll_factor;
 	bool chord_enabled;
 	bool chord_overlay_builtin;
+	bool wallpaper_builtin;
 	char chord_key[TP_SETTINGS_KEY_MAX];
 	char chord_secondary_key[TP_SETTINGS_KEY_MAX];
 	char chord_cancel_key[TP_SETTINGS_KEY_MAX];

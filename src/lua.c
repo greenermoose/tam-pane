@@ -506,6 +506,8 @@ static int l_tp_config(lua_State *L) {
 			s->chord_enabled = check_bool(L, -1, key);
 		} else if (strcmp(key, "chord_overlay_builtin") == 0) {
 			s->chord_overlay_builtin = check_bool(L, -1, key);
+		} else if (strcmp(key, "wallpaper_builtin") == 0) {
+			s->wallpaper_builtin = check_bool(L, -1, key);
 		} else if (strcmp(key, "chord_key") == 0) {
 			check_string_buf(L, -1, key, false, s->chord_key,
 							 sizeof(s->chord_key));
