@@ -16,6 +16,12 @@ bool tp_wire_shortcuts_inhibited(const struct tp_wire_display *d) {
 	return d && d->lock_idle && d->lock_idle->shortcut;
 }
 
+bool tp_wire_shortcuts_inhibited_by(const struct tp_wire_display *d,
+	const struct tp_wire_surface *surface) {
+	return tp_wire_shortcuts_inhibited(d) && surface &&
+		d->lock_idle->shortcut->surface == surface;
+}
+
 static void set_shortcut(struct tp_wire_lock_idle *s, struct tp_wire_shortcut *next) {
 	struct tp_wire_shortcut *old = s->shortcut;
 	if (old == next)

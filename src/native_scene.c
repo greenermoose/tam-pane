@@ -1769,6 +1769,18 @@ bool tp_native_shortcuts_inhibited(const struct tp_server *s) {
 		tp_wire_shortcuts_inhibited(s->native_scene->display);
 }
 
+/* The window that asked keeps Meta-drag and Meta-wheel while the pointer is
+ * over it. A bar or panel above it, and every other window, do not. */
+bool tp_native_mouse_inhibited(struct tp_server *s) {
+	if (!tp_native_shortcuts_inhibited(s) || tp_native_layer_at(s))
+		return false;
+	struct tp_hw_surface *surface = NULL;
+	struct tp_client *c =
+		tp_client_at(s, s->cursor->x, s->cursor->y, &surface, NULL, NULL);
+	return c && tp_wire_shortcuts_inhibited_by(s->native_scene->display,
+		tp_client_wire_surface(c));
+}
+
 bool tp_native_locker_running(const struct tp_server *s) {
 	return s->native_scene && tp_wire_display_has_locker(s->native_scene->display);
 }

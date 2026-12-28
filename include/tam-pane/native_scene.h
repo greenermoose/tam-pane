@@ -27,6 +27,8 @@ size_t tp_native_lock_surface_count(const struct tp_server *);
 void tp_native_idle_activity(struct tp_server *);
 void tp_native_idle_external(struct tp_server *, bool);
 bool tp_native_shortcuts_inhibited(const struct tp_server *);
+/* The pointer is over the window that holds the inhibitor. */
+bool tp_native_mouse_inhibited(struct tp_server *);
 void tp_native_frame_begin(struct tp_monitor *);
 void tp_native_frame_sample(struct tp_monitor *, struct tp_wire_surface *, bool direct);
 void tp_native_frame_sample_cursor(struct tp_monitor *);

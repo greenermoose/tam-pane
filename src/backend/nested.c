@@ -607,6 +607,7 @@ static void output_destroy(struct tp_hw_output *tp_hw_output) {
 	wire_destroy_object(backend, &output->viewport_id);
 	wire_destroy_object(backend, &output->cursor_surface_id);
 	wire_drop_object(backend, &output->frame_callback_id);
+	tp_nested_release_shortcuts(backend, output);
 	wire_destroy_object(backend, &output->xdg_toplevel_id);
 	wire_destroy_object(backend, &output->xdg_surface_id);
 	wire_destroy_object(backend, &output->surface_id);
@@ -842,6 +843,7 @@ static struct tp_nested_output *add_output(
 	tp_hw_output_set_description(&output->wlr, description);
 
 	tp_list_insert(&backend->outputs, &output->link);
+	tp_nested_inhibit_shortcuts(backend);
 	tp_nested_wire_flush(backend);
 	tp_nested_setup_host_scale_for_output(output);
 

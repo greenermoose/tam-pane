@@ -438,6 +438,220 @@ fail:
 	CHECK_DONE("test_nested_pointer");
 }
 
+/* NB72: a compositor in a window asks its host for the keys. Everything the
+ * host would have taken is checked on both sides: the host's bindings record
+ * in hook_events, the nested one's leave a file behind. */
+static bool nk_wait_file(struct tp_server *host, const char *dir,
+		const char *name) {
+	char path[PATH_MAX];
+	snprintf(path, sizeof(path), "%s/%s", dir, name);
+	struct timespec delay = { .tv_nsec = 2000000 };
+	for (int i = 0; i < 2000; i++) {
+		if (access(path, F_OK) == 0)
+			return unlink(path) == 0;
+		tp_server_dispatch(host, 0);
+		nanosleep(&delay, NULL);
+	}
+	fprintf(stderr, "nested keys: no %s\n", name);
+	return false;
+}
+
+static void nk_point(struct tp_server *host, struct tp_hw_pointer *pointer,
+		const struct tp_rect *box) {
+	CHECK(tp_cursor_warp(host->cursor, &pointer->base,
+		box->x + box->w / 2.0, box->y + box->h / 2.0));
+	emit_motion(host, pointer, 0, 0, 200);
+	emit_motion(host, pointer, 1, 1, 201);
+}
+
+static void nk_wheel(struct tp_server *host, struct tp_hw_pointer *pointer) {
+	struct tp_hw_pointer_axis_event axis = {
+		.pointer = pointer,
+		.time_msec = 210,
+		.orientation = WL_POINTER_AXIS_VERTICAL_SCROLL,
+		.delta = -15.0,
+		.delta_discrete = -120,
+	};
+	tp_signal_emit_mutable(&host->cursor->events.axis, &axis);
+}
+
+static int test_nested_keys(struct tp_server *host, struct tp_hw_keyboard *kb,
+		struct tp_hw_pointer *pointer, const char *pane) {
+	struct test_client client = { .shm_fd = -1 };
+	struct test_window other = {0};
+	const char *runtime = getenv("XDG_RUNTIME_DIR");
+	char parent[PATH_MAX], nested_runtime[PATH_MAX], config[PATH_MAX + 16];
+	snprintf(parent, sizeof(parent), "%s/%s", runtime, host->socket);
+	snprintf(nested_runtime, sizeof(nested_runtime), "%s/nested", runtime);
+	assert(mkdir(nested_runtime, 0700) == 0);
+
+	snprintf(config, sizeof(config), "%s/inner.lua", nested_runtime);
+	FILE *file = fopen(config, "wb");
+	assert(file);
+	fprintf(file,
+		"local d = '%s/'\n"
+		"local function touch(n) return function() tp.spawn('touch ' .. d .. n) end end\n"
+		"tp.bind('Meta+2', touch('two'))\n"
+		"tp.bind('Meta+q', touch('quit'))\n"
+		"tp.mouse_bind('Meta+mouse:272', tp.dsp.mouse_move('touch ' .. d .. 'drag'))\n"
+		"tp.mouse_bind('Meta+mouse_up', touch('wheel'))\n", nested_runtime);
+	fclose(file);
+
+	char host_config[PATH_MAX];
+	snprintf(host_config, sizeof(host_config), "%s/host.lua", runtime);
+	file = fopen(host_config, "wb");
+	assert(file);
+	fputs("tp.bind('Meta+2', function() tp.spawn('two') end)\n"
+		"tp.bind('Meta+q', function() tp.spawn('quit') end)\n"
+		"tp.mouse_bind('Meta+mouse:272', tp.dsp.mouse_move())\n"
+		"tp.mouse_bind('Meta+mouse_up', function() tp.spawn('wheel') end)\n", file);
+	fclose(file);
+	CHECK(tp_lua_load_file(host->lua, host_config, true, &host->settings,
+		&host->settings));
+	tp_lua_set_spawn_fn(host->lua, record_hook_spawn);
+	host->settings.focus_follows_mouse = false;
+	hook_event_count = 0;
+
+	/* Another window, mapped first so that the nested one tiles beside it
+	 * and never has to draw again at a new size. */
+	CHECK(ih_client_connect(&client, host->socket));
+	for (int i = 0; i < 1000 && !ih_globals_ready(&client); i++)
+		if (!pump(&client, host))
+			CHECK_DONE("test_nested_keys");
+	CHECK(create_shm_buffer(&client) == 0);
+	configure_window(&client, &other, "Other");
+	for (int i = 0; i < 8; i++)
+		CHECK(client_roundtrip(&client, host));
+	struct tp_client *window = tp_focused(host);
+	assert(window);
+
+	pid_t pid = fork();
+	assert(pid >= 0);
+	if (pid == 0) {
+		setenv("XDG_RUNTIME_DIR", nested_runtime, 1);
+		setenv("WAYLAND_DISPLAY", parent, 1);
+		unsetenv("WAYLAND_SOCKET");
+		setenv("WLR_BACKENDS", "wayland", 1);
+		setenv("WLR_WL_OUTPUTS", "1", 1);
+		unsetenv("TAM_PANE_NESTED");
+		execl(pane, pane, "-c", config, (char *)NULL);
+		_exit(127);
+	}
+	struct timespec delay = { .tv_nsec = 2000000 };
+	for (int i = 0; i < 2000 && !tp_native_shortcuts_inhibited(host); i++) {
+		tp_server_dispatch(host, 0);
+		nanosleep(&delay, NULL);
+	}
+	CHECK(tp_native_shortcuts_inhibited(host));
+	struct tp_client *nested = tp_focused(host);
+	if (!nested)
+		goto done;
+
+	CHECK(nested != window);
+	/* Fill the other window's half, so that the pointer can be over it. */
+	for (int i = 0; i < 8; i++)
+		CHECK(client_roundtrip(&client, host));
+	struct wl_buffer *fill = create_sized_buffer(&client,
+		window->content_geom.w, window->content_geom.h);
+	assert(fill);
+	ih_client_surface_attach(other.surface, fill, 0, 0);
+	ih_client_surface_damage(other.surface, 0, 0, window->content_geom.w,
+		window->content_geom.h);
+	ih_client_surface_commit(other.surface);
+	for (int i = 0; i < 8; i++)
+		CHECK(client_roundtrip(&client, host));
+
+	/* Focused: the nested compositor gets the keys, the drag and the wheel. */
+	for (int i = 0; i < 1000 && !nested->content_shown; i++)
+		tp_server_dispatch(host, 0);
+	nk_point(host, pointer, &nested->content_geom);
+	chord(kb, KEY_2, false, false);
+	CHECK(nk_wait_file(host, nested_runtime, "two"));
+	chord(kb, KEY_Q, false, false);
+	CHECK(nk_wait_file(host, nested_runtime, "quit"));
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 220);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 221);
+	CHECK(host->grab.mode == TP_GRAB_NONE);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 222);
+	tp_signal_emit_mutable(&host->cursor->events.frame, pointer);
+	CHECK(nk_wait_file(host, nested_runtime, "drag"));
+	nk_wheel(host, pointer);
+	tp_signal_emit_mutable(&host->cursor->events.frame, pointer);
+	CHECK(nk_wait_file(host, nested_runtime, "wheel"));
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 223);
+	CHECK(hook_event_count == 0);
+
+	tp_focus(host, nested);
+	CHECK(client_roundtrip(&client, host));
+	CHECK(tp_native_shortcuts_inhibited(host));
+	/* With the pointer on the other window and the keyboard still on the
+	 * nested one, the host's mouse bindings apply. */
+	nk_point(host, pointer, &window->content_geom);
+	CHECK(tp_native_shortcuts_inhibited(host));
+	CHECK(tp_client_at(host, host->cursor->x, host->cursor->y, NULL, NULL,
+		NULL) == window);
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 230);
+	nk_wheel(host, pointer);
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 231);
+	CHECK(hook_event_count == 1 && has_hook_event("wheel"));
+
+	/* The other window focused: the host has its keys and drag again. */
+	tp_focus(host, window);
+	CHECK(client_roundtrip(&client, host));
+	hook_event_count = 0;
+	chord(kb, KEY_2, false, false);
+	chord(kb, KEY_Q, false, false);
+	CHECK(hook_event_count == 2 && has_hook_event("two") &&
+		has_hook_event("quit"));
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 240);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 241);
+	CHECK(host->grab.mode == TP_GRAB_MOVE);
+	emit_button(host, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 242);
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 243);
+
+	/* The way out: moving the pointer to another display takes the keyboard
+	 * with it, as on the desktop (focus follows the mouse). */
+	tp_focus(host, nested);
+	CHECK(client_roundtrip(&client, host));
+	struct tp_monitor *one = host->selmon;
+	struct tp_hw_output *extra =
+		tp_headless_add_output(one->output->backend, 1280, 960);
+	struct tp_monitor *two = extra ? extra->data : NULL;
+	assert(two);
+	for (int i = 0; i < 8; i++)
+		CHECK(client_roundtrip(&client, host));
+	host->settings.focus_follows_mouse = true;
+	nk_point(host, pointer, &nested->content_geom);
+	CHECK(tp_native_shortcuts_inhibited(host));
+	nk_point(host, pointer, &two->area);
+	CHECK(client_roundtrip(&client, host));
+	CHECK(!tp_native_shortcuts_inhibited(host));
+	hook_event_count = 0;
+	chord(kb, KEY_2, false, false);
+	CHECK(hook_event_count == 1 && has_hook_event("two"));
+
+done:
+	if (client.display) {
+		destroy_window(&other);
+		ih_client_display_disconnect(&client);
+	}
+	if (client.shm_data && client.shm_data != MAP_FAILED)
+		munmap(client.shm_data, 16);
+	if (client.shm_fd >= 0)
+		close(client.shm_fd);
+	kill(pid, SIGTERM);
+	for (int i = 0; i < 200 && waitpid(pid, NULL, WNOHANG) != pid; i++) {
+		tp_server_dispatch(host, 0);
+		nanosleep(&delay, NULL);
+	}
+	if (waitpid(pid, NULL, WNOHANG) == 0) {
+		kill(pid, SIGKILL);
+		while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+	}
+	unlink(host_config);
+	CHECK_DONE("test_nested_keys");
+}
+
 static struct tp_wire_surface *dock_wire_at(struct tp_server *s, int x, int y)
 {
 	for (int layer = TP_LAYER_LOCK; layer >= TP_LAYER_BACKGROUND; layer--) {
@@ -6613,6 +6827,13 @@ int main(int argc, char **argv) {
 	if ((argc == 4 || argc == 5) && strcmp(argv[1], "--dock") == 0) {
 		int status = test_dock_popup(&server, &pointer, &keyboard, argv[2], argv[3],
 			argc == 5 ? argv[4] : NULL);
+		tp_hw_pointer_finish(&pointer);
+		tp_hw_keyboard_finish(&keyboard);
+		tp_server_finish(&server);
+		return status;
+	}
+	if (argc == 3 && !strcmp(argv[1], "--nested-keys")) {
+		int status = test_nested_keys(&server, &keyboard, &pointer, argv[2]);
 		tp_hw_pointer_finish(&pointer);
 		tp_hw_keyboard_finish(&keyboard);
 		tp_server_finish(&server);

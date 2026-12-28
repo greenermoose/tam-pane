@@ -79,6 +79,7 @@ struct tp_nested_output {
 	uint32_t cursor_surface_id;
 	uint32_t viewport_id;
 	uint32_t fscale_id;
+	uint32_t inhibitor_id; /* the parent leaves its shortcuts to us */
 	struct tp_nested_pointer *cursor_pointer;
 	uint32_t enter_serial;
 	int cursor_hotspot_x;
@@ -136,6 +137,8 @@ struct tp_nested_backend {
 	uint32_t viewporter_global_name;
 	uint32_t fscale_mgr_id;
 	uint32_t fscale_mgr_global_name;
+	uint32_t inhibit_mgr_id;
+	uint32_t inhibit_mgr_global_name;
 	struct tp_list outputs;
 	struct tp_list seats;
 	struct tp_list buffers;
@@ -184,6 +187,10 @@ void tp_nested_wire_replay_deferred(struct tp_nested_backend *backend);
 void tp_nested_wire_clear_deferred(struct tp_nested_backend *backend);
 void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend);
 bool tp_nested_wire_flush_all(struct tp_nested_backend *backend);
+/* Ask the parent for the keys and Meta-mouse of every output window. */
+void tp_nested_inhibit_shortcuts(struct tp_nested_backend *backend);
+void tp_nested_release_shortcuts(struct tp_nested_backend *backend,
+	struct tp_nested_output *output);
 bool tp_nested_wire_watch(struct tp_nested_backend *backend);
 void tp_nested_wire_unwatch(struct tp_nested_backend *backend);
 

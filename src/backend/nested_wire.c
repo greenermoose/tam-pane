@@ -19,6 +19,7 @@
 #include <tam_wire_xdg_protocol.h>
 #include <tam_wire_viewporter_protocol.h>
 #include <tam_wire_fractional_protocol.h>
+#include <tam_wire_shortcuts_inhibit_protocol.h>
 
 struct tp_nested_backend *tp_nested_from_wlr(struct tp_hw_backend *wlr) {
 	if (!wlr || wlr->impl != &tp_nested_backend_impl)
@@ -240,6 +241,45 @@ void tp_nested_wire_fire_pending_scales(struct tp_nested_backend *backend) {
 	}
 }
 
+void tp_nested_release_shortcuts(struct tp_nested_backend *backend,
+	struct tp_nested_output *output) {
+	if (output->inhibitor_id == 0u)
+		return;
+	tp_nested_wire_send(backend, output->inhibitor_id, 0u /* destroy */,
+		NULL, 0u);
+	tp_nested_wire_remove_object(backend, output->inhibitor_id);
+	output->inhibitor_id = 0u;
+}
+
+/* A parent takes one inhibitor for a surface and seat. A nested desktop
+ * has one seat in practice, so the first one is used. */
+void tp_nested_inhibit_shortcuts(struct tp_nested_backend *backend) {
+	if (backend->inhibit_mgr_id == 0u || tp_list_empty(&backend->seats))
+		return;
+	struct tp_nested_seat *seat =
+		tp_container_of(backend->seats.next, seat, link);
+	struct tp_nested_output *output;
+	tp_list_for_each(output, &backend->outputs, link) {
+		if (output->inhibitor_id != 0u || output->surface_id == 0u)
+			continue;
+		uint32_t id = tp_nested_wire_new_object(backend,
+			&tam_wire_zwp_keyboard_shortcuts_inhibitor_v1_interface,
+			1u, NULL);
+		if (id == 0u)
+			return;
+		union tam_wire_arg args[3];
+		args[0].n = id;
+		args[1].o = output->surface_id;
+		args[2].o = seat->wl_seat_id;
+		if (tp_nested_wire_send(backend, backend->inhibit_mgr_id,
+				1u /* inhibit_shortcuts */, args, 3u) < 0) {
+			tp_nested_wire_remove_object(backend, id);
+			return;
+		}
+		output->inhibitor_id = id;
+	}
+}
+
 static uint32_t bind_clamped(uint32_t global_version, uint32_t cap) {
 	return global_version < cap ? global_version : cap;
 }
@@ -326,6 +366,18 @@ static void registry_global(struct tp_nested_backend *backend,
 			return;
 		}
 		tp_list_insert(&backend->seats, &seat->link);
+		tp_nested_inhibit_shortcuts(backend);
+	} else if (strcmp(iface,
+			tam_wire_zwp_keyboard_shortcuts_inhibit_manager_v1_interface.name)
+			== 0) {
+		if (backend->inhibit_mgr_id == 0u) {
+			backend->inhibit_mgr_id = registry_bind(backend, name,
+				&tam_wire_zwp_keyboard_shortcuts_inhibit_manager_v1_interface,
+				bind_clamped(version, 1u), backend);
+			if (backend->inhibit_mgr_id != 0u)
+				backend->inhibit_mgr_global_name = name;
+			tp_nested_inhibit_shortcuts(backend);
+		}
 	}
 }
 
@@ -335,9 +387,19 @@ static void registry_global_remove(struct tp_nested_backend *backend,
 	struct tp_nested_seat *seat, *tmp;
 	tp_list_for_each_safe(seat, tmp, &backend->seats, link) {
 		if (seat->global_name == name) {
+			struct tp_nested_output *output;
+			tp_list_for_each(output, &backend->outputs, link)
+				tp_nested_release_shortcuts(backend, output);
 			tp_nested_seat_destroy(seat);
+			tp_nested_inhibit_shortcuts(backend);
 			break;
 		}
+	}
+	if (backend->inhibit_mgr_id != 0u &&
+			backend->inhibit_mgr_global_name == name) {
+		tp_nested_wire_remove_object(backend, backend->inhibit_mgr_id);
+		backend->inhibit_mgr_id = 0u;
+		backend->inhibit_mgr_global_name = 0u;
 	}
 	if (backend->viewporter_id != 0u &&
 			backend->viewporter_global_name == name) {

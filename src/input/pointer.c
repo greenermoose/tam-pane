@@ -664,7 +664,7 @@ static void on_button(struct tp_listener *l, void *data) {
 		uint32_t tp_mods = tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state));
 		if (!tp_mods && ev->button == BTN_LEFT && !c && !tp_native_pointer_busy(s))
 			emit_desktop_click(s, surface);
-		if (tp_mods != 0) {
+		if (tp_mods != 0 && !tp_native_mouse_inhibited(s)) {
 			struct tp_action grab = {0};
 			if (tp_bindings_handle_mouse(s, tp_mods, ev->button, &grab)) {
 				if (grab.kind == TP_ACT_MOUSE_MOVE ||
@@ -704,7 +704,7 @@ static void on_axis(struct tp_listener *l, void *data) {
 	if (!s->locked && ev->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
 		ev->delta != 0.0) {
 		uint32_t tp_mods = tp_wlr_mods_to_tp(tam_keymap_state_effective_mods(&s->tam_kb_state));
-		if (tp_mods != 0) {
+		if (tp_mods != 0 && !tp_native_mouse_inhibited(s)) {
 			uint32_t btn =
 				ev->delta < 0.0 ? TP_MOUSE_WHEEL_UP : TP_MOUSE_WHEEL_DOWN;
 			struct tp_action grab = {0};

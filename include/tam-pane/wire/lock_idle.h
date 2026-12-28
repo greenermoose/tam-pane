@@ -40,4 +40,7 @@ void tp_wire_idle_external_inhibited(struct tp_wire_display *, bool);
 void tp_wire_idle_activity(struct tp_wire_display *);
 void tp_wire_idle_surface_visible(struct tp_wire_surface *, bool);
 bool tp_wire_shortcuts_inhibited(const struct tp_wire_display *);
+/* True when the focused inhibitor belongs to this surface. */
+bool tp_wire_shortcuts_inhibited_by(const struct tp_wire_display *,
+	const struct tp_wire_surface *);
 #endif

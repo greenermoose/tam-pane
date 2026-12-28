@@ -1,0 +1,39 @@
+W205 A NESTED TAM-PANE GETS THE META KEYS (0.9.20)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred: "Plan: Do the next work slice of Tamlinux 0.9.2.", then
+  "Coordinate with the other agents." and "Start the plan".
+
+  The slice is NB72 (WS03 of the workshop plan). This is its tam-pane part.
+
+DONE
+
+  - The nested backend asks its parent for the shortcuts of each window.
+  - The parent skips its mouse bindings only while the pointer is over the
+    window that asked.
+  - arch/nested.md says how it works and what still gets out.
+
+CHECKED
+
+  - make test, outside the agent sandbox.
+  - A new input suite, --nested-keys, runs a tam-pane in a window: Meta+2,
+    Meta+Q, Meta+drag and Meta+wheel reach it, another window keeps the
+    host's bindings, and the pointer on a second display takes the keyboard
+    out. It fails against tam-pane 0.9.14, and with the mouse check removed.
+
+FAILED ON THE WAY
+
+  - A test window with a 2x2 buffer cannot be pointed at, and a nested
+    window that shrinks keeps its old picture for a while. The other window
+    now opens first and is given a buffer of its size.
+
+NOT DONE
+
+  - Fred has not tried it. It needs the new tam-pane as the real desktop.
+  - The lock was not tried with a nested window.

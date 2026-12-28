@@ -154,3 +154,17 @@ remain 0.7.56, and the server side of tam_wire remains
   once on cache miss.
 - `TP_NESTED_DEFERRED_MAX` is tightened from 128 to 32 slots, cutting
   ~105 KB of embedded struct footprint on `tp_nested_backend`.
+
+## Keys and Meta-mouse (0.9.20)
+
+A nested desktop asks its parent for the keys with
+`zwp_keyboard_shortcuts_inhibit_manager_v1`, one inhibitor for each output
+window, so Meta works inside it as on the real desktop. A parent without that
+protocol is used as before. The inhibitor counts while its window has the
+keyboard, and never while the parent is locked.
+
+A `tam-pane` parent then passes on keys, and leaves Meta-drag and Meta-wheel
+alone while the pointer is over that window. A bar, a panel or another window
+keeps its bindings. VT switching and the emergency quit
+(Ctrl+Alt+Shift+Backspace) still come first, and with
+`focus_follows_mouse` the pointer on another display takes the keyboard out.
