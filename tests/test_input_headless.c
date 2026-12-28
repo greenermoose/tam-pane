@@ -2638,8 +2638,9 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			setenv("TAMLINUX_CLOCK_OFFLINE", "1", 1);
 			setenv("TAMLINUX_WEATHER_OFFLINE", "1", 1);
 			setenv("TAMLINUX_TIDES_OFFLINE", "1", 1);
+			setenv("TAMLINUX_AGENTS_OFFLINE", "1", 1);
 			const char *weather_bin = getenv("TAM_DOCK_WEATHER_BIN");
-			if ((weather_fixture || tides_fixture) && weather_bin) {
+			if ((weather_fixture || tides_fixture || agents_fixture) && weather_bin) {
 				setenv("TAMLINUX_BIN", weather_bin, 1);
 				setenv("XDG_STATE_HOME", getenv("XDG_RUNTIME_DIR"), 1);
 			}

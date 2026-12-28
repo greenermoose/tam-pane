@@ -1,0 +1,20 @@
+W204 THE AGENTS INPUT TEST USES THE APPLET (0.9.19)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred: "Plan: Coordinate with the other claude session working on
+  tam-lets. Do the next available work slice for tam-lets."
+
+DONE
+
+  - tests/test_input_headless.c points the dock at the tam-lets it is given
+    for the Agents trial, and keeps its usage scripts offline.
+
+CHECKED
+
+  - The dock's agents smoke test passes on both edges.

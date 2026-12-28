@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W203
+Updated: 2026-12-28, with W204
 
 
 STATE
+
+  W204 on dev (0.9.19): the dock's Agents input test runs the applet, so
+  it needs tam-twig 0.4.71 and tam-lets 0.2.1. The compositor is unchanged.
+  Not installed.
 
   W203 on dev (0.9.18) closes the EGL display after its last renderer
   (bugs/B62), which removes the leaks blamed on Mesa. make SANITIZE=1 test
