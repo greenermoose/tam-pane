@@ -156,6 +156,20 @@ size_t tp_layout_items(const struct tp_layout *l, void **out, size_t max) {
 	return 0;
 }
 
+/* How a window joins the tile `box` with the pointer where ctx says. */
+static struct tp_dwindle_split pointer_split(const struct tp_layout *l,
+											 struct tp_rect box,
+											 const struct tp_layout_insert_ctx *ctx) {
+	if (!ctx)
+		return tp_dwindle_auto_split(&l->dwindle, box, false, 0.0, 0.0, 0.5f);
+	bool over = tp_rect_contains(box, ctx->cursor_x, ctx->cursor_y);
+	if (ctx->smart_split && over)
+		return tp_dwindle_smart_split(box, ctx->cursor_x, ctx->cursor_y,
+									  ctx->split_ratio);
+	return tp_dwindle_auto_split(&l->dwindle, box, over, ctx->cursor_x,
+								 ctx->cursor_y, ctx->split_ratio);
+}
+
 bool tp_layout_insert(struct tp_layout *l, void *item, void *near,
 					  const struct tp_layout_insert_ctx *ctx) {
 	if (!l || !item)
@@ -167,15 +181,8 @@ bool tp_layout_insert(struct tp_layout *l, void *item, void *near,
 		struct tp_rect box =
 			at ? at->box
 			   : (ctx ? ctx->fallback_box : (struct tp_rect){0, 0, 100, 100});
-		double px = ctx ? ctx->cursor_x : 0.0;
-		double py = ctx ? ctx->cursor_y : 0.0;
-		float ratio = ctx ? ctx->split_ratio : 0.5f;
-		bool over = ctx && tp_rect_contains(box, px, py);
-		struct tp_dwindle_split split =
-			(ctx && ctx->smart_split && over)
-				? tp_dwindle_smart_split(box, px, py, ratio)
-				: tp_dwindle_auto_split(&l->dwindle, box, over, px, py, ratio);
-		return tp_dwindle_insert(&l->dwindle, item, near, split);
+		return tp_dwindle_insert(&l->dwindle, item, near,
+								 pointer_split(l, box, ctx));
 	}
 	case TP_LAYOUT_MASTER:
 		return tp_master_insert(&l->master, item);
@@ -209,42 +216,56 @@ bool tp_layout_remove(struct tp_layout *l, void *item) {
 
 bool tp_layout_drop(struct tp_layout *l, void *item, void *target,
 					const struct tp_layout_insert_ctx *ctx) {
-	if (!l || !item || !target || item == target ||
-		l->kind != TP_LAYOUT_DWINDLE ||
-		!tp_dwindle_find(&l->dwindle, target))
-		return false;
-	if (ctx && tp_dwindle_drop_sibling(&l->dwindle, item, target,
-									   ctx->cursor_x, ctx->cursor_y,
-									   ctx->split_ratio))
-		return true;
-	/* Absent after a move from another monitor, so the result is ignored. */
-	tp_dwindle_remove(&l->dwindle, item);
-	return tp_layout_insert(l, item, target, ctx);
-}
-
-bool tp_layout_drop_preview(const struct tp_layout *l, const void *item,
-							const void *target,
-							const struct tp_layout_insert_ctx *ctx, int32_t gap,
-							struct tp_rect *out) {
-	if (!l || !item || !target || item == target || !ctx || !out ||
+	if (!l || !item || !target || item == target || !ctx ||
 		l->kind != TP_LAYOUT_DWINDLE)
 		return false;
 	struct tp_dwindle_node *at = tp_dwindle_find(&l->dwindle, target);
-	if (!at || at->box.w <= 0 || at->box.h <= 0)
+	if (!at)
 		return false;
-	if (tp_dwindle_drop_sibling_preview(&l->dwindle, item, target,
-										ctx->cursor_x, ctx->cursor_y,
-										ctx->split_ratio, gap, out))
+	if (tp_dwindle_drop_sibling(&l->dwindle, item, target, ctx->cursor_x,
+								ctx->cursor_y, ctx->split_ratio))
 		return true;
-	bool over = tp_rect_contains(at->box, ctx->cursor_x, ctx->cursor_y);
-	struct tp_dwindle_split split =
-		(ctx->smart_split && over)
-			? tp_dwindle_smart_split(at->box, ctx->cursor_x, ctx->cursor_y,
-									 ctx->split_ratio)
-			: tp_dwindle_auto_split(&l->dwindle, at->box, over, ctx->cursor_x,
-									ctx->cursor_y, ctx->split_ratio);
-	*out = tp_dwindle_split_rect(at->box, split, gap);
-	return true;
+	/* Absent when it comes from another monitor, so the result is ignored. */
+	tp_dwindle_remove(&l->dwindle, item);
+	/* Taking the item out can give the target another shape. Lock the split,
+	 * so that the side the pointer chose is kept. */
+	struct tp_dwindle_split split = pointer_split(l, at->box, ctx);
+	split.lock = true;
+	return tp_dwindle_insert(&l->dwindle, item, target, split);
+}
+
+struct wanted_box {
+	const void *item;
+	struct tp_rect box;
+};
+
+static void note_wanted(void *item, struct tp_rect box, void *data) {
+	struct wanted_box *wanted = data;
+	if (item == wanted->item)
+		wanted->box = box;
+}
+
+bool tp_layout_drop_preview(const struct tp_layout *l, void *item,
+							void *target,
+							const struct tp_layout_insert_ctx *ctx, int32_t gap,
+							struct tp_rect *out) {
+	if (!l || !out || l->kind != TP_LAYOUT_DWINDLE || !l->dwindle.root)
+		return false;
+	struct tp_rect area = l->dwindle.root->box;
+	if (area.w <= 0 || area.h <= 0)
+		return false;
+	/* Make the same drop on a copy, so the preview cannot differ from it. */
+	struct tp_layout trial = {.kind = l->kind};
+	if (!tp_dwindle_copy(&l->dwindle, &trial.dwindle))
+		return false;
+	struct wanted_box wanted = {.item = item};
+	bool dropped = tp_layout_drop(&trial, item, target, ctx);
+	if (dropped)
+		tp_dwindle_layout(&trial.dwindle, area, gap, note_wanted, &wanted);
+	tp_dwindle_clear(&trial.dwindle);
+	if (dropped)
+		*out = wanted.box;
+	return dropped;
 }
 
 void tp_layout_forget(struct tp_layout *l, void *item) {

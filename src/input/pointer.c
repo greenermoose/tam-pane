@@ -505,20 +505,23 @@ static void drop_tiled(struct tp_server *s, struct tp_client *c) {
 	if (dest->arrange_dirty)
 		tp_arrange_flush(s);
 	struct tp_client *target = tiled_client_at(s, dest, c, x, y);
+	/* Take the place the preview showed before moving to the monitor. The
+	 * move changes the focus, which can arrange the monitor at once, and a
+	 * window not in its layout yet would be given a place there (B61). */
+	if (target && !c->floating) {
+		tp_mirror_to_lead(dest, &x, &y);
+		struct tp_layout_insert_ctx ctx = {
+			.fallback_box = tp_mirror_lead(dest)->usable,
+			.cursor_x = x,
+			.cursor_y = y,
+			.smart_split = s->settings.smart_split,
+			.split_ratio = s->settings.split_ratio,
+		};
+		if (tp_layout_drop(tp_monitor_layout(dest), c, target, &ctx))
+			tp_arrange(dest);
+	}
 	if (dest != c->mon)
 		tp_client_set_monitor(c, dest, true);
-	if (!target || c->mon != dest || c->floating)
-		return;
-	tp_mirror_to_lead(dest, &x, &y);
-	struct tp_layout_insert_ctx ctx = {
-		.fallback_box = tp_mirror_lead(dest)->usable,
-		.cursor_x = x,
-		.cursor_y = y,
-		.smart_split = s->settings.smart_split,
-		.split_ratio = s->settings.split_ratio,
-	};
-	if (tp_layout_drop(tp_monitor_layout(dest), c, target, &ctx))
-		tp_arrange(dest);
 }
 
 static bool try_begin_grab(struct tp_server *s, struct tp_client *c,

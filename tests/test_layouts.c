@@ -396,11 +396,92 @@ static void test_layout_drop(void) {
 	tp_layout_clear(&l);
 }
 
+/* Four windows opened with the pointer at different places. */
+static void open_four(struct tp_layout *l, const struct tp_settings *cfg,
+					  unsigned shape, struct tp_rect area, int32_t gap,
+					  struct collector *col) {
+	tp_layout_init(l, cfg);
+	struct tp_layout_insert_ctx ctx = {
+		.fallback_box = area,
+		.smart_split = cfg->smart_split,
+		.split_ratio = cfg->split_ratio,
+	};
+	for (uintptr_t i = 1; i <= 4; i++) {
+		if (i > 1) {
+			struct tp_rect b = col->recs[shape % col->n].box;
+			ctx.cursor_x = b.x + b.w * (shape & 1 ? 0.2 : 0.8);
+			ctx.cursor_y = b.y + b.h * (shape & 2 ? 0.3 : 0.9);
+			CHECK(tp_layout_insert(l, id(i), col->recs[shape % col->n].item,
+								   &ctx));
+			shape /= 3;
+		} else {
+			CHECK(tp_layout_insert(l, id(i), NULL, &ctx));
+		}
+		memset(col, 0, sizeof(*col));
+		tp_layout_layout(l, area, gap, NULL, collect, col);
+	}
+}
+
+/* Wherever a window is dropped, it lands where the preview was (B61). */
+static void test_drop_matches_preview(void) {
+	static const struct tp_rect areas[] = {
+		{8, 42, 1520, 814}, {0, 0, 1080, 1900}, {10, 10, 1000, 990},
+	};
+	int missed = 0, tried = 0;
+	for (unsigned n = 0; n < 3 * 16 * 27; n++) {
+		struct tp_rect area = areas[n % 3];
+		unsigned flags = n / 3 % 16, shape = n / 48;
+		struct tp_settings cfg = {
+			.width_bias = 1.0f,
+			.layout = TP_LAYOUT_DWINDLE,
+			.smart_split = flags & 1,
+			.preserve_split = flags & 2,
+			.proportional_split = flags & 4,
+			.split_ratio = flags & 8 ? 0.3f : 0.5f,
+		};
+		/* Window 5 comes from another display. */
+		for (uintptr_t item = 1; item <= 5; item++) {
+			for (int at = 0; at < 4 * 25; at++) {
+				struct tp_layout l;
+				struct collector col = {0};
+				open_four(&l, &cfg, shape, area, 6, &col);
+				struct rec t = col.recs[at / 25];
+				struct tp_layout_insert_ctx ctx = {
+					.fallback_box = area,
+					.cursor_x = t.box.x + t.box.w * (0.1 + 0.2 * (at % 5)),
+					.cursor_y = t.box.y + t.box.h * (0.1 + 0.2 * (at / 5 % 5)),
+					.smart_split = cfg.smart_split,
+					.split_ratio = cfg.split_ratio,
+				};
+				struct tp_rect want = {0};
+				bool shown = tp_layout_drop_preview(&l, id(item), t.item, &ctx,
+													6, &want);
+				CHECK(shown == (t.item != id(item)));
+				if (shown) {
+					CHECK(tp_layout_drop(&l, id(item), t.item, &ctx));
+					memset(&col, 0, sizeof(col));
+					tp_layout_layout(&l, area, 6, NULL, collect, &col);
+					const struct rec *got = find_rec(&col, id(item));
+					tried++;
+					if (!got || memcmp(&got->box, &want, sizeof(want)) != 0)
+						missed++;
+				}
+				tp_layout_clear(&l);
+			}
+		}
+	}
+	if (missed)
+		fprintf(stderr, "drop: %d of %d landed away from the preview\n",
+				missed, tried);
+	CHECK(missed == 0);
+}
+
 int main(void) {
 	test_master();
 	test_scroller();
 	test_monocle();
 	test_unified_layout();
 	test_layout_drop();
+	test_drop_matches_preview();
 	CHECK_DONE("test_layouts");
 }

@@ -1,0 +1,40 @@
+W199 A DRAGGED WINDOW LANDS WHERE THE INDICATOR IS (0.9.13)
+
+Date: 2026-12-27
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Sometimes windows are not being moved to where the indicator is
+  showing. [...] the indicator showed that the window would be placed to
+  the left of the existing window. But when I released the button, the
+  window was actually placed to the right. [...] It usually places the
+  windows where indicated, but not always. See if you can find the root
+  cause of this bug and fix it."
+
+DONE
+
+  - A window dragged to another display takes its place in the layout there
+    before it moves, so a focus change cannot place it first (bugs/B61).
+  - The indicator comes from the same drop, made on a copy of the layout.
+    The two separate calculations of the indicator are gone.
+  - A dropped window stays on the side the pointer chose, also when the
+    target gets another shape. That split no longer turns by itself when
+    the space around it changes, as was already so for two neighbours.
+
+CHECKED
+
+  - The new suite --tiled-drop repeats what Fred did. With the old code the
+    indicator was at the left and the window landed at the right.
+  - Before the fix 216,602 of 518,400 drops in test_layouts landed away
+    from the indicator, over all settings and shapes. Now none do.
+  - make test passes. The layout tests and --tiled-drop also pass with
+    AddressSanitizer and UBSan (leak check off for --tiled-drop).
+
+NOT TRIED
+
+  - Installed in ~/.local/bin on bosgame; it starts with the next desktop.
+    Fred has not tried it with a real mouse.
+  - If a window opens or closes while the pointer rests in the middle of a
+    drag, the indicator is updated at the next movement, not before.

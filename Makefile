@@ -865,7 +865,7 @@ INPUT_RUNS = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/t
 INPUT_SUITES = --native-public --native-scene --native-lock-idle --native-data \
 	--native-desktop --native-output-control --native-capture --native-ime --bar-drag --panel-keyboard --composer \
 	$(if $(TAM_TEST_INPUT),--native-compose) \
-	= --desktop-selector --mirror build/tam-pane=1 build/tam-pane=1.25
+	= --desktop-selector --mirror --tiled-drop build/tam-pane=1 build/tam-pane=1.25
 
 build/.sanitize: FORCE
 	@mkdir -p build

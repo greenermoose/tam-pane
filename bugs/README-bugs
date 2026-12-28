@@ -270,3 +270,6 @@ IN THIS REPOSITORY
     B60-composer-text-is-distorted.md
                                       the composer draws stretched and
                                       blurred letters
+    B61-dragged-window-lands-elsewhere.md
+                                      a dragged window lands on another
+                                      side than the indicator showed

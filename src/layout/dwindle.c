@@ -63,6 +63,30 @@ void tp_dwindle_clear(struct tp_dwindle *t) {
 	t->gen++;
 }
 
+static struct tp_dwindle_node *copy_subtree(const struct tp_dwindle_node *n,
+											struct tp_dwindle_node *parent) {
+	struct tp_dwindle_node *copy = malloc(sizeof(*copy));
+	if (!copy)
+		return NULL;
+	*copy = *n;
+	copy->parent = parent;
+	copy->child[0] = copy->child[1] = NULL;
+	for (int i = 0; i < 2 && n->child[i]; i++) {
+		copy->child[i] = copy_subtree(n->child[i], copy);
+		if (!copy->child[i]) {
+			free_subtree(copy);
+			return NULL;
+		}
+	}
+	return copy;
+}
+
+bool tp_dwindle_copy(const struct tp_dwindle *from, struct tp_dwindle *out) {
+	*out = *from;
+	out->root = from->root ? copy_subtree(from->root, NULL) : NULL;
+	return !from->root || out->root;
+}
+
 struct tp_dwindle_split tp_dwindle_auto_split(const struct tp_dwindle *t,
 											  struct tp_rect target,
 											  bool have_point, double px,
@@ -364,45 +388,6 @@ bool tp_dwindle_drop_sibling(struct tp_dwindle *t, void *item, void *target,
 	}
 	}
 	return true;
-}
-
-bool tp_dwindle_drop_sibling_preview(const struct tp_dwindle *t,
-									 const void *item, const void *target,
-									 double px, double py, float ratio,
-									 int32_t gap, struct tp_rect *out) {
-	if (!t || !item || !target || item == target || !out)
-		return false;
-	struct tp_dwindle_node *na = find(t->root, item);
-	struct tp_dwindle_node *nb = find(t->root, target);
-	if (!na || !nb || !na->parent || na->parent != nb->parent)
-		return false;
-
-	struct tp_rect box = nb->box;
-	if (box.w <= 0 || box.h <= 0)
-		return false;
-
-	struct tp_dwindle_node *p = na->parent;
-	struct tp_rect parent_box = p->box;
-	if (parent_box.w <= 0 || parent_box.h <= 0)
-		return false;
-
-	enum sibling_drop_zone zone = sibling_drop_zone(p, box, px, py);
-	if (zone == SIBLING_DROP_SWAP) {
-		*out = box;
-		return true;
-	}
-	struct tp_rect a, b;
-	split_box(parent_box, !p->split_h, ratio, gap, &a, &b);
-	*out = zone == SIBLING_DROP_BEFORE ? a : b;
-	return true;
-}
-
-struct tp_rect tp_dwindle_split_rect(struct tp_rect box,
-									 struct tp_dwindle_split split,
-									 int32_t gap) {
-	struct tp_rect a, b;
-	split_box(box, split.split_h, split.ratio, gap, &a, &b);
-	return split.before ? a : b;
 }
 
 bool tp_dwindle_resize(struct tp_dwindle *t, const void *item, enum tp_dir dir,

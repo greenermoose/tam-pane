@@ -69,6 +69,10 @@ typedef void (*tp_dwindle_place_fn)(void *item, struct tp_rect box,
 void tp_dwindle_init(struct tp_dwindle *t);
 void tp_dwindle_clear(struct tp_dwindle *t);
 
+/* Copy the tree and its settings, to try a change without making it. Clear
+ * the copy when done. Returns false, with an empty tree, without memory. */
+bool tp_dwindle_copy(const struct tp_dwindle *from, struct tp_dwindle *out);
+
 /* Split along the longer side (biased by width_bias). Insert before the
  * target if the pointer is more than 8 logical pixels left of or above its
  * midpoint on that axis. Otherwise insert after the target. */
@@ -103,20 +107,6 @@ bool tp_dwindle_swap(struct tp_dwindle *t, void *a, void *b);
  * if `item` and `target` are not direct siblings or `target` has no box. */
 bool tp_dwindle_drop_sibling(struct tp_dwindle *t, void *item, void *target,
 							 double px, double py, float ratio);
-
-/* Preview the rectangle `item` would occupy if dropped onto its direct sibling
- * `target` at `(px, py)`. Returns false when they are not direct siblings or
- * `target` has no laid-out box. */
-bool tp_dwindle_drop_sibling_preview(const struct tp_dwindle *t,
-									 const void *item, const void *target,
-									 double px, double py, float ratio,
-									 int32_t gap, struct tp_rect *out);
-
-/* Return the half of `box` that a newly inserted window would take under
- * `split` with sibling `gap`. */
-struct tp_rect tp_dwindle_split_rect(struct tp_rect box,
-									 struct tp_dwindle_split split,
-									 int32_t gap);
 
 /* Resize the split affecting `item` along `dir` by `delta` pixels.
  * Positive moves the boundary in `dir`, negative moves it opposite. */

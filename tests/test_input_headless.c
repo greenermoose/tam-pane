@@ -3320,6 +3320,124 @@ static int test_mirror_mode(struct tp_server *s, struct tp_hw_keyboard *kb,
 	CHECK_DONE("test_mirror_mode");
 }
 
+/* Meta+left drag window c to x,y and release it there. The window must land
+ * exactly where the indicator was (B61). */
+static bool drop_lands(struct mirror_rig *r, struct tp_hw_keyboard *kb,
+		struct tp_hw_pointer *pointer, struct tp_client *c, double x, double y) {
+	struct tp_server *s = r->s;
+	struct tp_rect from = tp_presentation_geometry(c, c->mon);
+	const char *home = c->mon->output->name;
+	assert(tp_cursor_warp(s->cursor, &pointer->base, from.x + 40, from.y + 40));
+	emit_motion(s, pointer, 0, 0, 400);
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_PRESSED, 401);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED, 402);
+	bool began = s->grab.mode == TP_GRAB_MOVE && s->grab.client == c;
+	assert(tp_cursor_warp(s->cursor, &pointer->base, x, y));
+	emit_motion(s, pointer, 0, 0, 403);
+	bool shown = s->grab.drop_preview != NULL;
+	struct tp_rect want = s->grab.drop_preview_box;
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 404);
+	send_key(kb, KEY_LEFTMETA, WL_KEYBOARD_KEY_STATE_RELEASED, 405);
+	mirror_settle(r);
+	struct tp_rect got = tp_presentation_geometry(c, c->mon);
+	if (began && (!shown || memcmp(&want, &got, sizeof(got)) == 0))
+		return true;
+	fprintf(stderr, "drop: %s to %.0f,%.0f on %s: began %d, shown at "
+		"%dx%d+%d+%d, landed at %dx%d+%d+%d\n", home, x, y,
+		c->mon->output->name, began, want.w, want.h, want.x, want.y,
+		got.w, got.h, got.x, got.y);
+	return false;
+}
+
+static int test_tiled_drop(struct tp_server *s, struct tp_hw_keyboard *kb,
+		struct tp_hw_pointer *pointer) {
+	struct mirror_rig r = { .s = s, .tc = { .shm_fd = -1 } };
+	assert(ih_client_connect(&r.tc, s->socket));
+	for (int i = 0; i < 1000 && !ih_globals_ready(&r.tc); i++)
+		assert(pump(&r.tc, s));
+	assert(ih_globals_ready(&r.tc) && create_shm_buffer(&r.tc) >= 0);
+
+	/* A desktop session listens for focus changes, and telling it about one
+	 * arranges the windows at once. */
+	char config[PATH_MAX];
+	snprintf(config, sizeof(config), "%s/drop.lua", getenv("XDG_RUNTIME_DIR"));
+	FILE *file = fopen(config, "wb");
+	assert(file);
+	fputs("tp.mouse_bind('Meta+mouse:272', tp.dsp.mouse_move())\n"
+		"tp.on('window.focus', function() end)\n", file);
+	fclose(file);
+	CHECK(tp_lua_load_file(s->lua, config, true, &s->settings, &s->settings));
+	unlink(config);
+
+	struct tp_hw_output *first = s->selmon->output;
+	struct tp_hw_backend *backend = first->backend;
+	r.mons[0] = mirror_display(&r, backend, 1920, 1080, 1.25f);
+	r.mons[1] = mirror_display(&r, backend, 2560, 1440, 1.25f);
+	r.displays = 2;
+	tp_hw_output_destroy(first);
+	tp_monitor_focus(s, r.mons[0]);
+	mirror_settle(&r);
+	struct wp_viewport *viewports[4];
+	for (int i = 0; i < 4; i++) {
+		char title[] = "drop-0";
+		title[5] = (char)('0' + i);
+		struct tp_client *before = tp_focused(s);
+		configure_window(&r.tc, &r.win[i], title);
+		viewports[i] = ih_client_get_viewport(&r.tc, r.win[i].surface);
+		ih_client_viewport_set_destination(viewports[i], 120, 80);
+		for (int j = 0; j < 1000 && tp_focused(s) == before; j++)
+			assert(pump(&r.tc, s));
+		r.c[i] = tp_focused(s);
+		assert(r.c[i] && r.c[i] != before);
+		mirror_settle(&r);
+		if (i != 1)
+			continue;
+
+		/* One window on each display, the second with a window that had the
+		 * keyboard there. Drop the other on its left part, halfway down, as
+		 * Fred did: it must land on the left. */
+		tp_client_set_monitor(r.c[0], r.mons[1], true);
+		mirror_settle(&r);
+		struct tp_rect t = tp_presentation_geometry(r.c[0], r.mons[1]);
+		CHECK(drop_lands(&r, kb, pointer, r.c[1], t.x + t.w * 0.25,
+			t.y + t.h * 0.5));
+		CHECK(r.c[1]->mon == r.mons[1] && r.c[1]->geom.x < r.c[0]->geom.x);
+		tp_monitor_focus(s, r.mons[0]);
+	}
+
+	/* Then many drops, within a display and between the two. */
+	uint32_t seed = 61;
+	int across = 0, missed = 0;
+	for (int i = 0; i < 300; i++) {
+		uint32_t roll[4];
+		for (int k = 0; k < 4; k++) {
+			seed = seed * 1664525u + 1013904223u;
+			roll[k] = seed >> 16;
+		}
+		struct tp_client *c = r.c[roll[0] % 4];
+		struct tp_monitor *home = c->mon, *to = r.mons[roll[1] % 2];
+		if (!drop_lands(&r, kb, pointer, c,
+				to->usable.x + 1 + roll[2] % (uint32_t)(to->usable.w - 2),
+				to->usable.y + 1 + roll[3] % (uint32_t)(to->usable.h - 2)))
+			missed++;
+		across += c->mon != home;
+	}
+	CHECK(missed == 0);
+	CHECK(across > 50);
+
+	for (int i = 0; i < 4; i++) {
+		ih_client_viewport_destroy(viewports[i]);
+		destroy_window(&r.win[i]);
+	}
+	CHECK(client_roundtrip(&r.tc, s));
+	CHECK(tp_list_empty(&s->clients));
+	ih_client_display_disconnect(&r.tc);
+	munmap(r.tc.shm_data, 16);
+	close(r.tc.shm_fd);
+	puts("headless: a dragged window lands where the indicator was");
+	CHECK_DONE("test_tiled_drop");
+}
+
 static bool native_capture_fails(struct tp_server *server,
 	struct test_client *capture) {
 	struct test_screencopy_state shot = {0};
@@ -6353,6 +6471,7 @@ int main(int argc, char **argv) {
 	bool native_public = public_probe || argc == 3 || (argc == 2 &&
 		(!strcmp(argv[1], "--desktop-selector") ||
 		 !strcmp(argv[1], "--mirror") ||
+		 !strcmp(argv[1], "--tiled-drop") ||
 		 !strcmp(argv[1], "--native-desktop") ||
 		 !strcmp(argv[1], "--native-output-control") ||
 		 !strcmp(argv[1], "--native-capture")));
@@ -6401,8 +6520,11 @@ int main(int argc, char **argv) {
 		tp_server_finish(&server);
 		return status;
 	}
-	if (argc == 2 && strcmp(argv[1], "--mirror") == 0) {
-		int status = test_mirror_mode(&server, &keyboard, &pointer);
+	if (argc == 2 && (strcmp(argv[1], "--mirror") == 0 ||
+			strcmp(argv[1], "--tiled-drop") == 0)) {
+		int status = strcmp(argv[1], "--mirror") == 0
+			? test_mirror_mode(&server, &keyboard, &pointer)
+			: test_tiled_drop(&server, &keyboard, &pointer);
 		tp_hw_pointer_finish(&pointer);
 		tp_hw_keyboard_finish(&keyboard);
 		tp_server_finish(&server);

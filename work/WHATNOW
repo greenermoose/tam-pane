@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-27, with W198
+Updated: 2026-12-27, with W199
 
 
 STATE
+
+  0.9.13 on dev (W199): a window dragged with Meta+left lands where the
+  indicator shows it (bugs/B61). Installed in ~/.local/bin on bosgame; Fred
+  has not tried it.
 
   0.9.12 on dev (W198): six protocol tables come from libtam-wire instead
   of copies here. Behavior is unchanged. Needs libtam 0.43.0. Not installed.
