@@ -1,0 +1,23 @@
+W202 TEST WEATHER AS AN APPLET (0.9.16)
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-opus-5-6
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred: "Do the next work slice for tam-lets." Weather moves out of the dock
+  (tam-twig 0.4.70, tam-lets 0.2.0).
+
+DONE
+
+  - dock_weather_trial expects the panel of an applet when it opens from
+    Overflow, goes back to Overflow and opens it again, as the tides test
+    does. Nothing else in it changed.
+  - Only the test and the version changed.
+
+CHECKED
+
+  - make test passes here, and the weather proof passes in tam-twig on both
+    edges, the bottom one at scale 1.25.

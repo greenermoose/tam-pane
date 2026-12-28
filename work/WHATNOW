@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W201
+Updated: 2026-12-28, with W202
 
 
 STATE
+
+  W202 on dev (0.9.16): the dock's weather test expects an applet, so it
+  needs tam-twig 0.4.70 and tam-lets 0.2.0. The compositor is unchanged.
+  Not installed.
 
   W201 on dev (0.9.15) describes programs and tests once in the Makefile
   (FB02 of tamlinux P41). Edits build faster and the programs are the same.

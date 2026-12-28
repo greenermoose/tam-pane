@@ -297,6 +297,7 @@ Say "Do the next work slice for tam-pane" to continue.
 | **0.9.1** | Load action files and run by ID (KB09). [W189](work/W189-load-action-files) | Done in Develop |
 | **0.9.4** | Mirror Mode shows one arrangement on every display (B58). [W192](work/W192-one-mirror-arrangement) | Done in Develop; Fred has not tried it |
 | **0.9.15** | The Makefile describes programs and tests once, and edits build faster. [W201](work/W201-describe-tests-once) | Done in Develop |
+| **0.9.16** | The dock's weather test expects an applet of `tam-lets`. [W202](work/W202-weather-applet-test) | Done in Develop |
 | **0.9.10** | The tides test also locks the screen with the panel open. [W196](work/W196-close-panels-like-popups) | Done in Develop |
 | **0.9.13** | A dragged window lands where the indicator shows it (B61). [W199](work/W199-drop-where-shown) | Done in Develop; Fred has not tried it |
 | **0.9.11** | The composer stays open when the mouse moves (B59), PrtSc photographs it, and its text uses a real font (B60). [W197](work/W197-composer-stays-open) | Done in Develop; Fred has not tried it |

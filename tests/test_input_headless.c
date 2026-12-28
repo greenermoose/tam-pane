@@ -1957,6 +1957,25 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }
 
+/* Wait for the panel of an applet, or a popup of the dock, to replace the
+ * other one at (x, y) with the keyboard. */
+static struct tp_wire_surface *dock_replaced(struct tp_server *s,
+	struct test_client *client, bool applet, int x, int y)
+{
+	for (int i = 0; i < 900; i++) {
+		struct tp_wire_surface *at = dock_popup_at(s, x, y);
+		if (at && !dock_applet_panel(at) == !applet && dock_popup_geometry(at).w > 0 &&
+		    dock_popup_focused(s, at))
+			return at;
+		if (!pump(client, s))
+			return NULL;
+	}
+	return NULL;
+}
+
+/* Weather, an applet of tam-lets: passive hover, middle refresh, right-click
+ * notice, the inward panel with its location editor, and the same panel from
+ * Overflow and back. */
 static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
@@ -2075,30 +2094,26 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 	dock_key(keyboard, KEY_TAB);
-	uint32_t seq = dock_wire_seq(popup);
 	dock_key(keyboard, KEY_ENTER);
-	if (!dock_redrawn(s, client, popup, px, py, seq)) {
+	if (!version_popup_fits(dock_replaced(s, client, true, px, py), narrow, bottom)) {
 		fputs("dock weather: forecast did not open from Overflow\n", stderr);
+		return false;
+	}
+	/* Back to Overflow is first, so it follows the hours, which have the
+	 * keyboard and are last. */
+	dock_key(keyboard, KEY_TAB);
+	dock_key(keyboard, KEY_ENTER);
+	if (!dock_replaced(s, client, false, px, py)) {
+		fputs("dock weather: Back did not return to Overflow\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
+	if (!dock_replaced(s, client, true, px, py)) {
+		fputs("dock weather: forecast did not open again from Overflow\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ESC);
 	return dock_wait_dismissal(s, client);
-}
-
-/* Wait for the panel of an applet, or a popup of the dock, to replace the
- * other one at (x, y) with the keyboard. */
-static struct tp_wire_surface *dock_replaced(struct tp_server *s,
-	struct test_client *client, bool applet, int x, int y)
-{
-	for (int i = 0; i < 900; i++) {
-		struct tp_wire_surface *at = dock_popup_at(s, x, y);
-		if (at && !dock_applet_panel(at) == !applet && dock_popup_geometry(at).w > 0 &&
-		    dock_popup_focused(s, at))
-			return at;
-		if (!pump(client, s))
-			return NULL;
-	}
-	return NULL;
 }
 
 /* Tides, an applet of tam-lets: passive hover, middle refresh, right-click notice, the
