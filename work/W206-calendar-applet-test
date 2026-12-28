@@ -1,0 +1,26 @@
+W206 CLOCK INPUT TEST OPENS THE CALENDAR APPLET
+
+Date: 2026-12-28
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: This record accompanies the change.
+
+GUIDANCE
+
+  Fred: "Plan: do the next work slice for tam-lets"
+
+DONE
+
+  - The calendar moved to an applet in tam-lets 0.3.0. The clock proof now
+    waits for that panel after a left click, and after Calendar in
+    Overflow. The middle click still expects the dock's popup.
+  - Checked with tam-dock 0.4.74: the clock proof passes on both edges.
+
+FAILED
+
+  - The old proof failed: an applet's panel is mapped small before it is
+    sized to its content, and it is another surface than the popup.
+
+HANDOFF
+
+  - Nothing more here for the calendar.

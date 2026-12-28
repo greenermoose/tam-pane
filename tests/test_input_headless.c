@@ -2072,6 +2072,9 @@ static bool dock_clock_cache(const char *runtime)
 	return dock_write_file(path, json) && chmod(path, 0600) == 0;
 }
 
+static struct tp_wire_surface *dock_replaced(struct tp_server *s,
+	struct test_client *client, bool applet, int x, int y);
+
 static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *other, const char *layout, bool bottom)
@@ -2118,6 +2121,10 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 		for (int n = 0; n < 400 && !popup; n++) {
 			if (!pump(client, s)) return false;
 			popup = dock_popup_at(s, x, inside);
+		}
+		if (i == 0) {
+			popup = dock_replaced(s, client, true, x, inside);
+			if (!popup || !dock_settle(s, client)) return false;
 		}
 		emit_button(s, pointer, gestures[i], WL_POINTER_BUTTON_STATE_RELEASED, 232);
 		if (!dock_popup_focused(s, popup))
@@ -2169,13 +2176,22 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
 	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
 		return false;
-	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_TAB };
+	/* The clock's actions, then Calendar, which opens the applet's panel. */
+	const uint32_t keys[] = { KEY_TAB, KEY_ENTER };
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
 		uint32_t seq = dock_wire_seq(popup);
 		dock_key(keyboard, keys[i]);
 		if (!dock_redrawn(s, client, popup, px, py, seq))
 			return false;
 	}
+	dock_key(keyboard, KEY_ENTER);
+	popup = dock_replaced(s, client, true, px, py);
+	if (!popup || !dock_settle(s, client))
+		return false;
+	uint32_t seq = dock_wire_seq(popup);
+	dock_key(keyboard, KEY_TAB);
+	if (!dock_redrawn(s, client, popup, px, py, seq))
+		return false;
 	dock_key(keyboard, KEY_ESC);
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }

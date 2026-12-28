@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W205
+Updated: 2026-12-28, with W206
 
 
 STATE
+
+  W206 on dev (0.9.21): the dock's clock input test opens the calendar
+  applet, so it needs tam-twig 0.4.74 and tam-lets 0.3.0. The compositor
+  is unchanged. Not installed.
 
   W205 on dev (0.9.20): a tam-pane in a window gets Meta keys, Meta+drag and
   Meta+wheel (NB72, tam-pane part). The host must be 0.9.20 for the mouse.
