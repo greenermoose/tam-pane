@@ -3213,6 +3213,34 @@ static int test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *key
 	CHECK(s->selmon == left);
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
 	CHECK(strstr(reply, "window\t256\t\tThe ninth tag"));
+	{
+		char expected[128];
+		snprintf(expected, sizeof(expected), "output\t%s\t2\t3\n", left->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+		snprintf(expected, sizeof(expected), "output\t%s\t2\t0\n", center->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+		snprintf(expected, sizeof(expected), "output\t%s\t2\t0\n", right->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+
+		/* Split keyboard and pointer focus across two displays: keyboard stays on
+		 * right (focused window c) while pointer moves onto center. */
+		bool prev_ffm = s->settings.focus_follows_mouse;
+		s->settings.focus_follows_mouse = false;
+		chord(keyboard, KEY_9, false, false);
+		CHECK(tp_focused(s) == c && c->mon == right);
+		CHECK(tp_cursor_warp(s->cursor, &pointer->base,
+			center->area.x + 20, center->area.y + 20));
+		emit_motion(s, pointer, 0, 0, 99);
+		CHECK(ipc_test_exchange(&tc, s, sock, "desktop\n", reply, sizeof(reply)));
+		snprintf(expected, sizeof(expected), "output\t%s\t4\t0\n", left->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+		snprintf(expected, sizeof(expected), "output\t%s\t4\t2\n", center->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+		snprintf(expected, sizeof(expected), "output\t%s\t4\t1\n", right->output->name);
+		CHECK(strstr(reply, expected) != NULL);
+		s->settings.focus_follows_mouse = prev_ffm;
+		chord(keyboard, KEY_4, false, false);
+	}
 	CHECK(ipc_test_exchange(&tc, s, sock, "desktop cycle\n", reply, sizeof(reply)));
 	CHECK(s->desktop_mode == TP_DESKTOP_MIRROR && tp_desktop_count(s) == 9);
 	CHECK(tp_desktop_select(right, 9, false));

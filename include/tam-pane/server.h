@@ -113,6 +113,7 @@ struct tp_server {
 	unsigned int desktop_outputs;
 	struct tp_list parked_monitors; /* tp_parked_monitor.link, newest first */
 	struct tp_monitor *selmon;	/* monitor that receives new windows */
+	struct tp_monitor *cursor_mon; /* last monitor observed under the cursor */
 	struct tp_listener layout_change;
 
 	struct tp_list clients;		/* tp_client.link, stacking-independent */

@@ -43,8 +43,12 @@ void tp_focus(struct tp_server *s, struct tp_client *c) {
 	tp_client_raise_scene(c);
 	tp_presentations_schedule(s);
 	tp_client_set_activated(c, true);
-	if (c->mon)
+	if (c->mon) {
+		bool mon_changed = (s->selmon != c->mon);
 		s->selmon = c->mon;
+		if (mon_changed && c->mon->output && c->mon->output->name)
+			tp_events_emit_monitor_focus(s, c->mon->output->name);
+	}
 	if (c->mon && tp_client_visible(c) && !c->scratchpad)
 		c->mon->focus[tp_tags_slot(tp_tagview_current(&c->mon->view))] = c;
 	if (c->mon && !c->floating && !c->fullscreen && !c->scratchpad) {

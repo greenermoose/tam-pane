@@ -270,9 +270,15 @@ static void after_motion(struct tp_server *s, uint32_t time_msec) {
 		tp_pointer_refocus(s, time_msec);
 		return;
 	}
+	struct tp_monitor *prev_selmon = s->selmon;
+	struct tp_monitor *prev_cursor_mon = s->cursor_mon;
 	struct tp_monitor *m = tp_monitor_at(s, s->cursor->x, s->cursor->y);
+	s->cursor_mon = m;
 	if (m)
 		s->selmon = m;
+	if (m && (m != prev_selmon || m != prev_cursor_mon) &&
+		m->output && m->output->name)
+		tp_events_emit_monitor_focus(s, m->output->name);
 	if (s->grab.mode != TP_GRAB_NONE) {
 		update_grab(s);
 		return;

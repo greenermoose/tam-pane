@@ -18,6 +18,7 @@
 #include "tam-pane/visuals.h"
 #include "tam-pane/visuals_math.h"
 #include "tam-pane/input.h"
+#include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
@@ -341,11 +342,19 @@ static tam_str_t build_desktop(struct tp_server *s) {
 		s->desktop_mode == TP_DESKTOP_MIRROR ? "M" : "O";
 	out = tam_str_cat_printf(out, "desktop\t%s\t%u\t%u\t%u\t%u\n",
 		mode, tp_desktop_count(s), s->desktop_outputs, occupied, omitted);
+	struct tp_monitor *focus_mon =
+		(s->focused_layer && s->focused_layer->mon) ? s->focused_layer->mon :
+		(s->focused_client && s->focused_client->mon) ? s->focused_client->mon :
+		s->selmon;
+	struct tp_monitor *pointer_mon =
+		s->cursor ? tp_monitor_at(s, s->cursor->x, s->cursor->y) : NULL;
 	for (unsigned int i = 0; out && i < s->desktop_outputs; i++) {
 		struct tp_monitor *m = tp_desktop_output(s, i);
+		unsigned int flags = (m == focus_mon ? 1u : 0u) |
+			(m == pointer_mon ? 2u : 0u);
 		out = tam_str_cat(out, "output\t");
 		out = tp_ipc_escape_append(out, m->output->name);
-		out = tam_str_cat_printf(out, "\t%u\n", tp_desktop_selection(m));
+		out = tam_str_cat_printf(out, "\t%u\t%u\n", tp_desktop_selection(m), flags);
 	}
 	unsigned int windows = 0;
 	tp_list_for_each(c, &s->clients, link) {

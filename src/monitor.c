@@ -443,6 +443,8 @@ static void on_destroy(struct tp_listener *l, void *data) {
 	displace_monitor_clients(s, m, heir, name, area, usable);
 	if (s->selmon == m)
 		s->selmon = heir;
+	if (s->cursor_mon == m)
+		s->cursor_mon = NULL;
 	tp_gamma_clear_native_client(m);
 	tp_mirror_reset(s, m);
 	free(m);
@@ -723,6 +725,8 @@ void tp_monitor_focus(struct tp_server *s, struct tp_monitor *m) {
 		double y = m->usable.y + m->usable.h / 2.0;
 		tp_cursor_warp(s->cursor, NULL, x, y);
 	}
+	if (s->cursor)
+		s->cursor_mon = m;
 	tp_focus_refresh(s);
 	if (changed && m->output && m->output->name)
 		tp_events_emit_monitor_focus(s, m->output->name);
@@ -877,6 +881,8 @@ static struct tp_monitor *deactivate_disabled_monitor(struct tp_server *s,
 	displace_monitor_clients(s, m, heir, m->output->name, area, usable);
 	if (s->selmon == m)
 		s->selmon = heir;
+	if (s->cursor_mon == m)
+		s->cursor_mon = NULL;
 	tp_layers_arrange(m);
 	if (s->focused_layer && s->focused_layer->mon == m) {
 		s->focused_layer = NULL;
