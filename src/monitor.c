@@ -298,7 +298,7 @@ static bool park_monitor(struct tp_monitor *m, const char *name) {
 		return false;
 	}
 	p->view = m->view;
-	p->independent_view = s->desktop_mode == TP_DESKTOP_OMARCHY ?
+	p->independent_view = s->desktop_mode == TP_DESKTOP_WEND ?
 		m->view : m->independent_view;
 	p->idle_was_dark = s->idle_blanked && !m->output->enabled &&
 					   !m->idle_powered_off;
@@ -325,7 +325,7 @@ static bool unpark_monitor(struct tp_monitor *m, bool *was_dark) {
 		return false;
 	m->view = p->view;
 	m->independent_view = p->independent_view;
-	if (s->desktop_mode == TP_DESKTOP_OMARCHY && s->desktop_outputs > 1)
+	if (s->desktop_mode == TP_DESKTOP_WEND && s->desktop_outputs > 1)
 		m->view = m->independent_view;
 	*was_dark = p->idle_was_dark;
 	for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {

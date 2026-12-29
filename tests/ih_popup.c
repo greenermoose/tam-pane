@@ -539,10 +539,10 @@ int iht_test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *keyboa
 		CHECK(tc.pointer_focus == nine.surface);
 	}
 	CHECK(tp_desktop_cycle(s));
-	CHECK(s->desktop_mode == TP_DESKTOP_OMARCHY);
+	CHECK(s->desktop_mode == TP_DESKTOP_WEND);
 	struct tp_server restored = {0};
 	tp_desktop_init(&restored);
-	CHECK(restored.desktop_mode == TP_DESKTOP_OMARCHY);
+	CHECK(restored.desktop_mode == TP_DESKTOP_WEND);
 	tp_client_set_tags(c, tp_tag_mask(3));
 	CHECK(tp_desktop_select(left, 3, false));
 	CHECK(tp_desktop_select(center, 3, false));

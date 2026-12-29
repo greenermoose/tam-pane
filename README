@@ -31,7 +31,7 @@ WHAT IT DOES
   The desktop IPC still numbers groups from 1 in Set Mode.
   Mirror Mode shows a shared tag view on every display,
   arranged the same way on each.
-  Omarchy Mode lets each display choose its own tags and shows shared
+  Wend Mode lets each display choose its own tags and shows shared
   windows wherever their tags match. With one display, use tags 1–9
   directly. The dock exposes the mode switch when multiple displays are
   enabled. tam-pane msg desktop reports the selector state.

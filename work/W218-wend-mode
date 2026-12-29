@@ -1,0 +1,24 @@
+W218 WEND MODE
+
+Date: 2026-12-29
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: (this commit)
+
+GUIDANCE
+
+  Fred: "The graphical dock should call its third mode "Wend" and should
+  show S, M or W."
+
+DONE
+
+  - The third desktop mode is Wend in code, the saved word, the desktop
+    reply (W) and the README. make test passes.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Fred's trial with tam-twig 0.4.97.

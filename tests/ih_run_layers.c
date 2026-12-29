@@ -173,7 +173,7 @@ bool ih_run_layers(struct input_run *run) {
 	CHECK(tp_list_length(&run->server.monitors) == 2);
 	struct tp_monitor *m2 = o2->data;
 	CHECK(m2 != NULL && m2 != run->m1);
-	/* Raw-tag, per-output scenarios below exercise Omarchy Mode. */
+	/* Raw-tag, per-output scenarios below exercise Wend Mode. */
 	CHECK(tp_desktop_cycle(&run->server));
 	CHECK(tp_desktop_cycle(&run->server));
 	CHECK(tp_desktop_select(m2, 2, false));

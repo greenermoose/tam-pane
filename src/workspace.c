@@ -30,7 +30,7 @@ struct tp_monitor_workspaces {
 	struct tp_workspace_entry entries[TP_TAG_COUNT];
 };
 
-static const char *const mode_names[] = { "set\n", "mirror\n", "omarchy\n" };
+static const char *const mode_names[] = { "set\n", "mirror\n", "wend\n" };
 
 void tp_desktop_init(struct tp_server *s) {
 	s->desktop_mode = TP_DESKTOP_SET;
@@ -160,7 +160,7 @@ void tp_desktop_update(struct tp_server *s) {
 				m->desktop_index++;
 		}
 		reordered |= m->desktop_index != old_index;
-		if (s->desktop_mode == TP_DESKTOP_OMARCHY) {
+		if (s->desktop_mode == TP_DESKTOP_WEND) {
 			if (old_count > 1 && s->desktop_outputs < 2)
 				m->independent_view = m->view;
 			if (old_count < 2 && s->desktop_outputs > 1)
@@ -213,9 +213,9 @@ bool tp_desktop_cycle(struct tp_server *s) {
 	tp_list_for_each(m, &s->monitors, link) {
 		if (m->desktop_index == UINT_MAX)
 			continue;
-		if (s->desktop_mode == TP_DESKTOP_OMARCHY)
+		if (s->desktop_mode == TP_DESKTOP_WEND)
 			m->independent_view = m->view;
-		if (next == TP_DESKTOP_OMARCHY) {
+		if (next == TP_DESKTOP_WEND) {
 			tp_tags_t before = tp_tagview_current(&m->view);
 			m->view = m->independent_view;
 			publish_view(m, before);
@@ -238,7 +238,7 @@ static void change_selection(struct tp_monitor *m, tp_tags_t before,
 		struct tp_monitor *target) {
 	struct tp_server *s = m->server;
 	tp_pointer_cancel_grab(s, NULL);
-	if (s->desktop_outputs < 2 || s->desktop_mode == TP_DESKTOP_OMARCHY) {
+	if (s->desktop_outputs < 2 || s->desktop_mode == TP_DESKTOP_WEND) {
 		publish_view(m, before);
 		if (s->desktop_outputs < 2)
 			tp_arrange(m);
@@ -251,7 +251,7 @@ static void change_selection(struct tp_monitor *m, tp_tags_t before,
 	if (target)
 		tp_monitor_focus(s, target);
 	else if (s->selmon == m || (s->desktop_outputs > 1 &&
-		s->desktop_mode != TP_DESKTOP_OMARCHY))
+		s->desktop_mode != TP_DESKTOP_WEND))
 		tp_focus_refresh(s);
 }
 

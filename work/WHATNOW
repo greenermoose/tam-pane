@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-29, with W217
+Updated: 2026-12-29, with W218
 
 
 STATE
+  W218 on dev (0.9.34): the Omarchy desktop mode is now Wend. The desktop
+  reply says W, and the saved word is "wend"; a saved "omarchy" starts as
+  Set. Needs tam-twig 0.4.97, whose dock and tam-desktop-mode read W.
+
   W217 on dev (0.9.33): the lock and suspend commands can be plain names,
   found in ~/.local/bin before the packaged commands. Needs libtam 0.56.1.
   tam-twig 0.4.96 uses plain names, so it needs this version.

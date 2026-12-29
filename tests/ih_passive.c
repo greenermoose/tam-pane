@@ -84,7 +84,7 @@ bool iht_dock_widget_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 	if (!dock_select_mode(s, client, pointer, x + 4 * 32, y, TP_DESKTOP_MIRROR) ||
-	    !dock_select_mode(s, client, pointer, x + 9 * 32, y, TP_DESKTOP_OMARCHY)) {
+	    !dock_select_mode(s, client, pointer, x + 9 * 32, y, TP_DESKTOP_WEND)) {
 		fputs("dock workspace: expected mode button after the numbers\n", stderr);
 		return false;
 	}

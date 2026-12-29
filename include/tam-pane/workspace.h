@@ -15,7 +15,7 @@ struct tp_client;
 
 #include "tam-pane/tags.h"
 
-enum tp_desktop_mode { TP_DESKTOP_SET, TP_DESKTOP_MIRROR, TP_DESKTOP_OMARCHY };
+enum tp_desktop_mode { TP_DESKTOP_SET, TP_DESKTOP_MIRROR, TP_DESKTOP_WEND };
 
 void tp_desktop_init(struct tp_server *s);
 void tp_desktop_update(struct tp_server *s);
