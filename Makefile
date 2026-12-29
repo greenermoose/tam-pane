@@ -189,7 +189,13 @@ $(SESSIONS):
 _all:
 	+@$(RUN_STAGE) "Build tam-pane" $(SUBMAKE) $(PROGRAMS)
 
-_test:
+# Recurse through source roots, including new files before they enter Git.
+c_files = $(wildcard $(1)/*.c) $(foreach d,$(wildcard $(1)/*/),$(call c_files,$(d:%/=%)))
+.PHONY: check-source-length
+check-source-length:
+	@$(LUA) tests/source-length.lua $(filter-out $(WIRE_PROTOCOLS:%=src/wire/%.c),$(foreach d,src tests playpen,$(call c_files,$(d))))
+
+_test: check-source-length
 	+@$(RUN_STAGE) "Build programs and tests" $(SUBMAKE) \
 		$(sort $(foreach g,$(QUICK_GROUPS) $(HEADLESS_GROUPS),$(build-$(g))))
 	@$(RUN_EACH) "Unit, retirement and wire server tests" $(foreach g,$(QUICK_GROUPS),$(run-$(g)))
@@ -237,7 +243,7 @@ $(O)/.compile build/.link: FORCE
 
 # EXTRA holds the flags of one file. Only these use the version, so a new one
 # compiles nothing else.
-VERSION_OBJS = $(addprefix $(O)/,main.o ipc.o lua.o tests/version.o)
+VERSION_OBJS = $(addprefix $(O)/,main.o ipc.o ipc_queries.o lua.o tests/version.o)
 $(VERSION_OBJS): private EXTRA = -DTP_VERSION='"$(VERSION)"'
 $(VERSION_OBJS): VERSION
 # These tables name an interface from another protocol.
@@ -261,8 +267,7 @@ $(O)/protocols/%.o: build/protocols/%.c $(O)/.compile
 	@mkdir -p $(@D)
 	$(COMPILE) $(TEST_CFLAGS) $(TO_OBJECT)
 
-# Test code is not optimized: at -O2 test_input_headless.c alone takes longer
-# than the compositor. Benchmarks are, and all link the compositor as built.
+# Keep fixtures quick to compile. Benchmarks link the optimized compositor.
 COMPILE_TEST = $(COMPILE) $(TEST_CFLAGS) -Ibuild/protocols $(if $(filter bench_%,$(*F)),,-O0)
 $(O)/tests/%.o: tests/%.c $(O)/.compile | $(CLIENT_HEADERS)
 	@mkdir -p $(@D)
@@ -302,6 +307,9 @@ $(O)/pane.a $(O)/protocols.a: build/.link
 
 $(foreach c,$(wildcard tests/test_*_client.c),$(eval \
 	$(c:tests/%_client.c=build/tests/%): $(c:tests/%.c=$(O)/tests/%.o)))
+$(ALL_TESTS:%=build/tests/%): $(O)/tests/check.o
+build/tests/test_lua: $(patsubst tests/%.c,$(O)/tests/%.o,$(wildcard tests/lua_*_test.c))
+build/tests/test_input_headless: $(patsubst tests/%.c,$(O)/tests/%.o,$(wildcard tests/ih_*.c))
 build/tests/test_input_headless: $(O)/tests/idle.o $(O)/tests/version.o
 build/tests/test_region: private WRAP = -Wl,--wrap=realloc -Wl,--wrap=malloc
 $(TEST_BINS): build/%: $(O)/%.o $(O)/protocols.a $(O)/pane.a $(LIBTAM_LIBS) build/.link

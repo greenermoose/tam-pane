@@ -28,7 +28,9 @@ their structure. These rules decide how code is written here.
 
 ## Small modules, explicit state
 
-- One job per file. No source file over about 800 lines.
+- One job per file. Aim for about 800 lines or fewer. Every hand-written C
+  file, including tests and playpen tools, must stay below 1,000 lines.
+  `make check-source-length` enforces this during `make test`.
 - No global variables. Every function is handed the `tp_server` (or the
   object) it works on.
 - Each module owns the listeners it adds and removes them in its own

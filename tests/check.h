@@ -5,8 +5,8 @@
 
 #include <stdio.h>
 
-static int check_failures;
-static int check_count;
+extern int check_failures;
+extern int check_count;
 
 #define CHECK(cond)                                                            \
 	do {                                                                       \
