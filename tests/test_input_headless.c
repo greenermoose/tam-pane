@@ -1172,8 +1172,8 @@ static bool dock_reload(struct tp_server *s, struct test_client *client)
 /* Where things are in Go, from the menu's own corner, in the fixture menu. */
 enum {
 	GO_RAIL_X = 60, GO_LIST_X = 260,
-	GO_LEARN = 3, GO_SYSTEM = 4, /* rail rows, from 0 */
-	GO_ABOUT = 2, /* after Suspend and Logout */
+	GO_LEARN = 3, GO_SYSTEM = 4, GO_ABOUT = 5, /* rail rows, from 0 */
+	GO_LOCK = 2, /* after Suspend and Logout */
 };
 #define GO_ROW_Y(row) (72 + (row) * 34)
 
@@ -1230,8 +1230,8 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 		if (!dock_settle(s, client))
 			return false;
 	}
-	/* System, last in the rail, must be in reach on both heights, and
-	 * About in it. Go is 680 wide, centred, and inset 34 on a narrower
+	/* System, near the end of the rail, must be in reach on both heights,
+	 * and Lock in it. Go is 680 wide, centred, and inset 34 on a narrower
 	 * output. */
 	int left = (m->area.w - 680) / 2;
 	if (left < 34)
@@ -1242,7 +1242,7 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 	if (!dock_layer_redrawn(s, client, layer, seq) || !dock_settle(s, client))
 		return false;
 	dock_go_click(s, pointer, m->area.x + left + GO_LIST_X,
-		m->area.y + card.y + GO_ROW_Y(GO_ABOUT));
+		m->area.y + card.y + GO_ROW_Y(GO_LOCK));
 	/* Activating the fixture action closes the menu. */
 	return dock_wait_dismissal(s, client) && !dock_menu_layer(s);
 }
@@ -2787,6 +2787,22 @@ static bool dock_go_glide(struct tp_server *s, struct test_client *client,
 	return dock_settle(s, client);
 }
 
+/* The right side of the menu below its search field, which has a caret. */
+static uint64_t dock_go_list_hash(struct tp_wire_surface *popup)
+{
+	uint32_t *pixels = NULL;
+	int w = 0, h = 0;
+	uint32_t format = 0;
+	if (!dock_surface_pixels(popup, &pixels, &w, &h, &format))
+		return 0;
+	uint64_t hash = 14695981039346656037u;
+	for (int y = h / 4; y < h; y++)
+		for (int x = w / 2; x < w; x++)
+			hash = (hash ^ pixels[(size_t)w * y + x]) * 1099511628211u;
+	free(pixels);
+	return hash;
+}
+
 /* The menu's corner stays where it is while the pointer goes down the rail.
  * It never shrinks, and Learn, longer than the display, fills the height
  * there is. From a bar at the bottom it has that height from the start,
@@ -2807,7 +2823,7 @@ static bool dock_go_rail_trial(struct tp_server *s, struct test_client *client,
 		int left = m->area.x + box.x;
 		int top = m->area.y + (bottom ? m->area.h - 34 : 0) + box.y;
 		int x = left + GO_RAIL_X, system = top + GO_ROW_Y(GO_SYSTEM);
-		int list = left + GO_LIST_X, about = top + GO_ROW_Y(GO_ABOUT);
+		int list = left + GO_LIST_X, lock = top + GO_ROW_Y(GO_LOCK);
 		if (bottom && !dock_go_glide(s, client, pointer, m->area.x + 20, inside, x, inside))
 			return go_test_failed(__LINE__);
 		for (int row = 0; row <= GO_SYSTEM; row++) {
@@ -2822,14 +2838,34 @@ static bool dock_go_rail_trial(struct tp_server *s, struct test_client *client,
 				return go_test_failed(__LINE__);
 			}
 		}
+		if (straight) {
+			/* About is a section to read. A click on it, or on what it
+			 * says, must not run its command and close the menu. */
+			int about = top + GO_ROW_Y(GO_ABOUT);
+			if (!dock_go_glide(s, client, pointer, x, system, x, about))
+				return go_test_failed(__LINE__);
+			dock_go_click(s, pointer, x, about);
+			dock_go_click(s, pointer, list, top + GO_ROW_Y(0));
+			if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
+				return go_test_failed(__LINE__);
+			/* The keys scroll it, though it has no row to pick. */
+			uint64_t first = dock_go_list_hash(popup);
+			dock_key(keyboard, KEY_PAGEDOWN);
+			if (!dock_settle(s, client) || dock_go_list_hash(popup) == first)
+				return go_test_failed(__LINE__);
+			dock_key(keyboard, KEY_PAGEUP);
+			if (!dock_settle(s, client) || dock_go_list_hash(popup) != first ||
+			    !dock_go_glide(s, client, pointer, x, about, x, system))
+				return go_test_failed(__LINE__);
+		}
 		if (straight && (!dock_go_glide(s, client, pointer, x, system, x, system - 34) ||
 		    !dock_go_glide(s, client, pointer, x, system - 34, list, system - 34)))
 			return go_test_failed(__LINE__);
 		if (!dock_go_glide(s, client, pointer, straight ? list : x,
-			straight ? system - 34 : system, list, about))
+			straight ? system - 34 : system, list, lock))
 			return go_test_failed(__LINE__);
-		/* About closes the menu. A row of Learn only leads elsewhere in it. */
-		dock_go_click(s, pointer, list, about);
+		/* Lock closes the menu. A row of Learn only leads elsewhere in it. */
+		dock_go_click(s, pointer, list, lock);
 		if (!straight) {
 			if (!dock_wait_dismissal(s, client))
 				return go_test_failed(__LINE__);

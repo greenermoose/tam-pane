@@ -1,0 +1,16 @@
+Date: 2026-12-28
+Version: 0.9.27
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+Prompt:
+  Let's move About from the System group to its own entry in the left rail.
+  When you mouse over it, have it show the About message in the right panel
+  of the Go menu.
+
+Changes:
+  - The Go proofs close the menu with Lock, because About left System.
+  - The rail proof points at About and clicks it and its text, which must
+    not close the menu, and scrolls it with the page keys.
+
+Needs tam-twig 0.4.90.
+Checked: make test in tam-twig, which runs the Go proofs.
