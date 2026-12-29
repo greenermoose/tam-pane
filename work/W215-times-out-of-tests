@@ -16,3 +16,11 @@ DONE
 CHECKED
 
   make test. tests/launch.lua, 16 cases, plain and with the sanitizers.
+
+  On slowhp (Alpine, two cores, load 4), 0.9.31 and tam-clam 0.5.4 built from
+  source, headless: eight typed launches had their frame in the scene 4 to
+  8 ms after Enter. Chromium drew after 9279 ms.
+
+NOT DONE
+
+  Fred has not tried it. macpeggy was not reachable.

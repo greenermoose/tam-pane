@@ -8,7 +8,7 @@ Updated: 2026-12-29, with W215
 
 STATE
 
-  W214 on dev (0.9.32): a launch notice needs no reply, and the dock's list
+  W214 on dev (0.9.31): a launch notice needs no reply, and the dock's list
   of programs supplies names. A proof that the region picker gets the
   pointer and the keyboard from Go. Needs tam-twig 0.4.94.
 
