@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W211
+Updated: 2026-12-28, with W212
 
 
 STATE
+
+  W212 on dev (0.9.28): the dock proofs know the gear in place of Overflow.
+  Needs tam-twig 0.4.92.
 
   W211 on dev (0.9.27): the Go proofs know About as an entry of the rail.
   Needs tam-twig 0.4.90.

@@ -845,6 +845,15 @@ static bool dock_layout(const char *path, bool bottom)
 	return fclose(file) == 0;
 }
 
+static struct tp_wire_surface *dock_replaced(struct tp_server *s,
+	struct test_client *client, bool applet, int x, int y);
+static bool dock_settle(struct tp_server *s, struct test_client *client);
+static bool dock_reload(struct tp_server *s, struct test_client *client);
+static int dock_ask(struct tp_server *s, struct test_client *client,
+	const char *method, const char *want);
+static int dock_ask_with(struct tp_server *s, struct test_client *client,
+	const char *method, const char *arg, const char *want);
+
 static void dock_key(struct tp_hw_keyboard *keyboard, uint32_t code)
 {
 	send_key(keyboard, code, WL_KEYBOARD_KEY_STATE_PRESSED, 205);
@@ -863,22 +872,21 @@ static bool dock_redrawn(struct tp_server *s, struct test_client *client,
 	return false;
 }
 
-static bool dock_overflow_layout(const char *path, bool bottom)
+/* A bar with id and more pinned programs than any display here has room for. */
+static bool dock_crowded_layout(const char *path, const char *id, bool bottom)
 {
 	FILE *file = fopen(path, "w");
 	if (!file)
 		return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[",
-		bottom ? "bottom" : "top");
-	for (int i = 0; i < 9; i++)
-		fprintf(file, "%s\"app:fixture.desktop\"", i ? "," : "");
-	fputs("],\"center\":[\"fred.clock\"", file);
-	for (int i = 0; i < 8; i++)
+	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"%s\"",
+		bottom ? "bottom" : "top", id);
+	for (int i = 0; i < 18; i++)
 		fputs(",\"app:fixture.desktop\"", file);
-	fputs("]}}\n", file);
+	fputs("],\"center\":[\"fred.clock\"],\"right\":[\"fred.tamversion\"]}}\n", file);
 	return fclose(file) == 0;
 }
 
+/* Press the gear, at the right end of the bar. */
 static struct tp_wire_surface *dock_open_at(struct tp_server *s,
 	struct test_client *client, struct tp_hw_pointer *pointer,
 	struct tp_monitor *m, bool bottom, int *x, int *y)
@@ -923,84 +931,122 @@ static bool dock_wait_dismissal(struct tp_server *s, struct test_client *client)
 	return false;
 }
 
-static bool dock_overflow_trial(struct tp_server *s, struct test_client *client,
+static void dock_click_in(struct tp_server *s, struct tp_hw_pointer *pointer,
+	struct tp_wire_surface *popup, struct tp_monitor *m, int x, int y);
+
+/* The gear's page, by pointer and keyboard. */
+static bool dock_gear_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *narrow, struct tp_monitor *wide, bool bottom)
 {
 	int x, y;
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
 	if (!popup || tp_native_keyboard_surface(s) != popup) {
-		fprintf(stderr, "Overflow: no focused popup (mapped %d)\n", popup != NULL);
+		fprintf(stderr, "gear: no focused popup (mapped %d)\n", popup != NULL);
 		return false;
 	}
 	struct tp_rect geometry = dock_popup_geometry(popup);
 	if (geometry.x < 0 || geometry.x + geometry.w > narrow->area.w ||
 	    (bottom ? geometry.y != -geometry.h : geometry.y != 34)) {
-		fprintf(stderr, "Overflow: popup geometry %d,%d %dx%d\n",
+		fprintf(stderr, "gear: popup geometry %d,%d %dx%d\n",
 			geometry.x, geometry.y, geometry.w, geometry.h);
 		return false;
 	}
-	/* Focus runs from Go through the final pin, including offscreen rows. */
-	for (int i = 0; i < 17; i++) {
+	if (!dock_settle(s, client))
+		return false;
+	/* Focus runs from the network through the final pin, including rows
+	 * out of sight. */
+	for (int i = 0; i < 20; i++) {
 		uint32_t seq = dock_wire_seq(popup);
 		dock_key(keyboard, KEY_TAB);
 		if (!dock_redrawn(s, client, popup, x, y, seq)) {
-			fprintf(stderr, "Overflow: Tab %d did not move focus\n", i + 1);
+			fprintf(stderr, "gear: Tab %d did not move focus\n", i + 1);
 			return false;
 		}
 	}
 	dock_key(keyboard, KEY_ESC);
 	if (!dock_wait_dismissal(s, client)) {
-		fprintf(stderr, "Overflow: Escape did not restore focus\n");
+		fprintf(stderr, "gear: Escape did not restore focus\n");
 		return false;
 	}
 	popup = dock_open_at(s, client, pointer, narrow, bottom, &x, &y);
-	if (!popup) {
-		fprintf(stderr, "Overflow: did not reopen\n");
+	if (!popup || !dock_settle(s, client)) {
+		fprintf(stderr, "gear: did not reopen\n");
 		return false;
 	}
-	/* Enter on Go replaces the overflow contents in the same popup. */
+	/* Enter opens the network, and Enter on Back returns, in one popup. */
+	for (int i = 0; i < 2; i++) {
+		uint32_t seq = dock_wire_seq(popup);
+		dock_key(keyboard, KEY_ENTER);
+		if (!dock_redrawn(s, client, popup, x, y, seq) || !dock_settle(s, client)) {
+			fprintf(stderr, "gear: Enter %d did nothing\n", i + 1);
+			return false;
+		}
+	}
+	/* A click on the first More opens the network too. */
+	geometry = dock_popup_geometry(popup);
 	uint32_t seq = dock_wire_seq(popup);
-	dock_key(keyboard, KEY_ENTER);
-	if (!dock_redrawn(s, client, popup, x, y, seq)) {
-		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
-		return false;
-	}
-	seq = dock_wire_seq(popup);
-	dock_key(keyboard, KEY_Q);
-	if (!dock_redrawn(s, client, popup, x, y, seq)) {
-		fprintf(stderr, "Overflow: Go did not take keyboard input\n");
+	dock_click_in(s, pointer, popup, narrow, geometry.w - 46, 35);
+	if (!dock_redrawn(s, client, popup, x, y, seq) || !dock_settle(s, client) ||
+	    dock_ask(s, client, "systemBack", "page") != 1) {
+		fprintf(stderr, "gear: a click on More did not open the network\n");
 		return false;
 	}
 
-	/* Widen while the popup is open, then prove that this output and the
-	 * original wide output now both give direct Go from blank space. */
+	/* Widen while the popup is open, then prove that the gear is at the end
+	 * of both bars. */
 	if (!tp_monitor_set_mode(s, narrow->output->name, 1600, 480, 0, NULL, 0) ||
 	    !dock_wait_dismissal(s, client)) {
-		fprintf(stderr, "Overflow: resize did not close the popup and return focus\n");
+		fprintf(stderr, "gear: resize did not close the popup and return focus\n");
 		return false;
 	}
 	struct tp_monitor *outputs[] = { narrow, wide };
 	for (size_t i = 0; i < sizeof(outputs) / sizeof(outputs[0]); i++) {
 		popup = dock_open_at(s, client, pointer, outputs[i], bottom, &x, &y);
-		if (!popup) {
-			fprintf(stderr, "Overflow: no popup on %s after widening\n",
+		if (!popup || !dock_settle(s, client) ||
+		    dock_ask_with(s, client, "systemPick", "Network", "panel") != 1) {
+			fprintf(stderr, "gear: no page on %s after widening\n",
 				outputs[i]->output->name);
 			return false;
 		}
-		seq = dock_wire_seq(popup);
-		dock_key(keyboard, KEY_Q);
-		if (!dock_redrawn(s, client, popup, x, y, seq)) {
-			fprintf(stderr, "Overflow: expected direct Go on %s after widening\n",
-				outputs[i]->output->name);
-			return false;
-		}
-		dock_key(keyboard, KEY_ESC); /* clears the search */
 		dock_key(keyboard, KEY_ESC);
 		if (!dock_wait_dismissal(s, client))
 			return false;
+		/* Resting on it opens the page too, and moving off closes it. */
+		int bar_y = outputs[i]->area.y + (bottom ? outputs[i]->area.h - 15 : 15);
+		if (!dock_park_edge(s, client, pointer, outputs[i], bar_y) ||
+		    !dock_hover_panel(s, client, pointer, x, bar_y, y, 207) ||
+		    !dock_park_edge(s, client, pointer, outputs[i], bar_y) ||
+		    !dock_wait_dismissal(s, client)) {
+			fprintf(stderr, "gear: hover failed on %s\n", outputs[i]->output->name);
+			return false;
+		}
 	}
 	return tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0);
+}
+
+/* Open the gear's page on a bar with no room for the applet id, then the
+ * applet's panel from the page. */
+static struct tp_wire_surface *dock_applet_from_gear(struct tp_server *s,
+	struct test_client *client, struct tp_hw_pointer *pointer, struct tp_monitor *m,
+	const char *layout, const char *id, const char *name, bool bottom, int *x, int *y)
+{
+	if (!dock_crowded_layout(layout, id, bottom) || !dock_reload(s, client))
+		return NULL;
+	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, m, bottom, x, y);
+	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup) ||
+	    !dock_settle(s, client)) {
+		fprintf(stderr, "%s: the gear's page did not open\n", id);
+		return NULL;
+	}
+	if (dock_ask_with(s, client, "systemPick", name, "applet") != 1) {
+		fprintf(stderr, "%s: the gear's page does not have it\n", id);
+		return NULL;
+	}
+	popup = dock_replaced(s, client, true, *x, *y);
+	if (!popup)
+		fprintf(stderr, "%s: no panel from the gear's page\n", id);
+	return popup;
 }
 
 static bool dock_layer_on_monitor(struct tp_wire_surface *w, struct tp_monitor *m)
@@ -1114,8 +1160,8 @@ static uint64_t dock_bar_pixels(struct tp_server *s, struct tp_monitor *m, int y
 static const char *dock_binary;
 
 /* Send the dock one control command, pump until it answers, and compare. */
-static int dock_ask(struct tp_server *s, struct test_client *client,
-	const char *method, const char *want)
+static int dock_ask_with(struct tp_server *s, struct test_client *client,
+	const char *method, const char *arg, const char *want)
 {
 	int fds[2];
 	if (pipe2(fds, O_CLOEXEC) < 0)
@@ -1123,7 +1169,7 @@ static int dock_ask(struct tp_server *s, struct test_client *client,
 	pid_t pid = fork();
 	if (pid == 0) {
 		dup2(fds[1], STDOUT_FILENO);
-		execl(dock_binary, dock_binary, "shell", method, (char *)NULL);
+		execl(dock_binary, dock_binary, "shell", method, arg, (char *)NULL);
 		_exit(127);
 	}
 	close(fds[1]);
@@ -1135,6 +1181,12 @@ static int dock_ask(struct tp_server *s, struct test_client *client,
 		return -1;
 	reply[strcspn(reply, "\n")] = '\0';
 	return strcmp(reply, want) == 0;
+}
+
+static int dock_ask(struct tp_server *s, struct test_client *client,
+	const char *method, const char *want)
+{
+	return dock_ask_with(s, client, method, NULL, want);
 }
 
 /* Return once the dock has handled everything sent to it so far and has no
@@ -1740,35 +1792,50 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	if (!dock_reload(s, client))
 		return false;
+	/* An indicator shows only while it is on; the pointer reveals nothing. */
 	uint64_t hidden = dock_bar_pixels(s, m, y);
-	tp_cursor_warp(s->cursor, &pointer->base, m->area.x + m->area.w - 20, y);
+	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, 204);
-	if (!hidden || !dock_wait_pixels(s, client, m, y, hidden, false)) {
-		fputs("dock indicators: entering the bar did not reveal DND\n", stderr);
+	if (!dock_settle(s, client) || !hidden || dock_bar_pixels(s, m, y) != hidden) {
+		fputs("dock indicators: entering the bar changed it\n", stderr);
 		return false;
 	}
-	dock_press(s, pointer, x, y, BTN_LEFT);
-	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 205);
-	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
-		if (!pump(client, s)) return false;
-	if (access(dnd, F_OK) != 0 || tp_native_grab_window(s)) {
-		fputs("dock indicators: revealed DND did not invoke its helper\n", stderr);
+	/* The gear's page turns it on. */
+	int gear_x, gear_y;
+	struct tp_wire_surface *page = dock_open_at(s, client, pointer, m, bottom, &gear_x, &gear_y);
+	if (!page || !dock_settle(s, client)) {
+		fputs("dock indicators: the gear's page did not open\n", stderr);
 		return false;
 	}
+	/* It is last, so a step back from the first brings it into view. */
+	dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 	if (!dock_settle(s, client))
 		return false;
+	dock_click_in(s, pointer, page, m, 31, dock_popup_geometry(page).h - 27);
+	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
+		if (!pump(client, s)) return false;
+	if (access(dnd, F_OK) != 0) {
+		fputs("dock indicators: the gear's page did not turn DND on\n", stderr);
+		return false;
+	}
+	dock_key(keyboard, KEY_ESC);
+	if (!dock_wait_dismissal(s, client) || !dock_settle(s, client) ||
+	    !dock_wait_pixels(s, client, m, y, hidden, false)) {
+		fputs("dock indicators: the bar does not show DND\n", stderr);
+		return false;
+	}
 	dock_press(s, pointer, x, y, BTN_LEFT);
 	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 206);
 	for (int i = 0; i < 900 && access(dnd, F_OK) == 0; i++)
 		if (!pump(client, s)) return false;
-	if (access(dnd, F_OK) == 0) {
-		fputs("dock indicators: second press did not clear DND\n", stderr);
+	if (access(dnd, F_OK) == 0 || tp_native_grab_window(s)) {
+		fputs("dock indicators: a press in the bar did not clear DND\n", stderr);
 		return false;
 	}
 	tp_cursor_warp(s->cursor, &pointer->base, x, outside);
 	emit_motion(s, pointer, 0, 0, 207);
 	if (!dock_wait_pixels(s, client, m, y, hidden, true)) {
-		fputs("dock indicators: leaving the bar did not hide inactive DND\n", stderr);
+		fputs("dock indicators: inactive DND still shows\n", stderr);
 		return false;
 	}
 	if (!dock_write_file(unavailable, "") ||
@@ -1794,15 +1861,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	struct tp_monitor *narrow = bottom ? m : other;
 	if (bottom && !tp_monitor_set_mode(s, narrow->output->name, 440, 480, 0, NULL, 0))
 		return false;
-	FILE *file = fopen(layout, "w");
-	if (!file)
-		return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"tamlinux.indicators\"",
-		bottom ? "bottom" : "top");
-	for (int i = 0; i < 12; i++)
-		fputs(",\"app:fixture.desktop\"", file);
-	fputs("],\"center\":[\"fred.clock\"]}}", file);
-	if (fclose(file) != 0)
+	if (!dock_crowded_layout(layout, "tamlinux.indicators", bottom))
 		return false;
 	if (!dock_reload(s, client))
 		return false;
@@ -1810,11 +1869,11 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom,
 		&popup_x, &popup_y);
 	if (!popup) {
-		fputs("dock indicators: Overflow did not open\n", stderr);
+		fputs("dock indicators: the gear's page did not open on a crowded bar\n", stderr);
 		return false;
 	}
 	uint32_t seq = dock_wire_seq(popup);
-	dock_key(keyboard, KEY_TAB);
+	dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 	if (!dock_redrawn(s, client, popup, popup_x, popup_y, seq))
 		return false;
 	dock_key(keyboard, KEY_ENTER);
@@ -1822,7 +1881,7 @@ static bool dock_widget_trial(struct tp_server *s, struct test_client *client,
 		if (!pump(client, s)) return false;
 	ok = access(dnd, F_OK) == 0;
 	if (!ok)
-		fputs("dock indicators: Overflow did not activate DND by keyboard\n", stderr);
+		fputs("dock indicators: the gear's page did not activate DND by keyboard\n", stderr);
 	dock_key(keyboard, KEY_ESC);
 	unlink(dnd);
 	unlink(settings);
@@ -2046,33 +2105,6 @@ static bool dock_version_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 
-/* Reload and push the widget into Overflow. */
-	FILE *file = fopen(layout, "w");
-	if (!file)
-		return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.tamversion\"",
-		bottom ? "bottom" : "top");
-	for (int i = 0; i < 12; i++)
-		fputs(",\"app:fixture.desktop\"", file);
-	fputs("],\"center\":[\"fred.clock\"]}}", file);
-	if (fclose(file) != 0)
-		return false;
-	if (!dock_reload(s, client))
-		return false;
-	if (dock_passive_at(s, x, y))
-		return false;
-	int px, py;
-	popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
-		return false;
-	const uint32_t keys[] = { KEY_TAB, KEY_ENTER, KEY_ENTER, KEY_ENTER };
-	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-		uint32_t seq = dock_wire_seq(popup);
-		dock_key(keyboard, keys[i]);
-		if (!dock_redrawn(s, client, popup, px, py, seq))
-			return false;
-	}
-	dock_key(keyboard, KEY_ESC);
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }
 
@@ -2184,40 +2216,6 @@ static bool dock_clock_trial(struct tp_server *s, struct test_client *client,
 			return false;
 	}
 
-	file = fopen(layout, "w");
-	if (!file)
-		return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.clock\"",
-		bottom ? "bottom" : "top");
-	for (int i = 0; i < 18; i++)
-		fputs(",\"app:fixture.desktop\"", file);
-	fputs("]}}", file);
-	if (fclose(file) != 0)
-		return false;
-	struct tp_monitor *narrow = bottom ? m : other;
-	if (!dock_reload(s, client))
-		return false;
-	int px, py;
-	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup))
-		return false;
-	/* The clock's actions, then Calendar, which opens the applet's panel. */
-	const uint32_t keys[] = { KEY_TAB, KEY_ENTER };
-	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-		uint32_t seq = dock_wire_seq(popup);
-		dock_key(keyboard, keys[i]);
-		if (!dock_redrawn(s, client, popup, px, py, seq))
-			return false;
-	}
-	dock_key(keyboard, KEY_ENTER);
-	popup = dock_replaced(s, client, true, px, py);
-	if (!popup || !dock_settle(s, client))
-		return false;
-	uint32_t seq = dock_wire_seq(popup);
-	dock_key(keyboard, KEY_TAB);
-	if (!dock_redrawn(s, client, popup, px, py, seq))
-		return false;
-	dock_key(keyboard, KEY_ESC);
 	return unlink(settings) == 0 && dock_wait_dismissal(s, client);
 }
 
@@ -2239,7 +2237,7 @@ static struct tp_wire_surface *dock_replaced(struct tp_server *s,
 
 /* Weather, an applet of tam-lets: passive hover, middle refresh, right-click
  * notice, the inward panel with its location editor, and the same panel from
- * Overflow and back. */
+ * the gear's page and back. */
 static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
@@ -2343,37 +2341,21 @@ static bool dock_weather_trial(struct tp_server *s, struct test_client *client,
 			return false;
 	}
 
-	file = fopen(layout, "w");
-	if (!file) return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.weather\"", bottom ? "bottom" : "top");
-	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
-	fputs("]}}", file);
-	if (fclose(file) != 0) return false;
-	if (!dock_reload(s, client))
-		return false;
 	int px, py;
-	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
-		fputs("dock weather: Overflow did not open\n", stderr);
+	if (!version_popup_fits(dock_applet_from_gear(s, client, pointer, narrow, layout,
+	    "fred.weather", "Weather", bottom, &px, &py), narrow, bottom))
 		return false;
-	}
-	dock_key(keyboard, KEY_TAB);
-	dock_key(keyboard, KEY_ENTER);
-	if (!version_popup_fits(dock_replaced(s, client, true, px, py), narrow, bottom)) {
-		fputs("dock weather: forecast did not open from Overflow\n", stderr);
-		return false;
-	}
-	/* Back to Overflow is first, so it follows the hours, which have the
+	/* Back to System is first, so it follows the hours, which have the
 	 * keyboard and are last. */
 	dock_key(keyboard, KEY_TAB);
 	dock_key(keyboard, KEY_ENTER);
 	if (!dock_replaced(s, client, false, px, py)) {
-		fputs("dock weather: Back did not return to Overflow\n", stderr);
+		fputs("dock weather: Back did not return to the gear's page\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
 	if (!dock_replaced(s, client, true, px, py)) {
-		fputs("dock weather: forecast did not open again from Overflow\n", stderr);
+		fputs("dock weather: forecast did not open again from the gear's page\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ESC);
@@ -2393,7 +2375,7 @@ static void dock_click_in(struct tp_server *s, struct tp_hw_pointer *pointer,
 
 /* Monitors, an applet of tam-lets, with sample displays and no programs: the
  * panel from its bar item, its buttons by pointer and keyboard, the saved
- * layouts list, and the same panel from Overflow and back. */
+ * layouts list, and the same panel from the gear's page and back. */
 static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, const char *layout, bool bottom)
@@ -2492,18 +2474,15 @@ static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 
-	FILE *file = fopen(layout, "w");
-	if (!file) return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.monitor\"", bottom ? "bottom" : "top");
-	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
-	fputs("]}}", file);
-	if (fclose(file) != 0) return false;
-	if (!dock_reload(s, client))
-		return false;
+	/* From the gear's page: Display, then Arrange displays below Back. */
 	int px, py;
+	if (!dock_crowded_layout(layout, "fred.monitor", bottom) || !dock_reload(s, client))
+		return false;
 	popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
-		fputs("dock monitor: Overflow did not open\n", stderr);
+	if (!popup || !dock_settle(s, client) ||
+	    dock_ask_with(s, client, "systemPick", "Display", "panel") != 1 ||
+	    !dock_settle(s, client)) {
+		fputs("dock monitor: the gear's page did not open Display\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_TAB);
@@ -2512,12 +2491,12 @@ static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 	for (int i = 0; i < 200; i++)
 		if (!pump(client, s)) return false;
 	if (!popup) {
-		fputs("dock monitor: no panel from Overflow\n", stderr);
+		fputs("dock monitor: no panel from the gear's page\n", stderr);
 		return false;
 	}
 	bounds = dock_popup_geometry(popup);
-	/* Back to Overflow is at the top of the panel. A click there is the
-	 * applet's, so the dock has no input to open a popup with: Overflow is
+	/* Back to System is at the top of the panel. A click there is the
+	 * applet's, so the dock has no input to open a popup with: the page is
 	 * then a surface of its own, with the keyboard. */
 	dock_click_in(s, pointer, popup, narrow, 60 - (bounds.x < 0 ? bounds.x : 0), 25);
 	struct tp_wire_surface *back = NULL;
@@ -2529,15 +2508,18 @@ static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 			back = at;
 	}
 	if (!back) {
-		fputs("dock monitor: Back did not return to Overflow\n", stderr);
+		fputs("dock monitor: Back did not return to the gear's page\n", stderr);
 		return false;
 	}
 	for (int i = 0; i < 100; i++)
 		if (!pump(client, s)) return false;
-	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
-	popup = dock_replaced(s, client, true, px, py);
-	if (!popup) {
-		fputs("dock monitor: the panel did not open again from Overflow\n", stderr);
+	/* The keyboard is on Display's More again. */
+	uint32_t page = dock_wire_seq(back);
+	dock_key(keyboard, KEY_ENTER);
+	for (int i = 0; i < 900 && dock_wire_seq(back) == page; i++)
+		if (!pump(client, s)) return false;
+	if (!dock_settle(s, client) || dock_ask(s, client, "systemBack", "page") != 1) {
+		fputs("dock monitor: Enter did not open Display again\n", stderr);
 		return false;
 	}
 	for (int i = 0; i < 100; i++)
@@ -2548,7 +2530,7 @@ static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 
 /* Tides, an applet of tam-lets: passive hover, middle refresh, right-click notice, the
  * inward panel with its location editor and keyboard curve scrubbing, and
- * the same panel from Overflow. */
+ * the same panel from the gear's page. */
 static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout, bool bottom)
@@ -2686,40 +2668,26 @@ static bool dock_tides_trial(struct tp_server *s, struct test_client *client,
 			return false;
 	}
 
-	file = fopen(layout, "w");
-	if (!file) return false;
-	fprintf(file, "{\"position\":\"%s\",\"layout\":{\"left\":[\"fred.tides\"", bottom ? "bottom" : "top");
-	for (int i = 0; i < 18; i++) fputs(",\"app:fixture.desktop\"", file);
-	fputs("]}}", file);
-	if (fclose(file) != 0) return false;
-	if (!dock_reload(s, client))
-		return false;
 	int px, py;
-	struct tp_wire_surface *popup = dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
-	if (!popup || tp_native_grab_window(s) != tp_wire_surface_window(popup)) {
-		fputs("dock tides: Overflow did not open\n", stderr);
-		return false;
-	}
-	dock_key(keyboard, KEY_TAB);
-	dock_key(keyboard, KEY_ENTER);
-	struct tp_wire_surface *panel = dock_replaced(s, client, true, px, py);
+	struct tp_wire_surface *panel = dock_applet_from_gear(s, client, pointer, narrow, layout,
+		"fred.tides", "Tides", bottom, &px, &py);
 	if (!version_popup_fits(panel, narrow, bottom)) {
 		struct tp_rect box = dock_popup_geometry(panel);
-		fprintf(stderr, "dock tides: panel from Overflow %d,%d %dx%d on %dx%d, input %d\n",
+		fprintf(stderr, "dock tides: panel from the gear's page %d,%d %dx%d on %dx%d, input %d\n",
 			box.x, box.y, box.w, box.h, narrow->area.w, narrow->area.h,
 			panel && dock_wire_input_nonempty(panel));
 		return false;
 	}
-	/* Back to Overflow is before Location, which has the keyboard. */
+	/* Back to System is before Location, which has the keyboard. */
 	dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 	dock_key(keyboard, KEY_ENTER);
 	if (!dock_replaced(s, client, false, px, py)) {
-		fputs("dock tides: Back did not return to Overflow\n", stderr);
+		fputs("dock tides: Back did not return to the gear's page\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ENTER); /* Its tile has the keyboard. */
 	if (!dock_replaced(s, client, true, px, py)) {
-		fputs("dock tides: panel did not open again from Overflow\n", stderr);
+		fputs("dock tides: panel did not open again from the gear's page\n", stderr);
 		return false;
 	}
 	dock_key(keyboard, KEY_ESC);
@@ -3152,7 +3120,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		goto cleanup;
 	if (getenv("TAM_DOCK_TEST_TIMEZONE") && !dock_clock_cache(runtime))
 		goto cleanup;
-	/* A run proves either Go and Overflow, or the one part it is given. */
+	/* A run proves either Go and the gear, or the one part it is given. */
 	const bool part = getenv("TAM_DOCK_START_HEIGHT_PROOF") ||
 		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
 		getenv("TAM_DOCK_DRAG_PROOF") ||
@@ -3328,7 +3296,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			}
 		}
 		if (bottom && !part) {
-			configure_window(&client, &client.windows[0], "before-overflow");
+			configure_window(&client, &client.windows[0], "before-gear");
 			for (int i = 0; i < 200 && !client.keyboard_focus; i++)
 				if (!pump(&client, s)) goto cleanup;
 		}
@@ -3362,12 +3330,12 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			fputs("headless: legacy tam-menu-select proof failed\n", stderr);
 			goto cleanup;
 		}
-		if (!dock_overflow_layout(layout, bottom))
+		if (!dock_crowded_layout(layout, "tamlinux.network", bottom))
 			goto cleanup;
 		if (!dock_reload(s, &client))
 			goto cleanup;
-		if (!part && !dock_overflow_trial(s, &client, pointer, keyboard, narrow, primary, bottom)) {
-			fprintf(stderr, "headless: dock overflow failed on %s edge\n",
+		if (!part && !dock_gear_trial(s, &client, pointer, keyboard, narrow, primary, bottom)) {
+			fprintf(stderr, "headless: the gear failed on %s edge\n",
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
@@ -3418,15 +3386,15 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	if (agents_fixture)
 		puts("headless: pointer follows the agent tab on both edges");
 	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
-		puts("headless: dock clock gestures and Overflow on both edges");
+		puts("headless: dock clock gestures on both edges");
 	if (monitor_fixture)
-		puts("headless: dock monitor panel, list and Overflow on both edges");
+		puts("headless: dock monitor panel, list and the gear on both edges");
 	if (weather_fixture)
-		puts("headless: dock weather hover, gestures and Overflow on both edges");
+		puts("headless: dock weather hover, gestures and the gear on both edges");
 	if (tides_fixture)
-		puts("headless: dock tides hover, gestures, curve keys and Overflow on both edges");
+		puts("headless: dock tides hover, gestures, curve keys and the gear on both edges");
 	if (!part)
-		puts("headless: Go and Overflow take input and return focus on both edges");
+		puts("headless: Go and the gear take input and return focus on both edges");
 	if (preview && !part)
 		puts("headless: dock shortcut routes take input on both edges");
 	if (preview && getenv("TAM_DOCK_START_HEIGHT_PROOF"))
@@ -3438,7 +3406,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	if (getenv("TAM_DOCK_WIDGET_PROOF"))
 		puts("headless: workspaces and indicator hover on both edges");
 	if (getenv("TAM_DOCK_VERSION_PROOF"))
-		puts("headless: dock version hover, notes and Overflow on both edges");
+		puts("headless: dock version hover and notes on both edges");
 	result = 0;
 cleanup:
 	if (child > 0) {

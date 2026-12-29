@@ -1,0 +1,23 @@
+W212 GEAR PROOF
+
+Date: 2026-12-28
+Version: 0.9.28
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+GUIDANCE
+
+  Fred, of the plan to build Glance into the real dock: "Start the plan"
+
+DONE
+
+  The input proofs for the dock follow tam-twig 0.4.92, where a gear is in
+  the place of Overflow. They open its page with a click, by resting the
+  pointer on it and from an applet's Back button, go through it with Tab,
+  Enter and Shift+Tab, and check that the keyboard is on the item you came
+  from. An indicator must not show while the pointer is only passing.
+  The parts that put the clock and the version in Overflow are gone.
+  The compositor is unchanged.
+
+CHECKED
+
+  All parts of tam-twig's tests/smoke.lua, on both edges.
