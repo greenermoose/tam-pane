@@ -1,4 +1,14 @@
-# Direct EGL/GLES2 renderer (0.7.51)
+# Direct EGL/GLES2 renderer
+
+The current interface is `tp_hw_renderer` in the [native platform](platform.md).
+`visuals.c` manages shader programs and GL resources, `visuals_draw.c`
+draws primitives and blur, and `visuals_frame.c` composes layers and
+submits the frame. The plain path uses `backend/scene_paint.c`.
+
+## Original integration and subsequent changes
+
+References below to wlroots types and renderer switches describe the
+migration. The production build now uses the native renderer exclusively.
 
 Decision (2026-12-09, P6 0.7.51; flip in 0.7.52): tam-pane owns
 its Mesa EGL/GLES2 renderer behind the existing `wlr_renderer` seam.

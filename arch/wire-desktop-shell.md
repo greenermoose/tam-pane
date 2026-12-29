@@ -4,9 +4,7 @@
 list v1, and ext-workspace v1 to the private native display. The pinned
 XML defines the wire contract. The wlroots reference at `42c5c04d`
 informed output binding, parent ordering, stop behavior, and workspace
-transactions. The private native host connects those protocols to
-compositor window and tag state in 0.8.19. The public socket still uses
-wlroots until 0.8.23.
+transactions. The native scene publishes managed windows and tag state to the public display.
 
 ## Windows and subscribers
 

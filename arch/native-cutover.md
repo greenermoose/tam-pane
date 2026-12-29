@@ -273,9 +273,8 @@ into the fixtures.
 objects with the [native platform layer](platform.md) and retired the
 private `wl_display`. `tam_loop` is the only event loop and libtam-wire
 the only Wayland server. Modesets clear their first frame with the
-native EGL renderer. The production objects build in `build/prod/`;
-legacy branches remain only under `#ifndef TP_NATIVE_PRODUCTION` for the
-in-process reference fixtures. Measurements are in
+native EGL renderer. The later fixture retirement removed the separate production build.
+Tests now link compositor objects from the same build through a thin archive. Measurements are in
 [PR21](../perf/PR21-native-compositor.md), the review in
 [R5](../reviews/R5-compositor-ownership-0.8.29.md).
 

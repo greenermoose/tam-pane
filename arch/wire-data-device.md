@@ -1,11 +1,9 @@
 # Native Wayland clipboard and drag-and-drop
 
 0.8.7 provides the core data device v4, primary selection v1, wlr-data-control
-v2, and ext-data-control v1 on the private native display. The pinned XML
+v2, and ext-data-control v1 on the native display. The pinned XML
 defines the ABI. The wlroots reference at `42c5c04d` informed offer ordering,
-legacy action defaults, and drag teardown. The private native seat connects
-those protocols in 0.8.18. The public socket still uses wlroots until
-0.8.23.
+legacy action defaults, and drag teardown. The native seat supplies selection and drag focus on the public display.
 
 ## Selection ownership and transfers
 

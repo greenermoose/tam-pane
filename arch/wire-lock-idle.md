@@ -1,9 +1,9 @@
 # Native session lock, idle, and shortcut inhibition
 
-0.8.9 adds four globals to the private libtam-wire server. The pinned
+0.8.9 adds four globals to the native libtam-wire server. The pinned
 Wayland XML defines the protocol. The wlroots checkout at `42c5c04d`
 informed configure acknowledgment, inert objects, and idle event ordering.
-The native host connects these protocols to the live compositor in 0.8.17.
+The native host connects lock and idle state to the live compositor.
 
 ## Lock and presentation
 

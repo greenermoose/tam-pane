@@ -1,0 +1,40 @@
+W216 C REFACTOR
+
+Date: 2026-12-29
+AI harness: Codex 0.180.0
+AI model: gpt-6.3-astra
+Commits: 2c73be6, dc2f429, 3a558ea, 36eb445, f56823e
+
+GUIDANCE
+
+  Fred: "Refactor the C code in tam-pane. I like to keep C source files
+  less than 1,000 lines long. See if any source files are longer than
+  that. Check code for bugs, and refactor to improve conciseness,
+  correctness, and ease of understanding and maintaining. Review
+  algorithm and data structure choices. Update the information in arch/
+  for tam-pane and include in that folder diagrams of how the code
+  works. Ask if you have any questions."
+  Fred: "All first-party .c files, including tests (recommended)"
+  Fred: "Add a check to the test suite (recommended)"
+  Fred: "Apply the existing ±32,768 bound to both forms and document it
+  (recommended)"
+  Fred: "Approved. Proceed."
+  Fred: "make it so"
+
+DONE
+
+  Split 16 files. The test suite checks handwritten C file lengths.
+  Fixed B63 and B64. See reviews/R6-c-refactor.md for costs and checks.
+  Normal and sanitizer suites, compose, protocol parity, output client
+  and dock base checks passed. Rendered all eight overview diagrams.
+
+FAILED
+
+  The split initially changed two fixture names. The keyboard query
+  caught it. Restored both and compared check totals with the baseline.
+  No DRM render node was available for the GPU capture test.
+
+HANDOFF
+
+  Start at arch/overview.md. Keep scenario objects linked to the shared
+  check counters. Physical output and session testing remain separate.

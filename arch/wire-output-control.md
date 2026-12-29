@@ -1,10 +1,7 @@
 # Native output control
 
 0.8.10 implements output management v4, output power v1, and gamma
-control v1 on libtam-wire. The host opts in on its private native
-display. 0.8.20 connects those globals to live monitor, power, and
-gamma state on that private display; the public socket still uses
-wlroots through 0.8.22. All three globals follow the existing same-UID
+control v1 on libtam-wire. `native_outputs.c` connects these globals to live monitor, power and gamma state. All three globals follow the existing same-UID
 policy for connections outside a Wayland security context.
 
 The pinned protocol XML defines the wire behavior. wlroots at

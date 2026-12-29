@@ -35,7 +35,7 @@ their structure. These rules decide how code is written here.
   object) it works on.
 - Each module owns the listeners it adds and removes them in its own
   `finish` function.
-- Pure logic, such as tags and layout trees, has no wlroots in it and is
+- Pure logic, such as tags and layout trees, stays independent of the platform and is
   unit tested.
 - Headers shared between modules live in `include/tam-pane/`, with
   subfolders matching `src/` (`layout/`). Includes name the prefix

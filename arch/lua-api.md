@@ -1,6 +1,6 @@
 # tam-pane Lua API (`arch/lua-api.md`)
 
-**Status:** 0.1.0–0.1.19 shipped and accepted (Phase P2 + R1 hardening); 0.2.0 adds `tp.lock(...)` and the `tp.bind(..., { locked = true })` binding gate; 0.2.1 adds `tp.capture(...)`; 0.2.5 adds layout settings, `tp.dsp.layout`, `tp.dsp.scratchpad`, and the `scratchpad` window rule.
+See [the module map](overview.md) for the runtime and configuration paths.
 
 tam-pane embeds **Lua 5.5.1** statically from `third_party/lua/` with no
 dynamic symbol exports (`lua_*` symbols stay internal to `tam-pane`).

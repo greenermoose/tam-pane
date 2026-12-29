@@ -75,3 +75,4 @@ IN THIS REPOSITORY
                               review against wlroots of the whole
                               repository at 0.8.28 (2d8b9b6) before the
                               0.8.29 unlink, with dispositions
+    R6-c-refactor.md          C module boundaries, correctness and costs

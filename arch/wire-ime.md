@@ -1,12 +1,11 @@
 # Native Wayland text input and input methods
 
-0.8.12 implements text-input-v3 and input-method-v2 on the private
+0.8.12 implements text-input-v3 and input-method-v2 on the native
 libtam-wire display. Both managers advertise interface version 1, the
 version used by the current session. The checked-in XML defines the
 protocol. wlroots at `42c5c04d` provided a reference for focus and
 activation events, popup roles, keyboard grabs, and inert resources.
-The compositor connects these handlers on its private display in
-0.8.22. The roadmap schedules the public display switch for 0.8.23.
+The public display uses these handlers for text input and input methods.
 
 ## Focus and edits
 

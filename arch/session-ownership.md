@@ -1,50 +1,29 @@
 # Who owns the session
 
-**Status:** open decision. This document describes the contract and the
-choices; it does not make the choice.
+The graphical login starts `tam-pane-session` from tam-twig. Its session
+owner runs the compositor, coordinates the session environment and
+services, and handles teardown. The desktop entry and session scripts
+live in tam-twig under `src/desktop/session/`. UWSM is retired.
 
-`tam-pane` is a compositor. A login also needs a session owner: something
-that sets the environment, starts the shell and portals, gives launched
-apps the same environment, and tears it all down at logout. Tamlinux
-currently uses UWSM for that. The owner could stay UWSM, move to a
-systemd user target, or move into `tam-pane` itself.
+## Compositor boundary
 
-## What `tam-pane` provides today
+- `tp_server_start` starts the backend registry, opens the native listener,
+  sets `WAYLAND_DISPLAY`, starts IPC and then queues the startup event.
+  Programs launched by a startup hook can reach both sockets.
+- `tp.spawn` launches a program. `tp.capture` and `tp.lock` grant the
+  corresponding protocol roles to the launched peer. See [access
+  policy](protocols.md) and [launch frames](launch.md).
+- The compositor handles VT switching and emergency quit in C.
+  `SIGINT`, `SIGTERM` and **`SIGHUP` shut down the compositor**.
+  Use `tam-pane msg reload` or `tp.dsp.reload()` to reload configuration.
+- Session logout, environment publication and service restart belong to
+  the session owner. Compositor shutdown cancels its own jobs and
+  releases clients, devices and rendering resources.
 
-- A `startup` hook that fires once, after the Wayland and IPC sockets
-  are up. Tamlinux uses it for autostart, `uwsm finalize`, and the
-  portal grant.
-- `tp.spawn`, which starts a program as a child with `WAYLAND_SOCKET`.
-  It does not create a systemd scope or export variables to the user
-  manager.
-- `tp.capture`, which starts one authorized client with the raw capture
-  globals. Tamlinux uses it for `xdg-desktop-portal-wlr`.
-- `tp.lock`, which grants `ext-session-lock-v1` to one client
-  (`tam-hide`).
-- Reserved VT-switch and emergency-quit chords in C, when `tam-pane`
-  runs on the hardware session. The VT half is still unproven on real
-  hardware (`bugs/B5-no-vt-switch-or-lua-independent-quit.md`).
-- IPC queries and dispatchers for windows, tags, monitors and focus.
-  There is no session-environment query or logout dispatcher.
-- `SIGHUP` reloads the config. It does not end a session.
+## Historical alternatives
 
-## What an owner provides
-
-- Environment for the user's systemd manager and D-Bus activation, so
-  the shell service and spawned apps see `WAYLAND_DISPLAY`,
-  `TAM_PANE_SOCKET` and the desktop variables.
-- Session scope for launched apps, so they stay in the graphical
-  session and survive the launcher exiting.
-- Session activation for portals and user services.
-- A logout path that stops the session, not just the compositor.
-- A way to leave the session and return to a text VT.
-
-The current Tamlinux wiring does this with `uwsm start` in the display
-manager entry, `uwsm-env` for the variables, `uwsm finalize` from the
-Lua startup hook, `uwsm-app` around app launches, and `uwsm stop` for
-logout.
-
-## The three options
+The following options document the earlier design discussion. The
+session scripts above describe the running system.
 
 ### 1. `tam-pane` owns the session
 
@@ -85,23 +64,3 @@ logout.
   on the fleet.
 - **Retires:** nothing yet; UWSM stays as a declared dependency.
 - **Risk:** the dependency remains until the replacements are proven.
-
-## Recommendation, not a decision
-
-Take option 3 now and prepare option 2. Swapping the owner means
-changing `uwsm-app` in 26 Tamlinux files, plus the environment and
-logout paths; that is a Tamlinux-wide command change, not a compositor
-patch. Keep the session on UWSM until the app-scope, environment and
-logout replacements have been proved on a test host. When implementing
-option 2, keep `tam-pane`'s side narrow: activate a target from the
-startup hook and leave app scopes and logout to systemd and small
-Tamlinux helpers. That keeps a later move to option 1 from requiring a
-rewrite.
-
-## Open points
-
-- Which of the three owners Fred chooses.
-- Whether `tam-pane` should ever own app scopes, or only advertise a
-  session to systemd.
-- Whether VT handoff belongs in session ownership or stays a
-  compositor primitive (`bugs/B5-no-vt-switch-or-lua-independent-quit.md`).

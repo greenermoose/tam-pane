@@ -3,7 +3,7 @@
 Every Wayland global `tam-pane` advertises must be listed here with its
 reason and its classification (`unprivileged` or `privileged`), and must
 be classified in `src/security_policy.c`. Unclassified globals fail closed
-(treated as privileged), and `tests/test_input_headless.c` fails if the
+(treated as privileged), and `tests/ih_run_shell.c` fails if the
 compositor advertises any unclassified global.
 
 Whenever a new global lands — including any capture-source companion

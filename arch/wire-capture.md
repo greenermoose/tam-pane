@@ -2,8 +2,8 @@
 
 Tam-pane 0.8.11 implements wlr-screencopy v3, ext-image-copy-capture
 v1, and the output and foreign-toplevel image-source factories. The
-private native display uses the capture role for all four globals.
-The live compositor switches server implementations in 0.8.14.
+native display checks the capture role for all four globals. Protocol
+requests live in `wire/capture_protocol.c` and jobs in `wire/capture.c`.
 
 The pinned protocol XML defines the wire behavior. The reference was
 wlroots at `42c5c04d`, especially its output-commit handling, swapchain

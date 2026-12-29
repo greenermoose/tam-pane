@@ -1,9 +1,7 @@
 # Native Wayland window shell
 
 0.8.5 adds xdg-shell v7, xdg-decoration v2, and xdg-activation v1
-to the private native display. It uses the native surface, seat, and
-output resources from 0.8.3 and 0.8.4. The desktop switches to these
-handlers in 0.8.14. [Native layer-shell](wire-layer-shell.md) supplies layer popup parents.
+to the native display. The shell uses native surface, seat and output resources. [Native layer-shell](wire-layer-shell.md) supplies layer popup parents.
 
 ## Roles and transactions
 

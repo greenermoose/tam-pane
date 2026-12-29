@@ -1,10 +1,9 @@
 # Native Wayland layer-shell
 
-0.8.6 implements layer-shell v4 on the private native display. The
+0.8.6 implements layer-shell v4 on the native display. The
 pinned XML supplies the ABI. The local wlroots reference at
 `42c5c04d` informed configure acknowledgment, anchoring, reservations,
-and popup-parent lifetimes. The live desktop switches to the native
-display in 0.8.14.
+and popup-parent lifetimes. The native display serves layer clients on the public socket.
 
 ## Surface state and output arrangement
 

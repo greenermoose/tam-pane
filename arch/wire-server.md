@@ -3,9 +3,7 @@
 0.8.2 implements `wl_display`, `wl_registry`, `wl_callback`, `wl_fixes`
 v2, and `wp_security_context_manager_v1` on libtam-wire and tam_loop.
 `make test-wire-server` starts a native display in a private runtime
-directory and drives it with libwayland-client. The new core builds into
-tam-pane. The normal compositor still serves its full protocol set
-through libwayland-server until the native ports and cutover in P6.
+directory and drives it with libwayland-client. The native server owns the public socket on every backend.
 
 ## Dispatch and ownership
 

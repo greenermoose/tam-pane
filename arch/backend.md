@@ -1,4 +1,12 @@
-# Native backends (0.7.56)
+# Native backends
+
+The [overview](overview.md) maps current KMS transaction and recovery
+code. The registry groups output transactions by backend. Headless,
+nested and KMS outputs share the [native platform](platform.md) types.
+The nested backend separates host dispatch, seat input, buffer imports
+and output configuration across the four `nested*.c` files.
+
+## Design history from 0.7.56
 
 Decisions for the native `tp_backend`, `tp_output`, `tp_buffer`, and
 `tp_input_device` interfaces that retire `wlr_multi_backend` and

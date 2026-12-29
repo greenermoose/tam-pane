@@ -29,18 +29,25 @@ KEEPING IT TRUE
 
 IN THIS REPOSITORY
 
+  overview.md            start here for eight diagrams and the module map
+  launch.md              startup notices, frames and timing history
+  ipc.md                 commands, replies and subscriptions
+  lua-api.md             configuration, bindings, rules and hooks
+  protocols.md           advertised globals and access policy
+  renderer.md            EGL, textures, render targets and readback
+  wire-server.md         native client connections and resource lifetime
   principles.md          the design rules every change follows
   data-structures.md     Server, Monitor, Client, tags and the layout tree,
                          as they are built today
-  scene.md               the surface-leaf rule and what 0.7.30 builds
+  scene.md               scene traversal, damage, occlusion and scanout
   dependencies.md        every library tam-pane uses, why, and which
                          version removes it
   mango-evaluation.md    how MangoWM works; what to take and what not to
                          repeat
   hyprland-evaluation.md the same for Hyprland
   session-ownership.md   who starts and stops a graphical session, and
-                         what tam-pane leaves to its owner (open)
-  region.md              native region algebra and wlroots boundary (0.8.13)
+                         what tam-pane leaves to tam-pane-session
+  region.md              native region algebra and failure handling
   native-cutover.md      dispatch and SHM ownership from the 0.8.14
                          cutover to the 0.8.29 unlink
   wire-surfaces.md       native buffer and surface lifetimes (0.8.3)
@@ -58,6 +65,3 @@ IN THIS REPOSITORY
                          views, tp_input_device kinds (0.7.56)
   platform.md            native outputs, buffers, transactions, input
                          and signals that replaced wlroots (0.8.29)
-
-  Later phases add their own files here, for example lua-api.md (P2),
-  ipc.md and protocols.md (P3).

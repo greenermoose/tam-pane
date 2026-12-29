@@ -6,14 +6,14 @@ in this repository, Mesa for the GPU, and libinput for physical input
 hardware (`arch/principles.md`). Update this file in the same change as
 any dependency change.
 
-## Direct dependencies (0.0.1)
+## Direct dependencies
 
 `readelf -d build/tam-pane` lists exactly these as NEEDED.
 
 - **libc, libm**
   - **Why:** standard C.
   - **Planned exit:** none; they are the goal.
-- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`, `$(LIBTAM_PREFIX)/lib/libtam-session.a`, `$(LIBTAM_PREFIX)/lib/libtam-wire.a`, `$(LIBTAM_PREFIX)/lib/libtam-vte.a`)
+- **libtam** (static, `$(LIBTAM_PREFIX)/lib/libtam.a`, `$(LIBTAM_PREFIX)/lib/libtam-kms.a`, `$(LIBTAM_PREFIX)/lib/libtam-keymap.a`, `$(LIBTAM_PREFIX)/lib/libtam-session.a`, `$(LIBTAM_PREFIX)/lib/libtam-wire.a`, `$(LIBTAM_PREFIX)/lib/libtam-vte.a`, `$(LIBTAM_PREFIX)/lib/libtam-actions.a`)
   - **Why:** logging (`tam_log_*`), spawning, sockets, parsing, the KMS
     output backend (`tam_kms` via raw kernel ioctls; zero `libdrm` or
     `libudev` runtime dependency, added in P8 `0.5.x`), build-time
@@ -25,7 +25,7 @@ any dependency change.
     generated protocol tables (`libtam-wire.a`, core in libtam
     `0.27.0`, scanner in `0.28.0`, xdg-shell/viewporter/
     fractional-scale tables in `0.29.0`) used by the nested backend
-    since P6 `0.7.55` (see `arch/nested.md`), and the monospace font
+    since P6 `0.7.55` (see `arch/nested.md`), the action catalog (libtam-actions.a), and the monospace font
     code for the composer (`libtam-vte.a`, since `0.9.11`). More of it will be
     used as it grows.
   - **Planned exit:** none; it is the goal.
