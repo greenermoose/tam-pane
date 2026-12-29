@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ipc_private.h"
+#include "tam-pane/spawn.h"
 
 static void ipc_client_destroy(struct tp_ipc_client *c) {
 	if (!c)
@@ -309,8 +310,12 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 			return ipc_send_err(c, "locker already running");
 		if (!s->settings.locker[0])
 			return ipc_send_err(c, "no locker configured");
-		const char *argv[] = {s->settings.locker, NULL};
-		if (access(argv[0], X_OK) != 0 || !tp_session_lock_launch_argv(s, argv))
+		char *locker = tp_command_path(s->settings.locker);
+		const char *argv[] = {locker, NULL};
+		bool started = locker && access(locker, X_OK) == 0 &&
+			tp_session_lock_launch_argv(s, argv);
+		free(locker);
+		if (!started)
 			return ipc_send_err(c, "could not start configured locker");
 		return ipc_client_queue(c, "OK\nEND\n", 7);
 	}

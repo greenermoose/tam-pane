@@ -86,7 +86,7 @@ or out-of-range values raise a Lua error.
 | `animation_curve` | string | `"ease_out"`, `"ease_in_out"`, or `"linear"` easing curve (0.4.4) | `"ease_out"` |
 | `launch_message_after_ms` | integer | `0..60000` milliseconds. A program that usually takes longer to open shows a message in its frame; `0` always shows it. The frame itself opens at once either way ([launch.md](launch.md), 0.9.30) | `1000` |
 | `focus_follows_mouse` | boolean | Give the window under the moving pointer keyboard focus. Clear window focus when the pointer moves away from all windows. | `false` |
-| `locker` | string | Absolute executable path for `tam-pane msg lock`. An empty string disables the command. | `""` |
+| `locker` | string | Command for `tam-pane msg lock`: a plain name, found in `~/.local/bin` before the packaged commands each time it runs, or an absolute path (0.9.33). An empty string disables the command. | `""` |
 | `split_ratio` | number | `0.05..0.95` first child's share for a new split | `0.5` |
 | `width_bias` | number | `0.1..10.0` side-by-side when `w > h * width_bias` | `1.0` |
 | `preserve_split` | boolean | keep each split's initial orientation | `false` |
@@ -210,11 +210,12 @@ they supply.
 tp.idle_power{
   blank_after = 300,
   suspend_after = 900,
-  suspend_command = "/usr/bin/tamlinux/tam-suspend-unless-stay-awake",
+  suspend_command = "tam-suspend-unless-stay-awake",
 }
 ```
 
-The suspend command is an absolute executable path and receives no arguments.
+The suspend command is a plain name or an absolute path, as for `locker`, and
+receives no arguments.
 It runs asynchronously at most once per idle period on an active hardware
 session. Visible idle inhibitors pause both timers. When inhibition ends, the
 timeouts start again. A successful configuration reload restores the outputs

@@ -54,6 +54,12 @@ static void check_string_buf(lua_State *L, int idx, const char *key,
 	memcpy(dst, s, len + 1);
 }
 
+/* Empty, a plain command name, or an absolute path. A relative path would
+ * depend on the folder the compositor was started from. */
+static bool is_command(const char *command) {
+	return command[0] == '/' || !strchr(command, '/');
+}
+
 int tp_cfg_lua_idle_power(lua_State *L) {
 	struct tp_lua *lua = tp_lua_from_state(L);
 	if (!lua || !lua->staging)
@@ -72,8 +78,9 @@ int tp_cfg_lua_idle_power(lua_State *L) {
 		else if (strcmp(key, "suspend_command") == 0) {
 			check_string_buf(L, -1, key, true, s->idle_suspend_command,
 							 sizeof(s->idle_suspend_command));
-			if (s->idle_suspend_command[0] && s->idle_suspend_command[0] != '/')
-				return luaL_error(L, "tp.idle_power: expected an absolute executable path");
+			if (!is_command(s->idle_suspend_command))
+				return luaL_error(L,
+								  "tp.idle_power: expected a command name or an absolute path");
 		} else
 			return luaL_error(L, "tp.idle_power: unknown key %s", key);
 		lua_pop(L, 1);
@@ -170,8 +177,9 @@ int tp_cfg_lua_config(lua_State *L) {
 			s->launch_message_after_ms = check_int_range(L, -1, key, 0, 60000);
 		} else if (strcmp(key, "locker") == 0) {
 			check_string_buf(L, -1, key, true, s->locker, sizeof(s->locker));
-			if (s->locker[0] && s->locker[0] != '/')
-				return luaL_error(L, "tp.config.locker: expected an absolute path");
+			if (!is_command(s->locker))
+				return luaL_error(L,
+								  "tp.config.locker: expected a command name or an absolute path");
 		} else if (strcmp(key, "split_ratio") == 0) {
 			s->split_ratio = check_float_range(L, -1, key, 0.05f, 0.95f);
 		} else if (strcmp(key, "width_bias") == 0) {

@@ -2,12 +2,14 @@
 #include "tam-pane/spawn.h"
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <tam.h>
 
-/* tam_spawn_detached_opts (kept output, WAYLAND_SOCKET) needs 0.14.0. */
-#if TAM_VERSION_MAJOR == 0 && TAM_VERSION_MINOR < 14
-#error "tam-pane needs libtam 0.14.0 or later"
+/* tam_command needs 0.56.1. */
+#if TAM_VERSION_MAJOR == 0 && (TAM_VERSION_MINOR < 56 || \
+	(TAM_VERSION_MINOR == 56 && TAM_VERSION_PATCH < 1))
+#error "tam-pane needs libtam 0.56.1 or later"
 #endif
 #include <unistd.h>
 
@@ -42,6 +44,10 @@ void tp_spawn(const char *cmd) {
 		return;
 	const char *argv[] = {"/bin/sh", "-c", cmd, NULL};
 	spawn_detached(argv, -1);
+}
+
+char *tp_command_path(const char *command) {
+	return command[0] == '/' ? strdup(command) : tam_command(command);
 }
 
 void tp_spawn_argv(const char *const argv[]) {

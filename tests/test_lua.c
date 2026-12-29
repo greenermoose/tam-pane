@@ -74,9 +74,16 @@ static void test_config_and_fallback(void) {
 							 &base, &out, NULL, 0));
 	CHECK(out.idle_blank_after == 300 && out.idle_suspend_after == 900);
 	CHECK(strcmp(out.idle_suspend_command, "/bin/true") == 0);
+	const char plain[] = "tp.config{locker='tam-hide'}\n"
+						 "tp.idle_power{suspend_command='tam-suspend'}";
+	CHECK(tp_lua_exec_string(lua, plain, strlen(plain), "plain", 10000, 100,
+							 &base, &out, NULL, 0));
+	CHECK(strcmp(out.locker, "tam-hide") == 0);
+	CHECK(strcmp(out.idle_suspend_command, "tam-suspend") == 0);
 	const char *invalid_power[] = {
 		"tp.idle_power{suspend_after=10}",
-		"tp.idle_power{suspend_command='suspend'}",
+		"tp.idle_power{suspend_command='bin/suspend'}",
+		"tp.config{locker='./tam-hide'}",
 		"tp.idle_power{blank_after=2147484}",
 		"tp.idle_power{blank_after=1.5}",
 		"tp.idle_power{suspend_after=-1}",

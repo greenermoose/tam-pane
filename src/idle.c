@@ -116,8 +116,10 @@ static bool suspend_after_idle(void *data) {
 		s->idle_suspend_requested || !s->settings.idle_suspend_after)
 		return false;
 	s->idle_suspend_requested = true;
-	const char *argv[] = {s->settings.idle_suspend_command, NULL};
+	char *command = tp_command_path(s->settings.idle_suspend_command);
+	const char *argv[] = {command ? command : s->settings.idle_suspend_command, NULL};
 	tp_spawn_argv(argv);
+	free(command);
 	return false;
 }
 

@@ -77,7 +77,7 @@ bool ih_run_ipc(struct input_run *run) {
 		CHECK(strstr(rep, "no locker configured") != NULL);
 
 		snprintf(run->server.settings.locker, sizeof(run->server.settings.locker),
-				 "/usr/bin/true");
+				 "true"); /* a plain name is looked up when it runs */
 		CHECK(iht_ipc_test_exchange(&run->client, &run->server, run->ipc_sock_path,
 								"lock\n", rep, sizeof(rep)));
 		CHECK(strncmp(rep, "OK\n", 3) == 0);
