@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W212
+Updated: 2026-12-29, with W213
 
 
 STATE
+
+  W213 on dev (0.9.30): a program that is starting has its frame at once,
+  and a slow one a message (arch/launch.md). The dock, tam-app and tam-clam
+  announce programs from their next versions on.
 
   W212 on dev (0.9.29): the dock proofs know the gear in place of Overflow.
   Needs tam-twig 0.4.92.

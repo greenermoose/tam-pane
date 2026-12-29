@@ -84,6 +84,7 @@ or out-of-range values raise a Lua error.
 | `animations_on_battery` | boolean | Keep animations enabled while running on battery power (0.4.4) | `false` |
 | `animation_duration_ms` | integer | `0..1000` milliseconds for animation transitions; `0` disables animations (0.4.4) | `180` |
 | `animation_curve` | string | `"ease_out"`, `"ease_in_out"`, or `"linear"` easing curve (0.4.4) | `"ease_out"` |
+| `launch_message_after_ms` | integer | `0..60000` milliseconds. A program that usually takes longer to open shows a message in its frame; `0` always shows it. The frame itself opens at once either way ([launch.md](launch.md), 0.9.30) | `1000` |
 | `focus_follows_mouse` | boolean | Give the window under the moving pointer keyboard focus. Clear window focus when the pointer moves away from all windows. | `false` |
 | `locker` | string | Absolute executable path for `tam-pane msg lock`. An empty string disables the command. | `""` |
 | `split_ratio` | number | `0.05..0.95` first child's share for a new split | `0.5` |

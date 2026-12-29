@@ -19,6 +19,7 @@
 #include "tam-pane/visuals_math.h"
 #include "tam-pane/input.h"
 #include "tam-pane/layer.h"
+#include "tam-pane/launch.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/monitor.h"
@@ -201,6 +202,9 @@ static tam_str_t append_window_line(tam_str_t out, const struct tp_server *s,
 
 	out = tam_str_cat(out, "window\tmonitor=");
 	out = tp_ipc_escape_append(out, mon);
+	/* Only the empty frame of a program that is starting says so. */
+	if (tp_launch_is_frame(c))
+		out = tam_str_cat(out, "\tloading=1");
 	out = tam_str_cat_printf(
 		out,
 		"\tid=0x%llx\tpid=%d\ttags=%u\tfocused=%d\tfloating=%d\tfullscreen=%d"
@@ -889,6 +893,28 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 		if (access(argv[0], X_OK) != 0 || !tp_session_lock_launch_argv(s, argv))
 			return ipc_send_err(c, "could not start configured locker");
 		return ipc_client_queue(c, "OK\nEND\n", 7);
+	}
+
+	if (strcmp(line, "launch") == 0) {
+		char verb[8], err[128] = {0};
+		struct tp_launch_notice notice;
+		if (!tp_launch_parse(args, verb, &notice, err, sizeof(err)))
+			return ipc_send_err(c, err);
+		if (s->locked)
+			return ipc_send_err(c, "session is locked");
+		if (strcmp(verb, "end") == 0)
+			return tp_launch_end(s, notice.id) ? ipc_client_queue(c, "OK\nEND\n", 7)
+				: ipc_send_err(c, "no such launch");
+		const char *id = strcmp(verb, "new") == 0 ? tp_launch_new(s, &notice)
+			: tp_launch_join(s, &notice);
+		if (!id)
+			return ipc_send_err(c, "could not open a frame");
+		tam_str_t reply = tam_str_new("OK\nlaunch\tid=");
+		reply = tam_str_cat(reply, id);
+		reply = tam_str_cat(reply, "\nEND\n");
+		if (!reply)
+			return ipc_send_err(c, "out of memory");
+		return queue_reply(c, reply);
 	}
 
 	if (strcmp(line, "reload") == 0) {

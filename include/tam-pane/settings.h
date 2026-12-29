@@ -79,6 +79,9 @@ struct tp_settings {
 	bool chord_enabled;
 	bool chord_overlay_builtin;
 	bool wallpaper_builtin;
+	/* How long a program may take to open its window before its frame says
+	 * that it is starting; 0 = always say so. */
+	int32_t launch_message_after_ms;
 	char chord_key[TP_SETTINGS_KEY_MAX];
 	char chord_secondary_key[TP_SETTINGS_KEY_MAX];
 	char chord_cancel_key[TP_SETTINGS_KEY_MAX];

@@ -51,6 +51,8 @@ struct tp_client {
 	uint32_t await_configure;
 	bool shown_once;	 /* chrome has been shown at least once */
 	bool content_shown; /* app surface has been shown at matching size */
+	bool announced;		/* window.open was sent, so window.close follows */
+	struct tp_launch *launch; /* its program is still starting (launch.h) */
 	tp_tags_t tags;
 	bool mapped;
 	bool floating;
@@ -95,6 +97,14 @@ struct tp_wire_surface *tp_client_wire_surface(const struct tp_client *);
 void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 						 bool default_floating, bool request_fullscreen);
 void tp_client_apply_unmap(struct tp_client *c);
+/* A frame for a program that is starting (launch.h): place it as a window,
+ * without the keyboard. Then the program's window takes the client over, and
+ * is told its size before it draws; when it maps, the frame becomes it. */
+void tp_client_map_frame(struct tp_client *c);
+void tp_client_take_window(struct tp_client *c, struct tp_wire_window *window);
+void tp_client_drop_window(struct tp_client *c);
+void tp_client_map_taken(struct tp_client *c, struct tp_rect initial_geom,
+						 bool default_floating, bool request_fullscreen);
 
 /* True when the window is mapped and its tags are in its monitor's view. */
 bool tp_client_visible(const struct tp_client *c);

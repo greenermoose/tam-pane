@@ -4,6 +4,7 @@
 #include "tam-pane/focus.h"
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
+#include "tam-pane/launch.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
 #include "tam-pane/mirror.h"
@@ -155,14 +156,17 @@ static void update_fill(struct tp_client *c, bool show) {
 		if (c->tp_fill && c->tp_content)
 			tp_scene_node_place_below(c->tp_fill, c->tp_content);
 	}
-	if (!c->tp_fill)
+	if (!c->tp_fill) {
+		tp_launch_message(c, show);
 		return;
+	}
 	if (show) {
 		tp_scene_rect_set_color(c->tp_fill, col);
 		tp_scene_rect_set_size(c->tp_fill, w, h);
 		tp_scene_node_set_position(c->tp_fill, border, border, NULL, NULL);
 	}
 	tp_scene_node_set_enabled(c->tp_fill, show);
+	tp_launch_message(c, show);
 }
 
 /* Chrome (tree + border + empty fill) may show before the size configure is
@@ -248,6 +252,7 @@ void tp_client_set_scene_enabled(struct tp_client *c, bool enabled) {
 			client_show_log(c, "content visible");
 		}
 		c->content_shown = true;
+		tp_launch_painted(c);
 	}
 }
 
@@ -311,8 +316,10 @@ static void apply_fullscreen(struct tp_client *c, bool fullscreen) {
 	client_reparent_layer(c, client_layer(c));
 }
 
-void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
-						 bool default_floating, bool request_fullscreen) {
+/* Where a new window goes: the window rules, else the active monitor and its
+ * tags. A frame's window stays where the frame is unless a rule says more. */
+static void place_new(struct tp_client *c, struct tp_rect initial_geom,
+					  bool default_floating, bool stay) {
 	struct tp_server *s = c->server;
 	const char *app_id = tp_client_app_id(c);
 	const char *title = tp_client_title(c);
@@ -322,7 +329,8 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 		tp_lua_eval_rules(s->lua, app_id, title, &rule);
 
 	c->mapped = true;
-	struct tp_monitor *mon = s->selmon;
+	stay = stay && c->mon;
+	struct tp_monitor *mon = stay ? c->mon : s->selmon;
 	if (rule.has_monitor) {
 		struct tp_monitor *target = tp_monitor_by_name(s, rule.monitor);
 		if (target)
@@ -332,16 +340,17 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 				"window rule: monitor '%s' not found, using active monitor",
 				rule.monitor);
 	}
-	tp_client_attach(c, mon, 0);
+	if (!stay || mon != c->mon)
+		tp_client_attach(c, mon, 0);
 
-	if (c->mon && !tp_tagview_current(&c->mon->view) && !rule.has_tags) {
+	if (!stay && c->mon && !tp_tagview_current(&c->mon->view) && !rule.has_tags) {
 		struct tp_monitor *target = tp_desktop_output(s, 0);
 		if (target)
 			tp_client_attach(c, target, 0);
 	}
 	if (rule.has_tags)
 		c->tags = rule.tags;
-	else {
+	else if (!stay) {
 		tp_tags_t shown = c->mon ? tp_tagview_current(&c->mon->view) : 0;
 		c->tags = shown ? shown : tp_tag_mask(1);
 	}
@@ -377,6 +386,81 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 		}
 	}
 	apply_floating(c);
+}
+
+/* Tell everyone about a window that has just mapped. */
+static void announce_map(struct tp_client *c) {
+	const char *app_id = tp_client_app_id(c);
+	c->announced = true;
+	tp_events_emit_window(c->server, TP_EVENT_WINDOW_OPEN, c, false);
+	tam_log_debug("window mapped: %s (xdg), tags 0x%x, %s",
+				  app_id ? app_id : "(no app id)", c->tags,
+				  c->floating ? "floating" : "tiled");
+	client_show_log(c, c->floating ? "mapped (floating)" : "mapped (tiled)");
+}
+
+void tp_client_map_frame(struct tp_client *c) {
+	struct tp_server *s = c->server;
+	place_new(c, (struct tp_rect){0}, false, false);
+	tp_list_insert(&s->clients, &c->link);
+	tp_list_insert(s->focus_stack.prev, &c->flink);
+	tp_arrange_all(s);
+	tp_visuals_notify_client_open(s, c);
+	client_show_log(c, "frame");
+}
+
+void tp_client_take_window(struct tp_client *c, struct tp_wire_window *window) {
+	c->wire_window = window;
+	c->wire_active = false;
+	c->await_configure = UINT32_MAX;
+	if (c->floating) {
+		/* A floating window chooses its own size, as without a frame. */
+		struct tp_monitor *m = c->mon;
+		tp_wire_window_configure(window, &(struct tp_wire_toplevel_configure){
+			.bounds_width = m ? m->usable.w : 0,
+			.bounds_height = m ? m->usable.h : 0,
+			.floating = true,
+		});
+	} else {
+		tp_arrange_flush(c->server);
+		configure_native(c);
+	}
+}
+
+void tp_client_drop_window(struct tp_client *c) {
+	c->wire_window = NULL;
+	c->wire_buffer = NULL;
+	c->wire_active = false;
+	c->await_configure = 0;
+	tp_launch_window_lost(c);
+}
+
+void tp_client_map_taken(struct tp_client *c, struct tp_rect initial_geom,
+						 bool default_floating, bool request_fullscreen) {
+	struct tp_server *s = c->server;
+	const char *app_id = tp_client_app_id(c), *guess = tp_launch_app_id(c);
+	bool known = app_id && guess && !strcmp(app_id, guess);
+	/* The rules ran for the frame if its app ID was right; what the user did
+	 * to the frame since then stands. */
+	if (!known || default_floating || c->floating) {
+		tp_pointer_cancel_grab(s, c);
+		place_new(c, initial_geom, default_floating || c->floating, true);
+	}
+	bool focus_now = tp_client_visible(c) && tp_launch_may_focus(c);
+	tp_launch_mapped(c);
+	if (request_fullscreen)
+		apply_fullscreen(c, true);
+	tp_arrange_all(s);
+	announce_map(c);
+	if (focus_now)
+		tp_focus(s, c);
+	tp_idle_update_inhibit(s);
+}
+
+void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
+						 bool default_floating, bool request_fullscreen) {
+	struct tp_server *s = c->server;
+	place_new(c, initial_geom, default_floating, false);
 	/* A program may ask for fullscreen before it maps; on_unmap cleared
 	 * the flag, so a remap follows the client's current request too. */
 	if (request_fullscreen)
@@ -390,14 +474,10 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 		tp_list_insert(s->focus_stack.prev, &c->flink);
 	tp_arrange_all(c->server);
 	tp_visuals_notify_client_open(s, c);
-	tp_events_emit_window(s, TP_EVENT_WINDOW_OPEN, c, false);
+	announce_map(c);
 	if (focus_now)
 		tp_focus(s, c);
 	tp_idle_update_inhibit(s);
-	tam_log_debug("window mapped: %s (xdg), tags 0x%x, %s",
-				  app_id ? app_id : "(no app id)", c->tags,
-				  c->floating ? "floating" : "tiled");
-	client_show_log(c, c->floating ? "mapped (floating)" : "mapped (tiled)");
 }
 
 void tp_client_apply_unmap(struct tp_client *c) {
@@ -434,7 +514,9 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	tp_list_init(&c->flink);
 	tp_arrange_all(c->server);
 	tp_idle_update_inhibit(s);
-	tp_events_emit_window(s, TP_EVENT_WINDOW_CLOSE, c, false);
+	if (c->announced)
+		tp_events_emit_window(s, TP_EVENT_WINDOW_CLOSE, c, false);
+	c->announced = false;
 	if (had_focus) {
 		tp_focus_refresh(s);
 		if (!s->focused_client)
@@ -448,6 +530,8 @@ void tp_client_native_configured(struct tp_client *c, uint32_t serial) {
 }
 
 void tp_client_native_commit(struct tp_client *c) {
+	if (!c->wire_window)
+		return;
 	const struct tp_wire_window_state *state = tp_wire_window_current(c->wire_window);
 	if (c->await_configure && c->await_configure != UINT32_MAX &&
 		(int32_t)(state->serial - c->await_configure) >= 0)
@@ -503,6 +587,7 @@ struct tp_client *tp_client_create_native(struct tp_server *s, struct tp_wire_wi
 }
 
 void tp_client_destroy_native(struct tp_client *c) {
+	tp_launch_client_gone(c);
 	if (c->mapped)
 		tp_client_apply_unmap(c);
 	tp_client_clear_home(c);
@@ -520,13 +605,13 @@ void tp_clients_finish(struct tp_server *s) {
 const char *tp_client_app_id(const struct tp_client *c) {
 	if (c && c->wire_window)
 		return tp_wire_window_current(c->wire_window)->app_id;
-	return NULL;
+	return c ? tp_launch_app_id(c) : NULL;
 }
 
 const char *tp_client_title(const struct tp_client *c) {
 	if (c && c->wire_window)
 		return tp_wire_window_current(c->wire_window)->title;
-	return NULL;
+	return c ? tp_launch_title(c) : NULL;
 }
 
 int tp_client_pid(const struct tp_client *c) {
@@ -534,7 +619,7 @@ int tp_client_pid(const struct tp_client *c) {
 		return 0;
 	if (c->wire_window)
 		return tp_wire_window_pid(c->wire_window);
-	return 0;
+	return tp_launch_pid(c);
 }
 
 static int32_t client_border_width(const struct tp_client *c) {
@@ -658,6 +743,8 @@ void tp_client_close(struct tp_client *c) {
 		return;
 	if (c->wire_window)
 		tp_wire_window_close(c->wire_window);
+	else
+		tp_launch_dismiss(c);
 }
 
 struct tp_client *tp_client_by_id(struct tp_server *s, uint64_t id) {

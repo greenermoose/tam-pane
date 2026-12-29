@@ -269,8 +269,13 @@ void tp_wire_accept(int fd, unsigned events, void *data) {
 				continue;
 			break;
 		}
+		pid_t pid = 0;
+		if (listener->display->connected && !listener->context)
+			(void)tam_wire_peer_cred(peer, &pid, NULL, NULL);
 		if (!client_adopt(listener->display, peer, 0, listener->context))
 			break;
+		if (pid > 0)
+			listener->display->connected((int)pid, listener->display->connected_data);
 	}
 }
 
@@ -289,6 +294,12 @@ struct tp_wire_display *tp_wire_display_create(tam_loop_t *loop) {
 		return NULL;
 	}
 	return display;
+}
+
+void tp_wire_display_on_connect(struct tp_wire_display *display,
+								void (*connected)(int pid, void *data), void *data) {
+	display->connected = connected;
+	display->connected_data = data;
 }
 
 const char *tp_wire_display_listen(struct tp_wire_display *display,

@@ -13,6 +13,7 @@
 #include "tam-pane/idle.h"
 #include "tam-pane/input.h"
 #include "tam-pane/ipc.h"
+#include "tam-pane/launch.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/lua.h"
@@ -396,6 +397,8 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		return false;
 	}
 
+	tp_launches_init(s);
+
 	if (!create_backend(s)) {
 		tam_log_error("cannot create a backend");
 		return false;
@@ -568,6 +571,8 @@ bool tp_server_reload(struct tp_server *s, char *err_buf, size_t err_buf_size) {
 		tp_pointer_apply_settings(s);
 	}
 	tp_arrange_all(s);
+	if (prev.launch_message_after_ms != s->settings.launch_message_after_ms)
+		tp_launches_reload(s);
 	if (prev.corner_radius != s->settings.corner_radius ||
 		prev.shadow_enabled != s->settings.shadow_enabled ||
 		prev.shadow_radius != s->settings.shadow_radius ||
@@ -616,6 +621,7 @@ void tp_server_finish(struct tp_server *s) {
 		return;
 	}
 	s->stopping = true;
+	tp_launches_finish(s);
 	tp_server_finish_native_scene(s);
 	tp_arrange_finish(s);
 	tp_presentations_finish(s);

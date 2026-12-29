@@ -5,6 +5,7 @@
 #include "tam-pane/gamma.h"
 #include "tam-pane/input.h"
 #include "tam-pane/idle.h"
+#include "tam-pane/launch.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/layout/arrange.h"
 #include "tam-pane/scene.h"
@@ -581,6 +582,19 @@ uint64_t tp_native_focus_generation(const struct tp_server *s) {
 		tp_wire_seat_keyboard_generation(s->native_scene->display) : 0;
 }
 
+static void client_connected(int pid, void *data) {
+	tp_launch_connected(data, pid);
+}
+
+/* The window takes over the frame that opened when its program was launched. */
+static void take_frame(struct tp_native_scene *scene, struct surface_tree *tree,
+	struct tp_wire_window *window, struct tp_client *frame) {
+	tree->client = frame;
+	frame->wire_buffer = tree->buffer;
+	output_hint(tree->surface, find_output(scene, frame->mon));
+	tp_client_take_window(frame, window);
+}
+
 static void window_initial(struct tp_wire_window *window, void *data) {
 	struct tp_native_scene *scene = data;
 	const struct tp_wire_window_state *state = tp_wire_window_current(window);
@@ -589,6 +603,13 @@ static void window_initial(struct tp_wire_window *window, void *data) {
 	if (state->role == TP_WIRE_TOPLEVEL) {
 		if (scene->server->native_public) {
 			struct surface_tree *tree = surface_tree(scene, surface);
+			struct tp_client *frame = tree && !tree->client && !state->parent ?
+				tp_launch_take_frame(scene->server, tp_wire_window_pid(window),
+					state->app_id) : NULL;
+			if (frame) {
+				take_frame(scene, tree, window, frame);
+				return;
+			}
 			if (tree && !tree->client) {
 				tree->client = tp_client_create_native(scene->server, window);
 				if (tree->client)
@@ -646,16 +667,23 @@ static void window_changed(struct tp_wire_window *window, void *data) {
 			if (state->mapped) {
 				place_role(scene, surface, c->tp_content, 0, 0,
 					state->geometry.x, state->geometry.y, true);
-				if (!c->mapped) {
+				bool taken = tp_launch_is_frame(c);
+				if (!c->mapped || taken) {
 					bool floating = state->parent || (state->min_width > 0 &&
 						state->min_height > 0 && state->min_width == state->max_width &&
 						state->min_height == state->max_height);
-					tp_client_apply_map(c, (struct tp_rect){0, 0,
+					if (!taken && !state->parent)
+						tp_launch_follow(scene->server, c, tp_wire_window_pid(window));
+					(taken ? tp_client_map_taken : tp_client_apply_map)(c,
+						(struct tp_rect){0, 0,
 						state->geometry.width, state->geometry.height},
 						floating, state->requested_fullscreen);
+					/* On a tag that is not shown it has drawn all the same. */
+					if (!tp_client_visible(c))
+						tp_launch_painted(c);
 				}
 				tp_client_native_commit(c);
-			} else if (c->mapped) {
+			} else if (c->mapped && !tp_launch_is_frame(c)) {
 				tp_client_apply_unmap(c);
 				detach(surface, scene);
 			}
@@ -697,6 +725,24 @@ static void window_configured(struct tp_wire_window *window, uint32_t serial, vo
 		tp_client_native_configured(tree->client, serial);
 }
 
+static bool window_launched(struct tp_wire_window *window, const char *token, void *data) {
+	struct tp_native_scene *scene = data;
+	struct tp_server *s = scene->server;
+	struct surface_tree *tree = tp_wire_surface_data(tp_wire_window_surface(window));
+	struct tp_client *frame;
+	bool focus;
+	if (s->stopping || !tree || !tree->client ||
+		!tp_launch_token(s, token, tree->client, &frame, &focus))
+		return false;
+	if (frame) {
+		tp_client_destroy_native(tree->client);
+		take_frame(scene, tree, window, frame);
+	} else if (focus && !s->locked && tp_desktop_reveal(tree->client)) {
+		tp_focus(s, tree->client);
+	}
+	return true;
+}
+
 static void window_activate(struct tp_wire_window *window, const char *app_id, void *data) {
 	(void)app_id;
 	struct tp_native_scene *scene = data;
@@ -727,11 +773,17 @@ static void window_destroyed(struct tp_wire_window *window, void *data) {
 		struct surface_tree *pre_tree = tp_wire_surface_data(surface);
 		/* Unmap (and emit window.close with the live title) before
 		 * detach discards the window state. */
-		if (pre_tree && pre_tree->client && pre_tree->client->mapped)
+		if (pre_tree && pre_tree->client && pre_tree->client->mapped &&
+			!tp_launch_is_frame(pre_tree->client))
 			tp_client_apply_unmap(pre_tree->client);
 		detach(surface, data);
 		struct surface_tree *tree = tp_wire_surface_data(surface);
 		if (tree) {
+			if (tp_launch_is_frame(tree->client)) {
+				/* It never drew: the frame waits for the next window. */
+				tp_client_drop_window(tree->client);
+				tree->client = NULL;
+			}
 			if (tree->client) {
 				tp_client_destroy_native(tree->client);
 				tree->client = NULL;
@@ -1932,6 +1984,8 @@ static bool start_native_scene(struct tp_server *server) {
 		goto fail_scene;
 	tp_scene_node_set_input_enabled(scene->drag_overlay, false);
 	scene->display = tp_wire_display_create(server->event_loop);
+	if (scene->display && server->native_public)
+		tp_wire_display_on_connect(scene->display, client_connected, server);
 	struct tp_wire_surface_options surface_opts = {
 		.committed = surface_committed, .destroyed = surface_destroyed,
 		.subsurface_detached = detach, .data = scene,
@@ -1947,6 +2001,7 @@ static bool start_native_scene(struct tp_server *server) {
 		!tp_wire_shell_enable(scene->display, &(struct tp_wire_shell_options){
 			.initial = window_initial, .configured = window_configured, .changed = window_changed,
 			.request = window_request, .activate = window_activate,
+			.launched = window_launched,
 			.destroyed = window_destroyed, .grab_changed = grab_changed, .data = scene,
 		}) ||
 		!tp_wire_layer_enable(scene->display, &(struct tp_wire_layer_options){

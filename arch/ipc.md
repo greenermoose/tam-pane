@@ -62,6 +62,8 @@ replaced with a space. Every record is guaranteed to occupy one line.
 - `windows`
   - One line per mapped toplevel:
     `window\tmonitor=<n>\tid=0x<id>\tpid=<pid>\ttags=<mask>\tfocused=<0|1>\tfloating=<0|1>\tfullscreen=<0|1>\tpinned=<0|1>\tscratchpad=<0|1>\txwayland=0\tx=<x>\ty=<y>\tw=<w>\th=<h>\tapp_id=<id>\ttitle=<t>` (`xwayland` stays `0` for wire compatibility after 0.7.42)
+  - The frame of a program that is starting has `loading=1` after
+    `monitor=` (0.9.30, [launch.md](launch.md)).
 - `focused`
   - Same `window\t...` record for `tp_focused(s)`, or zero lines if no
     window is focused.
@@ -112,6 +114,15 @@ replaced with a space. Every record is guaranteed to occupy one line.
     system/user action files synchronously via `tp_server_reload()`. Returns
     `OK\nEND\n` on success or `ERR <diagnostic>\n` on failure (keeping the
     last good Lua config and action set unchanged).
+- `launch new|join|end KEY=VALUE...` (`0.9.30`, [launch.md](launch.md))
+  - `new` opens the frame of a program that is starting and replies
+    `launch\tid=<id>`. Keys: `name` (required, what was typed or run), `id`
+    (8 to 64 letters, digits, `-` or `_`; made up when absent), `pid`,
+    `app_id`, and `label`, which comes last and takes the rest of the line.
+  - `join` does the same, but when `id` is that of a launch still waiting for
+    its window it only tells its `pid`. Otherwise the reply has a new ID.
+  - `end id=<id>` closes the frame: the program could not be started.
+  - Refused with `ERR session is locked` while locked.
 - `run-action <id> [0xID]` (`0.9.1`, KB09)
   - Runs a loaded enabled keyboard action by its stable ID.
   - For `text` actions: performs the same lock, focus, editor, sensitivity,

@@ -118,6 +118,7 @@ struct tp_server {
 	struct tp_monitor *cursor_mon; /* last monitor observed under the cursor */
 	struct tp_listener layout_change;
 
+	struct tp_launches *launches; /* programs that are starting (launch.h) */
 	struct tp_list clients;		/* tp_client.link, stacking-independent */
 	struct tp_list presentations;
 	struct tp_listener presentation_surface;

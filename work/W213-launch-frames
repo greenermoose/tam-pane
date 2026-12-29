@@ -1,0 +1,41 @@
+W213 LAUNCH FRAMES
+
+Date: 2026-12-29
+Version: 0.9.30
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "On slow machines (such as slowhp and macpeggy) launching a browser
+  takes several seconds. There is absolutely no user feedback [...] Open the
+  window frame and print a loading message in it that chromium will overwrite
+  once it is ready to be painted. Find a general solution to the problem of
+  slow loading programs."
+  Fred, of the plan: "Start the plan"
+
+DONE
+
+  The IPC request "launch" opens a program's frame before the program runs.
+  Its first window takes the frame over in place. Each host records how long
+  its programs take, and launch_message_after_ms says from what time on a
+  message shows. arch/launch.md has the design.
+  The text drawing of the chord menu moved to src/panel_draw.c, which the
+  message uses too.
+
+DECIDED
+
+  The compositor draws the frame. A separate loading window would be one more
+  program to start on a slow machine, and would flicker at the change.
+  A frame does not take the keyboard: what you type stays in the terminal
+  until the program has a window.
+
+MEASURED BEFORE THE CHANGE
+
+  slowhp, Chromium: first contact with tam-pane 2.0 s, window 8.6 s.
+  bosgame, Chromium: 0.12 s and 0.44 s.
+  macpeggy was not on the network.
+
+CHECKED
+
+  make test, and tests/launch.lua again with the sanitizers. Chromium on a
+  headless tam-pane, alone and with a copy already running.

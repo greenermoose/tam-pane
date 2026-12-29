@@ -59,6 +59,9 @@ struct tp_wire_shell_options {
 	void (*request)(struct tp_wire_window *, const struct tp_wire_window_request *, void *);
 	void (*grab_changed)(struct tp_wire_window *, void *);
 	void (*activate)(struct tp_wire_window *, const char *app_id, void *);
+	/* A toplevel, mapped or not, was activated with a token this server did
+	 * not give out. True: it was the ID of a launch, and is dealt with. */
+	bool (*launched)(struct tp_wire_window *, const char *token, void *);
 	void (*pong)(struct tp_wire_window *, void *);
 };
 

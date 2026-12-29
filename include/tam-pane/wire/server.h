@@ -24,6 +24,10 @@ struct tp_wire_security_context {
  * display destruction. Callbacks may send events and destroy resources. */
 struct tp_wire_display *tp_wire_display_create(tam_loop_t *loop);
 void tp_wire_display_destroy(struct tp_wire_display *display);
+/* Called with the process ID of each program that connects to the public
+ * socket (not a sandbox's), before its first request is read. */
+void tp_wire_display_on_connect(struct tp_wire_display *display,
+								void (*connected)(int pid, void *data), void *data);
 
 /* Listen in XDG_RUNTIME_DIR. A NULL name selects a free name. The returned
  * name belongs to the display. A display can listen on one public socket. */

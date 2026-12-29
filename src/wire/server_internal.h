@@ -72,6 +72,8 @@ struct tp_wire_display {
 	struct tp_wire_capture_server *capture;
 	uint32_t xdg_output_global;
 	tam_loop_t *loop;
+	void (*connected)(int pid, void *data);
+	void *connected_data;
 	struct tp_wire_client *clients;
 	struct tp_wire_global *globals;
 	struct tp_wire_context *listeners;

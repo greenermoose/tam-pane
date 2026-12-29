@@ -438,6 +438,8 @@ static int l_tp_config(lua_State *L) {
 					L, "tp.config.animation_curve: expected 'ease_out', "
 					   "'ease_in_out', or 'linear'");
 			s->animation_curve = curve;
+		} else if (strcmp(key, "launch_message_after_ms") == 0) {
+			s->launch_message_after_ms = check_int_range(L, -1, key, 0, 60000);
 		} else if (strcmp(key, "locker") == 0) {
 			check_string_buf(L, -1, key, true, s->locker, sizeof(s->locker));
 			if (s->locker[0] && s->locker[0] != '/')

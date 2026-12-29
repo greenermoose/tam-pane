@@ -334,6 +334,10 @@ static const struct tp_wire_handlers token_handlers = {
 
 static void activate(struct tp_wire_client *c, const char *token, uint32_t id) {
 	struct tp_wire_shell *s = c->display->shell;
+	struct tp_wire_surface *target = tp_wire_surface_get(c, id);
+	if (target && target->window && target->window->state.role == TP_WIRE_TOPLEVEL &&
+		s->options.launched && s->options.launched(target->window, token, s->options.data))
+		return;
 	uint64_t now = millis();
 	for (unsigned i = 0; i < TP_ACTIVATION_LIMIT; ++i) {
 		struct tp_wire_activation_grant *grant = &s->grants[i];
