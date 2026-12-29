@@ -119,11 +119,13 @@ bool iht_dock_monitor_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	popup = iht_dock_open_at(s, client, pointer, narrow, bottom, &px, &py);
 	if (!popup || !iht_dock_settle(s, client) ||
-	    iht_dock_ask_with(s, client, "systemPick", "Display", "panel") != 1 ||
+	    iht_dock_ask_with(s, client, "systemPick", "Display", "page") != 1 ||
 	    !iht_dock_settle(s, client)) {
 		fputs("dock monitor: the gear's page did not open Display\n", stderr);
 		return false;
 	}
+	/* Move from the rail into Display's right panel and press Arrange displays. */
+	iht_dock_key(keyboard, KEY_TAB);
 	iht_dock_key(keyboard, KEY_TAB);
 	iht_dock_key(keyboard, KEY_ENTER);
 	popup = iht_dock_replaced(s, client, true, px, py);
@@ -153,13 +155,10 @@ bool iht_dock_monitor_trial(struct tp_server *s, struct test_client *client,
 	}
 	for (int i = 0; i < 100; i++)
 		if (!iht_pump(client, s)) return false;
-	/* The keyboard is on Display's More again. */
-	uint32_t page = iht_dock_wire_seq(back);
-	iht_dock_key(keyboard, KEY_ENTER);
-	for (int i = 0; i < 900 && iht_dock_wire_seq(back) == page; i++)
-		if (!iht_pump(client, s)) return false;
-	if (!iht_dock_settle(s, client) || iht_dock_ask(s, client, "systemBack", "page") != 1) {
-		fputs("dock monitor: Enter did not open Display again\n", stderr);
+	/* Display is already selected inline on the rail. */
+	if (!iht_dock_settle(s, client) ||
+	    iht_dock_ask_with(s, client, "systemPick", "Display", "page") != 1) {
+		fputs("dock monitor: Display did not stay selected on return\n", stderr);
 		return false;
 	}
 	for (int i = 0; i < 100; i++)

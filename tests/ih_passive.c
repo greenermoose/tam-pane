@@ -169,11 +169,8 @@ bool iht_dock_widget_trial(struct tp_server *s, struct test_client *client,
 		fputs("dock indicators: the gear's page did not open\n", stderr);
 		return false;
 	}
-	/* It is last, so a step back from the first brings it into view. */
-	iht_dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
-	if (!iht_dock_settle(s, client))
-		return false;
-	iht_dock_click_in(s, pointer, page, m, 31, iht_dock_popup_geometry(page).h - 27);
+	/* Indicators are pinned centered at the bottom of the 184 px left rail. */
+	iht_dock_click_in(s, pointer, page, m, 100, iht_dock_popup_geometry(page).h - 24);
 	for (int i = 0; i < 900 && access(dnd, F_OK) != 0; i++)
 		if (!iht_pump(client, s)) return false;
 	if (access(dnd, F_OK) != 0) {

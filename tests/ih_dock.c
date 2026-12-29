@@ -292,15 +292,20 @@ bool iht_dock_gear_trial(struct tp_server *s, struct test_client *client,
 	}
 	if (!iht_dock_settle(s, client))
 		return false;
-	/* Focus runs from the network through the final pin, including rows
-	 * out of sight. */
-	for (int i = 0; i < 20; i++) {
+	/* Stepping down the left rail switches the right panel on each row. */
+	for (int i = 0; i < 4; i++) {
 		uint32_t seq = iht_dock_wire_seq(popup);
-		iht_dock_key(keyboard, KEY_TAB);
+		iht_dock_key(keyboard, KEY_DOWN);
 		if (!iht_dock_redrawn(s, client, popup, x, y, seq)) {
-			fprintf(stderr, "gear: Tab %d did not move focus\n", i + 1);
+			fprintf(stderr, "gear: Down %d did not move rail selection\n", i + 1);
 			return false;
 		}
+	}
+	uint32_t tab_seq = iht_dock_wire_seq(popup);
+	iht_dock_key(keyboard, KEY_TAB);
+	if (!iht_dock_redrawn(s, client, popup, x, y, tab_seq)) {
+		fprintf(stderr, "gear: Tab did not move focus into the right panel\n");
+		return false;
 	}
 	iht_dock_key(keyboard, KEY_ESC);
 	if (!iht_dock_wait_dismissal(s, client)) {
@@ -312,22 +317,13 @@ bool iht_dock_gear_trial(struct tp_server *s, struct test_client *client,
 		fprintf(stderr, "gear: did not reopen\n");
 		return false;
 	}
-	/* Enter opens the network, and Enter on Back returns, in one popup. */
-	for (int i = 0; i < 2; i++) {
-		uint32_t seq = iht_dock_wire_seq(popup);
-		iht_dock_key(keyboard, KEY_ENTER);
-		if (!iht_dock_redrawn(s, client, popup, x, y, seq) || !iht_dock_settle(s, client)) {
-			fprintf(stderr, "gear: Enter %d did nothing\n", i + 1);
-			return false;
-		}
-	}
-	/* A click on the first More opens the network too. */
-	geometry = iht_dock_popup_geometry(popup);
+	/* A click on the second rail row switches the right panel inline. */
 	uint32_t seq = iht_dock_wire_seq(popup);
-	iht_dock_click_in(s, pointer, popup, narrow, geometry.w - 46, 35);
+	iht_dock_click_in(s, pointer, popup, narrow, 80, 8 + 34 + 17);
 	if (!iht_dock_redrawn(s, client, popup, x, y, seq) || !iht_dock_settle(s, client) ||
-	    iht_dock_ask(s, client, "systemBack", "page") != 1) {
-		fprintf(stderr, "gear: a click on More did not open the network\n");
+	    iht_dock_ask_with(s, client, "systemPick", "Network", "page") != 1 ||
+	    iht_dock_ask_with(s, client, "systemPick", "About", "page") != 1) {
+		fprintf(stderr, "gear: rail click or inline pick failed\n");
 		return false;
 	}
 
@@ -342,7 +338,7 @@ bool iht_dock_gear_trial(struct tp_server *s, struct test_client *client,
 	for (size_t i = 0; i < sizeof(outputs) / sizeof(outputs[0]); i++) {
 		popup = iht_dock_open_at(s, client, pointer, outputs[i], bottom, &x, &y);
 		if (!popup || !iht_dock_settle(s, client) ||
-		    iht_dock_ask_with(s, client, "systemPick", "Network", "panel") != 1) {
+		    iht_dock_ask_with(s, client, "systemPick", "Network", "page") != 1) {
 			fprintf(stderr, "gear: no page on %s after widening\n",
 				outputs[i]->output->name);
 			return false;
