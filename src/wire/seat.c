@@ -1,12 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "seat_private.h"
 
-uint32_t tp_seat_next_serial(struct tp_wire_seat *s) {
-	if (++s->display->serial == 0)
-		++s->display->serial;
-	return s->display->serial;
-}
-
 static uint64_t input_msec(void) {
 	struct timespec ts;
 	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
@@ -45,11 +39,6 @@ bool tp_seat_is_icon(struct tp_wire_surface *surface) {
 			surface->role_kind == TP_SURFACE_CURSOR)
 			return true;
 	return false;
-}
-
-void tp_seat_resource_event(struct tp_wire_seat_resource *res, uint16_t op,
-	const union tam_wire_arg *args, size_t count) {
-	tp_wire_event(res->client, res->id, op, args, count);
 }
 
 static void unlink_resource(struct tp_wire_seat_resource *res) {
@@ -114,10 +103,6 @@ static uint32_t send_client_key(struct tp_wire_seat *s, uint32_t time,
 	if (s->display->shell)
 		tp_wire_shell_input(s->keyboard_focus, serial, evdev, false, pressed);
 	return serial;
-}
-
-struct tp_wire_seat_resource *tp_seat_pointers(struct tp_wire_seat *s) {
-	return s->pointer_focus ? s->pointer_focus->client->pointers : NULL;
 }
 
 static void send_keymap(struct tp_wire_seat *s, struct tp_wire_seat_resource *res) {

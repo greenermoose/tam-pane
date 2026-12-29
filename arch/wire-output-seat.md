@@ -3,9 +3,9 @@
 0.8.4 adds wl_output v4, xdg-output v3, wl_seat v9, and cursor-shape
 v2 to the native display. A host supplies output snapshots and receives
 cursor changes. It supplies effective pointer and keyboard focus after
-hit testing, grabs, and shortcut policy. The private-socket tests drive
-that interface with the 0.8.3 native surfaces. The desktop starts using
-it in the 0.8.14 cutover.
+hit testing, grabs, and shortcut policy. `wire/seat.c` owns resources and keyboard focus.
+`wire/seat_pointer.c` delivers pointer events and tracks grabs. Both use
+the private seat header for serial generation and event forwarding.
 
 ## Output identity and completion
 
