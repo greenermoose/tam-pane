@@ -63,6 +63,10 @@ The last 10 of each program count, and their median is its usual time. The
 file is shortened when `tam-pane` starts. A program that nobody announced is
 timed from the start of its process.
 
+The dock writes the names of the installed programs beside it, in `programs`:
+NAME, APP_ID and LABEL, from their desktop entries. A sender then needs to give
+only the name.
+
 ## The message
 
 It shows at once when the usual time is over `launch_message_after_ms`

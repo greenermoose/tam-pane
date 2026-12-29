@@ -304,10 +304,15 @@ static struct tp_launch *launch_create(struct tp_server *s,
 	l->origin = s->focused_client ? s->focused_client->id : 0;
 	const struct tp_launch_record *known =
 		tp_launch_times_find(&s->launches->times, n->name);
-	if (known && !l->notice.app_id[0])
-		snprintf(l->notice.app_id, sizeof(l->notice.app_id), "%s", known->app_id);
+	char app_id[TP_LAUNCH_APP_ID_MAX] = "", label[TP_LAUNCH_LABEL_MAX] = "";
+	if (!l->notice.label[0] || (!l->notice.app_id[0] && !known))
+		tp_program_find(known ? known->name : n->name, app_id, label);
+	/* The ID that its window had last time is surer than the desktop entry's. */
+	if (!l->notice.app_id[0])
+		snprintf(l->notice.app_id, sizeof(l->notice.app_id), "%s",
+			known ? known->app_id : app_id);
 	if (!l->notice.label[0])
-		snprintf(l->notice.label, sizeof(l->notice.label), "%s",
+		snprintf(l->notice.label, sizeof(l->notice.label), "%s", label[0] ? label :
 			known && known->label[0] ? known->label : n->name);
 	tp_list_insert(s->launches->list.prev, &l->link);
 	return l;
@@ -379,6 +384,12 @@ static bool is_runner(const char *exe) {
 	static const char *const names[] = {"electron", "python", "java", "node",
 		"lua", "luajit", "perl", "ruby", "sh", "bash", "dash", "zsh", "env",
 		"gjs", "mono", "wine", NULL};
+	/* A terminal may have drawn the window of any terminal program. */
+	static const char *const terminals[] = {"tam-last", "foot", "kitty",
+		"alacritty", "ghostty", "xterm", NULL};
+	for (size_t i = 0; terminals[i]; i++)
+		if (!strcmp(exe, terminals[i]))
+			return true;
 	size_t n = strcspn(exe, "0123456789-.");
 	for (size_t i = 0; names[i]; i++)
 		if (strlen(names[i]) == n && !strncmp(exe, names[i], n))

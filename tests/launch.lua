@@ -163,6 +163,22 @@ test("focus stays with a window opened meanwhile", function()
     wait_for("closing", gone("late")); wait_for("closing", gone("other"))
 end)
 
+test("a frame you turn to is an ordinary window", function()
+    local _, other = launch("other", "", { quiet = true, no_id = true })
+    wait_for("other", function() return find("other") end)
+    local _, pid = launch("turned", "--start 700")
+    local frame = wait_for("frame", function() return find("turned", true) end)
+    msg("dispatch focus_app turned")
+    msg("dispatch float on " .. frame.id)
+    msg("dispatch toggle_fullscreen")
+    msg("dispatch toggle_fullscreen")
+    same(wait_for("window", function() return find("turned") end).id, frame.id, "same window")
+    same(find("turned").floating, "1", "still floating")
+    wait_for("focus", function() return find("turned").focused == "1" end)
+    stop(pid); stop(other)
+    wait_for("closing", gone("turned")); wait_for("closing", gone("other"))
+end)
+
 test("a frame on a tag that is left stays there", function()
     local _, pid = launch("away", "--start 400")
     local tags = wait_for("frame", function() return find("away", true) end).tags
@@ -284,6 +300,19 @@ test("an unannounced program is timed, then framed when it connects", function()
     same(wait_for("window", function() return find("plain") end).id, frame.id, "same window")
     stop(pid)
     wait_for("closing", gone("plain"))
+end)
+
+test("a notice needs no reply, and the program list names it", function()
+    posix.write_file(dir .. "/tamlinux/programs", "listed\torg.example.Listed\tListed Program\n")
+    local sock = session:match("TAM_PANE_SOCKET=(%S+)")
+    if out("command -v socat") ~= "" then
+        os.execute("printf 'launch new id=listed0001 name=listed\\n' | socat -u - UNIX-CONNECT:" .. sock)
+    else
+        msg("launch new id=listed0001 name=listed")
+    end
+    same(wait_for("frame", function() return find("org.example.Listed", true) end).title, "Listed Program", "title")
+    msg("launch end id=listed0001")
+    same(#windows(), 0, "windows")
 end)
 
 test("join keeps a waiting launch and renews a finished one", function()

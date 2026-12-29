@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-29, with W213
+Updated: 2026-12-29, with W214
 
 
 STATE
+
+  W214 on dev (0.9.31): a launch notice needs no reply, and the dock's list
+  of programs supplies names. A proof that the region picker gets the
+  pointer and the keyboard from Go. Needs tam-twig 0.4.94.
 
   W213 on dev (0.9.30): a program that is starting has its frame at once,
   and a slow one a message (arch/launch.md). The dock, tam-app and tam-clam

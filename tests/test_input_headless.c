@@ -1565,6 +1565,97 @@ static bool dock_prompt_trial(struct tp_server *s, struct test_client *client,
 	return dock_wait_dismissal(s, client);
 }
 
+static bool dock_named(struct tp_wire_surface *w, const char *name)
+{
+	struct tp_wire_layer *layer = w ? tp_wire_surface_layer(w) : NULL;
+	const char *is = layer ? tp_wire_layer_current(layer)->name : NULL;
+	return is && strcmp(is, name) == 0;
+}
+
+/* Start the region picker from the open menu, as a screenshot does. By the
+ * time it is up, the menu must be gone and the pointer and the keyboard free:
+ * a drag picks a region, and Escape cancels. */
+static bool dock_picker_trial(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
+	struct tp_monitor *m, const char *dock, bool bottom)
+{
+	char picked[PATH_MAX];
+	int bar_y = m->area.y + (bottom ? m->area.h - 10 : 10);
+	int popup_y = m->area.y + (bottom ? m->area.h - 39 : 39);
+	snprintf(picked, sizeof(picked), "%s/picked", getenv("XDG_RUNTIME_DIR"));
+	for (int cancel = 0; cancel < 2; cancel++) {
+		unlink(picked);
+		dock_press(s, pointer, m->area.x + 1, bar_y, BTN_LEFT);
+		emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 202);
+		struct tp_wire_surface *popup = NULL;
+		for (int i = 0; i < 500 && !dock_popup_focused(s, popup); i++) {
+			if (!pump(client, s))
+				return false;
+			popup = dock_popup_at(s, m->area.x + 1, popup_y);
+		}
+		if (!dock_popup_focused(s, popup)) {
+			fputs("picker: Go did not open\n", stderr);
+			return false;
+		}
+		const char *argv[] = {dock, "menu", "summon", "pick", NULL};
+		tp_spawn_argv(argv);
+		struct tp_wire_surface *picker = NULL;
+		for (int i = 0; i < 750 && !picker; i++) {
+			if (!pump(client, s))
+				return false;
+			picker = dock_find_layer_surface(s, "tam-pick");
+		}
+		if (!picker || tp_native_grab_window(s) ||
+		    dock_popup_at(s, m->area.x + 1, popup_y)) {
+			fprintf(stderr, "picker: up %d, menu's grab %d, menu there %d\n",
+				picker != NULL, tp_native_grab_window(s) != NULL,
+				dock_popup_at(s, m->area.x + 1, popup_y) != NULL);
+			return false;
+		}
+		/* It has a surface on each display. */
+		for (int i = 0; i < 200 && !dock_named(tp_native_keyboard_surface(s), "tam-pick"); i++)
+			if (!pump(client, s))
+				return false;
+		if (!dock_named(tp_native_keyboard_surface(s), "tam-pick")) {
+			fputs("picker: it does not have the keyboard\n", stderr);
+			return false;
+		}
+		if (cancel) {
+			dock_key(keyboard, KEY_ESC);
+		} else {
+			int x = m->area.x + 200, y = m->area.y + 200;
+			dock_press(s, pointer, x, y, BTN_LEFT);
+			for (int i = 0; i < 20; i++)
+				if (!pump(client, s))
+					return false;
+			tp_cursor_warp(s->cursor, &pointer->base, x + 120, y + 80);
+			emit_motion(s, pointer, 0, 0, 203);
+			for (int i = 0; i < 20; i++)
+				if (!pump(client, s))
+					return false;
+			emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 204);
+		}
+		char text[128] = "";
+		for (int i = 0; i < 750 && !*text; i++) {
+			FILE *file = fopen(picked, "r");
+			if (file) {
+				text[fread(text, 1, sizeof(text) - 1, file)] = '\0';
+				fclose(file);
+			}
+			if (!pump(client, s))
+				return false;
+		}
+		char corner[32];
+		snprintf(corner, sizeof(corner), "%d,%d ", m->area.x + 200, m->area.y + 200);
+		if (cancel ? strcmp(text, "status=0\n") == 0 || !*text :
+		    strncmp(text, corner, strlen(corner)) != 0) {
+			fprintf(stderr, "picker: %s gave \"%s\"\n", cancel ? "Escape" : "a drag", text);
+			return false;
+		}
+	}
+	return true;
+}
+
 static bool dock_legacy_select_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_keyboard *keyboard, const char *helper)
 {
@@ -3124,7 +3215,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 	/* A run proves either Go and the gear, or the one part it is given. */
 	const bool part = getenv("TAM_DOCK_START_HEIGHT_PROOF") ||
 		getenv("TAM_DOCK_PROMPT_PROOF") || getenv("TAM_DOCK_WIDGET_PROOF") ||
-		getenv("TAM_DOCK_DRAG_PROOF") ||
+		getenv("TAM_DOCK_DRAG_PROOF") || getenv("TAM_DOCK_PICKER_PROOF") ||
 		getenv("TAM_DOCK_VERSION_PROOF") || getenv("TAM_DOCK_TEST_TIMEZONE") ||
 		weather_fixture || tides_fixture || agents_fixture || monitor_fixture;
 	for (int bottom = 0; bottom < 2; bottom++) {
@@ -3325,6 +3416,12 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 				bottom ? "bottom" : "top");
 			goto cleanup;
 		}
+		if (preview && getenv("TAM_DOCK_PICKER_PROOF") &&
+		    !dock_picker_trial(s, &client, pointer, keyboard, m, dock, bottom)) {
+			fprintf(stderr, "headless: region picker proof failed on %s edge\n",
+				bottom ? "bottom" : "top");
+			goto cleanup;
+		}
 		const char *helper = getenv("TAM_DOCK_SELECT_HELPER");
 		if (!bottom && preview && helper &&
 		    !dock_legacy_select_trial(s, &client, keyboard, helper)) {
@@ -3404,6 +3501,8 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		puts("headless: dock select and input return results and cancel on both edges");
 	if (preview && getenv("TAM_DOCK_DRAG_PROOF"))
 		puts("headless: Meta+left drag moves the dock both ways");
+	if (preview && getenv("TAM_DOCK_PICKER_PROOF"))
+		puts("headless: the region picker gets the pointer and keyboard from Go on both edges");
 	if (getenv("TAM_DOCK_WIDGET_PROOF"))
 		puts("headless: workspaces and indicator hover on both edges");
 	if (getenv("TAM_DOCK_VERSION_PROOF"))

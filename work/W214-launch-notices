@@ -1,0 +1,24 @@
+W214 LAUNCH NOTICES
+
+Date: 2026-12-29
+Version: 0.9.31
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Start the plan" (launch frames, W213)
+
+DONE
+
+  A program may write a request to the socket and leave without reading the
+  reply. Before, what it wrote was dropped when it had already gone. The dock
+  and tam-clam announce programs this way, so they never wait.
+  A notice without a label or an application ID takes them from earlier
+  launches, or from the dock's list of programs (arch/launch.md).
+  A terminal is not taken for the program that runs in it.
+  An input proof, "picker", starts the region picker from the open Go menu.
+  Its drag and its Escape must reach it, on both edges of the display.
+
+CHECKED
+
+  make test, and tests/launch.lua with the sanitizers.

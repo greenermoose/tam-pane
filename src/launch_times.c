@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <tam.h>
+#include <tam_uni.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -28,6 +29,30 @@ bool tp_launch_times_path(char *out, size_t size) {
 	else if (home && *home == '/')
 		n = snprintf(out, size, "%s/.local/state/tamlinux/launch-times", home);
 	return n > 0 && (size_t)n < size;
+}
+
+bool tp_program_find(const char *name, char app_id[TP_LAUNCH_APP_ID_MAX],
+					 char label[TP_LAUNCH_LABEL_MAX]) {
+	char path[PATH_MAX];
+	if (!tp_launch_times_path(path, sizeof(path)))
+		return false;
+	snprintf(strrchr(path, '/'), sizeof("/programs"), "/programs");
+	char *text = tam_fs_read(path, FILE_MAX, NULL), *save = NULL;
+	bool found = false;
+	for (char *line = text ? strtok_r(text, "\n", &save) : NULL; line && !found;
+		 line = strtok_r(NULL, "\n", &save)) {
+		char *id = strchr(line, '\t'), *title = id ? strchr(id + 1, '\t') : NULL;
+		if (!title)
+			continue;
+		*id++ = *title++ = '\0';
+		if (strcmp(line, name) || !tam_utf8_valid(title, strlen(title)))
+			continue;
+		copy_field(app_id, TP_LAUNCH_APP_ID_MAX, id);
+		copy_field(label, TP_LAUNCH_LABEL_MAX, title);
+		found = true;
+	}
+	free(text);
+	return found;
 }
 
 const struct tp_launch_record *tp_launch_times_find(

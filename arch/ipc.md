@@ -122,6 +122,8 @@ replaced with a space. Every record is guaranteed to occupy one line.
   - `join` does the same, but when `id` is that of a launch still waiting for
     its window it only tells its `pid`. Otherwise the reply has a new ID.
   - `end id=<id>` closes the frame: the program could not be started.
+  - Without `label` or `app_id`, earlier launches and the dock's list of
+    programs supply them. A sender need not wait for the reply.
   - Refused with `ERR session is locked` while locked.
 - `run-action <id> [0xID]` (`0.9.1`, KB09)
   - Runs a loaded enabled keyboard action by its stable ID.

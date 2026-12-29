@@ -40,6 +40,11 @@ void tp_launch_times_load(struct tp_launch_times *t, const char *path);
 void tp_launch_times_free(struct tp_launch_times *t);
 /* $XDG_STATE_HOME or ~/.local/state, then tamlinux/launch-times. */
 bool tp_launch_times_path(char *out, size_t size);
+/* The name and application ID that the program's desktop entry gives. The dock
+ * lists them in the file "programs" beside launch-times, one a line: NAME,
+ * APP_ID and LABEL, separated by tabs. False when it is not listed. */
+bool tp_program_find(const char *name, char app_id[TP_LAUNCH_APP_ID_MAX],
+	char label[TP_LAUNCH_LABEL_MAX]);
 /* By the name launched first, then by the program that drew the window. */
 const struct tp_launch_record *tp_launch_times_find(
 	const struct tp_launch_times *t, const char *name);

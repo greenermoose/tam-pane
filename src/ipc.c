@@ -1105,7 +1105,10 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 static void on_client_event(int fd, unsigned events, void *data) {
 	struct tp_ipc_client *c = data;
 
-	if (events & TAM_FD_ERROR) {
+	/* A sender may write its request and leave without waiting for the
+	 * reply (launch.md), so what it wrote is still read. */
+	if ((events & TAM_FD_ERROR) &&
+		(!(events & TAM_FD_READ) || c->close_after_write)) {
 		ipc_client_destroy(c);
 		return;
 	}
