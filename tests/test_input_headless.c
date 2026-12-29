@@ -2043,31 +2043,30 @@ static bool dock_agents_trial(struct tp_server *s, struct test_client *client,
 	if (!popup || !dock_settle(s, client))
 		return false;
 	struct tp_rect before = dock_popup_geometry(popup);
-	int y = bar + before.y + 36;
-	/* Cross Grok Build into Muse, near enough to the boundary that the
-	 * old pointer position would fall back onto Grok after the resize. */
-	x = m->area.x + before.x + before.w - 120;
+	int y = bar + before.y + 24;
+	/* Hover the first rail row, then move down to the next row. Switching
+	 * agents in the left rail must redraw without resizing the popup. */
+	x = m->area.x + before.x + 60;
 	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, 221);
 	if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
 		return false;
-	uint32_t grok_frame = dock_wire_seq(popup);
-	x += 60;
+	uint32_t row0_frame = dock_wire_seq(popup);
+	y += 32;
 	tp_cursor_warp(s->cursor, &pointer->base, x, y);
 	emit_motion(s, pointer, 0, 0, 222);
 	if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
 		return false;
 	struct tp_rect after = dock_popup_geometry(popup);
-	if (dock_wire_seq(popup) != grok_frame + 1) {
-		fprintf(stderr, "agents: expected one frame on resize, got %u\n",
-			dock_wire_seq(popup) - grok_frame);
+	if (dock_wire_seq(popup) <= row0_frame) {
+		fprintf(stderr, "agents: expected redraw on rail hover, got %u frames\n",
+			dock_wire_seq(popup) - row0_frame);
 		return false;
 	}
-	double right = m->area.x + after.x + after.w;
-	if (after.w <= before.w || s->cursor->x <= x || right - s->cursor->x > 85 ||
-	    right - s->cursor->x < 55 || s->cursor->y != bar + after.y + 36) {
-		fprintf(stderr, "agents: width %d -> %d, pointer %d,%d -> %.2f,%.2f, right %.2f\n",
-			before.w, after.w, x, y, s->cursor->x, s->cursor->y, right);
+	if (after.w != before.w || after.h != before.h ||
+	    s->cursor->x != x || s->cursor->y != y) {
+		fprintf(stderr, "agents: size %dx%d -> %dx%d, pointer %d,%d -> %.2f,%.2f\n",
+			before.w, before.h, after.w, after.h, x, y, s->cursor->x, s->cursor->y);
 		return false;
 	}
 	return dock_park_edge(s, client, pointer, m, bar + 15) && dock_wait_dismissal(s, client);
@@ -3482,7 +3481,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 			if (!pump(&client, s)) goto cleanup;
 	}
 	if (agents_fixture)
-		puts("headless: pointer follows the agent tab on both edges");
+		puts("headless: agent rail hover on both edges");
 	if (getenv("TAM_DOCK_TEST_TIMEZONE"))
 		puts("headless: dock clock gestures on both edges");
 	if (monitor_fixture)
