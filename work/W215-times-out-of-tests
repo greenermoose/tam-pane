@@ -1,0 +1,18 @@
+W215 TIMES OUT OF TESTS
+
+Date: 2026-12-29
+Version: 0.9.32
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+GUIDANCE
+
+  Fred: "Start the plan" (launch frames, W213)
+
+DONE
+
+  Headless test sessions wrote their launch times into the user's own file.
+  A headless session now writes none unless XDG_STATE_HOME is set.
+
+CHECKED
+
+  make test. tests/launch.lua, 16 cases, plain and with the sanitizers.

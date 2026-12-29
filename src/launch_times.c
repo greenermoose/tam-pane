@@ -23,7 +23,11 @@ static void copy_field(char *out, size_t size, const char *in) {
 
 bool tp_launch_times_path(char *out, size_t size) {
 	const char *state = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
+	const char *backend = getenv("WLR_BACKENDS");
 	int n = -1;
+	/* A headless session is a test: it stays out of the user's own times. */
+	if (backend && strcmp(backend, "headless") == 0 && !(state && *state == '/'))
+		return false;
 	if (state && *state == '/')
 		n = snprintf(out, size, "%s/tamlinux/launch-times", state);
 	else if (home && *home == '/')

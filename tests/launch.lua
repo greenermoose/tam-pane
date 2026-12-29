@@ -352,6 +352,21 @@ test("a frame survives losing its display and the screen lock", function()
     wait_for("closing", gone("moved"))
 end)
 
+test("a test session keeps out of the user's times", function()
+    local own = dir .. "/own"
+    os.execute("mkdir -m 700 " .. own)
+    local env = "env -u WAYLAND_DISPLAY -u DISPLAY -u TAM_PANE_SOCKET -u XDG_STATE_HOME HOME=" .. own ..
+        " XDG_RUNTIME_DIR=" .. own .. " XDG_CONFIG_HOME=" .. own .. " "
+    start(env .. "WLR_BACKENDS=headless WLR_RENDERER=pixman " .. pane .. " -d -c " .. dir .. "/init.lua", "own.log")
+    local sock = wait_for("second compositor", function()
+        return out("ls " .. own .. "/tam-pane/*.sock 2>/dev/null"):match("[^\n]+")
+    end)
+    start(env .. "TAM_PANE_SOCKET=" .. sock .. " WAYLAND_DISPLAY=" .. sock:match("([^/]+)%.sock$") ..
+        " " .. client .. " --app-id own", "own-client.log")
+    wait_for("drawing", function() return out("cat " .. dir .. "/own.log"):find("drew after") end)
+    if out("find " .. own .. " -name launch-times") ~= "" then error("the times were written", 0) end
+end)
+
 local ok, err = pcall(function()
     posix.write_file(dir .. "/init.lua", "tp.config{}\n")
     start(base .. "WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=2 " .. pane ..
