@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-29, with W216
+Updated: 2026-12-29, with W217
 
 
 STATE
+  W217 on dev (0.9.33): the lock and suspend commands can be plain names,
+  found in ~/.local/bin before the packaged commands. Needs libtam 0.56.1.
+  tam-twig 0.4.96 uses plain names, so it needs this version.
+
   W216 on dev: the C module map and diagrams are in arch/overview.md.
   Run make check-source-length for the 999-line limit. See R6 for the
   review and B63 and B64 for monitor and nested output parsing fixes.
