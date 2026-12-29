@@ -260,3 +260,15 @@ different target or when the requested chord cannot be sent.
 `stdin` up to 40,000 bytes when `length` is omitted, or exactly `length`
 bytes when given), sends `insert-text <0xID> <length>\n` plus the bytes, and
 prints the single-line status word on `stdout`.
+
+## Request processing
+
+The socket reader in `src/ipc.c` processes complete lines in place, in
+arrival order. It moves an incomplete suffix once per batch. An
+`insert-text` header suspends line parsing until the exact byte count has
+arrived. Bytes following that body resume line parsing, including bytes
+from the same read. Each connection has its own reply queue and write
+offset. Only unsent bytes count against the 65,536-byte limit.
+
+`ipc_queries.c` builds state replies. `ipc_parse.c` validates action
+arguments. `ipc_proto.c` formats events and implements the CLI.

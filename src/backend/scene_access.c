@@ -59,6 +59,16 @@ bool tp_scene_node_coords(const struct tp_scene_node *node, int *lx, int *ly) {
 	return enabled;
 }
 
+struct tp_scene_node *tp_scene_next_child(struct tp_scene_node *parent,
+	struct tp_scene_node *previous) {
+	if (!parent)
+		return NULL;
+	struct tp_list *head = parent->kind == TP_SNODE_SURFACE
+		? &parent->interior : &parent->children;
+	struct tp_list *link = previous ? previous->link.next : head->next;
+	return link == head ? NULL : tp_container_of(link, previous, link);
+}
+
 size_t tp_scene_node_child_count(const struct tp_scene_node *node) {
 	size_t count = 0;
 	if (!node)

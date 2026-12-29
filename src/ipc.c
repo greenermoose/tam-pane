@@ -635,21 +635,24 @@ static void on_client_event(int fd, unsigned events, void *data) {
 
 		drain_lines:
 			{
-				char *nl;
-				while (c->body_need == 0 && !c->close_after_write &&
-					   (nl = memchr(c->rbuf, '\n', c->rlen)) != NULL) {
-					size_t line_len = (size_t)(nl - c->rbuf);
+				/* Dispatch in place. Preserve a partial line or the beginning
+				 * of an insert-text body with one move per batch. */
+				size_t consumed = 0;
+				while (!c->body_need && !c->close_after_write && consumed < c->rlen) {
+					char *line = c->rbuf + consumed;
+					char *nl = memchr(line, '\n', c->rlen - consumed);
+					if (!nl)
+						break;
 					*nl = '\0';
-					bool ok = handle_line(c, c->rbuf);
-					size_t consumed = line_len + 1;
-					c->rlen -= consumed;
-					if (c->rlen > 0)
-						memmove(c->rbuf, c->rbuf + consumed, c->rlen);
-					if (!ok) {
+					if (!handle_line(c, line)) {
 						ipc_client_destroy(c);
 						return;
 					}
+					consumed = (size_t)(nl - c->rbuf) + 1;
 				}
+				c->rlen -= consumed;
+				if (consumed && c->rlen)
+					memmove(c->rbuf, c->rbuf + consumed, c->rlen);
 				if (c->close_after_write) {
 					if (!c->wbuf || c->woff >= tam_str_len(c->wbuf)) {
 						ipc_client_destroy(c);

@@ -167,6 +167,10 @@ void tp_scene_node_position(const struct tp_scene_node *node, int *x, int *y);
 bool tp_scene_node_coords(const struct tp_scene_node *node, int *lx, int *ly);
 bool tp_scene_node_bounds(const struct tp_scene_node *node,
 	struct tp_scene_box *box);
+/* Walk a tree's children or a surface's interior in paint order. Pass NULL
+ * first, then the previous result. Keep the sibling list stable throughout. */
+struct tp_scene_node *tp_scene_next_child(struct tp_scene_node *parent,
+	struct tp_scene_node *previous);
 size_t tp_scene_node_child_count(const struct tp_scene_node *node);
 struct tp_scene_node *tp_scene_node_child_at(const struct tp_scene_node *node,
 	size_t index);

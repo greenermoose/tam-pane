@@ -56,6 +56,11 @@ static void test_order(void) {
 	struct tp_scene_node *b = tp_scene_tree_create(root);
 	struct tp_scene_node *c = tp_scene_tree_create(root);
 	CHECK(tp_scene_node_child_count(root) == 3);
+	CHECK(tp_scene_next_child(root, NULL) == a);
+	CHECK(tp_scene_next_child(root, a) == b);
+	CHECK(tp_scene_next_child(root, b) == c);
+	CHECK(tp_scene_next_child(root, c) == NULL);
+	CHECK(tp_scene_next_child(a, NULL) == NULL);
 	CHECK(tp_scene_node_child_at(root, 0) == a);
 	CHECK(tp_scene_node_child_at(root, 1) == b);
 	CHECK(tp_scene_node_child_at(root, 2) == c);
@@ -171,6 +176,10 @@ static void test_surface_leaf(void) {
 	CHECK(tp_scene_surface_interior_at(surface, 0) == below);
 	CHECK(tp_scene_surface_interior_at(surface, 1) == main);
 	CHECK(tp_scene_surface_interior_at(surface, 2) == above);
+	CHECK(tp_scene_next_child(surface, NULL) == below);
+	CHECK(tp_scene_next_child(surface, below) == main);
+	CHECK(tp_scene_next_child(surface, main) == above);
+	CHECK(tp_scene_next_child(surface, above) == NULL);
 	CHECK(tp_scene_node_child_count(scratch) == 0);
 
 	struct tp_scene_hit hit = {0};

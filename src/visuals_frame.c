@@ -122,10 +122,9 @@ static void render_tp_client_tree(const struct tp_frame_ctx *fc,
 
 	/* Fill + content (rounded clip); skip the four border rects. Popups are
 	 * sibling trees under tp_tree and stay unclipped / translation-only. */
-	size_t n = tp_scene_node_child_count(c->tp_tree);
-	for (size_t i = 0; i < n; i++) {
-		struct tp_scene_node *child = tp_scene_node_child_at(c->tp_tree, i);
-		if (!child || !tp_scene_node_enabled(child))
+	for (struct tp_scene_node *child = tp_scene_next_child(c->tp_tree, NULL);
+			child; child = tp_scene_next_child(c->tp_tree, child)) {
+		if (!tp_scene_node_enabled(child))
 			continue;
 		if (tp_fx_leaf_is_border(c, child))
 			continue;

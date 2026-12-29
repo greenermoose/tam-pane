@@ -1,22 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "scene_private.h"
 
+static void *grow_array(void *items, size_t *capacity, size_t need, size_t size) {
+	size_t cap = *capacity ? *capacity : 16;
+	while (cap < need) {
+		if (cap > SIZE_MAX / 2)
+			return NULL;
+		cap *= 2;
+	}
+	if (cap > SIZE_MAX / size)
+		return NULL;
+	void *grown = realloc(items, cap * size);
+	if (grown)
+		*capacity = cap;
+	return grown;
+}
+
 static bool ensure_entries(struct tp_scene_output_state *st, size_t need) {
 	if (need <= st->entry_cap)
 		return true;
-	size_t cap = st->entry_cap ? st->entry_cap : 16;
-	while (cap < need) {
-		if (cap > SIZE_MAX / 2)
-			return false;
-		cap *= 2;
-	}
-	if (cap > SIZE_MAX / sizeof(*st->entries))
-		return false;
-	struct tp_scene_entry *e = realloc(st->entries, cap * sizeof(*e));
+	struct tp_scene_entry *e = grow_array(st->entries, &st->entry_cap, need, sizeof(*e));
 	if (!e)
 		return false;
 	st->entries = e;
-	st->entry_cap = cap;
 	return true;
 }
 
@@ -71,14 +77,10 @@ bool tp_paint_collect_entries(struct tp_scene_output_state *st,
 static bool ensure_paint_items(struct tp_scene_output_state *st, size_t need) {
 	if (need <= st->items_cap)
 		return true;
-	size_t cap = st->items_cap ? st->items_cap * 2 : 32;
-	while (cap < need)
-		cap *= 2;
-	struct tp_scene_paint_item *p = realloc(st->items, cap * sizeof(*p));
+	struct tp_scene_paint_item *p = grow_array(st->items, &st->items_cap, need, sizeof(*p));
 	if (!p)
 		return false;
 	st->items = p;
-	st->items_cap = cap;
 	return true;
 }
 

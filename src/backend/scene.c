@@ -1,12 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "scene_private.h"
 
-/* Fullscreen direct scanout (P6 0.7.59): when the topmost entry is a single
- * fullscreen opaque client buffer matching the output geometry and transform,
- * and no software cursor or gamma change is pending, test and commit the
- * client buffer directly to KMS — zero swapchain acquire, zero EGL/GLES2
- * compositing (~1 GB/s memory bus traffic saved at 1080p60). On rejection
- * (cached in O(1) by KMS's negative FB poison addon), falls through cleanly. */
 static struct tp_list scene_states = {&scene_states, &scene_states};
 static bool states_inited;
 
@@ -119,6 +113,12 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	return st;
 }
 
+/* Fullscreen direct scanout (P6 0.7.59): when the topmost entry is a single
+ * fullscreen opaque client buffer matching the output geometry and transform,
+ * and no software cursor or gamma change is pending, test and commit the
+ * client buffer directly to KMS — zero swapchain acquire, zero EGL/GLES2
+ * compositing (~1 GB/s memory bus traffic saved at 1080p60). On rejection
+ * (cached in O(1) by KMS's negative FB poison addon), falls through cleanly. */
 static bool try_direct_scanout(struct tp_monitor *m,
 	struct tp_scene_output_state *st, struct tp_hw_output_state *state,
 	bool applying_gamma) {

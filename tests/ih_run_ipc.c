@@ -22,6 +22,10 @@ bool ih_run_ipc(struct input_run *run) {
 			  NULL);
 		CHECK(strstr(rep, "\nEND\n") != NULL);
 
+		CHECK(iht_ipc_test_exchange(&run->client, &run->server, run->ipc_sock_path,
+			"version\nversion\n", rep, sizeof(rep)));
+		char *end = strstr(rep, "\nEND\n");
+		CHECK(end && strstr(end + 5, test_version_reply));
 		CHECK(iht_ipc_test_exchange(&run->client, &run->server, run->ipc_sock_path, "monitors\n",
 								rep, sizeof(rep)));
 		CHECK(strstr(rep, "monitor\tname=HEADLESS-1\t") != NULL);

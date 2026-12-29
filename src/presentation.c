@@ -131,18 +131,10 @@ static void copy_tp_node(struct presentation *p, struct tp_scene_node *node,
 	y += ny;
 
 	enum tp_snode_kind kind = tp_scene_node_kind(node);
-	if (kind == TP_SNODE_TREE) {
-		size_t n = tp_scene_node_child_count(node);
-		for (size_t i = 0; i < n; i++)
-			copy_tp_node(p, tp_scene_node_child_at(node, i), x, y, sx, sy,
-				previous);
-		return;
-	}
-	if (kind == TP_SNODE_SURFACE) {
-		size_t n = tp_scene_surface_interior_count(node);
-		for (size_t i = 0; i < n; i++)
-			copy_tp_node(p, tp_scene_surface_interior_at(node, i), x, y, sx,
-				sy, previous);
+	if (kind == TP_SNODE_TREE || kind == TP_SNODE_SURFACE) {
+		for (struct tp_scene_node *child = tp_scene_next_child(node, NULL);
+			child; child = tp_scene_next_child(node, child))
+			copy_tp_node(p, child, x, y, sx, sy, previous);
 		return;
 	}
 
@@ -275,10 +267,9 @@ static void sync_client(struct tp_client *c) {
 		double sx = (double)p->box.w / c->geom.w;
 		double sy = (double)p->box.h / c->geom.h;
 		struct tp_scene_node *previous = NULL;
-		size_t n = tp_scene_node_child_count(c->tp_tree);
-		for (size_t i = 0; i < n; i++)
-			copy_tp_node(p, tp_scene_node_child_at(c->tp_tree, i), 0, 0, sx,
-				sy, &previous);
+		for (struct tp_scene_node *child = tp_scene_next_child(c->tp_tree, NULL);
+			child; child = tp_scene_next_child(c->tp_tree, child))
+			copy_tp_node(p, child, 0, 0, sx, sy, &previous);
 		struct scene_copy *next;
 		tp_list_for_each_safe(copy, next, &p->copies, link) {
 			if (!copy->seen)

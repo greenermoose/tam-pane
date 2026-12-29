@@ -82,8 +82,9 @@ bool tp_fx_surface_has_transparent_buffer(struct tp_scene_node *surface) {
 	if (!surface || !tp_scene_node_enabled(surface))
 		return false;
 	if (tp_scene_node_kind(surface) == TP_SNODE_TREE) {
-		for (size_t i = 0; i < tp_scene_node_child_count(surface); i++)
-			if (tp_fx_surface_has_transparent_buffer(tp_scene_node_child_at(surface, i)))
+		for (struct tp_scene_node *child = tp_scene_next_child(surface, NULL);
+			child; child = tp_scene_next_child(surface, child))
+			if (tp_fx_surface_has_transparent_buffer(child))
 				return true;
 		return false;
 	}
@@ -92,10 +93,9 @@ bool tp_fx_surface_has_transparent_buffer(struct tp_scene_node *surface) {
 		tp_scene_node_wh(surface, &w, &h);
 		return tp_scene_node_buffer(surface) && tp_buffer_is_transparent(surface, w, h);
 	}
-	size_t n = tp_scene_surface_interior_count(surface);
-	for (size_t i = 0; i < n; i++) {
-		struct tp_scene_node *leaf = tp_scene_surface_interior_at(surface, i);
-		if (!leaf || !tp_scene_node_enabled(leaf))
+	for (struct tp_scene_node *leaf = tp_scene_next_child(surface, NULL);
+			leaf; leaf = tp_scene_next_child(surface, leaf)) {
+		if (!tp_scene_node_enabled(leaf))
 			continue;
 		if (tp_scene_node_kind(leaf) != TP_SNODE_BUFFER)
 			continue;
