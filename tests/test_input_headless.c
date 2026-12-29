@@ -2502,8 +2502,9 @@ static bool dock_monitor_trial(struct tp_server *s, struct test_client *client,
 	struct tp_wire_surface *back = NULL;
 	for (int i = 0; i < 900 && !back; i++) {
 		if (!pump(client, s)) return false;
+		/* Its address can be that of the panel, which is gone by then. */
 		struct tp_wire_surface *at = dock_wire_at(s, px, py);
-		if (at && at != popup && !dock_applet_panel(at) &&
+		if (at && !dock_applet_panel(at) &&
 		    tp_native_keyboard_surface(s) == at)
 			back = at;
 	}

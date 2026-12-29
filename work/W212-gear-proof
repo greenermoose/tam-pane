@@ -21,3 +21,10 @@ DONE
 CHECKED
 
   All parts of tam-twig's tests/smoke.lua, on both edges.
+
+LATER THE SAME DAY (0.9.29)
+
+  The Monitors proof failed about one run in three with several at once.
+  After Back it compared the new surface with the address of the closed
+  panel, which can be the same. It now only asks that the surface is not an
+  applet's panel. Twelve runs, six at a time, then passed.
