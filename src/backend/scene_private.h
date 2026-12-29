@@ -37,7 +37,6 @@ struct tp_scene_paint_item {
 };
 
 struct tp_scene_output_state {
-	struct tp_list link;
 	struct tp_monitor *monitor;
 	struct tp_damage_ring damage;
 	struct tp_swapchain swapchain;
@@ -46,7 +45,6 @@ struct tp_scene_output_state {
 	size_t entry_cap;
 	struct tp_scene_paint_item *items;
 	size_t items_cap;
-	struct tp_listener needs_frame;
 	struct tp_listener commit;
 	struct tp_listener destroy;
 };

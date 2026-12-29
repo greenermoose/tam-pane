@@ -21,6 +21,7 @@ struct tp_monitor {
 	struct tp_list link; /* tp_server.monitors */
 	struct tp_server *server;
 	struct tp_hw_output *output;
+	struct tp_scene_output_state *scene_output; /* lazy, detached before output removal */
 	struct tp_rect area;   /* the whole output, layout coordinates */
 	struct tp_rect usable; /* area minus panels' exclusive zones */
 	struct tp_list layers; /* tp_layer_surface.link */

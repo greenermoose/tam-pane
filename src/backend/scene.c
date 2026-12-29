@@ -1,9 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "scene_private.h"
 
-static struct tp_list scene_states = {&scene_states, &scene_states};
-static bool states_inited;
-
 /* Step-tagged commit failure evidence (B41): the aggregate
  * "frame commit failed" line in monitor.c carries no cause, and
  * most steps fail silently. Log which step failed, rate-limited
@@ -22,9 +19,9 @@ void tp_paint_log_commit_step_fail(const char *step,
 }
 
 static void free_output_state(struct tp_scene_output_state *st) {
-	tp_list_remove(&st->link);
+	st->monitor->scene_output = NULL;
 	struct tp_listener *ls[] = {
-		&st->needs_frame, &st->commit, &st->destroy,
+		&st->commit, &st->destroy,
 	};
 	for (size_t i = 0; i < sizeof(ls) / sizeof(ls[0]); i++) {
 		if (ls[i]->notify) {
@@ -74,23 +71,10 @@ static void on_output_destroy(struct tp_listener *listener, void *data) {
 	free_output_state(st);
 }
 
-static struct tp_scene_output_state *find_output_state(struct tp_monitor *monitor) {
-	struct tp_scene_output_state *st;
-	tp_list_for_each(st, &scene_states, link) {
-		if (st->monitor == monitor)
-			return st;
-	}
-	return NULL;
-}
-
 static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	if (!monitor || !monitor->output)
 		return NULL;
-	if (!states_inited) {
-		tp_list_init(&scene_states);
-		states_inited = true;
-	}
-	struct tp_scene_output_state *st = find_output_state(monitor);
+	struct tp_scene_output_state *st = monitor->scene_output;
 	if (st)
 		return st;
 	/* After abandon + layout_remove, node destroy damage must not reattach a
@@ -109,7 +93,7 @@ static struct tp_scene_output_state *state_for(struct tp_monitor *monitor) {
 	tp_signal_add(&monitor->output->events.commit, &st->commit);
 	st->destroy.notify = on_output_destroy;
 	tp_signal_add(&monitor->output->events.destroy, &st->destroy);
-	tp_list_insert(&scene_states, &st->link);
+	monitor->scene_output = st;
 	return st;
 }
 
@@ -394,7 +378,7 @@ void tp_scene_damage_cursor_box(struct tp_hw_output *output, const struct tp_rec
 	struct tp_monitor *m = output->data;
 	if (!m)
 		return;
-	struct tp_scene_output_state *st = find_output_state(m);
+	struct tp_scene_output_state *st = m->scene_output;
 	if (st && damage_transformed_box(st, *box))
 		tp_monitor_schedule_frame(m);
 }
@@ -448,17 +432,8 @@ struct tp_swapchain *tp_scene_output_swapchain(struct tp_monitor *m) {
 }
 
 void tp_scene_output_abandon(struct tp_monitor *m) {
-	if (!m)
-		return;
-	if (!states_inited)
-		return;
-	struct tp_scene_output_state *st, *tmp;
-	tp_list_for_each_safe(st, tmp, &scene_states, link) {
-		if (st->monitor != m)
-			continue;
-		free_output_state(st);
-		return;
-	}
+	if (m && m->scene_output)
+		free_output_state(m->scene_output);
 }
 
 void tp_scene_damage_output(struct tp_monitor *m) {

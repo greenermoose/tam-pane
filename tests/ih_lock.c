@@ -163,6 +163,8 @@ int iht_test_native_lock_idle(struct tp_server *server, struct tp_hw_keyboard *k
 	 * the feedback-only update. */
 	struct tp_damage_ring *ring = tp_scene_output_damage_ring(primary);
 	assert(ring);
+	CHECK(primary->scene_output != NULL);
+	CHECK(tp_scene_output_damage_ring(primary) == ring);
 	for (unsigned i = 0; i < TP_SWAPCHAIN_CAP + 1; ++i) {
 		tp_monitor_schedule_frame(primary);
 		tp_hw_output_send_frame(primary->output);
