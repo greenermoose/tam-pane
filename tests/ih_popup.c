@@ -410,7 +410,7 @@ int iht_test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *keyboa
 	if (!output || !output->data)
 		goto fail;
 	struct tp_monitor *center = output->data;
-	CHECK(s->desktop_mode == TP_DESKTOP_SET && tp_desktop_count(s) == 4);
+	CHECK(s->desktop_mode == TP_DESKTOP_TUPLE && tp_desktop_count(s) == 4);
 	for (unsigned int i = 1; i <= 4; i++) {
 		CHECK(tp_desktop_select(center, i, false));
 		CHECK(tp_tagview_current(&left->view) == tp_tag_mask(i * 2 - 1));
@@ -587,7 +587,7 @@ int iht_test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *keyboa
 	CHECK(iht_client_roundtrip(&tc, s));
 	CHECK(tp_list_empty(&s->clients) && tp_list_empty(&s->presentations));
 	CHECK(tp_desktop_cycle(s));
-	CHECK(s->desktop_mode == TP_DESKTOP_SET);
+	CHECK(s->desktop_mode == TP_DESKTOP_TUPLE);
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(4));
 	CHECK(tp_output_power_set(s, third, false));
 	CHECK(tp_desktop_count(s) == 3);
@@ -601,7 +601,7 @@ int iht_test_desktop_selector(struct tp_server *s, struct tp_hw_keyboard *keyboa
 	CHECK(tp_desktop_count(s) == 4);
 	tp_hw_output_destroy(output);
 	CHECK(tp_desktop_count(s) == 9);
-	CHECK(s->desktop_mode == TP_DESKTOP_SET);
+	CHECK(s->desktop_mode == TP_DESKTOP_TUPLE);
 	CHECK(tp_desktop_select(left, 9, false));
 	CHECK(tp_tagview_current(&left->view) == tp_tag_mask(9));
 	ih_client_display_disconnect(&tc);

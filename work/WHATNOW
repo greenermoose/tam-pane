@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-29, with W218
+Updated: 2026-12-29, with W219
 
 
 STATE
+  W219 on dev (0.9.35): the Set desktop mode is now Tuple, reported as T.
+  Needs tam-twig 0.4.98.
+
   W218 on dev (0.9.34): the Omarchy desktop mode is now Wend. The desktop
   reply says W, and the saved word is "wend"; a saved "omarchy" starts as
   Set. Needs tam-twig 0.4.97, whose dock and tam-desktop-mode read W.

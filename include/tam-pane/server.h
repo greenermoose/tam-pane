@@ -110,7 +110,7 @@ struct tp_server {
 
 	struct tp_list monitors;	/* tp_monitor.link */
 	enum tp_desktop_mode desktop_mode;
-	struct tp_tagview desktop_set, desktop_mirror;
+	struct tp_tagview desktop_tuple, desktop_mirror;
 	struct tp_monitor *mirror_lead[TP_TAG_SLOTS]; /* see mirror.h */
 	unsigned int desktop_outputs;
 	struct tp_list parked_monitors; /* tp_parked_monitor.link, newest first */

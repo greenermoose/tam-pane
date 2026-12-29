@@ -1,0 +1,23 @@
+W219 SET IS NOW TUPLE
+
+Date: 2026-12-29
+AI harness: Claude Code 2.1.358
+AI model: claude-sonnet-5-6
+Commits: (this commit)
+
+GUIDANCE
+
+  Fred: "Change the name from "Set" to "Tuple"."
+
+DONE
+
+  - The Set desktop mode is Tuple; the desktop reply says T. make test
+    passes.
+
+FAILED
+
+  - Nothing new.
+
+HANDOFF
+
+  - Fred's trial.

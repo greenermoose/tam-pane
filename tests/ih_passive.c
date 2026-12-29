@@ -46,7 +46,7 @@ bool iht_dock_widget_trial(struct tp_server *s, struct test_client *client,
 		bottom ? "bottom" : "top");
 	if (!iht_dock_write_file(layout, config))
 		return false;
-	while (s->desktop_mode != TP_DESKTOP_SET) {
+	while (s->desktop_mode != TP_DESKTOP_TUPLE) {
 		if (!tp_desktop_cycle(s))
 			return false;
 	}

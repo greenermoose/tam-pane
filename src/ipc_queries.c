@@ -160,7 +160,7 @@ tam_str_t tp_ipc_build_desktop(struct tp_server *s) {
 	}
 	tam_str_t out = tam_str_new("OK\n");
 	const char *mode = s->desktop_outputs < 2 ? "-" :
-		s->desktop_mode == TP_DESKTOP_SET ? "S" :
+		s->desktop_mode == TP_DESKTOP_TUPLE ? "T" :
 		s->desktop_mode == TP_DESKTOP_MIRROR ? "M" : "W";
 	out = tam_str_cat_printf(out, "desktop\t%s\t%u\t%u\t%u\t%u\n",
 		mode, tp_desktop_count(s), s->desktop_outputs, occupied, omitted);

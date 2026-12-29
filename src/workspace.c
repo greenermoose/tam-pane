@@ -30,11 +30,11 @@ struct tp_monitor_workspaces {
 	struct tp_workspace_entry entries[TP_TAG_COUNT];
 };
 
-static const char *const mode_names[] = { "set\n", "mirror\n", "wend\n" };
+static const char *const mode_names[] = { "tuple\n", "mirror\n", "wend\n" };
 
 void tp_desktop_init(struct tp_server *s) {
-	s->desktop_mode = TP_DESKTOP_SET;
-	tp_tagview_init(&s->desktop_set, tp_tag_mask(1));
+	s->desktop_mode = TP_DESKTOP_TUPLE;
+	tp_tagview_init(&s->desktop_tuple, tp_tag_mask(1));
 	tp_tagview_init(&s->desktop_mirror, tp_tag_mask(1));
 	char *path = tam_xdg_path(TAM_XDG_STATE, "tam-pane", "desktop-mode", false);
 	size_t len = 0;
@@ -47,16 +47,16 @@ void tp_desktop_init(struct tp_server *s) {
 	free(path);
 }
 
-static unsigned int set_width(const struct tp_server *s) {
+static unsigned int tuple_width(const struct tp_server *s) {
 	return s->desktop_outputs < TP_TAG_COUNT ? s->desktop_outputs : TP_TAG_COUNT;
 }
 
-static bool in_set_mode(const struct tp_server *s) {
-	return s->desktop_outputs > 1 && s->desktop_mode == TP_DESKTOP_SET;
+static bool in_tuple_mode(const struct tp_server *s) {
+	return s->desktop_outputs > 1 && s->desktop_mode == TP_DESKTOP_TUPLE;
 }
 
 unsigned int tp_desktop_count(const struct tp_server *s) {
-	return in_set_mode(s) ? TP_TAG_COUNT / set_width(s) : TP_TAG_COUNT;
+	return in_tuple_mode(s) ? TP_TAG_COUNT / tuple_width(s) : TP_TAG_COUNT;
 }
 
 static int output_order(const struct tp_monitor *a, const struct tp_monitor *b) {
@@ -76,9 +76,9 @@ struct tp_monitor *tp_desktop_output(struct tp_server *s, unsigned int index) {
 	return NULL;
 }
 
-static tp_tags_t set_tags(const struct tp_server *s, unsigned int index,
+static tp_tags_t tuple_tags(const struct tp_server *s, unsigned int index,
                           tp_tags_t sets) {
-	unsigned int width = set_width(s);
+	unsigned int width = tuple_width(s);
 	if (index >= width)
 		return 0;
 	tp_tags_t tags = 0;
@@ -93,8 +93,8 @@ static struct tp_tagview *selector(struct tp_monitor *m) {
 	struct tp_server *s = m->server;
 	if (s->desktop_outputs < 2)
 		return &m->view;
-	if (s->desktop_mode == TP_DESKTOP_SET)
-		return &s->desktop_set;
+	if (s->desktop_mode == TP_DESKTOP_TUPLE)
+		return &s->desktop_tuple;
 	if (s->desktop_mode == TP_DESKTOP_MIRROR)
 		return &s->desktop_mirror;
 	return &m->view;
@@ -121,9 +121,9 @@ static void apply_views(struct tp_server *s) {
 			continue;
 		tp_tags_t before = tp_tagview_current(&m->view);
 		struct tp_tagview view = *selector(m);
-		if (in_set_mode(s)) {
+		if (in_tuple_mode(s)) {
 			for (unsigned int i = 0; i < 2; i++)
-				view.slot[i] = set_tags(s, m->desktop_index, view.slot[i]);
+				view.slot[i] = tuple_tags(s, m->desktop_index, view.slot[i]);
 		}
 		m->view = view;
 		publish_view(m, before);
@@ -173,13 +173,13 @@ void tp_desktop_update(struct tp_server *s) {
 			}
 		}
 	}
-	if (in_set_mode(s)) {
+	if (in_tuple_mode(s)) {
 		unsigned int count = tp_desktop_count(s);
 		tp_tags_t valid_sets = (1u << count) - 1u;
 		for (unsigned int i = 0; i < 2; i++) {
-			s->desktop_set.slot[i] &= valid_sets;
-			if (!s->desktop_set.slot[i])
-				s->desktop_set.slot[i] = tp_tag_mask(count);
+			s->desktop_tuple.slot[i] &= valid_sets;
+			if (!s->desktop_tuple.slot[i])
+				s->desktop_tuple.slot[i] = tp_tag_mask(count);
 		}
 	}
 	if (old_count > 1 || s->desktop_outputs > 1)
@@ -289,9 +289,9 @@ static bool select_tag(struct tp_monitor *m, unsigned int tag, bool toggle, bool
 	if (!m || !tag || tag > TP_TAG_COUNT)
 		return false;
 	struct tp_server *s = m->server;
-	if (!in_set_mode(s))
+	if (!in_tuple_mode(s))
 		return tp_desktop_select(m, tag, toggle);
-	unsigned int width = set_width(s);
+	unsigned int width = tuple_width(s);
 	struct tp_monitor *target = focus ? tp_desktop_output(s, (tag - 1) % width) : NULL;
 	return select_number(m, (tag - 1) / width + 1, toggle, target);
 }
@@ -319,8 +319,8 @@ bool tp_desktop_reveal(struct tp_client *c) {
 		if (!(c->tags & tp_tag_mask(tag)) || !tp_desktop_tag(c->mon, tag, false))
 			continue;
 		m = c->mon;
-		if (in_set_mode(s))
-			m = tp_desktop_output(s, (tag - 1) % set_width(s));
+		if (in_tuple_mode(s))
+			m = tp_desktop_output(s, (tag - 1) % tuple_width(s));
 		if (tp_client_visible_on(c, m)) {
 			s->selmon = m;
 			return true;

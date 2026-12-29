@@ -249,7 +249,7 @@ int iht_test_mirror_mode(struct tp_server *s, struct tp_hw_keyboard *kb,
 			tp_focus(s, r.c[0]);
 	}
 	mirror_rounds(&r, "two displays");
-	while (s->desktop_mode != TP_DESKTOP_SET)
+	while (s->desktop_mode != TP_DESKTOP_TUPLE)
 		CHECK(tp_desktop_cycle(s));
 	r.mons[2] = mirror_display(&r, backend, 1920, 1080, 1.0f);
 	r.displays = 3;
