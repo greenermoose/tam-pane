@@ -1169,6 +1169,20 @@ static bool dock_reload(struct tp_server *s, struct test_client *client)
 	return dock_settle(s, client);
 }
 
+/* Where things are in Go, from the menu's own corner, in the fixture menu. */
+enum {
+	GO_RAIL_X = 60, GO_LIST_X = 260,
+	GO_LEARN = 3, GO_SYSTEM = 4, /* rail rows, from 0 */
+	GO_ABOUT = 2, /* after Suspend and Logout */
+};
+#define GO_ROW_Y(row) (72 + (row) * 34)
+
+static void dock_go_click(struct tp_server *s, struct tp_hw_pointer *pointer, int x, int y)
+{
+	dock_press(s, pointer, x, y, BTN_LEFT);
+	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
+}
+
 static bool dock_start_height_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
 	struct tp_monitor *m, const char *dock, bool short_output)
@@ -1216,15 +1230,19 @@ static bool dock_start_height_trial(struct tp_server *s, struct test_client *cli
 		if (!dock_settle(s, client))
 			return false;
 	}
-	/* About, first in the bottom row, must be visible on both heights.
-	 * Go is 680 wide, centred, and inset 34 on a narrower output. */
+	/* System, last in the rail, must be in reach on both heights, and
+	 * About in it. Go is 680 wide, centred, and inset 34 on a narrower
+	 * output. */
 	int left = (m->area.w - 680) / 2;
 	if (left < 34)
 		left = 34;
-	int x = m->area.x + left + 36;
-	int y = m->area.y + card.y + card.h - 47;
-	dock_press(s, pointer, x, y, BTN_LEFT);
-	emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 209);
+	uint32_t seq = dock_wire_seq(layer);
+	dock_go_click(s, pointer, m->area.x + left + GO_RAIL_X,
+		m->area.y + card.y + GO_ROW_Y(GO_SYSTEM));
+	if (!dock_layer_redrawn(s, client, layer, seq) || !dock_settle(s, client))
+		return false;
+	dock_go_click(s, pointer, m->area.x + left + GO_LIST_X,
+		m->area.y + card.y + GO_ROW_Y(GO_ABOUT));
 	/* Activating the fixture action closes the menu. */
 	return dock_wait_dismissal(s, client) && !dock_menu_layer(s);
 }
@@ -2754,6 +2772,78 @@ static bool dock_go_hover_trial(struct tp_server *s, struct test_client *client,
 	return true;
 }
 
+/* Move in steps of at most 6 pixels, as a hand does. */
+static bool dock_go_glide(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, int from_x, int from_y, int x, int y)
+{
+	int steps = (abs(x - from_x) > abs(y - from_y) ? abs(x - from_x) : abs(y - from_y)) / 6 + 1;
+	for (int i = 0; i <= steps; i++) {
+		tp_cursor_warp(s->cursor, &pointer->base, from_x + (x - from_x) * i / steps,
+			from_y + (y - from_y) * i / steps);
+		emit_motion(s, pointer, 0, 0, 215);
+		if (!pump(client, s))
+			return false;
+	}
+	return dock_settle(s, client);
+}
+
+/* The menu keeps its size and place while the pointer goes down the rail,
+ * past a section longer than the menu. From System, a move towards the right
+ * side crosses Learn and keeps System; a move straight up shows Learn. */
+static bool dock_go_rail_trial(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
+	struct tp_monitor *m, bool bottom)
+{
+	int bar = m->area.y + (bottom ? m->area.h - 16 : 16);
+	int inside = m->area.y + (bottom ? m->area.h - 36 : 36);
+	for (int straight = 0; straight < 2; straight++) {
+		struct tp_wire_surface *popup =
+			dock_hover_panel(s, client, pointer, m->area.x + 20, bar, inside, 214);
+		if (!popup)
+			return go_test_failed(__LINE__);
+		struct tp_rect box = dock_popup_geometry(popup);
+		int left = m->area.x + box.x;
+		int top = m->area.y + (bottom ? m->area.h - 34 : 0) + box.y;
+		int x = left + GO_RAIL_X, system = top + GO_ROW_Y(GO_SYSTEM);
+		int list = left + GO_LIST_X, about = top + GO_ROW_Y(GO_ABOUT);
+		if (bottom && !dock_go_glide(s, client, pointer, m->area.x + 20, inside, x, inside))
+			return go_test_failed(__LINE__);
+		for (int row = 0; row <= GO_SYSTEM; row++) {
+			int y = top + GO_ROW_Y(row);
+			if (!dock_go_glide(s, client, pointer, x, row ? y - 34 : y - 6, x, y))
+				return go_test_failed(__LINE__);
+			struct tp_rect now = dock_popup_geometry(popup);
+			if (now.x != box.x || now.y != box.y || now.w != box.w || now.h != box.h) {
+				fprintf(stderr, "Go: %dx%d at %d,%d became %dx%d at %d,%d on rail row %d\n",
+					box.w, box.h, box.x, box.y, now.w, now.h, now.x, now.y, row);
+				return go_test_failed(__LINE__);
+			}
+		}
+		if (straight && (!dock_go_glide(s, client, pointer, x, system, x, system - 34) ||
+		    !dock_go_glide(s, client, pointer, x, system - 34, list, system - 34)))
+			return go_test_failed(__LINE__);
+		if (!dock_go_glide(s, client, pointer, straight ? list : x,
+			straight ? system - 34 : system, list, about))
+			return go_test_failed(__LINE__);
+		/* About closes the menu. A row of Learn only leads elsewhere in it. */
+		dock_go_click(s, pointer, list, about);
+		if (!straight) {
+			if (!dock_wait_dismissal(s, client))
+				return go_test_failed(__LINE__);
+			continue;
+		}
+		if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
+			return go_test_failed(__LINE__);
+		dock_key(keyboard, KEY_ESC); /* back to Learn */
+		if (!dock_settle(s, client) || !dock_popup_focused(s, popup))
+			return go_test_failed(__LINE__);
+		dock_key(keyboard, KEY_ESC);
+		if (!dock_wait_dismissal(s, client))
+			return go_test_failed(__LINE__);
+	}
+	return true;
+}
+
 static bool dock_desktop_open(struct tp_server *s)
 {
 	/* Open means it holds the keyboard, not only that it is in the scene. */
@@ -3075,6 +3165,7 @@ static int test_dock_popup(struct tp_server *s, struct tp_hw_pointer *pointer,
 		if (m->area.h - m->usable.h != 34)
 			goto cleanup;
 		if (!part && (!dock_go_hover_trial(s, &client, pointer, keyboard, m, bottom) ||
+		    !dock_go_rail_trial(s, &client, pointer, keyboard, m, bottom) ||
 		    !dock_desktop_trial(s, &client, pointer, keyboard, primary, narrow, bottom))) {
 			fprintf(stderr, "headless: Go entry points failed on %s edge\n",
 				bottom ? "bottom" : "top");

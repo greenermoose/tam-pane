@@ -1,0 +1,29 @@
+Date: 2026-12-28
+Version: 0.9.25
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+Prompts:
+  Improve the usability of the Go menu. When you try to get to the About,
+  Lock, etc. row it jumps down because you scroll over menus that expand to
+  show lots of options.
+  What if we just put System in the left rail and then display the actual
+  system commands in the right side?
+
+Changes:
+  - The Go proofs move the pointer down the menu's rail and check that the
+    menu keeps its size and place, also on a section longer than the menu.
+  - From System, a move towards the right side must keep System open, and a
+    move straight up must show the section above it.
+  - The height proof reaches About through System. It was in a bottom row
+    that tam-twig 0.4.87 removes.
+
+Needs tam-twig 0.4.87: an older dock fails the "base" and "height" proofs.
+
+Checked:
+  - Both proofs pass with the new dock. "base" fails with the old popup
+    fitting (515 to 670 pixels high on a long section) and with the
+    direction rule taken out.
+
+Failed on the way:
+  - The first fixture section was empty, so the size check passed with the
+    old dock too. Rows with only a target are not listed in a section.

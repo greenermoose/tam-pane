@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W208
+Updated: 2026-12-28, with W209
 
 
 STATE
+
+  W209 on dev (0.9.25): the Go proofs check that the menu keeps its size
+  while the pointer goes down its rail, and that System stays open on the
+  way to its commands. Needs tam-twig 0.4.87.
 
   W208 on dev (0.9.23): built-in Large Tamlinux tree backdrop wallpaper
   on every enabled monitor below windows and layer-shell BACKGROUND
