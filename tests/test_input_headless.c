@@ -2787,8 +2787,10 @@ static bool dock_go_glide(struct tp_server *s, struct test_client *client,
 	return dock_settle(s, client);
 }
 
-/* The menu keeps its size and place while the pointer goes down the rail,
- * past a section longer than the menu. From System, a move towards the right
+/* The menu's corner stays where it is while the pointer goes down the rail.
+ * It never shrinks, and Learn, longer than the display, fills the height
+ * there is. From a bar at the bottom it has that height from the start,
+ * because growing up would move the rail. From System, a move towards the right
  * side crosses Learn and keeps System; a move straight up shows Learn. */
 static bool dock_go_rail_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard,
@@ -2813,7 +2815,8 @@ static bool dock_go_rail_trial(struct tp_server *s, struct test_client *client,
 			if (!dock_go_glide(s, client, pointer, x, row ? y - 34 : y - 6, x, y))
 				return go_test_failed(__LINE__);
 			struct tp_rect now = dock_popup_geometry(popup);
-			if (now.x != box.x || now.y != box.y || now.w != box.w || now.h != box.h) {
+			if (now.x != box.x || now.y != box.y || now.w != box.w || now.h < box.h ||
+			    ((bottom || row >= GO_LEARN) && now.h < m->area.h - 34 - 16)) {
 				fprintf(stderr, "Go: %dx%d at %d,%d became %dx%d at %d,%d on rail row %d\n",
 					box.w, box.h, box.x, box.y, now.w, now.h, now.x, now.y, row);
 				return go_test_failed(__LINE__);

@@ -1,0 +1,15 @@
+Date: 2026-12-28
+Version: 0.9.26
+AI: Claude Code 2.1.358, claude-opus-5-6
+
+Prompt:
+  Allow the Go menu to fill the full screen. No reason to force unnecessary
+  scrolling.
+
+Changes:
+  - The Go rail proof checks that the menu's corner never moves, that it
+    never shrinks, and that a section longer than the display fills the
+    height there is. With the bar at the bottom it must open that tall.
+
+Needs tam-twig 0.4.88: 0.4.87 keeps one height and fails the "base" proof.
+Checked: make test in tam-twig, which runs the Go proofs.

@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-28, with W209
+Updated: 2026-12-28, with W210
 
 
 STATE
+
+  W210 on dev (0.9.26): the Go rail proof expects a menu that grows to the
+  display without moving its rail. Needs tam-twig 0.4.88.
 
   W209 on dev (0.9.25): the Go proofs check that the menu keeps its size
   while the pointer goes down its rail, and that System stays open on the
