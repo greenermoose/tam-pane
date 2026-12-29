@@ -444,3 +444,13 @@ into a **fresh** sandboxed Lua state starting from compiled-in defaults
 ## Shipped in 0.4.6
 
 - **`tp.focused_window()`:** Returns a value snapshot table `{ app_id, title, floating, fullscreen }` for the currently focused toplevel window, or `nil` when no window has keyboard focus. Preserved across live reloads so keybinding callbacks (such as terminal-aware universal clipboard shortcuts) inspect focus synchronously without waiting for a `window.focus` event.
+
+## Monitor rules
+
+During configuration, `tp.monitor{output='DP-1', mode='1920x1080@60', position='-1920x0'}`
+stages an output rule. An empty output name supplies the fallback. Position
+accepts `'auto'`, `'XxY'`, `'X,Y'`, `{x, y}` or `{x=..., y=...}`. Both
+coordinates must be integers from −32,768 through +32,768 inclusive.
+Mode accepts `'preferred'` or two positive signed 32-bit dimensions separated
+by `x`, optionally followed by `@Hz` with 0 < Hz ≤ 1000. Invalid rules
+abort the staged configuration. A failed reload keeps the previous rules.

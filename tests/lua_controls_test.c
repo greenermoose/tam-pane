@@ -1,7 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "test_lua_private.h"
 
+static void monitor_bounds(void) {
+	struct tp_lua *lua = tp_lua_create();
+	struct tp_settings base, out;
+	tp_settings_defaults(&base);
+	const struct { const char *field; bool valid; } cases[] = {
+		{"position='-32768x32768'", true}, {"position='32768,-32768'", true},
+		{"position={-32768,32768}", true}, {"position={x=32768,y=-32768}", true},
+		{"position='-32769x0'", false}, {"position='0,32769'", false},
+		{"position={0,-32769}", false}, {"position={x=32769,y=0}", false},
+		{"position='0x0junk'", false}, {"position='0x0\\0junk'", false},
+		{"mode='4294967297x1080'", false}, {"mode='800x600@nan'", false},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		char text[128], err[256];
+		snprintf(text, sizeof(text), "tp.monitor{output='DP-1',%s}", cases[i].field);
+		CHECK(tp_lua_exec_string(lua, text, strlen(text), "monitor bounds",
+			TP_LUA_CONFIG_MAX_INSTRUCTIONS, TP_LUA_CONFIG_TIMEOUT_MS,
+			&base, &out, err, sizeof(err)) == cases[i].valid);
+	}
+	tp_lua_destroy(lua);
+}
+
 void lt_test_controls_0_2_8(void) {
+	monitor_bounds();
 	struct tp_lua *lua = tp_lua_create();
 	CHECK(lua != NULL);
 	tp_lua_set_action_fn(lua, lt_mock_action, NULL);

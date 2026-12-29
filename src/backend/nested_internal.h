@@ -165,6 +165,7 @@ extern const struct tp_hw_pointer_impl tp_nested_pointer_impl;
 extern const struct tp_hw_keyboard_impl tp_nested_keyboard_impl;
 
 /* --- nested_wire.c --- */
+size_t tp_nested_output_count_env(void);
 struct tp_nested_backend *tp_nested_from_wlr(struct tp_hw_backend *wlr);
 struct tp_nested_output *tp_nested_output_from_wlr(struct tp_hw_output *wlr);
 int64_t tp_nested_now_msec(void);

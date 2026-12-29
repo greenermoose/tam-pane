@@ -4,6 +4,7 @@
  * with a tam_wire server thread; the real-host interop proof is
  * smoke-headless check #16. */
 #include "check.h"
+#include "../src/backend/nested_internal.h"
 #include "tam-pane/allocator.h"
 #include "tam-pane/nested.h"
 #include <drm/drm_fourcc.h>
@@ -22,6 +23,11 @@
 #include <tam_wire_fractional_protocol.h>
 
 static void test_env_matrix(void) {
+	setenv("WLR_WL_OUTPUTS", "999999999999999999999999", 1);
+	CHECK(tp_nested_output_count_env() == 1);
+	setenv("WLR_WL_OUTPUTS", "0", 1);
+	CHECK(tp_nested_output_count_env() == 0);
+	unsetenv("WLR_WL_OUTPUTS");
 	bool use_tam = false;
 
 	unsetenv("TAM_PANE_NESTED");

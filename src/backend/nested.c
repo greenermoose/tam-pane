@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "nested_private.h"
+#include <errno.h>
 
 static const uint32_t TP_NESTED_SUPPORTED_STATE =
 	TP_HW_OUTPUT_STATE_BACKEND_OPTIONAL |
@@ -92,13 +93,14 @@ bool tp_nested_shm_format_supported(struct tp_nested_backend *backend,
 		DRM_FORMAT_MOD_INVALID);
 }
 
-static size_t parse_wl_outputs_env(void) {
+size_t tp_nested_output_count_env(void) {
 	const char *outputs_str = getenv("WLR_WL_OUTPUTS");
 	if (!outputs_str)
 		return 1;
 	char *end = NULL;
+	errno = 0;
 	long outputs = strtol(outputs_str, &end, 10);
-	if (end == outputs_str || *end || outputs < 0) {
+	if (errno == ERANGE || end == outputs_str || *end || outputs < 0) {
 		tam_log_error("WLR_WL_OUTPUTS specified with invalid integer, ignoring");
 		return 1;
 	}
@@ -800,7 +802,7 @@ struct tp_hw_backend *tp_nested_backend_create(tam_loop_t *loop,
 	tp_list_init(&backend->outputs);
 	tp_list_init(&backend->seats);
 	tp_list_init(&backend->buffers);
-	backend->requested_outputs = parse_wl_outputs_env();
+	backend->requested_outputs = tp_nested_output_count_env();
 
 	struct tam_wire_error err;
 	int fd = tam_wire_connect(&err);

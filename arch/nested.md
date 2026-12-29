@@ -168,3 +168,7 @@ alone while the pointer is over that window. A bar, a panel or another window
 keeps its bindings. VT switching and the emergency quit
 (Ctrl+Alt+Shift+Backspace) still come first, and with
 `focus_follows_mouse` the pointer on another display takes the keyboard out.
+
+`WLR_WL_OUTPUTS` sets the initial number of parent windows. Zero lets
+a test attach outputs later. The default is one. Invalid, negative or
+overflowing counts fall back to one before the backend starts.

@@ -275,3 +275,5 @@ IN THIS REPOSITORY
                                       side than the indicator showed
     B62-egl-display-never-closed.md   the EGL display is never closed,
                                       which looked like leaks in Mesa
+    B63-monitor-coordinates.md             String monitor positions bypass coordinate limits
+    B64-nested-output-overflow.md          Overflow requests too many nested outputs

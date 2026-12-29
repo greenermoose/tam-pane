@@ -257,6 +257,27 @@ int tp_cfg_lua_config(lua_State *L) {
 	return 0;
 }
 
+enum { POSITION_LIMIT = 32768 };
+
+static bool parse_component(const char **text, int min, int max, int32_t *out) {
+	char *end;
+	errno = 0;
+	long value = strtol(*text, &end, 10);
+	if (end == *text || errno == ERANGE || value < min || value > max)
+		return false;
+	*text = end;
+	*out = (int32_t)value;
+	return true;
+}
+
+static bool parse_position(const char *s, struct tp_monitor_config *cfg) {
+	if (!parse_component(&s, -POSITION_LIMIT, POSITION_LIMIT, &cfg->pos_x) ||
+		(*s != 'x' && *s != ','))
+		return false;
+	s++;
+	return parse_component(&s, -POSITION_LIMIT, POSITION_LIMIT, &cfg->pos_y) && !*s;
+}
+
 static bool parse_mode_string(const char *str, struct tp_monitor_config *cfg) {
 	if (!str || !*str)
 		return false;
@@ -265,28 +286,22 @@ static bool parse_mode_string(const char *str, struct tp_monitor_config *cfg) {
 		cfg->mode_preferred = true;
 		return true;
 	}
-	int w = 0, h = 0;
-	double hz = 0.0;
-	char extra = 0;
-	int n = sscanf(str, "%dx%d@%lf%c", &w, &h, &hz, &extra);
-	if (n == 3 && w > 0 && h > 0 && hz > 0.0 && hz <= 1000.0) {
-		cfg->has_mode = true;
-		cfg->mode_preferred = false;
-		cfg->mode_w = w;
-		cfg->mode_h = h;
+	if (!parse_component(&str, 1, INT32_MAX, &cfg->mode_w) || *str != 'x')
+		return false;
+	str++;
+	if (!parse_component(&str, 1, INT32_MAX, &cfg->mode_h))
+		return false;
+	if (*str) {
+		if (*str++ != '@')
+			return false;
+		char *end;
+		double hz = strtod(str, &end);
+		if (*end || !(hz > 0 && hz <= 1000))
+			return false;
 		cfg->mode_refresh_mhz = (int32_t)(hz * 1000.0 + 0.5);
-		return true;
 	}
-	n = sscanf(str, "%dx%d%c", &w, &h, &extra);
-	if (n == 2 && w > 0 && h > 0) {
-		cfg->has_mode = true;
-		cfg->mode_preferred = false;
-		cfg->mode_w = w;
-		cfg->mode_h = h;
-		cfg->mode_refresh_mhz = 0;
-		return true;
-	}
-	return false;
+	cfg->has_mode = true;
+	return true;
 }
 
 int tp_cfg_lua_monitor(lua_State *L) {
@@ -302,6 +317,8 @@ int tp_cfg_lua_monitor(lua_State *L) {
 	while (lua_next(L, 1) != 0) {
 		if (lua_type(L, -2) != LUA_TSTRING)
 			return luaL_error(L, "tp.monitor: keys must be strings");
+		if (lua_type(L, -1) == LUA_TSTRING && lua_rawlen(L, -1) != strlen(lua_tostring(L, -1)))
+			return luaL_error(L, "tp.monitor: embedded NUL in value");
 		const char *key = lua_tostring(L, -2);
 		if (strcmp(key, "output") == 0) {
 			check_string_buf(L, -1, "tp.monitor.output", true, cfg.output,
@@ -320,16 +337,9 @@ int tp_cfg_lua_monitor(lua_State *L) {
 					cfg.has_pos = true;
 					cfg.pos_auto = true;
 				} else {
-					int x = 0, y = 0;
-					char extra = 0;
-					if (sscanf(ps, "%dx%d%c", &x, &y, &extra) != 2 &&
-						sscanf(ps, "%d,%d%c", &x, &y, &extra) != 2)
-						return luaL_error(
-							L, "tp.monitor.position: expected 'auto', 'XxY', or {x, y}");
+					if (!parse_position(ps, &cfg))
+						return luaL_error(L, "tp.monitor.position: expected XxY or X,Y in [-32768, 32768]");
 					cfg.has_pos = true;
-					cfg.pos_auto = false;
-					cfg.pos_x = x;
-					cfg.pos_y = y;
 				}
 			} else if (lua_type(L, -1) == LUA_TTABLE) {
 				lua_getfield(L, -1, "x");
@@ -338,7 +348,7 @@ int tp_cfg_lua_monitor(lua_State *L) {
 					lua_geti(L, -1, 1);
 				}
 				int32_t x = tp_lua_check_int(L, -1, "tp.monitor.position.x",
-											 -32768, 32768);
+											 -POSITION_LIMIT, POSITION_LIMIT);
 				lua_pop(L, 1);
 				lua_getfield(L, -1, "y");
 				if (lua_isnil(L, -1)) {
@@ -346,7 +356,7 @@ int tp_cfg_lua_monitor(lua_State *L) {
 					lua_geti(L, -1, 2);
 				}
 				int32_t y = tp_lua_check_int(L, -1, "tp.monitor.position.y",
-											 -32768, 32768);
+											 -POSITION_LIMIT, POSITION_LIMIT);
 				lua_pop(L, 1);
 				cfg.has_pos = true;
 				cfg.pos_auto = false;
