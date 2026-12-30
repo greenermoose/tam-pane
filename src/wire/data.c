@@ -258,6 +258,7 @@ static void publish_client(struct tp_wire_client *c, struct tp_wire_data *d, boo
 }
 
 void tp_wire_data_client_gone(struct tp_wire_client *client) {
+	tp_wire_seat_client_gone(client);
 	struct tp_wire_data *d = client->display->data_device;
 	if (d && d->focused == client)
 		d->focused = NULL;
@@ -412,8 +413,13 @@ static void device_request(struct tp_wire_client *c, struct tam_wire_closure *r,
 		TP_PRIMARY : TP_CLIPBOARD;
 	uint32_t serial = control(dev) ? tp_wire_data_serial(c->display) : r->args[1].u;
 	if (!control(dev) && (!tp_wire_seat_selection_serial(c, serial) ||
-		(d->serial[slot] && serial - d->serial[slot] > UINT32_MAX / 2)))
+		(d->serial[slot] && serial - d->serial[slot] > UINT32_MAX / 2))) {
+		if (s && !s->used) {
+			s->used = true;
+			tp_wire_data_cancel_source(s);
+		}
 		return;
+	}
 	if (s && s->used) {
 		if (dev->kind == TP_DATA_PRIMARY) {
 			if (s == d->selection[slot])

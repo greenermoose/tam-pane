@@ -32,6 +32,7 @@ struct axis_accumulator {
 };
 
 struct selection_stamp {
+	struct tp_wire_client *client;
 	uint64_t focus_generation, msec;
 	uint32_t serial;
 	bool pointer;
@@ -49,7 +50,9 @@ struct tp_wire_seat {
 	uint64_t buttons[(KEY_CNT + 63) / 64], swallowed[(KEY_CNT + 63) / 64];
 	unsigned button_count, stamp_next;
 	struct selection_stamp stamps[32];
-	uint64_t pointer_generation, keyboard_focus_generation, pointer_focus_generation;
+	struct tp_wire_client *last_keyboard_client, *last_pointer_client;
+	uint64_t pointer_generation, keyboard_focus_generation;
+	uint64_t keyboard_client_generation, pointer_client_generation;
 	int32_t x, y;
 	struct {
 		int32_t width, height;

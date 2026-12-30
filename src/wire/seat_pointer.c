@@ -34,7 +34,10 @@ void tp_seat_set_pointer_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 	memset(s->scroll, 0, sizeof(s->scroll));
 	tp_wire_shell_forget_input(s->pointer_focus, true);
 	s->grab_serial = 0;
-	++s->pointer_focus_generation;
+	if (surface && s->last_pointer_client != surface->client) {
+		++s->pointer_client_generation;
+		s->last_pointer_client = surface->client;
+	}
 	s->pointer_focus = surface;
 	s->pointer_serial = surface ? tp_seat_next_serial(s) : 0;
 	s->x = x;
@@ -63,6 +66,8 @@ bool tp_wire_seat_drag_begin(struct tp_wire_surface *origin, uint32_t serial,
 
 void tp_wire_seat_data_reset(struct tp_wire_display *d) {
 	d->seat->grab_serial = 0;
+	d->seat->last_keyboard_client = NULL;
+	d->seat->last_pointer_client = NULL;
 	memset(d->seat->stamps, 0, sizeof(d->seat->stamps));
 }
 

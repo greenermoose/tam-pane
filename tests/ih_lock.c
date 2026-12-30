@@ -413,10 +413,12 @@ int iht_test_native_data(struct tp_server *s, struct tp_hw_keyboard *keyboard,
 	native_data_button(s, pointer, true);
 	assert(iht_client_roundtrip(&a, s));
 	CHECK(a.keyboard_focus == left.surface && a.pointer_button_serial);
-	struct wl_data_source *clip = native_source(&a, &origin, false);
-	ih_client_data_device_set_selection(&a, clip, a.pointer_button_serial + 512);
+	struct wl_data_source *rejected = native_source(&a, &origin, false);
+	ih_client_data_device_set_selection(&a, rejected, a.pointer_button_serial + 512);
 	assert(iht_client_roundtrip(&a, s));
-	CHECK(!origin.selection);
+	CHECK(!origin.selection && origin.cancelled == 1);
+	ih_client_data_source_destroy(rejected);
+	struct wl_data_source *clip = native_source(&a, &origin, false);
 	ih_client_data_device_set_selection(&a, clip, a.pointer_button_serial);
 	assert(iht_client_roundtrip(&a, s));
 	CHECK(origin.selection);
@@ -487,7 +489,7 @@ int iht_test_native_data(struct tp_server *s, struct tp_hw_keyboard *keyboard,
 	tp_session_lock_set_native(s, true);
 	native_data_button(s, pointer, false);
 	assert(iht_client_roundtrip(&a, s));
-	CHECK(!tp_native_drag_active(s) && origin.cancelled == 1);
+	CHECK(!tp_native_drag_active(s) && origin.cancelled == 2);
 	CHECK(iht_native_capture_fails(s, &public));
 	tp_session_lock_set_native(s, false);
 	ih_client_data_source_destroy(drag);

@@ -65,6 +65,7 @@ bool tp_wire_seat_selection_serial(struct tp_wire_client *, uint32_t);
 bool tp_wire_seat_drag_begin(struct tp_wire_surface *, uint32_t, uint32_t *,
 	int32_t *, int32_t *);
 void tp_wire_seat_data_reset(struct tp_wire_display *);
+void tp_wire_seat_client_gone(struct tp_wire_client *);
 void tp_wire_seat_shell_unmap(struct tp_wire_surface *);
 void tp_wire_seat_drag_end(struct tp_wire_display *);
 void tp_wire_data_finish(struct tp_wire_display *);

@@ -9,28 +9,52 @@ static uint64_t input_msec(void) {
 }
 
 void tp_seat_stamp(struct tp_wire_seat *s, uint32_t serial, bool pointer) {
-	if (s->display->data_device)
+	if (s->display->data_device) {
+		const struct tp_wire_surface *focus = pointer ? s->pointer_focus : s->keyboard_focus;
 		s->stamps[s->stamp_next++ % 32] = (struct selection_stamp){
-			.focus_generation = pointer ? s->pointer_focus_generation : s->keyboard_focus_generation,
+			.client = focus ? focus->client : NULL,
+			.focus_generation = pointer ? s->pointer_client_generation : s->keyboard_client_generation,
 			.msec = input_msec(), .serial = serial,
 			.pointer = pointer,
 		};
+	}
 }
 
 bool tp_wire_seat_selection_serial(struct tp_wire_client *c, uint32_t serial) {
 	struct tp_wire_seat *s = c->display->seat;
 	if (!serial)
 		return false;
+	bool kbd_focused = s->keyboard_focus && s->keyboard_focus->client == c;
+	bool ptr_focused = s->pointer_focus && s->pointer_focus->client == c;
+	if (!kbd_focused && !ptr_focused)
+		return false;
 	uint64_t now = input_msec();
 	for (unsigned i = 0; i < 32; ++i) {
 		const struct selection_stamp *entry = &s->stamps[i];
-		const struct tp_wire_surface *focus = entry->pointer ? s->pointer_focus : s->keyboard_focus;
-		uint64_t generation = entry->pointer ? s->pointer_focus_generation : s->keyboard_focus_generation;
-		if (entry->serial == serial && entry->msec && now - entry->msec <= 5000 &&
-			focus && entry->focus_generation == generation && focus->client == c)
+		uint64_t generation = entry->pointer ? s->pointer_client_generation : s->keyboard_client_generation;
+		bool focused = entry->pointer ? (ptr_focused || kbd_focused) : kbd_focused;
+		if (entry->serial == serial && entry->client == c && entry->msec &&
+			now - entry->msec <= 5000 && focused && entry->focus_generation == generation)
 			return true;
 	}
 	return false;
+}
+
+void tp_wire_seat_client_gone(struct tp_wire_client *c) {
+	struct tp_wire_seat *s = c->display->seat;
+	if (!s)
+		return;
+	if (s->last_keyboard_client == c) {
+		s->last_keyboard_client = NULL;
+		++s->keyboard_client_generation;
+	}
+	if (s->last_pointer_client == c) {
+		s->last_pointer_client = NULL;
+		++s->pointer_client_generation;
+	}
+	for (unsigned i = 0; i < 32; ++i)
+		if (s->stamps[i].client == c)
+			s->stamps[i] = (struct selection_stamp){0};
 }
 
 bool tp_seat_is_icon(struct tp_wire_surface *surface) {
@@ -250,6 +274,10 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 		tp_seat_leave(s, keyboards(s), s->keyboard_focus, 2, false);
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
 	++s->keyboard_focus_generation;
+	if (surface && s->last_keyboard_client != surface->client) {
+		++s->keyboard_client_generation;
+		s->last_keyboard_client = surface->client;
+	}
 	memset(s->returned, 0, sizeof(s->returned));
 	s->keyboard_focus = surface;
 	tp_wire_ime_focus(s->display, surface, notify_leave);

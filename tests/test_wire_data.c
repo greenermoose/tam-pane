@@ -35,7 +35,7 @@ struct fixture {
 	struct tp_wire_display *display;
 	struct tp_wire_seat *seat;
 	tam_loop_t *loop;
-	struct tp_wire_surface *surfaces[4];
+	struct tp_wire_surface *surfaces[8];
 	unsigned count, icons;
 };
 
@@ -125,7 +125,7 @@ static const struct wl_data_source_listener source_events = {
 
 static void created(struct tp_wire_surface *surface, void *data) {
 	struct fixture *f = data;
-	assert(f->count < 4);
+	assert(f->count < sizeof(f->surfaces) / sizeof(f->surfaces[0]));
 	f->surfaces[f->count++] = surface;
 }
 
@@ -335,10 +335,12 @@ int main(void) {
 	tp_wire_seat_pointer_focus(f.seat, f.surfaces[0], 0, 0);
 	uint32_t serial = tp_wire_seat_button(f.seat, 1, BTN_LEFT, true);
 	assert(serial);
-	struct wl_data_source *clip = make_source(&a);
-	wl_data_device_set_selection(a.device, clip, serial + 513);
+	struct wl_data_source *rejected = make_source(&a);
+	wl_data_device_set_selection(a.device, rejected, serial + 513);
 	cycle(&f, &a, &b);
-	assert(!a.selection && !control.clipboard);
+	assert(!a.selection && !control.clipboard && a.cancelled == 1);
+	wl_data_source_destroy(rejected);
+	struct wl_data_source *clip = make_source(&a);
 	wl_data_device_set_selection(a.device, clip, serial);
 	cycle(&f, &a, &b);
 	assert(a.selection && control.clipboard && !b.selection);
@@ -354,7 +356,7 @@ int main(void) {
 	ext_data_control_source_v1_offer(ext, mime);
 	ext_data_control_device_v1_set_selection(dev, ext);
 	cycle(&f, &a, &b);
-	assert(a.cancelled == 1);
+	assert(a.cancelled == 2);
 	wl_data_device_set_selection(a.device, NULL, serial);
 	cycle(&f, &a, &b);
 	assert(b.selection && control.clipboard && !control.cancelled);
@@ -416,7 +418,7 @@ int main(void) {
 	assert(a.enters == 4);
 	tp_wire_shell_locked(f.display, true);
 	cycle(&f, &a, &b);
-	assert(a.cancelled == 2 && a.leaves == 4);
+	assert(a.cancelled == 3 && a.leaves == 4);
 	tp_wire_shell_locked(f.display, false);
 	tp_wire_seat_button(f.seat, 7, BTN_LEFT, false);
 	wl_data_source_destroy(interrupted);
@@ -441,6 +443,36 @@ int main(void) {
 	assert(a.finished == 2);
 	wl_data_source_destroy(legacy_drag);
 	destroy_client(&legacy);
+
+	/* Clicking inside a client's popup and closing that popup (pointer focus
+	 * leaving to NULL while keyboard focus stays on the same client) must
+	 * keep the click's serial valid for set_selection; moving focus to
+	 * another client and back must invalidate it and cancel the rejected
+	 * source. */
+	struct wl_surface *popup = wl_compositor_create_surface(a.peer.compositor);
+	cycle(&f, &a, &b);
+	struct tp_wire_surface *popup_surface = f.surfaces[f.count - 1];
+	tp_wire_seat_keyboard_focus(f.seat, f.surfaces[0]);
+	tp_wire_seat_pointer_focus(f.seat, popup_surface, 0, 0);
+	uint32_t popup_serial = tp_wire_seat_button(f.seat, 10, BTN_LEFT, true);
+	tp_wire_seat_button(f.seat, 10, BTN_LEFT, false);
+	wl_surface_destroy(popup);
+	cycle(&f, &a, &b);
+	struct wl_data_source *popup_clip = make_source(&a);
+	wl_data_device_set_selection(a.device, popup_clip, popup_serial);
+	cycle(&f, &a, &b);
+	assert(a.selection && control.clipboard && a.cancelled == 3);
+
+	tp_wire_seat_keyboard_focus(f.seat, f.surfaces[1]);
+	tp_wire_seat_pointer_focus(f.seat, f.surfaces[1], 0, 0);
+	tp_wire_seat_keyboard_focus(f.seat, f.surfaces[0]);
+	tp_wire_seat_pointer_focus(f.seat, f.surfaces[0], 0, 0);
+	struct wl_data_source *stale_clip = make_source(&a);
+	wl_data_device_set_selection(a.device, stale_clip, popup_serial);
+	cycle(&f, &a, &b);
+	assert(a.cancelled == 4);
+	wl_data_source_destroy(stale_clip);
+	wl_data_source_destroy(popup_clip);
 
 	wl_data_source_destroy(clip);
 	for (unsigned i = 0; i < control.count; ++i)
