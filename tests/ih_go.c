@@ -317,7 +317,8 @@ bool iht_dock_tides_trial(struct tp_server *s, struct test_client *client,
 			panel && iht_dock_wire_input_nonempty(panel));
 		return false;
 	}
-	/* Back to System is before Location, which has the keyboard. */
+	/* Back to System and the header close X sit before Location, which has the keyboard. */
+	iht_dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 	iht_dock_chord(keyboard, KEY_LEFTSHIFT, KEY_TAB);
 	iht_dock_key(keyboard, KEY_ENTER);
 	if (!iht_dock_replaced(s, client, false, px, py)) {
