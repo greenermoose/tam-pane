@@ -7,6 +7,7 @@
 #include "tam-pane/panel_draw.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
+#include "tam-pane/workspace.h"
 #include "tam-pane/platform/native.h"
 #include <ctype.h>
 #include <errno.h>
@@ -352,6 +353,10 @@ const char *tp_launch_new(struct tp_server *s, const struct tp_launch_notice *n)
 		l->client->launch = l;
 		l->frame = true;
 		tp_client_map_frame(l->client);
+		bool follow = made.follow == 1 ||
+			(made.follow < 0 && s->settings.launch_follow_workspace);
+		if (made.tag > 0 && follow)
+			tp_desktop_reveal(l->client);
 	}
 	tam_log_info("launch: %s, frame #%llu", l->notice.name,
 		l->client ? (unsigned long long)l->client->id : 0ull);
@@ -529,6 +534,10 @@ pid_t tp_launch_pid(const struct tp_client *c) {
 	return c->launch ? c->launch->notice.pid : 0;
 }
 
+uint8_t tp_launch_tag(const struct tp_client *c) {
+	return c->launch ? c->launch->notice.tag : 0;
+}
+
 void tp_launch_painted(struct tp_client *c) {
 	struct tp_launch *l = c->launch;
 	if (!l)
@@ -572,7 +581,7 @@ void tp_launch_dismiss(struct tp_client *c) {
 
 bool tp_launch_parse(const char *args, char verb[8], struct tp_launch_notice *n,
 					 char *err, size_t err_size) {
-	*n = (struct tp_launch_notice){0};
+	*n = (struct tp_launch_notice){ .follow = -1 };
 	size_t len = strcspn(args, " \t");
 	snprintf(verb, 8, "%.*s", len < 8 ? (int)len : 0, args);
 	if (strcmp(verb, "new") && strcmp(verb, "join") && strcmp(verb, "end")) {
@@ -616,6 +625,22 @@ bool tp_launch_parse(const char *args, char verb[8], struct tp_launch_notice *n,
 				return false;
 			}
 			n->pid = (pid_t)pid;
+		} else if (key == 3 && !strncmp(p, "tag", key)) {
+			int64_t tag;
+			if (tam_parse_i64(value, size, 10, 0, &tag) != 0 || tag < 1 ||
+				tag > (int64_t)TP_TAG_COUNT) {
+				snprintf(err, err_size, "launch: bad tag");
+				return false;
+			}
+			n->tag = (uint8_t)tag;
+		} else if (key == 6 && !strncmp(p, "follow", key)) {
+			int64_t follow;
+			if (tam_parse_i64(value, size, 10, 0, &follow) != 0 ||
+				(follow != 0 && follow != 1)) {
+				snprintf(err, err_size, "launch: bad follow");
+				return false;
+			}
+			n->follow = (int8_t)follow;
 		} else {
 			snprintf(err, err_size, "launch: unknown key");
 			return false;

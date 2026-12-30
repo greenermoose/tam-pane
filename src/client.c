@@ -312,6 +312,7 @@ static void place_new(struct tp_client *c, struct tp_rect initial_geom,
 
 	c->mapped = true;
 	stay = stay && c->mon;
+	uint8_t launch_tag = tp_launch_tag(c);
 	struct tp_monitor *mon = stay ? c->mon : s->selmon;
 	if (rule.has_monitor) {
 		struct tp_monitor *target = tp_monitor_by_name(s, rule.monitor);
@@ -321,16 +322,27 @@ static void place_new(struct tp_client *c, struct tp_rect initial_geom,
 			tam_log_warn(
 				"window rule: monitor '%s' not found, using active monitor",
 				rule.monitor);
+	} else if (!stay && launch_tag > 0 && s->desktop_outputs > 1 &&
+			   s->desktop_mode == TP_DESKTOP_TUPLE) {
+		unsigned int width =
+			s->desktop_outputs < TP_TAG_COUNT ? s->desktop_outputs : TP_TAG_COUNT;
+		struct tp_monitor *target =
+			tp_desktop_output(s, (launch_tag - 1u) % width);
+		if (target)
+			mon = target;
 	}
 	if (!stay || mon != c->mon)
 		tp_client_attach(c, mon, 0);
 
-	if (!stay && c->mon && !tp_tagview_current(&c->mon->view) && !rule.has_tags) {
+	if (!stay && c->mon && !tp_tagview_current(&c->mon->view) && !rule.has_tags &&
+		launch_tag == 0) {
 		struct tp_monitor *target = tp_desktop_output(s, 0);
 		if (target)
 			tp_client_attach(c, target, 0);
 	}
-	if (rule.has_tags)
+	if (launch_tag > 0)
+		c->tags = tp_tag_mask(launch_tag);
+	else if (rule.has_tags)
 		c->tags = rule.tags;
 	else if (!stay) {
 		tp_tags_t shown = c->mon ? tp_tagview_current(&c->mon->view) : 0;

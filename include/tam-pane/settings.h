@@ -83,6 +83,8 @@ struct tp_settings {
 	/* How long a program may take to open its window before its frame says
 	 * that it is starting; 0 = always say so. */
 	int32_t launch_message_after_ms;
+	/* When a launch specifies a workspace tag, switch view to that tag. */
+	bool launch_follow_workspace;
 	char chord_key[TP_SETTINGS_KEY_MAX];
 	char chord_secondary_key[TP_SETTINGS_KEY_MAX];
 	char chord_cancel_key[TP_SETTINGS_KEY_MAX];

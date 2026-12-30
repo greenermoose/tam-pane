@@ -118,7 +118,10 @@ replaced with a space. Every record is guaranteed to occupy one line.
   - `new` opens the frame of a program that is starting and replies
     `launch\tid=<id>`. Keys: `name` (required, what was typed or run), `id`
     (8 to 64 letters, digits, `-` or `_`; made up when absent), `pid`,
-    `app_id`, and `label`, which comes last and takes the rest of the line.
+    `app_id`, `tag` (`1..9`, optional workspace tag for the launch frame and
+    window; omitted defaults to the focused workspace tag), `follow` (`0|1`,
+    optional override for `launch_follow_workspace`), and `label`, which comes
+    last and takes the rest of the line.
   - `join` does the same, but when `id` is that of a launch still waiting for
     its window it only tells its `pid`. Otherwise the reply has a new ID.
   - `end id=<id>` closes the frame: the program could not be started.

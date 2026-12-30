@@ -97,6 +97,7 @@ void tp_settings_defaults(struct tp_settings *s) {
 		.chord_overlay_builtin = true,
 		.wallpaper_builtin = true,
 		.launch_message_after_ms = 1000,
+		.launch_follow_workspace = true,
 	};
 	snprintf(s->terminal, sizeof(s->terminal), "%s", term);
 	s->cursor_theme[0] = '\0';

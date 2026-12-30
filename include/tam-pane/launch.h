@@ -26,6 +26,8 @@ struct tp_launch_notice {
 	char app_id[TP_LAUNCH_APP_ID_MAX], label[TP_LAUNCH_LABEL_MAX];
 	pid_t pid; /* 0: not known yet */
 	uint64_t age_ms; /* how long ago it was started */
+	uint8_t tag; /* 0: focused workspace tag; 1..9: explicit tag */
+	int8_t follow; /* -1: use launch_follow_workspace, 0: stay, 1: switch */
 };
 
 void tp_launches_init(struct tp_server *s);
@@ -70,6 +72,7 @@ bool tp_launch_may_focus(const struct tp_client *c);
 const char *tp_launch_app_id(const struct tp_client *c);
 const char *tp_launch_title(const struct tp_client *c);
 pid_t tp_launch_pid(const struct tp_client *c);
+uint8_t tp_launch_tag(const struct tp_client *c);
 /* Show, move or hide the message with the empty frame. */
 void tp_launch_message(struct tp_client *c, bool show);
 /* The program has drawn: record its time and forget the launch. */

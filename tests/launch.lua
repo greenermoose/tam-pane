@@ -325,10 +325,79 @@ test("join keeps a waiting launch and renews a finished one", function()
     local id = msg("launch join id=joinjoin01 pid=" .. posix.getpid() .. " name=joiner"):match("id=(%w+)")
     if not id or id == "joinjoin01" then error("a finished ID was used again", 0) end
     msg("launch end id=" .. id)
-    for _, bad in ipairs({ "new", "new id=x name=a", "new name=a pid=-1", "old name=a", "new name=a color=red" }) do
+    for _, bad in ipairs({
+        "new", "new id=x name=a", "new name=a pid=-1", "old name=a", "new name=a color=red",
+        "new name=a tag=0", "new name=a tag=10", "new name=a tag=abc",
+        "new name=a tag=3 follow=2", "new name=a tag=3 follow=yes",
+    }) do
         if not msg("launch " .. bad):find("tam%-pane msg:") then error("accepted: " .. bad, 0) end
     end
     same(#windows(), 0, "windows after bad requests")
+end)
+
+test("launch tag places frame and window with configurable follow", function()
+    posix.write_file(dir .. "/init.lua", "tp.config{ launch_follow_workspace = true }\n")
+    msg("reload")
+    msg("dispatch tag view 1")
+
+    -- Default place-and-go (follow=true): tag=3 moves view to tag 3 (mask 4).
+    msg("launch new id=taggo0001 name=taggo app_id=taggo tag=3 label=TagGo")
+    local f1 = wait_for("taggo frame", function() return find("taggo", true) end)
+    same(f1.tags, "4", "taggo frame tags")
+    local mon1 = wait_for("switched to tag 3", function()
+        for line in msg("monitors"):gmatch("monitor\t([^\n]*)") do
+            if line:find("name=" .. f1.monitor, 1, true) and line:find("tags=4\t", 1, true) then
+                return line
+            end
+        end
+    end)
+    assert(mon1)
+    msg("launch end id=taggo0001")
+    wait_for("taggo gone", gone("taggo"))
+
+    -- Explicit follow=0 overrides config default: places on tag 3, stays on tag 1.
+    msg("dispatch tag view 1")
+    msg("launch new id=tagstay01 name=tagstay app_id=tagstay tag=3 follow=0 label=TagStay")
+    local f2 = wait_for("tagstay frame", function() return find("tagstay", true) end)
+    same(f2.tags, "4", "tagstay frame tags")
+    local mons = msg("monitors")
+    for line in mons:gmatch("monitor\t([^\n]*)") do
+        if line:find("name=" .. f2.monitor, 1, true) then
+            if not line:find("tags=1\t", 1, true) then
+                error("expected monitor to stay on tag 1, got: " .. line, 0)
+            end
+        end
+    end
+    msg("launch end id=tagstay01")
+    wait_for("tagstay gone", gone("tagstay"))
+
+    -- Config launch_follow_workspace = false stays on tag 1 unless follow=1.
+    posix.write_file(dir .. "/init.lua", "tp.config{ launch_follow_workspace = false }\n")
+    msg("reload")
+    msg("dispatch tag view 1")
+    msg("launch new id=tagcfg001 name=tagcfg app_id=tagcfg tag=3 label=TagCfg")
+    local f3 = wait_for("tagcfg frame", function() return find("tagcfg", true) end)
+    same(f3.tags, "4", "tagcfg frame tags")
+    for line in msg("monitors"):gmatch("monitor\t([^\n]*)") do
+        if line:find("name=" .. f3.monitor, 1, true) then
+            if not line:find("tags=1\t", 1, true) then
+                error("expected monitor to stay on tag 1 under config false, got: " .. line, 0)
+            end
+        end
+    end
+    msg("launch end id=tagcfg001")
+    wait_for("tagcfg gone", gone("tagcfg"))
+
+    -- No tag defaults to the focused workspace tag (tag 1 here).
+    msg("dispatch tag view 1")
+    msg("launch new id=tagdef001 name=tagdef app_id=tagdef label=TagDef")
+    local f4 = wait_for("tagdef frame", function() return find("tagdef", true) end)
+    same(f4.tags, "1", "tagdef frame tags")
+    msg("launch end id=tagdef001")
+    wait_for("tagdef gone", gone("tagdef"))
+
+    posix.write_file(dir .. "/init.lua", "tp.config{}\n")
+    msg("reload")
 end)
 
 test("a frame survives losing its display and the screen lock", function()
