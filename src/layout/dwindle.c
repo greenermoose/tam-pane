@@ -295,6 +295,18 @@ bool tp_dwindle_remove(struct tp_dwindle *t, void *item) {
 	return true;
 }
 
+bool tp_dwindle_replace(struct tp_dwindle *t, const void *old_item,
+						void *new_item) {
+	if (!t || !old_item || !new_item || old_item == new_item)
+		return false;
+	struct tp_dwindle_node *leaf = find(t->root, old_item);
+	if (!leaf || find(t->root, new_item))
+		return false;
+	leaf->item = new_item;
+	t->gen++;
+	return true;
+}
+
 static void split_box(struct tp_rect box, bool split_h, float ratio,
 					  int32_t gap, struct tp_rect *first_out,
 					  struct tp_rect *second_out) {

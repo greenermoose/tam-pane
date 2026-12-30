@@ -43,6 +43,8 @@ void tp_master_clear(struct tp_master *m);
 
 bool tp_master_insert(struct tp_master *m, void *item);
 bool tp_master_remove(struct tp_master *m, void *item);
+bool tp_master_replace(struct tp_master *m, const void *old_item,
+					   void *new_item);
 bool tp_master_contains(const struct tp_master *m, const void *item);
 size_t tp_master_count(const struct tp_master *m);
 size_t tp_master_items(const struct tp_master *m, void **out, size_t max);

@@ -81,6 +81,21 @@ bool tp_master_remove(struct tp_master *m, void *item) {
 	return true;
 }
 
+bool tp_master_replace(struct tp_master *m, const void *old_item,
+					   void *new_item) {
+	if (!m || !old_item || !new_item || old_item == new_item)
+		return false;
+	if (tp_master_contains(m, new_item))
+		return false;
+	bool found = false;
+	size_t idx = find_index(m, old_item, &found);
+	if (!found)
+		return false;
+	m->items[idx] = new_item;
+	m->gen++;
+	return true;
+}
+
 bool tp_master_contains(const struct tp_master *m, const void *item) {
 	if (!m || !item)
 		return false;

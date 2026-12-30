@@ -40,6 +40,8 @@ struct tp_rule_result {
 	char monitor[TP_RULE_MONITOR_MAX];
 	bool has_scratchpad;
 	bool scratchpad;
+	bool has_swallow;
+	bool swallow;
 };
 
 #endif

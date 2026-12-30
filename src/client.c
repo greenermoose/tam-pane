@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "client_private.h"
+#include "tam-pane/swallow.h"
 
 /* ---- popups: menus and tooltips ride on their parent's scene tree ---- */
 
@@ -297,7 +298,8 @@ void tp_client_apply_fullscreen(struct tp_client *c, bool fullscreen) {
 /* Where a new window goes: the window rules, else the active monitor and its
  * tags. A frame's window stays where the frame is unless a rule says more. */
 static void place_new(struct tp_client *c, struct tp_rect initial_geom,
-					  bool default_floating, bool stay) {
+					  bool default_floating, bool stay,
+					  struct tp_rule_result *rule_out) {
 	struct tp_server *s = c->server;
 	const char *app_id = tp_client_app_id(c);
 	const char *title = tp_client_title(c);
@@ -305,6 +307,8 @@ static void place_new(struct tp_client *c, struct tp_rect initial_geom,
 	struct tp_rule_result rule = {0};
 	if (s->lua)
 		tp_lua_eval_rules(s->lua, app_id, title, &rule);
+	if (rule_out)
+		*rule_out = rule;
 
 	c->mapped = true;
 	stay = stay && c->mon;
@@ -379,7 +383,7 @@ static void announce_map(struct tp_client *c) {
 
 void tp_client_map_frame(struct tp_client *c) {
 	struct tp_server *s = c->server;
-	place_new(c, (struct tp_rect){0}, false, false);
+	place_new(c, (struct tp_rect){0}, false, false, NULL);
 	tp_list_insert(&s->clients, &c->link);
 	tp_list_insert(s->focus_stack.prev, &c->flink);
 	tp_arrange_all(s);
@@ -418,12 +422,17 @@ void tp_client_map_taken(struct tp_client *c, struct tp_rect initial_geom,
 	struct tp_server *s = c->server;
 	const char *app_id = tp_client_app_id(c), *guess = tp_launch_app_id(c);
 	bool known = app_id && guess && !strcmp(app_id, guess);
+	struct tp_rule_result rule = {0};
 	/* The rules ran for the frame if its app ID was right; what the user did
 	 * to the frame since then stands. */
 	if (!known || default_floating || c->floating) {
 		tp_pointer_cancel_grab(s, c);
-		place_new(c, initial_geom, default_floating || c->floating, true);
+		place_new(c, initial_geom, default_floating || c->floating, true,
+				  &rule);
+	} else if (s->lua) {
+		tp_lua_eval_rules(s->lua, app_id, tp_client_title(c), &rule);
 	}
+	tp_swallow_try(c, &rule);
 	bool focus_now = tp_client_visible(c) && tp_launch_may_focus(c);
 	tp_launch_mapped(c);
 	if (request_fullscreen)
@@ -432,13 +441,17 @@ void tp_client_map_taken(struct tp_client *c, struct tp_rect initial_geom,
 	announce_map(c);
 	if (focus_now)
 		tp_focus(s, c);
+	else if (c->swallowed && s->focused_client == c->swallowed)
+		tp_focus_refresh(s);
 	tp_idle_update_inhibit(s);
 }
 
 void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 						 bool default_floating, bool request_fullscreen) {
 	struct tp_server *s = c->server;
-	place_new(c, initial_geom, default_floating, false);
+	struct tp_rule_result rule = {0};
+	place_new(c, initial_geom, default_floating, false, &rule);
+	tp_swallow_try(c, &rule);
 	/* A program may ask for fullscreen before it maps; on_unmap cleared
 	 * the flag, so a remap follows the client's current request too. */
 	if (request_fullscreen)
@@ -455,6 +468,8 @@ void tp_client_apply_map(struct tp_client *c, struct tp_rect initial_geom,
 	announce_map(c);
 	if (focus_now)
 		tp_focus(s, c);
+	else if (c->swallowed && s->focused_client == c->swallowed)
+		tp_focus_refresh(s);
 	tp_idle_update_inhibit(s);
 }
 
@@ -477,6 +492,10 @@ void tp_client_apply_unmap(struct tp_client *c) {
 	if (had_focus)
 		s->focused_client = NULL;
 	tp_pointer_cancel_grab(s, c);
+	if (c->swallowed_by)
+		tp_swallow_cancel(c);
+	if (c->swallowed)
+		tp_swallow_release(c, had_focus);
 	struct tp_monitor *m;
 	tp_list_for_each(m, &s->monitors, link) {
 		for (unsigned int i = 0; i < TP_TAG_SLOTS; i++) {

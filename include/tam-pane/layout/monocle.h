@@ -27,6 +27,8 @@ void tp_monocle_clear(struct tp_monocle *mo);
 
 bool tp_monocle_insert(struct tp_monocle *mo, void *item);
 bool tp_monocle_remove(struct tp_monocle *mo, void *item);
+bool tp_monocle_replace(struct tp_monocle *mo, const void *old_item,
+						void *new_item);
 bool tp_monocle_contains(const struct tp_monocle *mo, const void *item);
 size_t tp_monocle_count(const struct tp_monocle *mo);
 size_t tp_monocle_items(const struct tp_monocle *mo, void **out, size_t max);

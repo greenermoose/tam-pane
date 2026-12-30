@@ -283,7 +283,7 @@ void lt_test_live_reload(void) {
 	/* 1) Initial reload loads settings, custom binding, hook, rule, and global. */
 	const char *v1 =
 		"my_global = 'from_v1'\n"
-		"tp.config{ gap_inner = 18, gap_outer = 24, repeat_rate = 50 }\n"
+		"tp.config{ gap_inner = 18, gap_outer = 24, repeat_rate = 50, swallow = false }\n"
 		"tp.bind('Meta+x', function()\n"
 		"  tp.spawn('v1:' .. tostring(my_global))\n"
 		"end)\n"
@@ -291,10 +291,14 @@ void lt_test_live_reload(void) {
 		"  tp.dsp.reload()()\n"
 		"end)\n"
 		"tp.on('window.open', function(ev) tp.spawn('h1:' .. ev.app_id) end)\n"
-		"tp.rule{ match = { app_id = '^alpha$' }, tag = 4, floating = true }\n";
+		"tp.rule{ match = { app_id = '^alpha$' }, tag = 4, floating = true, swallow = false }\n";
 	CHECK(lt_write_text(cfg_path, v1));
 	CHECK(tp_lua_reload_file(&lua, cfg_path, &cur, err, sizeof(err)));
 	CHECK(cur.gap_inner == 18 && cur.gap_outer == 24 && cur.repeat_rate == 50);
+	CHECK(cur.swallow == false);
+	struct tp_rule_result rr_sw;
+	CHECK(tp_lua_eval_rules(lua, "alpha", "", &rr_sw) && rr_sw.has_swallow &&
+		  rr_sw.swallow == false);
 	CHECK(tp_lua_binding_count(lua) == 67);
 	CHECK(tp_lua_hook_count(lua, TP_EVENT_WINDOW_OPEN) == 1);
 	CHECK(tp_lua_rule_count(lua) == 1);

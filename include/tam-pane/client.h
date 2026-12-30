@@ -53,6 +53,8 @@ struct tp_client {
 	bool content_shown; /* app surface has been shown at matching size */
 	bool announced;		/* window.open was sent, so window.close follows */
 	struct tp_launch *launch; /* its program is still starting (launch.h) */
+	struct tp_client *swallowed;	/* hidden tam-last this window replaced */
+	struct tp_client *swallowed_by; /* child window replacing this tam-last */
 	tp_tags_t tags;
 	bool mapped;
 	bool floating;

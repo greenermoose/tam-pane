@@ -13,11 +13,13 @@
  *   --no-window       only connect
  *   --serve new|old   when a launch ID arrives on stdin, open another window
  *                     or use this one, and activate it with the ID
+ *   --spawn-stdin     read shell command lines from stdin and run as children
  */
 #define _GNU_SOURCE
 #include "xdg-activation-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,7 +146,7 @@ static void close_window(struct window *win) {
 
 int main(int argc, char **argv) {
 	int start = 0, draw_after = 0, hold = -1;
-	bool forks = false, no_window = false, lose = false;
+	bool forks = false, no_window = false, lose = false, spawn_stdin = false;
 	const char *serve = NULL;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--fork"))
@@ -153,6 +155,8 @@ int main(int argc, char **argv) {
 			no_window = true;
 		else if (!strcmp(argv[i], "--lose"))
 			lose = true;
+		else if (!strcmp(argv[i], "--spawn-stdin"))
+			spawn_stdin = true;
 		else if (i + 1 >= argc)
 			return 2;
 		else if (!strcmp(argv[i], "--start"))
@@ -199,8 +203,10 @@ int main(int argc, char **argv) {
 		drawing = true;
 		draw(&win);
 	}
+	if (spawn_stdin)
+		signal(SIGCHLD, SIG_IGN);
 	struct pollfd fds[2] = {{wl_display_get_fd(display), POLLIN, 0},
-		{serve ? STDIN_FILENO : -1, POLLIN, 0}};
+		{(serve || spawn_stdin) ? STDIN_FILENO : -1, POLLIN, 0}};
 	while (running) {
 		wl_display_dispatch_pending(display);
 		wl_display_flush(display);
@@ -209,13 +215,20 @@ int main(int argc, char **argv) {
 			break;
 		if (fds[0].revents && wl_display_dispatch(display) < 0)
 			return 1;
-		char id[80];
-		if (fds[1].revents && fgets(id, sizeof(id), stdin)) {
-			id[strcspn(id, "\n")] = '\0';
-			struct window *use = &win;
-			if (!strcmp(serve, "new"))
-				open_window(use = &other, "another");
-			xdg_activation_v1_activate(activation, id, use->surface);
+		char line[1024];
+		if (fds[1].revents && fgets(line, sizeof(line), stdin)) {
+			line[strcspn(line, "\n")] = '\0';
+			if (spawn_stdin) {
+				if (line[0] && fork() == 0) {
+					execl("/bin/sh", "sh", "-c", line, (char *)NULL);
+					_exit(127);
+				}
+			} else {
+				struct window *use = &win;
+				if (!strcmp(serve, "new"))
+					open_window(use = &other, "another");
+				xdg_activation_v1_activate(activation, line, use->surface);
+			}
 		} else if (fds[1].revents) {
 			fds[1].fd = -1;
 		}

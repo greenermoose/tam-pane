@@ -161,6 +161,7 @@ run-wire-server = "sh tests/check-retirement.sh tests $(build-wire-server)" $(bu
 run-retirement = "sh tests/check-retirement.sh $(SANITIZE)"
 run-headless = "sh tests/smoke-headless.sh build/tam-pane $(VERSION)" \
 	"$(LUA) tests/launch.lua build/tam-pane build/tests/launch-client" \
+	"$(LUA) tests/swallow.lua build/tam-pane build/tests/launch-client" \
 	"sh tests/run-visuals-gles2.sh build/tests/test_visuals_gles2"
 run-input = $(foreach s,$(INPUT_SUITES),"sh tests/run-input-headless.sh build/tests/test_input_headless $(subst =, ,$(s))")
 

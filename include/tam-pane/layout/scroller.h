@@ -48,6 +48,8 @@ void tp_scroller_clear(struct tp_scroller *sc);
 /* Insert `item` immediately after `near` (or at the end if `near` is absent). */
 bool tp_scroller_insert(struct tp_scroller *sc, void *item, void *near);
 bool tp_scroller_remove(struct tp_scroller *sc, void *item);
+bool tp_scroller_replace(struct tp_scroller *sc, const void *old_item,
+						 void *new_item);
 bool tp_scroller_contains(const struct tp_scroller *sc, const void *item);
 size_t tp_scroller_count(const struct tp_scroller *sc);
 size_t tp_scroller_items(const struct tp_scroller *sc, void **out, size_t max);

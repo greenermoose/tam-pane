@@ -50,6 +50,7 @@ struct tp_settings {
 	int32_t animation_duration_ms;   /* 0..1000 ms; 0 = disabled */
 	int animation_curve;             /* enum tp_anim_curve */
 	bool focus_follows_mouse;
+	bool swallow; /* replace tam-last with tiled child windows */
 	char locker[TP_SETTINGS_TERMINAL_MAX];
 	int32_t idle_blank_after, idle_suspend_after; /* seconds */
 	char idle_suspend_command[TP_SETTINGS_TERMINAL_MAX];

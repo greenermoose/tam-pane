@@ -138,8 +138,9 @@ static bool desktop_list_window(const struct tp_client *c, const char **local) {
 		if (!c->mon || !tp_client_visible(c))
 			return false;
 		*local = c->mon->output->name;
+		return true;
 	}
-	return true;
+	return c->tags != 0;
 }
 
 tam_str_t tp_ipc_build_desktop(struct tp_server *s) {

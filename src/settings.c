@@ -76,6 +76,7 @@ void tp_settings_defaults(struct tp_settings *s) {
 		.animations_on_battery = false,
 		.animation_duration_ms = 180,
 		.animation_curve = TP_ANIM_CURVE_EASE_OUT,
+		.swallow = true,
 		.split_ratio = 0.5f,
 		.width_bias = 1.0f,
 		.preserve_split = false,

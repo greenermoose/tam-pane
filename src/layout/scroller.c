@@ -91,6 +91,21 @@ bool tp_scroller_remove(struct tp_scroller *sc, void *item) {
 	return true;
 }
 
+bool tp_scroller_replace(struct tp_scroller *sc, const void *old_item,
+						 void *new_item) {
+	if (!sc || !old_item || !new_item || old_item == new_item)
+		return false;
+	if (tp_scroller_contains(sc, new_item))
+		return false;
+	bool found = false;
+	size_t idx = find_index(sc, old_item, &found);
+	if (!found)
+		return false;
+	sc->cols[idx].item = new_item;
+	sc->gen++;
+	return true;
+}
+
 bool tp_scroller_contains(const struct tp_scroller *sc, const void *item) {
 	if (!sc || !item)
 		return false;

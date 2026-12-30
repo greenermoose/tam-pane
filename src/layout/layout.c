@@ -277,6 +277,22 @@ void tp_layout_forget(struct tp_layout *l, void *item) {
 	tp_monocle_remove(&l->monocle, item);
 }
 
+bool tp_layout_replace(struct tp_layout *l, const void *old_item,
+					   void *new_item) {
+	if (!l || !old_item || !new_item || old_item == new_item)
+		return false;
+	bool replaced = false;
+	if (tp_dwindle_replace(&l->dwindle, old_item, new_item))
+		replaced = true;
+	if (tp_master_replace(&l->master, old_item, new_item))
+		replaced = true;
+	if (tp_scroller_replace(&l->scroller, old_item, new_item))
+		replaced = true;
+	if (tp_monocle_replace(&l->monocle, old_item, new_item))
+		replaced = true;
+	return replaced;
+}
+
 struct dwindle_place_wrap {
 	tp_layout_place_fn place;
 	void *data;

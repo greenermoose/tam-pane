@@ -175,6 +175,8 @@ int tp_cfg_lua_config(lua_State *L) {
 			s->animation_curve = curve;
 		} else if (strcmp(key, "launch_message_after_ms") == 0) {
 			s->launch_message_after_ms = check_int_range(L, -1, key, 0, 60000);
+		} else if (strcmp(key, "swallow") == 0) {
+			s->swallow = check_bool(L, -1, key);
 		} else if (strcmp(key, "locker") == 0) {
 			check_string_buf(L, -1, key, true, s->locker, sizeof(s->locker));
 			if (!is_command(s->locker))

@@ -67,6 +67,23 @@ bool tp_monocle_remove(struct tp_monocle *mo, void *item) {
 	return true;
 }
 
+bool tp_monocle_replace(struct tp_monocle *mo, const void *old_item,
+						void *new_item) {
+	if (!mo || !old_item || !new_item || old_item == new_item)
+		return false;
+	if (tp_monocle_contains(mo, new_item))
+		return false;
+	bool found = false;
+	size_t idx = find_index(mo, old_item, &found);
+	if (!found)
+		return false;
+	mo->items[idx] = new_item;
+	if (mo->active == old_item)
+		mo->active = new_item;
+	mo->gen++;
+	return true;
+}
+
 bool tp_monocle_contains(const struct tp_monocle *mo, const void *item) {
 	if (!mo || !item)
 		return false;

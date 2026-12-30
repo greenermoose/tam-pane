@@ -85,6 +85,7 @@ or out-of-range values raise a Lua error.
 | `animation_duration_ms` | integer | `0..1000` milliseconds for animation transitions; `0` disables animations (0.4.4) | `180` |
 | `animation_curve` | string | `"ease_out"`, `"ease_in_out"`, or `"linear"` easing curve (0.4.4) | `"ease_out"` |
 | `launch_message_after_ms` | integer | `0..60000` milliseconds. A program that usually takes longer to open shows a message in its frame; `0` always shows it. The frame itself opens at once either way ([launch.md](launch.md), 0.9.30) | `1000` |
+| `swallow` | boolean | Replace a tiled `tam-last` terminal in-place with tiled non-terminal child windows (hiding `tam-last` with tag `0` until the child closes). Opt out per process with `TAM_NO_SWALLOW=1` or per window with `tp.rule{ ..., swallow = false }`. | `true` |
 | `focus_follows_mouse` | boolean | Give the window under the moving pointer keyboard focus. Clear window focus when the pointer moves away from all windows. | `false` |
 | `locker` | string | Command for `tam-pane msg lock`: a plain name, found in `~/.local/bin` before the packaged commands each time it runs, or an absolute path (0.9.33). An empty string disables the command. | `""` |
 | `split_ratio` | number | `0.05..0.95` first child's share for a new split | `0.5` |
@@ -382,6 +383,7 @@ only while loading config.
 | `position` | `{ x, y }`, `{ x = ..., y = ... }`, or `"center"` | Floating offset relative to target monitor `usable` area (`-16384..16384`), or centered on `usable` |
 | `monitor` | string (max 127 bytes) | Target output name (e.g. `"DP-2"`); falls back to active monitor with a warning if disconnected |
 | `scratchpad` | boolean | Start matching window hidden in the floating scratchpad without stealing focus (0.2.5) |
+| `swallow` | boolean | Allow (`true`) or prevent (`false`) matching tiled window from replacing its parent `tam-last` terminal |
 
 When a rule routes a new window to a non-visible tag or a monitor other than
 the active one, it is placed on that tag/monitor without stealing keyboard focus

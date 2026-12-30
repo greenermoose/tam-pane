@@ -93,6 +93,10 @@ bool tp_layout_drop_preview(const struct tp_layout *l, void *item,
 /* Remove `item` from every layout engine in this slot. */
 void tp_layout_forget(struct tp_layout *l, void *item);
 
+/* Replace `old_item` with `new_item` in every layout engine in this slot. */
+bool tp_layout_replace(struct tp_layout *l, const void *old_item,
+					   void *new_item);
+
 void tp_layout_layout(struct tp_layout *l, struct tp_rect area, int32_t gap,
 					  const void *focused, tp_layout_place_fn place,
 					  void *data);

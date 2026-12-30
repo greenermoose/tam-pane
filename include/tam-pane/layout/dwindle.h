@@ -99,6 +99,10 @@ bool tp_dwindle_remove(struct tp_dwindle *t, void *item);
 /* Exchange the places of two items. Returns false unless both are present. */
 bool tp_dwindle_swap(struct tp_dwindle *t, void *a, void *b);
 
+/* Replace `old_item` with `new_item` in-place, keeping its leaf and ratios. */
+bool tp_dwindle_replace(struct tp_dwindle *t, const void *old_item,
+						void *new_item);
+
 /* Re-orient or swap two direct sibling leaves when `item` is dropped onto
  * `target` at `(px, py)`. Uses thirds of `target`'s last laid-out box along
  * the axis perpendicular to the current split: outer thirds flip and lock

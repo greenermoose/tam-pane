@@ -476,6 +476,68 @@ static void test_drop_matches_preview(void) {
 	CHECK(missed == 0);
 }
 
+static void test_layout_replace(void) {
+	struct tp_settings cfg;
+	tp_settings_defaults(&cfg);
+	struct tp_layout l;
+	struct collector col = {0};
+	void *a = id(1), *b = id(2), *c = id(3), *d = id(4);
+	struct tp_layout_insert_ctx ctx = {
+		.fallback_box = {0, 0, 1920, 1080},
+		.split_ratio = 0.5f,
+	};
+
+	/* Dwindle: replace b with d, preserving exact split geometry. */
+	tp_layout_init(&l, &cfg);
+	CHECK(tp_layout_insert(&l, a, NULL, &ctx));
+	CHECK(tp_layout_insert(&l, b, a, &ctx));
+	CHECK(tp_layout_insert(&l, c, b, &ctx));
+	relayout(&l, &col);
+	struct tp_rect b_box = find_rec(&col, b)->box;
+	struct tp_rect a_box = find_rec(&col, a)->box;
+	struct tp_rect c_box = find_rec(&col, c)->box;
+
+	CHECK(tp_layout_replace(&l, b, d));
+	CHECK(!tp_layout_contains(&l, b));
+	CHECK(tp_layout_contains(&l, d));
+	CHECK(!tp_layout_replace(&l, b, d));
+	relayout(&l, &col);
+	CHECK(col.n == 3);
+	CHECK(memcmp(&find_rec(&col, d)->box, &b_box, sizeof(b_box)) == 0);
+	CHECK(memcmp(&find_rec(&col, a)->box, &a_box, sizeof(a_box)) == 0);
+	CHECK(memcmp(&find_rec(&col, c)->box, &c_box, sizeof(c_box)) == 0);
+	/* Replace back. */
+	CHECK(tp_layout_replace(&l, d, b));
+	relayout(&l, &col);
+	CHECK(memcmp(&find_rec(&col, b)->box, &b_box, sizeof(b_box)) == 0);
+
+	/* Master: replace preserves slot order. */
+	CHECK(tp_layout_set_kind(&l, TP_LAYOUT_MASTER));
+	CHECK(tp_layout_insert(&l, a, NULL, &ctx));
+	CHECK(tp_layout_insert(&l, b, NULL, &ctx));
+	CHECK(tp_layout_replace(&l, a, d));
+	void *items[4] = {0};
+	CHECK(tp_layout_items(&l, items, 4) == 2 && items[0] == d && items[1] == b);
+
+	/* Scroller: replace preserves column order and width_frac. */
+	CHECK(tp_layout_set_kind(&l, TP_LAYOUT_SCROLLER));
+	CHECK(tp_layout_insert(&l, a, NULL, &ctx));
+	CHECK(tp_layout_insert(&l, b, a, &ctx));
+	l.scroller.cols[1].width_frac = 0.75f;
+	CHECK(tp_layout_replace(&l, b, d));
+	CHECK(l.scroller.cols[1].item == d && l.scroller.cols[1].width_frac == 0.75f);
+
+	/* Monocle: replace updates active pointer. */
+	CHECK(tp_layout_set_kind(&l, TP_LAYOUT_MONOCLE));
+	CHECK(tp_layout_insert(&l, a, NULL, &ctx));
+	CHECK(tp_layout_insert(&l, b, NULL, &ctx));
+	l.monocle.active = b;
+	CHECK(tp_layout_replace(&l, b, d));
+	CHECK(l.monocle.active == d && l.monocle.items[1] == d);
+
+	tp_layout_clear(&l);
+}
+
 int main(void) {
 	test_master();
 	test_scroller();
@@ -483,5 +545,6 @@ int main(void) {
 	test_unified_layout();
 	test_layout_drop();
 	test_drop_matches_preview();
+	test_layout_replace();
 	CHECK_DONE("test_layouts");
 }

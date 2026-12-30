@@ -427,6 +427,11 @@ static int l_tp_rule(lua_State *L) {
 				return luaL_error(L, "tp.rule.scratchpad: expected boolean");
 			entry.scratchpad = lua_toboolean(L, -1) != 0;
 			entry.has_scratchpad = true;
+		} else if (strcmp(key, "swallow") == 0) {
+			if (lua_type(L, -1) != LUA_TBOOLEAN)
+				return luaL_error(L, "tp.rule.swallow: expected boolean");
+			entry.swallow = lua_toboolean(L, -1) != 0;
+			entry.has_swallow = true;
 		} else {
 			return luaL_error(L, "tp.rule: unknown key '%s'", key);
 		}
@@ -439,10 +444,10 @@ static int l_tp_rule(lua_State *L) {
 		return luaL_error(L, "tp.rule: cannot specify both 'tag' and 'tags'");
 	if (!entry.has_tags && !entry.has_floating && !entry.has_size &&
 		entry.pos_mode == TP_RULE_POS_NONE && !entry.has_monitor &&
-		!entry.has_scratchpad)
+		!entry.has_scratchpad && !entry.has_swallow)
 		return luaL_error(L, "tp.rule: must set at least one property "
 							 "(tag, tags, floating, size, position, monitor, "
-							 "scratchpad)");
+							 "scratchpad, swallow)");
 
 	entry.id = ++lua->next_rule_id;
 	if (!rule_list_append(&lua->staged_rules, &entry))
@@ -573,6 +578,10 @@ bool tp_lua_eval_rules(struct tp_lua *lua, const char *app_id,
 		if (r->has_scratchpad) {
 			out->has_scratchpad = true;
 			out->scratchpad = r->scratchpad;
+		}
+		if (r->has_swallow) {
+			out->has_swallow = true;
+			out->swallow = r->swallow;
 		}
 	}
 
