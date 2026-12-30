@@ -3,10 +3,14 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-29, with W219
+Updated: 2026-12-30, with W220
 
 
 STATE
+  W220 on dev (still 0.9.35): tests/ih_go.c steps past the shared header
+  close X when checking tides Shift+Tab to Back to System. Test only;
+  pair with tam-lets 0.4.4 and tam-twig 0.4.105.
+
   W219 on dev (0.9.35): the Set desktop mode is now Tuple, reported as T.
   Needs tam-twig 0.4.98.
 

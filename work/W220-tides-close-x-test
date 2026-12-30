@@ -1,0 +1,32 @@
+W220 TIDES BACK-TO-SYSTEM CLOSE X TEST
+
+Date: 2026-12-30
+AI harness: agy 1.6.6
+AI model: gemini-neon-medium
+Commits: 7cf8bc8
+
+GUIDANCE
+
+  Fred: "A codex session has planned how to standardize the close buttons
+  for tam-lets applets, but it ran out of tokens before it could implement
+  its plan. Find the session, get up to speed, take over the work claims,
+  and finish the project. Ask if you have any questions."
+
+DONE
+
+  - Updated the tides Back-to-System check in tests/ih_go.c so Shift+Tab
+    from Location steps past the new shared header close X onto Back to
+    System. Test-only change; compositor binary unchanged (still 0.9.35).
+
+CHECKED
+
+  - Rebuilt build/tests/test_input_headless and passed tam-twig make test
+    including smoke.lua tides.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Pair with tam-lets 0.4.4 and tam-twig 0.4.105 for headless dock tests.
