@@ -1,9 +1,9 @@
 # B14: Outputs fail swapchain test and cannot enable after VT switch following resume
 
-- **Status:** Reported
+- **Status:** Fix available
 - **Severity:** critical
 - **Affected versions:** 0.4.15 (wlroots 0.20.2-1)
-- **Fixed in:** not fixed; permanent fix planned in [P8](../plans/P8-kms-backend.md)
+- **Fixed in:** 0.5.4 (`a468e15`, native KMS backend replacing wlroots DRM)
 - **Reported:** 2026-12-07, by Fred ("Ctrl + Alt + F1 is not getting me back to the graphical desktop that is running on tty1")
 - **Found by:** Fred, on bosgame
 
@@ -97,4 +97,17 @@ Unknown, with two distinct phases identified in follow-up analysis of the 2026-1
 
 ## Fix and verification
 
-Not yet fixed.
+Fixed in `0.5.4` (P8 K5, commit `a468e15`), which retired the wlroots DRM
+backend in favour of `tam-pane`'s own native KMS backend (`src/backend/kms_resume.c`):
+
+- `tp_kms_on_pause` marks `snapshot_valid = false` and makes no commits while
+  inactive.
+- `tp_kms_attempt_resume_restore` discards cached CRTC routing, re-reads fresh
+  kernel state (`tp_kms_refresh_snapshot`), and restores all enabled outputs in
+  one whole-device atomic commit (`tp_kms_run_modeset_with_ladder`), with
+  DRM-master retry (`B42`, `0.7.53`).
+- Covered by the 3-output (`HDMI-A-1`, `DP-1`, `DP-2`) pause/resume and CRTC
+  routing tests in `tests/test_kms_backend.c`.
+- Not yet explicitly closed as `Verified` against the K0 reproducer on a
+  packaged build; no recurrence reported since moving to native KMS in 0.7.27
+  and 0.9.1.
