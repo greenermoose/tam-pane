@@ -1,4 +1,4 @@
-#!/usr/bin/env lua
+#!/usr/bin/env lua5.5
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- The frame of a program that is starting (arch/launch.md), on a headless
 -- tam-pane with its own runtime and state folders.
