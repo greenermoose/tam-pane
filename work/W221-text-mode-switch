@@ -1,0 +1,45 @@
+W221 SWITCH BETWEEN TEXT MODE AND THE DESKTOP (0.9.36)
+
+Date: 2026-12-30
+AI harness: Antigravity CLI
+AI model: Gemini Neon (Medium)
+Commits: this one
+
+GUIDANCE
+
+  Fred wants one key (Meta+Grave) to switch between tam-balm text mode and
+  the tam-pane desktop while keeping terminals and graphical windows running
+  in both, with crash recovery in either direction and no extra seat manager.
+
+DONE
+
+  - src/backend/kms_lend.c and src/backend/session.c: lend the KMS device
+    and release the login session without disturbing EGL/render-node drawing,
+    then retake the session, reclaim the card, and recreate mode/gamma blobs
+    and framebuffers on the new open file.
+  - src/screen.c: adopt TAM_BALM_LINK_FD (FD_CLOEXEC, unset in env), exchange
+    yours/mine/covered/uncovered lines with tam-balm, refuse giving while
+    locked or unlinked, always allow taking, and retake automatically on link
+    EOF if tam-balm dies. Close link fd only after releasing DRM and session.
+  - src/ipc.c and src/ipc_queries.c: screen [give|take] IPC command; refuse
+    background lock and report lock_state secure while displays are given so
+    sleep-watch does not stall suspend.
+  - tests/test_kms_backend.c: unit test covering lend, reclaim, and an output
+    that cannot be restored.
+
+CHECKED
+
+  - make test (all unit, retirement, wire-server, headless, and input suites).
+  - fred-vm on Arch (logind) and Alpine (elogind): 20 Meta+Grave round trips
+    (give ~1.1-1.6 ms, take ~43-56 ms), locked Meta+Grave ignored in both
+    modes, sleep-lock while desktop behind (25 ms Arch, 52 ms Alpine), real
+    RTC suspend+wake, and kill -9 recovery in both directions.
+
+FAILED
+
+  - Nothing.
+
+HANDOFF
+
+  - Works together with tam-balm 0.7.0, tam-stem 0.3.45, and tam-twig 0.4.109.
+  - Real-hardware trial remains for Fred.

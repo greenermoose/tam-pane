@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ipc_private.h"
+#include "tam-pane/session.h"
 
 #define TP_IPC_MAX_FIELD 512
 
@@ -452,15 +453,17 @@ tam_str_t tp_ipc_build_lock_state(struct tp_server *s) {
 		if (m->output && m->output->enabled)
 			outputs++;
 	}
-	size_t surfaces = tp_session_lock_mapped_surface_count(s);
-	bool active = tp_native_lock_has_owner(s);
+	bool given = tp_session_is_released(s->session);
+	bool locked = s->locked || given;
+	size_t surfaces = given ? outputs : tp_session_lock_mapped_surface_count(s);
+	bool active = given || tp_native_lock_has_owner(s);
 	tam_str_t out = tam_str_new("OK\n");
 	if (!out)
 		return NULL;
 	out = tam_str_cat_printf(
 		out,
 		"lock\tlocked=%d\tactive=%d\tlocker_running=%d\tsurfaces=%zu\toutputs=%zu\n",
-		s->locked ? 1 : 0, active ? 1 : 0,
+		locked ? 1 : 0, active ? 1 : 0,
 		tp_ipc_locker_running(s) ? 1 : 0,
 		surfaces, outputs);
 	return tam_str_cat(out, "END\n");

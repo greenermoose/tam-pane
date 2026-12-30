@@ -9,6 +9,7 @@
 #include "tam-pane/input.h"
 #include "tam-pane/layer.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/screen.h"
 #include "tam-pane/security.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/server.h"
@@ -81,6 +82,7 @@ static void leave_lock(struct tp_server *s) {
 	tp_pointer_refocus_now(s);
 	tp_idle_lock_changed(s);
 	tp_events_emit_session_lock(s, false);
+	tp_screen_notify_lock(s, false);
 	tam_log_info("session unlocked");
 }
 
@@ -103,6 +105,7 @@ static void notify_locked(struct tp_server *s) {
 	tp_idle_update_inhibit(s);
 	tp_idle_lock_changed(s);
 	tp_events_emit_session_lock(s, true);
+	tp_screen_notify_lock(s, true);
 	tam_log_info("session locked");
 }
 

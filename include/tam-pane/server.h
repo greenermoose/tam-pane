@@ -190,6 +190,12 @@ struct tp_server {
 	bool native_public;
 	struct tp_ipc_server *ipc;
 
+	int screen_fd;
+	char screen_buf[128];
+	size_t screen_len;
+	int screen_retry_timer;
+	int screen_retry_left;
+
 };
 
 /* Create every global and module. Returns false (after logging) when the

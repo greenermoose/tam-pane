@@ -52,6 +52,7 @@ struct tp_kms_output {
 	bool has_gamma;
 	bool gamma_unsent;	/* gamma_blob waits in the queued frame */
 	struct tam_kms_blob gamma_blob;
+	struct tp_color_transform *gamma_shown; /* what gamma_blob was made from */
 
 	/* Pending gamma side channel (0.7.54): when active, the next
 	 * test/commit stages pending_gamma (NULL clears the LUT) instead
@@ -100,6 +101,7 @@ struct tp_kms_backend {
 	struct tp_session *session;
 	int drm_fd;
 	int uevent_fd;
+	bool lent; /* another program has the card; drm_fd only holds our buffers */
 
 	struct tp_kms_ops ops;
 	void *ops_ctx;
@@ -127,6 +129,10 @@ struct tp_kms_backend {
 	struct tp_listener session_destroy;
 	struct tp_listener loop_destroy;
 };
+
+struct tp_kms_backend *tp_kms_backend_from_wlr(struct tp_hw_backend *wlr);
+void tp_kms_on_drm_readable(int fd, unsigned mask, void *data);
+void tp_kms_output_keep_gamma(struct tp_kms_output *out);
 
 /* Production ops wrapping libtam-kms. */
 extern const struct tp_kms_ops tp_kms_prod_ops;

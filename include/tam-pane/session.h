@@ -66,6 +66,14 @@ bool tp_session_select_gpu_at(const char *sys_drm_dir,
 	const char *preferred_device,
 	size_t *out_index, unsigned int *out_connected);
 
+/* Lending the session: pause, let go of the devices, release; later retake
+ * (which opens the same GPU again), then resume. */
+void tp_session_pause(struct tp_session *session);
+void tp_session_release(struct tp_session *session);
+bool tp_session_is_released(const struct tp_session *session);
+bool tp_session_retake(struct tp_session *session, int *out_gpu_fd);
+void tp_session_resume(struct tp_session *session);
+
 bool tp_session_change_vt(struct tp_session *session, unsigned int vt);
 
 /* Test helpers for driving state transitions on ops-backed sessions. */

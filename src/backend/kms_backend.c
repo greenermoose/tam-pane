@@ -131,6 +131,10 @@ static struct tp_kms_backend *backend_from_wlr(struct tp_hw_backend *wlr) {
 	return b;
 }
 
+struct tp_kms_backend *tp_kms_backend_from_wlr(struct tp_hw_backend *wlr) {
+	return backend_from_wlr(wlr);
+}
+
 bool tp_backend_is_tam(const struct tp_hw_backend *backend) {
 	return backend && backend->impl == &tp_kms_backend_impl;
 }
@@ -139,7 +143,7 @@ static void on_flip_cb(const struct tam_kms_flip_event *ev, void *ctx) {
 	tp_kms_on_flip((struct tp_kms_backend *)ctx, ev);
 }
 
-static void on_drm_readable(int fd, unsigned mask, void *data) {
+void tp_kms_on_drm_readable(int fd, unsigned mask, void *data) {
 	struct tp_kms_backend *b = data;
 	if (!b || !b->ops.dispatch_events)
 		return;
@@ -222,7 +226,7 @@ static void backend_destroy(struct tp_hw_backend *wlr) {
 	tp_hw_backend_finish(&b->wlr);
 	tp_kms_fb_cache_finish(b);
 
-	if (b->drm_fd >= 0)
+	if (b->drm_fd >= 0 && !b->lent)
 		tam_loop_unwatch(b->loop, b->drm_fd);
 	tp_kms_cancel_resume(b);
 	if (b->uevent_fd >= 0) {
@@ -240,7 +244,9 @@ static void backend_destroy(struct tp_hw_backend *wlr) {
 	if (b->snap && b->ops.snapshot_free)
 		b->ops.snapshot_free(b->ops_ctx, b->snap);
 	free(b->scratch_req);
-	if (b->session && b->drm_fd >= 0) {
+	if (b->lent) {
+		close(b->drm_fd);
+	} else if (b->session && b->drm_fd >= 0) {
 		tp_session_close_file(b->session, b->drm_fd);
 		b->drm_fd = -1;
 	}
@@ -313,7 +319,7 @@ struct tp_hw_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
 
 	if (drm_fd >= 0 && ops->dispatch_events) {
 		if (tam_loop_watch(loop, drm_fd, TAM_FD_READ,
-				on_drm_readable, b) < 0) {
+				tp_kms_on_drm_readable, b) < 0) {
 			tam_log_error("tam_kms: failed to register DRM event fd");
 			backend_destroy(&b->wlr);
 			return NULL;

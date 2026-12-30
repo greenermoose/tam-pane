@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "ipc_private.h"
+#include "tam-pane/screen.h"
+#include "tam-pane/session.h"
 #include "tam-pane/spawn.h"
 
 static void ipc_client_destroy(struct tp_ipc_client *c) {
@@ -303,9 +305,30 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 		return queue_reply(c, reply);
 	}
 
+	if (strcmp(line, "screen") == 0) {
+		if (!*args) {
+			if (!tp_screen_linked(s))
+				return ipc_send_err(c, "not started from tam-balm");
+			tam_str_t reply = tam_str_new("OK\n");
+			if (!reply)
+				return ipc_send_err(c, "out of memory");
+			reply = tam_str_cat_printf(reply, "screen\tlinked=1\tgiven=%d\nEND\n",
+				tp_session_is_released(s->session) ? 1 : 0);
+			if (!reply)
+				return ipc_send_err(c, "out of memory");
+			return queue_reply(c, reply);
+		}
+		const char *why = "screen takes give or take";
+		bool done = strcmp(args, "give") == 0 ? tp_screen_give(s, &why) :
+			strcmp(args, "take") == 0 && tp_screen_take(s, &why);
+		return done ? ipc_client_queue(c, "OK\nEND\n", 7) : ipc_send_err(c, why);
+	}
+
 	if (strcmp(line, "lock") == 0) {
 		if (*args)
 			return ipc_send_err(c, "lock takes no arguments");
+		if (tp_session_is_released(s->session))
+			return ipc_send_err(c, "the displays are given");
 		if (tp_ipc_locker_running(s))
 			return ipc_send_err(c, "locker already running");
 		if (!s->settings.locker[0])

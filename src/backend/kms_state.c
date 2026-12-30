@@ -471,6 +471,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 				if (out->gamma_blob.owned)
 					b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &out->gamma_blob, &err);
 				out->gamma_blob = new_gamma;
+				tp_kms_output_keep_gamma(out);
 				out->has_gamma = new_gamma.id != 0;
 			}
 			out->gamma_unsent = queue && (gamma_changed || out->gamma_unsent);
@@ -629,6 +630,7 @@ bool tp_kms_test_or_commit(struct tp_kms_backend *b,
 			if (o->gamma_blob.owned)
 				b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &o->gamma_blob, &err);
 			o->gamma_blob = st->temp_gamma_blob;
+			tp_kms_output_keep_gamma(o);
 			st->temp_gamma_blob.owned = false;
 			o->has_gamma = o->gamma_blob.id != 0;
 		}

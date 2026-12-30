@@ -28,6 +28,8 @@ struct tp_session_impl {
 	/* libtam-session backend */
 	struct tam_session *tam;
 	bool tam_watched;
+	bool released;
+	char gpu_path[64];
 
 	/* injectable test ops backend */
 	struct tp_session_ops ops;
@@ -297,6 +299,7 @@ static int tam_find_gpu_impl(struct tp_session_impl *impl, int *out_fd) {
 			gpus[chosen].path, err.message, err.system_errno);
 		return -1;
 	}
+	snprintf(impl->gpu_path, sizeof(impl->gpu_path), "%s", gpus[chosen].path);
 	*out_fd = fd;
 	return 1;
 }
@@ -463,6 +466,53 @@ int tp_session_find_gpu(struct tp_session *session, int *out_fd) {
 			impl->ops.find_gpu(impl->ops_ctx, out_fd) : -1;
 	}
 	return -1;
+}
+
+void tp_session_pause(struct tp_session *session) {
+	emit_active(impl_from_pub(session), false);
+}
+
+bool tp_session_is_released(const struct tp_session *session) {
+	return session && impl_from_const_pub(session)->released;
+}
+
+void tp_session_release(struct tp_session *session) {
+	struct tp_session_impl *impl = impl_from_pub(session);
+	if (impl->kind != TP_SESSION_KIND_TAM || impl->released)
+		return;
+	tam_loop_defer_cancel(impl->loop, on_tam_session_deferred, impl);
+	if (impl->tam_watched)
+		tam_loop_unwatch(impl->loop, tam_session_fd(impl->tam));
+	impl->tam_watched = false;
+	tam_session_close(impl->tam);
+	impl->tam = NULL;
+	impl->released = true;
+}
+
+bool tp_session_retake(struct tp_session *session, int *out_gpu_fd) {
+	struct tp_session_impl *impl = impl_from_pub(session);
+	struct tam_session_error err;
+	if (tam_session_open(NULL, &impl->tam, &err) != TAM_SESSION_OK) {
+		tam_log_error("tam session: cannot take the session back: %s", err.message);
+		impl->tam = NULL;
+		return false;
+	}
+	impl->tam_watched = tam_loop_watch(impl->loop, tam_session_fd(impl->tam),
+		TAM_FD_READ, on_tam_session_readable, impl) == 0;
+	*out_gpu_fd = tam_open_file_impl(impl, impl->gpu_path);
+	impl->released = false;
+	if (!impl->tam_watched || *out_gpu_fd < 0) {
+		tam_log_error("tam session: cannot take the graphics card back");
+		tp_session_release(session);
+		return false;
+	}
+	return true;
+}
+
+void tp_session_resume(struct tp_session *session) {
+	struct tp_session_impl *impl = impl_from_pub(session);
+	if (impl->tam && tam_session_is_active(impl->tam))
+		emit_active(impl, true);
 }
 
 bool tp_session_change_vt(struct tp_session *session, unsigned int vt) {

@@ -27,6 +27,16 @@ bool tp_backend_set_pending_gamma(struct tp_hw_output *output,
 	return true;
 }
 
+/* The commit that made gamma_blob succeeded: remember what it came from. */
+void tp_kms_output_keep_gamma(struct tp_kms_output *out) {
+	struct tp_color_transform *tr =
+		out->pending_gamma_active ? out->pending_gamma : NULL;
+	if (tr)
+		tp_color_transform_ref(tr);
+	tp_color_transform_unref(out->gamma_shown);
+	out->gamma_shown = tr;
+}
+
 void tp_backend_clear_pending_gamma(struct tp_hw_output *output) {
 	struct tp_kms_output *out = tp_kms_output_from_wlr(output);
 	if (!out)
@@ -336,6 +346,7 @@ static void output_destroy(struct tp_hw_output *wlr_out) {
 		b->ops.blob_destroy(b->ops_ctx, b->drm_fd, &out->gamma_blob, &err);
 	}
 	tp_color_transform_unref(out->pending_gamma);
+	tp_color_transform_unref(out->gamma_shown);
 	tp_hw_drm_format_set_finish(&out->primary_formats);
 	clear_modes(out);
 	free(out);

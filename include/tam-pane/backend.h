@@ -58,6 +58,9 @@ struct tp_hw_backend *tp_kms_backend_create_with_ops(tam_loop_t *loop,
 	struct tp_session *session, int drm_fd,
 	const struct tp_kms_ops *ops, void *ops_ctx);
 
+bool tp_kms_backend_lend(struct tp_hw_backend *backend);
+bool tp_kms_backend_reclaim(struct tp_hw_backend *backend, int drm_fd);
+
 bool tp_backend_is_tam(const struct tp_hw_backend *backend);
 
 struct tp_color_transform;

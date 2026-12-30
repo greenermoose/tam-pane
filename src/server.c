@@ -20,6 +20,7 @@
 #include "tam-pane/monitor.h"
 #include "tam-pane/output_mgmt.h"
 #include "tam-pane/output_power.h"
+#include "tam-pane/screen.h"
 #include "tam-pane/security.h"
 #include "tam-pane/native_scene.h"
 #include "tam-pane/session_lock.h"
@@ -352,6 +353,7 @@ static bool create_backend(struct tp_server *s) {
 
 static bool server_init(struct tp_server *s, bool legacy_fixture) {
 	s->native_public = !legacy_fixture;
+	tp_screen_adopt(s);
 	tp_backend_registry_init(&s->backends);
 	tp_list_init(&s->monitors);
 	tp_list_init(&s->parked_monitors);
@@ -460,6 +462,7 @@ bool tp_server_start(struct tp_server *s) {
 		tam_log_error("cannot start the IPC socket");
 		return false;
 	}
+	tp_screen_start(s);
 	tp_idle_reconfigure(s);
 	/* Autostart: startup hooks run once, now that spawned programs can
 	 * reach this compositor. Reloads replace hooks but never re-send it. */
@@ -634,6 +637,7 @@ void tp_server_finish(struct tp_server *s) {
 		s->renderer_lost_idle = false;
 	}
 	tp_ipc_finish(s);
+	tp_screen_finish(s);
 	tp_events_finish(s);
 
 	tp_chord_overlay_finish(s);
@@ -671,6 +675,9 @@ void tp_server_finish(struct tp_server *s) {
 		tp_session_destroy(s->session);
 		s->session = NULL;
 	}
+	/* Close the link only after releasing the DRM device and login session so
+	 * tam-balm does not wake on EOF while we still hold the controller. */
+	tp_screen_close_fd(s);
 	tam_loop_free(s->event_loop);
 	s->event_loop = NULL;
 	tp_lua_destroy(s->lua);

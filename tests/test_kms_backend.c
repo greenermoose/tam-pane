@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <tam.h>
 #include "tam-pane/color_transform.h"
 
@@ -74,6 +75,7 @@ struct fake_kms {
 	int test_calls;
 	int commit_calls;
 	int fail_next_tests;
+	int fail_next_mode_blobs;
 	int fail_errno;
 	bool is_master;
 	bool set_master_grants;
@@ -235,8 +237,14 @@ static enum tam_kms_result f_apply(void *ctx, int fd,
 static enum tam_kms_result f_blob_mode(void *ctx, int fd,
 	const struct tam_kms_mode *mode, struct tam_kms_blob *out,
 	struct tam_kms_error *err) {
-	(void)fd; (void)mode; (void)err;
+	(void)fd; (void)mode;
 	struct fake_kms *f = ctx;
+	if (f->fail_next_mode_blobs > 0) {
+		f->fail_next_mode_blobs--;
+		err->code = TAM_KMS_IO;
+		err->system_errno = EINVAL;
+		return TAM_KMS_IO;
+	}
 	out->id = ++f->next_blob;
 	out->owned = true;
 	return TAM_KMS_OK;
@@ -331,6 +339,7 @@ static void on_out_destroy(struct tp_listener *l, void *data) {
 	struct test_harness *h = o->data;
 	for (size_t i = 0; i < h->out_count; ++i) {
 		if (h->outs[i] == o) {
+			h->outs[i] = NULL;
 			tp_list_remove(&h->out_frame[i].link);
 			tp_list_remove(&h->out_present[i].link);
 			break;
@@ -543,9 +552,88 @@ static void test_busy_pointer(void) {
 	tam_loop_free(loop);
 }
 
+static void test_lend_reclaim(void) {
+	tam_loop_t *loop = tam_loop_new();
+	assert(loop != NULL);
+	int p1[2], p2[2], p3[2];
+	assert(pipe(p1) == 0 && pipe(p2) == 0 && pipe(p3) == 0);
+	struct fake_kms fk = {
+		.kernel_crtc = {108, 114, 120},
+		.third_connected = true,
+		.is_master = true,
+		.next_blob = 500,
+		.next_fb = 100,
+	};
+	struct tp_hw_backend *be =
+		tp_kms_backend_create_with_ops(loop, NULL, NULL, p1[0], &fake_ops, &fk);
+	assert(be != NULL);
+	struct test_harness h = {0};
+	h.new_output.notify = on_new_output;
+	tp_signal_add(&be->events.new_output, &h.new_output);
+	assert(tp_hw_backend_start(be) && h.out_count == 3);
+
+	struct tp_hw_buffer *bufs[3];
+	uint16_t ramp[256];
+	for (size_t i = 0; i < 256; ++i)
+		ramp[i] = (uint16_t)(i * 257u);
+	struct tp_color_transform *tr =
+		tp_color_transform_new(256, ramp, ramp, ramp);
+	assert(tr != NULL);
+	for (size_t i = 0; i < 3; ++i) {
+		bufs[i] = fake_buf_create(1920, 1080);
+		struct tp_hw_output_state st;
+		tp_hw_output_state_init(&st);
+		tp_hw_output_state_set_enabled(&st, true);
+		tp_hw_output_state_set_mode(&st, tp_hw_output_preferred_mode(h.outs[i]));
+		tp_hw_output_state_set_buffer(&st, bufs[i]);
+		if (i == 0)
+			assert(tp_backend_set_pending_gamma(h.outs[i], tr));
+		assert(tp_hw_output_commit_state(h.outs[i], &st));
+		tp_hw_output_state_finish(&st);
+	}
+	tam_loop_iterate(loop, 0);
+
+	/* Lending while active must fail; after pause it succeeds. */
+	assert(!tp_kms_backend_lend(be));
+	tp_kms_backend_set_active(be, false);
+	assert(tp_kms_backend_lend(be));
+	assert(!tp_kms_backend_lend(be)); /* already lent */
+
+	/* Reclaim recreates mode, gamma and front buffers on the new fd. */
+	int imports0 = fk.fb_imports, gamma0 = fk.gamma_blobs_created;
+	assert(tp_kms_backend_reclaim(be, p2[0]));
+	assert(fk.fb_imports == imports0 + 3);
+	assert(fk.gamma_blobs_created == gamma0 + 1);
+	assert(h.destroy_count == 0);
+	tp_kms_backend_set_active(be, true);
+	tam_loop_iterate(loop, 0);
+
+	/* Output that cannot be restored on reclaim is destroyed and re-announced. */
+	tp_kms_backend_set_active(be, false);
+	assert(tp_kms_backend_lend(be));
+	fk.fail_next_mode_blobs = 1;
+	size_t before_outs = h.out_count;
+	assert(tp_kms_backend_reclaim(be, p3[0]));
+	assert(h.destroy_count == 1);
+	tp_kms_backend_set_active(be, true);
+	tam_loop_iterate(loop, 0);
+	assert(h.out_count == before_outs + 1);
+
+	for (size_t i = 0; i < 3; ++i)
+		tp_hw_buffer_drop(bufs[i]);
+	tp_color_transform_unref(tr);
+	tp_list_remove(&h.new_output.link);
+	tp_hw_backend_destroy(be);
+	close(p1[0]); close(p1[1]);
+	close(p2[1]);
+	close(p3[0]); close(p3[1]);
+	tam_loop_free(loop);
+}
+
 int main(void) {
 	tam_log_set_level(TAM_LOG_ERROR);
 	test_busy_pointer();
+	test_lend_reclaim();
 	tam_loop_t *dispatch = tam_loop_new();
 	assert(dispatch != NULL);
 
