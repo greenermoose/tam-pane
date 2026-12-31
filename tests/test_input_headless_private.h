@@ -68,7 +68,7 @@ enum {
 	GO_LEARN = 3, GO_SYSTEM = 4, GO_ABOUT = 5, /* rail rows, from 0 */
 	GO_LOCK = 2, /* after Suspend and Logout */
 };
-#define GO_ROW_Y(row) (72 + (row) * 34)
+#define GO_ROW_Y(row) (106 + (row) * 34)
 struct input_run {
 	struct tp_client *c0, *c1;
 	struct tp_monitor *m1, *m3, *mon_primary;

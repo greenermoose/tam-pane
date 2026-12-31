@@ -317,12 +317,12 @@ bool iht_dock_gear_trial(struct tp_server *s, struct test_client *client,
 		fprintf(stderr, "gear: did not reopen\n");
 		return false;
 	}
-	/* A click on the second rail row switches the right panel inline. */
+	/* A click on the first rail row (About) switches the right panel inline. */
 	uint32_t seq = iht_dock_wire_seq(popup);
-	iht_dock_click_in(s, pointer, popup, narrow, 80, 8 + 34 + 17);
+	iht_dock_click_in(s, pointer, popup, narrow, 80, GO_ROW_Y(0));
 	if (!iht_dock_redrawn(s, client, popup, x, y, seq) || !iht_dock_settle(s, client) ||
 	    iht_dock_ask_with(s, client, "systemPick", "Network", "page") != 1 ||
-	    iht_dock_ask_with(s, client, "systemPick", "About", "page") != 1) {
+	    iht_dock_ask_with(s, client, "systemPick", "About this computer", "page") != 1) {
 		fprintf(stderr, "gear: rail click or inline pick failed\n");
 		return false;
 	}
