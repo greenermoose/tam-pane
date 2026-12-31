@@ -340,6 +340,52 @@ bool iht_dock_agents_trial(struct tp_server *s, struct test_client *client,
 	return iht_dock_park_edge(s, client, pointer, m, bar + 15) && iht_dock_wait_dismissal(s, client);
 }
 
+/* Hover opens a focused ephemeral panel; left-clicking its bar item (even
+ * offset from center) pins that exact panel in place without moving it;
+ * mouse-out keeps it open; a second left-click toggles it closed. */
+static bool hover_click_pin_toggle(struct tp_server *s, struct test_client *client,
+	struct tp_hw_pointer *pointer, struct tp_monitor *m,
+	int x, int y, int click_x, int inside, uint32_t time, const char *label)
+{
+	struct tp_wire_surface *popup = iht_dock_hover_panel(s, client, pointer,
+		x, y, inside, time);
+	if (!popup || !iht_dock_popup_focused(s, popup)) {
+		fprintf(stderr, "%s: hover did not open a focused panel\n", label);
+		return false;
+	}
+	struct tp_rect before = iht_dock_popup_geometry(popup);
+	iht_dock_press(s, pointer, click_x, y, BTN_LEFT);
+	iht_emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, time + 1);
+	for (int i = 0; i < 60; i++)
+		if (!iht_pump(client, s)) return false;
+	struct tp_wire_surface *still = iht_dock_popup_at(s, x, inside);
+	if (still != popup || !iht_dock_popup_focused(s, still)) {
+		fprintf(stderr, "%s: left-click did not keep the same panel open\n", label);
+		return false;
+	}
+	struct tp_rect after = iht_dock_popup_geometry(still);
+	if (after.x != before.x || after.y != before.y ||
+	    after.w != before.w || after.h != before.h) {
+		fprintf(stderr, "%s: left-click moved panel (%d,%d %dx%d -> %d,%d %dx%d)\n",
+			label, before.x, before.y, before.w, before.h,
+			after.x, after.y, after.w, after.h);
+		return false;
+	}
+	if (!iht_dock_park_edge(s, client, pointer, m, y))
+		return false;
+	if (!iht_dock_popup_focused(s, popup)) {
+		fprintf(stderr, "%s: mouse-out closed the pinned panel\n", label);
+		return false;
+	}
+	iht_dock_press(s, pointer, click_x, y, BTN_LEFT);
+	iht_emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, time + 2);
+	if (!iht_dock_wait_dismissal(s, client)) {
+		fprintf(stderr, "%s: second left-click did not toggle the pinned panel closed\n", label);
+		return false;
+	}
+	return iht_dock_park_edge(s, client, pointer, m, y);
+}
+
 bool iht_dock_version_trial(struct tp_server *s, struct test_client *client,
 	struct tp_hw_pointer *pointer, struct tp_hw_keyboard *keyboard, struct tp_monitor *m,
 	struct tp_monitor *narrow, struct tp_monitor *other, const char *layout,
@@ -405,6 +451,21 @@ bool iht_dock_version_trial(struct tp_server *s, struct test_client *client,
 	iht_dock_key(keyboard, KEY_ESC);
 	if (!iht_dock_wait_dismissal(s, client)) {
 		fputs("dock version: Escape did not close the pinned panel\n", stderr);
+		return false;
+	}
+	if (!hover_click_pin_toggle(s, client, pointer, m, x, y, x + 10, inside, 224,
+	    "dock version"))
+		return false;
+	/* Clicking empty bar while a popup is open dismisses it without opening Go. */
+	popup = iht_dock_hover_panel(s, client, pointer, x, y, inside, 227);
+	if (!popup || !iht_dock_popup_focused(s, popup)) {
+		fputs("dock version: hover did not reopen before empty-bar click\n", stderr);
+		return false;
+	}
+	iht_dock_press(s, pointer, m->area.x + m->area.w - 80, y, BTN_LEFT);
+	iht_emit_button(s, pointer, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED, 228);
+	if (!iht_dock_wait_dismissal(s, client)) {
+		fputs("dock version: empty-bar click did not dismiss popup\n", stderr);
 		return false;
 	}
 /* Right-click opens the panel permanent. */
@@ -572,6 +633,9 @@ bool iht_dock_clock_trial(struct tp_server *s, struct test_client *client,
 			return false;
 	}
 
+	if (!hover_click_pin_toggle(s, client, pointer, m, x, y, x + 6, inside, 234,
+	    "dock clock"))
+		return false;
 	return unlink(settings) == 0 && iht_dock_wait_dismissal(s, client);
 }
 
@@ -628,6 +692,9 @@ bool iht_dock_weather_trial(struct tp_server *s, struct test_client *client,
 		return false;
 	}
 
+	if (!hover_click_pin_toggle(s, client, pointer, m, x, y, x + 10, inside, 246,
+	    "dock weather"))
+		return false;
 	iht_dock_press(s, pointer, x, y, BTN_MIDDLE);
 	iht_emit_button(s, pointer, BTN_MIDDLE, WL_POINTER_BUTTON_STATE_RELEASED, 242);
 	if (!iht_pump(client, s) || tp_native_grab_window(s) || access(notice, F_OK) == 0)
