@@ -475,8 +475,8 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 		if (!next_token(&p, sub, sizeof(sub))) {
 			if (err && err_size > 0)
 				snprintf(err, err_size,
-						 "tag expects view, toggle_view, move, toggle_client, "
-						 "or back");
+						 "tag expects view, toggle_view, move, add, "
+						 "toggle_client, or back");
 			return false;
 		}
 		if (strcmp(sub, "back") == 0) {
@@ -494,6 +494,8 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 			out->kind = TP_ACT_TAG_TOGGLE_VIEW;
 		else if (strcmp(sub, "move") == 0)
 			out->kind = TP_ACT_TAG_MOVE;
+		else if (strcmp(sub, "add") == 0)
+			out->kind = TP_ACT_TAG_ADD;
 		else if (strcmp(sub, "toggle_client") == 0)
 			out->kind = TP_ACT_TAG_TOGGLE_CLIENT;
 		else {
@@ -526,11 +528,21 @@ bool tp_ipc_parse_dispatch(const char *args, struct tp_action *out,
 				if (mon_name && mon_name_size > 0)
 					snprintf(mon_name, mon_name_size, "%s", target);
 			}
-		} else if (has_extra_tokens(p)) {
-			if (err && err_size > 0)
-				snprintf(err, err_size, "tag %s expects a tag number 1..%d",
-						 sub, TP_TAG_COUNT);
-			return false;
+		} else {
+			char id_tok[32];
+			int got_id = opt_token(&p, id_tok, sizeof(id_tok));
+			if (got_id < 0)
+				return arg_too_long(err, err_size);
+			if (got_id) {
+				if (!tp_proto_parse_window_id(id_tok, &out->target_id) ||
+					has_extra_tokens(p)) {
+					if (err && err_size > 0)
+						snprintf(err, err_size,
+								 "tag %s expects <1..%d> [0xID]",
+								 sub, TP_TAG_COUNT);
+					return false;
+				}
+			}
 		}
 		out->tag = (unsigned int)tag_n;
 		return true;

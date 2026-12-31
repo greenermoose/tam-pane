@@ -426,7 +426,9 @@ static bool handle_line(struct tp_ipc_client *c, char *line) {
 		if ((act.kind == TP_ACT_CLOSE || act.kind == TP_ACT_PIN ||
 			 act.kind == TP_ACT_FLOAT_SET || act.kind == TP_ACT_RESIZE_EXACT ||
 			 act.kind == TP_ACT_MOVE_EXACT || act.kind == TP_ACT_CENTER ||
-			 act.kind == TP_ACT_RAISE) &&
+			 act.kind == TP_ACT_RAISE || act.kind == TP_ACT_TAG_MOVE ||
+			 act.kind == TP_ACT_TAG_ADD ||
+			 act.kind == TP_ACT_TAG_TOGGLE_CLIENT) &&
 			act.target_id != 0 && !tp_client_by_id(s, act.target_id)) {
 			return ipc_send_err(c, "unknown window");
 		}

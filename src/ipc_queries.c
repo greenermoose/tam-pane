@@ -27,11 +27,15 @@ static tam_str_t append_window_line(tam_str_t out, const struct tp_server *s,
 	out = tam_str_cat_printf(
 		out,
 		"\tid=0x%llx\tpid=%d\ttags=%u\tfocused=%d\tfloating=%d\tfullscreen=%d"
-		"\tpinned=%d\tscratchpad=%d\txwayland=%d\tx=%d\ty=%d\tw=%d\th=%d\tapp_id=",
+		"\tpinned=%d\tscratchpad=%d\txwayland=%d\tx=%d\ty=%d\tw=%d\th=%d",
 		(unsigned long long)c->id, tp_client_pid(c), c->tags, focused ? 1 : 0,
 		c->floating ? 1 : 0, c->fullscreen ? 1 : 0, c->pinned ? 1 : 0,
 		c->scratchpad ? 1 : 0, 0, c->geom.x,
 		c->geom.y, c->geom.w, c->geom.h);
+	if (c->swallowed_by)
+		out = tam_str_cat_printf(out, "\tswallowed_by=0x%llx",
+								 (unsigned long long)c->swallowed_by->id);
+	out = tam_str_cat(out, "\tapp_id=");
 	out = tp_ipc_escape_append_capped(out, app_id, TP_IPC_MAX_FIELD);
 	out = tam_str_cat(out, "\ttitle=");
 	out = tp_ipc_escape_append_capped(out, title, TP_IPC_MAX_FIELD);

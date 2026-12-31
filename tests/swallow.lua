@@ -202,6 +202,38 @@ tp.rule{ match = { app_id = "^float%-app$" }, floating = true }
         end)
     end)
 
+    test("windows reports swallowed_by; targeted tag add/move unswallows", function()
+        spawn_from_term(fifo, client .. " --app-id unswallow-child")
+        local child = wait_for("unswallow-child", function() return find("unswallow-child") end)
+        local t_hidden = wait_for("tam-last swallowed_by", function()
+            local t = find("tam-last")
+            return t and t.tags == "0" and t.swallowed_by == child.id and t or nil
+        end)
+        -- Idempotent tag add on child (tag 1 + tag 3 = bitmask 5).
+        msg("dispatch tag add 3 " .. child.id)
+        msg("dispatch tag add 3 " .. child.id)
+        wait_for("child on tags 1 and 3", function()
+            local c = find("unswallow-child")
+            return c and c.tags == "5"
+        end)
+        -- Move swallowed tag-0 terminal to tag 2: unswallows, clears swallowed_by,
+        -- leaves child intact on tags 1 and 3.
+        msg("dispatch tag move 2 " .. t_hidden.id)
+        local t_freed = wait_for("tam-last freed on tag 2", function()
+            local t = find("tam-last")
+            return t and t.tags == "2" and not t.swallowed_by and t or nil
+        end)
+        same(t_freed.tags, "2", "unswallowed terminal tag")
+        same(find("unswallow-child").tags, "5", "child still on tags 1 and 3")
+        close_win(child)
+        same(find("tam-last").tags, "2", "freed terminal stays on tag 2 after child closes")
+        msg("dispatch tag move 1 " .. t_freed.id)
+        wait_for("tam-last moved back to tag 1", function()
+            local t = find("tam-last")
+            return t and t.tags == "1"
+        end)
+    end)
+
     test("TAM_NO_SWALLOW=1 opens side-by-side without hiding tam-last", function()
         spawn_from_term(fifo, "TAM_NO_SWALLOW=1 " .. client .. " --app-id no-env")
         local child = wait_for("no-env", function() return find("no-env") end)

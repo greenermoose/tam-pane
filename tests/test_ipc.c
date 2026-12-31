@@ -549,6 +549,23 @@ static void test_parse_dispatch(void) {
 								sizeof(err)));
 	CHECK(act.kind == TP_ACT_RAISE && act.target_id == 6);
 
+	CHECK(tp_ipc_parse_dispatch("tag move 2 0x2a", &act, mon, sizeof(mon), err,
+								sizeof(err)));
+	CHECK(act.kind == TP_ACT_TAG_MOVE && act.tag == 2 && act.target_id == 0x2a);
+	CHECK(tp_ipc_parse_dispatch("tag add 3 0x10", &act, mon, sizeof(mon), err,
+								sizeof(err)));
+	CHECK(act.kind == TP_ACT_TAG_ADD && act.tag == 3 && act.target_id == 0x10);
+	CHECK(tp_ipc_parse_dispatch("tag toggle_client 4 0x9", &act, mon,
+								sizeof(mon), err, sizeof(err)));
+	CHECK(act.kind == TP_ACT_TAG_TOGGLE_CLIENT && act.tag == 4 &&
+		  act.target_id == 0x9);
+	CHECK(!tp_ipc_parse_dispatch("tag move 2 0x0", &act, mon, sizeof(mon), err,
+								 sizeof(err)));
+	CHECK(!tp_ipc_parse_dispatch("tag add 2 bad", &act, mon, sizeof(mon), err,
+								 sizeof(err)));
+	CHECK(!tp_ipc_parse_dispatch("tag move 2 0x1 extra", &act, mon,
+								 sizeof(mon), err, sizeof(err)));
+
 	/* Invalid dispatches */
 	CHECK(!tp_ipc_parse_dispatch("", &act, mon, sizeof(mon), err, sizeof(err)));
 	CHECK(!tp_ipc_parse_dispatch("unknown", &act, mon, sizeof(mon), err,
@@ -578,6 +595,7 @@ static void test_overlong_optional_args(void) {
 	longtok[sizeof(longtok) - 1] = '\0';
 	static const char *const verbs[] = {
 		"close", "center", "raise", "pin", "float", "tag view 1",
+		"tag move 1", "tag add 1", "tag toggle_client 1",
 		"keyboard next",
 	};
 	char line[512];

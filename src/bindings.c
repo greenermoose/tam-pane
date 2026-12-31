@@ -176,13 +176,19 @@ void tp_action_run(struct tp_server *s, const struct tp_action *act) {
 		tp_desktop_key(s, act->tag, act->kind == TP_ACT_TAG_TOGGLE_VIEW);
 		break;
 	case TP_ACT_TAG_MOVE: {
-		struct tp_client *c = tp_focused(s);
+		struct tp_client *c = resolve_client(s, act->target_id);
 		if (c)
 			tp_client_set_tags(c, tp_tag_mask(act->tag));
 		break;
 	}
+	case TP_ACT_TAG_ADD: {
+		struct tp_client *c = resolve_client(s, act->target_id);
+		if (c)
+			tp_client_set_tags(c, c->tags | tp_tag_mask(act->tag));
+		break;
+	}
 	case TP_ACT_TAG_TOGGLE_CLIENT: {
-		struct tp_client *c = tp_focused(s);
+		struct tp_client *c = resolve_client(s, act->target_id);
 		if (c)
 			tp_client_toggle_tags(c, tp_tag_mask(act->tag));
 		break;

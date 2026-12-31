@@ -227,9 +227,21 @@ tam_str_t tp_ipc_format_action(tam_str_t s, const struct tp_action *act) {
 	case TP_ACT_TAG_TOGGLE_VIEW:
 		return tam_str_cat_printf(s, "tag toggle_view %u", act->tag);
 	case TP_ACT_TAG_MOVE:
-		return tam_str_cat_printf(s, "tag move %u", act->tag);
+		return act->target_id
+				   ? tam_str_cat_printf(s, "tag move %u 0x%llx", act->tag,
+										(unsigned long long)act->target_id)
+				   : tam_str_cat_printf(s, "tag move %u", act->tag);
+	case TP_ACT_TAG_ADD:
+		return act->target_id
+				   ? tam_str_cat_printf(s, "tag add %u 0x%llx", act->tag,
+										(unsigned long long)act->target_id)
+				   : tam_str_cat_printf(s, "tag add %u", act->tag);
 	case TP_ACT_TAG_TOGGLE_CLIENT:
-		return tam_str_cat_printf(s, "tag toggle_client %u", act->tag);
+		return act->target_id
+				   ? tam_str_cat_printf(s, "tag toggle_client %u 0x%llx",
+										act->tag,
+										(unsigned long long)act->target_id)
+				   : tam_str_cat_printf(s, "tag toggle_client %u", act->tag);
 	case TP_ACT_TAG_BACK:
 		return tam_str_cat(s, "tag back");
 	case TP_ACT_MONITOR_FOCUS:

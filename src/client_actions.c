@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "client_private.h"
+#include "tam-pane/swallow.h"
 
 struct tp_client *tp_client_by_id(struct tp_server *s, uint64_t id) {
 	if (!s || id == 0)
@@ -20,8 +21,14 @@ void tp_client_set_tags(struct tp_client *c, tp_tags_t tags) {
 	tags &= TP_TAG_ALL;
 	if (!tags)
 		return;
-	if (!c->scratchpad && tags == c->tags)
+	if (!c->scratchpad && !c->swallowed_by && tags == c->tags)
 		return;
+	if (c->swallowed_by) {
+		tp_swallow_cancel(c);
+		if (!c->mon)
+			c->mon = c->server->selmon;
+		tp_client_set_scene_enabled(c, true);
+	}
 	c->scratchpad = false;
 	c->scratchpad_visible = false;
 	c->tags = tags;
