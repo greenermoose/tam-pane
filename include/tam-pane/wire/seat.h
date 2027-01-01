@@ -45,6 +45,7 @@ bool tp_wire_seat_keymap(struct tp_wire_seat *, const struct tam_keymap *,
 	int32_t repeat_rate, int32_t repeat_delay);
 void tp_wire_seat_keyboard_focus(struct tp_wire_seat *, struct tp_wire_surface *);
 /* The surface that receives keys now, or NULL. */
+bool tp_wire_surface_guide(struct tp_wire_surface *);
 struct tp_wire_surface *tp_wire_seat_keyboard_focused(struct tp_wire_display *);
 /* Changes each time keyboard focus moves. */
 uint64_t tp_wire_seat_keyboard_generation(struct tp_wire_display *);

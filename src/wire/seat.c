@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "seat_private.h"
+#include <tam_wire_guide_protocol.h>
 
 static uint64_t input_msec(void) {
 	struct timespec ts;
@@ -598,6 +599,24 @@ static bool inside_surface(struct tp_wire_shell_box b, int32_t w, int32_t h) {
 		(int64_t)b.y + b.height <= (int64_t)h * 256;
 }
 
+static void guide_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
+	struct tp_wire_surface *surface = tp_wire_surface_get(c, r->args[0].o);
+	if (surface)
+		surface->guide_id = r->object_id;
+}
+
+static void guide_bind(struct tp_wire_client *c, uint32_t id, uint32_t version, void *data) {
+	static const struct tp_wire_handlers handlers = {.request = guide_request};
+	tp_wire_bind_child(c, id, &handlers, NULL);
+}
+
+bool tp_wire_surface_guide(struct tp_wire_surface *surface) {
+	if (!surface || !surface->guide_id)
+		return false;
+	union tam_wire_arg args[] = {{.o = surface->id}};
+	return tp_wire_event(surface->client, surface->guide_id, 0, args, 1);
+}
+
 static void hover_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
 	if (!r->opcode) {
 		tp_wire_destroy_request(c, r, data);
@@ -654,7 +673,10 @@ struct tp_wire_seat *tp_wire_seat_enable(struct tp_wire_display *d,
 		&tam_wire_wp_cursor_shape_manager_v1_interface, 2, shape_manager_bind, NULL, NULL) : 0;
 	uint32_t hover = manager ? tp_wire_global_add(d,
 		&tam_wire_tam_panel_hover_v1_interface, 1, hover_bind, NULL, NULL) : 0;
-	if (!hover || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+	uint32_t guide = hover ? tp_wire_global_add(d, &tam_wire_tam_guide_v1_interface,
+		1, guide_bind, NULL, NULL) : 0;
+	if (!guide || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+		if (guide) tp_wire_global_remove(d, guide);
 		if (hover)
 			tp_wire_global_remove(d, hover);
 		if (manager)

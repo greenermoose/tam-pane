@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "tam-pane/server.h"
+#include "tam-pane/native_scene.h"
+#include "tam-pane/wire/seat.h"
 #include "tam-pane/allocator.h"
 #include "tam-pane/backend.h"
 #include "tam-pane/capture.h"
@@ -189,6 +191,11 @@ static void server_capture(const char *cmd, void *userdata) {
 
 static void server_capture_argv(const char *const argv[], void *userdata) {
 	tp_capture_launch_argv(userdata, argv);
+}
+
+static bool server_guide(void *data) {
+	struct tp_server *s = data;
+	return !s->locked && tp_wire_surface_guide(tp_native_keyboard_surface(s));
 }
 
 static bool server_focused_window(struct tp_lua_window_info *out,
@@ -385,6 +392,7 @@ static bool server_init(struct tp_server *s, bool legacy_fixture) {
 		tp_lua_set_lock_argv_fn(s->lua, server_lock_argv, s);
 		tp_lua_set_capture_fn(s->lua, server_capture, s);
 		tp_lua_set_capture_argv_fn(s->lua, server_capture_argv, s);
+		tp_lua_set_guide(s->lua, server_guide, s);
 		tp_lua_set_focused_fn(s->lua, server_focused_window, s);
 	}
 

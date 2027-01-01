@@ -119,6 +119,7 @@ void tp_lua_set_capture_argv_fn(struct tp_lua *lua, tp_lua_capture_argv_fn fn,
 								void *userdata);
 
 /* Attach the focused-window query handler used by tp.focused_window(). */
+void tp_lua_set_guide(struct tp_lua *, bool (*fn)(void *), void *data);
 void tp_lua_set_focused_fn(struct tp_lua *lua, tp_lua_focused_fn fn,
 						   void *userdata);
 

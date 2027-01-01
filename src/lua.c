@@ -516,6 +516,17 @@ static const luaL_Reg safe_libs[] = {
 	{NULL, NULL},
 };
 
+void tp_lua_set_guide(struct tp_lua *lua, bool (*fn)(void *), void *data) {
+	lua->guide_fn = fn;
+	lua->guide_data = data;
+}
+
+static int l_tp_guide(lua_State *L) {
+	struct tp_lua *lua = tp_lua_from_state(L);
+	lua_pushboolean(L, lua && lua->guide_fn && lua->guide_fn(lua->guide_data));
+	return 1;
+}
+
 static int l_tp_focused_window(lua_State *L) {
 	struct tp_lua *lua = tp_lua_from_state(L);
 	if (!lua || !lua->focused_fn) {
@@ -549,6 +560,7 @@ static const luaL_Reg tp_funcs[] = {
 	{"include", l_tp_include},
 	{"monitor", tp_cfg_lua_monitor},
 	{"clear_monitors", tp_cfg_lua_clear_monitors},
+	{"guide", l_tp_guide},
 	{"focused_window", l_tp_focused_window},
 	{NULL, NULL},
 };
@@ -875,6 +887,8 @@ bool tp_lua_reload_file(struct tp_lua **lua_slot, const char *path,
 		next->action_fn = (*lua_slot)->action_fn;
 		next->action_userdata = (*lua_slot)->action_userdata;
 		next->focused_fn = (*lua_slot)->focused_fn;
+		next->guide_fn = (*lua_slot)->guide_fn;
+		next->guide_data = (*lua_slot)->guide_data;
 		next->focused_userdata = (*lua_slot)->focused_userdata;
 	}
 

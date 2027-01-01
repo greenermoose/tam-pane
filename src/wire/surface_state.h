@@ -30,6 +30,7 @@ enum tp_wire_surface_role {
 	TP_SURFACE_LOCK, TP_SURFACE_IME_POPUP,
 };
 struct tp_wire_surface {
+	uint32_t guide_id;
 	struct tp_wire_client *client;
 	uint32_t id, version, idle_inhibitors;
 	uint64_t identity;

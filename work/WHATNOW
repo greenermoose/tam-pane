@@ -7,6 +7,8 @@ Updated: 2026-12-30, with W220
 
 
 STATE
+
+  0.9.37 on dev (W222): tam_guide_v1 and tp.guide(): Meta+G asks the focused window for its Guide.
   W220 on dev (still 0.9.35): tests/ih_go.c steps past the shared header
   close X when checking tides Shift+Tab to Back to System. Test only;
   pair with tam-lets 0.4.4 and tam-twig 0.4.105.

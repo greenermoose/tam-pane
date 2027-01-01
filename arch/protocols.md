@@ -211,3 +211,9 @@ transactions, output lifetimes, and the native client.
 as privileged in `src/security_policy.c` and reserved for `tp.capture`
 connections. The private display implements the window source in
 [0.8.11](wire-capture.md). The live display picks it up at the cutover.
+
+### tam_guide_v1
+
+Privileged. A client enables Guide requests on its own surfaces. The
+compositor sends a show event only to the current keyboard surface when
+unlocked. No key or other client's identity is sent.

@@ -121,6 +121,8 @@ struct tp_lua {
 	tp_lua_action_fn action_fn;
 	void *action_userdata;
 	tp_lua_focused_fn focused_fn;
+	bool (*guide_fn)(void *);
+	void *guide_data;
 	void *focused_userdata;
 
 	struct tp_lua_bind_list active_binds;

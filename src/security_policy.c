@@ -39,6 +39,7 @@ static const char *const PRIVILEGED_GLOBALS[] = {
 	"wp_security_context_manager_v1",
 	"zwlr_layer_shell_v1",
 	"tam_panel_hover_v1",
+	"tam_guide_v1",
 	/* Planned P3 privileged globals (including capture-source companions and
 	 * replacement clipboard protocols). */
 	"zwlr_foreign_toplevel_manager_v1",

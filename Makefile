@@ -116,7 +116,7 @@ WIRE_PROTOCOLS = $(filter-out $(WIRE_FROM_LIBTAM),$(PROTOCOLS))
 
 # The test clients use wayland-scanner's code for the same XML, and for one
 # protocol that only libtam has. test_wire_protocol compares the two.
-CLIENT_PROTOCOLS = $(PROTOCOLS) tam-panel-hover-v1
+CLIENT_PROTOCOLS = $(PROTOCOLS) tam-panel-hover-v1 tam-guide-v1
 CLIENT_HEADERS = $(CLIENT_PROTOCOLS:%=build/protocols/%-client-protocol.h)
 CLIENT_CODE = $(CLIENT_PROTOCOLS:%=build/protocols/%-protocol.c)
 

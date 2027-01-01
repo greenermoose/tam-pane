@@ -4,6 +4,7 @@
 #include "tam-pane/wire/surface.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "tam-panel-hover-v1-client-protocol.h"
+#include "tam-guide-v1-client-protocol.h"
 #include "wire_seat_client.h"
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -25,6 +26,8 @@ struct client {
 	struct wire_peer peer;
 	struct wp_cursor_shape_manager_v1 *shapes;
 	struct tam_panel_hover_v1 *hover;
+	struct tam_guide_v1 *guide;
+	unsigned requests;
 	struct wl_subcompositor *subcompositor;
 	struct wl_shm *shm;
 	struct wl_surface *surface;
@@ -99,6 +102,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 	const char *interface, uint32_t version) {
 	struct client *c = data;
 	seat_global(&c->peer, r, name, interface, version);
+	if (!strcmp(interface, "tam_guide_v1"))
+		c->guide = wl_registry_bind(r, name, &tam_guide_v1_interface, 1);
 	if (!strcmp(interface, "tam_panel_hover_v1"))
 		c->hover = wl_registry_bind(r, name, &tam_panel_hover_v1_interface, 1);
 	if (!strcmp(interface, "wl_subcompositor"))
@@ -185,6 +190,7 @@ static void disconnect_client(struct client *c) {
 	if (c->surface)
 		wl_proxy_destroy((struct wl_proxy *)c->surface);
 	wl_proxy_destroy((struct wl_proxy *)c->shapes);
+	if (c->guide) tam_guide_v1_destroy(c->guide);
 	if (c->hover)
 		wl_proxy_destroy((struct wl_proxy *)c->hover);
 	wl_seat_destroy(c->peer.seat);
@@ -200,6 +206,12 @@ static void finish(struct fixture *f) {
 	tam_loop_free(f->loop);
 }
 
+static void show_guide(void *data, struct tam_guide_v1 *guide, struct wl_surface *surface) {
+	struct client *c = data;
+	assert(c->surface == surface);
+	c->requests++;
+}
+
 static void test_focus(void) {
 	struct fixture f;
 	struct client a, b;
@@ -207,8 +219,16 @@ static void test_focus(void) {
 	connect_client(&f, &a, 9, 2);
 	connect_client(&f, &b, 5, 1);
 	devices(&f, &a);
+	static const struct tam_guide_v1_listener listener = {.show = show_guide};
+	assert(a.guide && !tp_wire_surface_guide(f.surface[0]));
+	tam_guide_v1_add_listener(a.guide, &listener, &a);
+	tam_guide_v1_enable(a.guide, a.surface);
+	sync_client(&f, &a);
 	tp_wire_seat_keyboard_focus(f.seat, f.surface[0]);
 	tp_wire_seat_pointer_focus(f.seat, f.surface[0], 512, -256);
+	assert(tp_wire_surface_guide(f.surface[0]));
+	sync_client(&f, &a);
+	assert(a.requests == 1);
 	assert(tp_wire_seat_key(f.seat, 42, KEY_LEFTSHIFT, true));
 	assert(!tp_wire_seat_key(f.seat, 43, KEY_LEFTSHIFT, true));
 	tp_wire_seat_modifiers(f.seat, 1, 0, 0, 0);
