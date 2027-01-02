@@ -7,6 +7,7 @@ bool ih_run_shell(struct input_run *run) {
 	CHECK(run->client.unclassified_globals == 0);
 	CHECK(tp_security_classify_global("zwlr_layer_shell_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("tam_panel_hover_v1") == TP_GLOBAL_PRIVILEGED);
+	CHECK(tp_security_classify_global("tam_pointer_warp_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("wp_security_context_manager_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("ext_output_image_capture_source_manager_v1") == TP_GLOBAL_PRIVILEGED);
 	CHECK(tp_security_classify_global("ext_foreign_toplevel_image_capture_source_manager_v1") == TP_GLOBAL_PRIVILEGED);

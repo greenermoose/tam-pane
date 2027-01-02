@@ -440,7 +440,8 @@ static bool start_native_scene(struct tp_server *server) {
 		}))
 		goto fail_scene;
 	scene->seat = tp_wire_seat_enable(scene->display, &(struct tp_wire_seat_options){
-		.name = "seat0", .cursor = tp_ns_update_cursor, .data = scene,
+		.name = "seat0", .cursor = tp_ns_update_cursor, .warp = tp_ns_warp_pointer,
+		.data = scene,
 	});
 	if (!scene->seat)
 		goto fail_scene;

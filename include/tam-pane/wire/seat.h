@@ -34,6 +34,7 @@ struct tp_wire_seat_options {
 	 * Call on the display thread. Callbacks may inspect surface state
 	 * and send events. Dispatch and lifecycle changes must wait. */
 	void (*cursor)(const struct tp_wire_cursor_request *, void *);
+	void (*warp)(struct tp_wire_surface *, double x, double y, void *);
 	void *data;
 };
 

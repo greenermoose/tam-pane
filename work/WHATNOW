@@ -3,10 +3,15 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2026-12-30, with W220
+Updated: 2027-01-02, with W223
 
 
 STATE
+
+  0.9.38 on dev (W223): implemented the privileged `tam_pointer_warp_v1`
+  protocol in `src/wire/seat.c` and `tp_ns_warp_pointer()` in
+  `src/native_focus.c`, allowing a keyboard-focused client surface to
+  position the seat pointer on open (with libtam 0.67.0).
 
   0.9.37 on dev (W222): tam_guide_v1 and tp.guide(): Meta+G asks the focused window for its Guide.
   W220 on dev (still 0.9.35): tests/ih_go.c steps past the shared header

@@ -639,6 +639,25 @@ static void hover_bind(struct tp_wire_client *c, uint32_t id, uint32_t version, 
 	tp_wire_bind_child(c, id, &hover_handlers, NULL);
 }
 
+static void warp_request(struct tp_wire_client *c, struct tam_wire_closure *r, void *data) {
+	if (!r->opcode) {
+		tp_wire_destroy_request(c, r, data);
+		return;
+	}
+	struct tp_wire_seat *s = c->display->seat;
+	struct tp_wire_surface *surface = tp_wire_surface_get(c, r->args[0].o);
+	if (!s || !surface || surface->client != c || surface != s->keyboard_focus ||
+	    !s->options.warp)
+		return;
+	s->options.warp(surface, r->args[1].f / 256.0, r->args[2].f / 256.0, s->options.data);
+}
+
+static const struct tp_wire_handlers warp_handlers = {.request = warp_request};
+
+static void warp_bind(struct tp_wire_client *c, uint32_t id, uint32_t version, void *data) {
+	tp_wire_bind_child(c, id, &warp_handlers, NULL);
+}
+
 bool tp_wire_seat_resize_hover(struct tp_wire_seat *s, struct tp_wire_surface *surface,
 	double *x, double *y) {
 	if (!s || s->pointer_focus != surface || !s->hover.width)
@@ -675,7 +694,10 @@ struct tp_wire_seat *tp_wire_seat_enable(struct tp_wire_display *d,
 		&tam_wire_tam_panel_hover_v1_interface, 1, hover_bind, NULL, NULL) : 0;
 	uint32_t guide = hover ? tp_wire_global_add(d, &tam_wire_tam_guide_v1_interface,
 		1, guide_bind, NULL, NULL) : 0;
-	if (!guide || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+	uint32_t warp = guide ? tp_wire_global_add(d, &tam_wire_tam_pointer_warp_v1_interface,
+		1, warp_bind, NULL, NULL) : 0;
+	if (!warp || !tp_wire_global_add(d, &tam_wire_seat_interface, 9, seat_bind, s, NULL)) {
+		if (warp) tp_wire_global_remove(d, warp);
 		if (guide) tp_wire_global_remove(d, guide);
 		if (hover)
 			tp_wire_global_remove(d, hover);

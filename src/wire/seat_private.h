@@ -9,6 +9,7 @@
 #include <tam_wire_protocol.h>
 #include <tam_wire_cursor_shape_protocol.h>
 #include <tam_wire_panel_hover_protocol.h>
+#include <tam_wire_pointer_warp_protocol.h>
 #include "tam-pane/wire/seat.h"
 #include <fcntl.h>
 #include <limits.h>

@@ -190,6 +190,7 @@ transactions, output lifetimes, and the native client.
 | `wp_security_context_manager_v1` | privileged | Sandbox engines register restricted listen sockets; hidden from sandboxed clients per spec |
 | `zwlr_layer_shell_v1` | privileged | Panels, bars, wallpapers, launchers, and polkit prompts; direct same-UID non-sandboxed clients allowed (including exclusive OVERLAY focus) |
 | `tam_panel_hover_v1` | privileged | Keep the pointer on a control when a focused panel resizes. The hint applies to one commit and cannot target another surface. |
+| `tam_pointer_warp_v1` | privileged | Allow a keyboard-focused client surface to move the seat pointer to surface-local logical coordinates. |
 | `zwlr_foreign_toplevel_manager_v1` | privileged | Window list and activation/fullscreen/close control for bars and shells |
 | `ext_foreign_toplevel_list_v1` | privileged | Standard read-only window list |
 | `ext_workspace_manager_v1` | privileged | Per-monitor tag groups exposed as workspaces (`1`..`9`) |
@@ -217,3 +218,10 @@ connections. The private display implements the window source in
 Privileged. A client enables Guide requests on its own surfaces. The
 compositor sends a show event only to the current keyboard surface when
 unlocked. No key or other client's identity is sent.
+
+### tam_pointer_warp_v1
+
+Privileged. Allows a direct same-UID, non-sandboxed client surface with
+active keyboard focus to reposition the seat pointer to surface-local
+logical coordinates inside its own visible surface. Requests on
+unfocused, hidden, locked, or out-of-bounds surfaces are ignored.

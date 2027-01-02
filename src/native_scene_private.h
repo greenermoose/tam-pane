@@ -97,6 +97,7 @@ void tp_ns_place_role(struct tp_native_scene *scene, struct tp_wire_surface *sur
 void tp_ns_position_drag_icon(struct tp_native_scene *scene);
 void tp_ns_preferred(struct tp_wire_surface *surface, float scale, uint32_t transform);
 void tp_ns_preserve_panel_hover(struct tp_native_scene *scene, struct tp_wire_surface *surface);
+void tp_ns_warp_pointer(struct tp_wire_surface *surface, double x, double y, void *data);
 void tp_ns_publish_desktop_windows(struct tp_native_scene *scene);
 void tp_ns_publish_tags(struct tp_native_scene *scene);
 void tp_ns_publish_window(struct tp_native_scene *scene, struct tp_wire_window *window);

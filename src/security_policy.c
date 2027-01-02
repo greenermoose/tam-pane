@@ -40,6 +40,7 @@ static const char *const PRIVILEGED_GLOBALS[] = {
 	"zwlr_layer_shell_v1",
 	"tam_panel_hover_v1",
 	"tam_guide_v1",
+	"tam_pointer_warp_v1",
 	/* Planned P3 privileged globals (including capture-source companions and
 	 * replacement clipboard protocols). */
 	"zwlr_foreign_toplevel_manager_v1",

@@ -161,6 +161,32 @@ void tp_ns_preserve_panel_hover(struct tp_native_scene *scene, struct tp_wire_su
 	tp_native_pointer_frame(s);
 }
 
+/* Move the seat pointer onto a keyboard-focused native surface when requested
+ * by a privileged client (tam_pointer_warp_v1). */
+void tp_ns_warp_pointer(struct tp_wire_surface *surface, double x, double y, void *data) {
+	struct tp_native_scene *scene = data;
+	if (!scene || !surface)
+		return;
+	struct tp_server *s = scene->server;
+	int lx, ly;
+	if (s->locked || scene->finishing || scene->button_count || scene->dragging ||
+	    surface != tp_wire_seat_keyboard_focused(scene->display) ||
+	    !tp_ns_surface_visible(surface, &lx, &ly))
+		return;
+	const struct tp_wire_surface_state *st = tp_wire_surface_current(surface);
+	if (!st || x < 0 || y < 0 || x >= st->width || y >= st->height)
+		return;
+	double px = lx + x, py = ly + y, hx = 0, hy = 0;
+	struct tp_monitor *m = tp_monitor_at(s, px, py);
+	if (!m || pointer_hit_at(scene, px, py, &hx, &hy) != surface ||
+	    !tp_cursor_warp(s->cursor, NULL, px, py))
+		return;
+	if (s->cursor)
+		s->cursor_mon = m;
+	tp_native_pointer_motion(s, (uint32_t)tam_monotonic_ms());
+	tp_native_pointer_frame(s);
+}
+
 /* Whether an on-demand panel still has the keyboard it took when it opened. */
 static bool panel_holds_keyboard(const struct tp_native_scene *scene) {
 	const struct tp_wire_layer *layer = scene->panel && scene->panel == scene->keyboard ?

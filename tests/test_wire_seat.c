@@ -5,6 +5,7 @@
 #include "cursor-shape-v1-client-protocol.h"
 #include "tam-panel-hover-v1-client-protocol.h"
 #include "tam-guide-v1-client-protocol.h"
+#include "tam-pointer-warp-v1-client-protocol.h"
 #include "wire_seat_client.h"
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -18,7 +19,9 @@ struct fixture {
 	struct tp_wire_display *display;
 	struct tp_wire_seat *seat;
 	struct tp_wire_surface *surface[8];
-	unsigned count, cursors;
+	unsigned count, cursors, warps;
+	struct tp_wire_surface *warp_surface;
+	double warp_x, warp_y;
 	struct tp_wire_cursor_request cursor;
 };
 
@@ -27,6 +30,7 @@ struct client {
 	struct wp_cursor_shape_manager_v1 *shapes;
 	struct tam_panel_hover_v1 *hover;
 	struct tam_guide_v1 *guide;
+	struct tam_pointer_warp_v1 *warp;
 	unsigned requests;
 	struct wl_subcompositor *subcompositor;
 	struct wl_shm *shm;
@@ -106,6 +110,8 @@ static void global(void *data, struct wl_registry *r, uint32_t name,
 		c->guide = wl_registry_bind(r, name, &tam_guide_v1_interface, 1);
 	if (!strcmp(interface, "tam_panel_hover_v1"))
 		c->hover = wl_registry_bind(r, name, &tam_panel_hover_v1_interface, 1);
+	if (!strcmp(interface, "tam_pointer_warp_v1"))
+		c->warp = wl_registry_bind(r, name, &tam_pointer_warp_v1_interface, 1);
 	if (!strcmp(interface, "wl_subcompositor"))
 		c->subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
 	else if (!strcmp(interface, "wl_shm"))
@@ -131,13 +137,22 @@ static void cursor(const struct tp_wire_cursor_request *request, void *data) {
 	f->cursors++;
 }
 
+static void warp_cb(struct tp_wire_surface *surface, double x, double y, void *data) {
+	struct fixture *f = data;
+	f->warp_surface = surface;
+	f->warp_x = x;
+	f->warp_y = y;
+	f->warps++;
+}
+
 static void setup(struct fixture *f, unsigned capabilities) {
 	*f = (struct fixture){0};
 	f->loop = tam_loop_new();
 	f->display = tp_wire_display_create(f->loop);
 	assert(f->display && tp_wire_surface_enable(f->display,
 		&(struct tp_wire_surface_options){.created = created, .data = f}));
-	f->seat = tp_wire_seat_enable(f->display, &(struct tp_wire_seat_options){"seat0", cursor, f});
+	f->seat = tp_wire_seat_enable(f->display, &(struct tp_wire_seat_options){
+		.name = "seat0", .cursor = cursor, .warp = warp_cb, .data = f});
 	assert(f->seat);
 	assert(!tp_wire_seat_capabilities(f->seat, TP_WIRE_KEYBOARD));
 	struct tam_keymap map;
@@ -191,6 +206,7 @@ static void disconnect_client(struct client *c) {
 		wl_proxy_destroy((struct wl_proxy *)c->surface);
 	wl_proxy_destroy((struct wl_proxy *)c->shapes);
 	if (c->guide) tam_guide_v1_destroy(c->guide);
+	if (c->warp) tam_pointer_warp_v1_destroy(c->warp);
 	if (c->hover)
 		wl_proxy_destroy((struct wl_proxy *)c->hover);
 	wl_seat_destroy(c->peer.seat);
@@ -472,7 +488,33 @@ static void test_resize_hover(void) {
 	finish(&f);
 }
 
+static void test_pointer_warp(void) {
+	struct fixture f;
+	struct client a, b;
+	setup(&f, TP_WIRE_POINTER | TP_WIRE_KEYBOARD);
+	connect_client(&f, &a, 9, 2);
+	connect_client(&f, &b, 9, 2);
+	assert(a.warp && b.warp);
+	/* Unfocused surface cannot warp the pointer. */
+	tam_pointer_warp_v1_warp(a.warp, a.surface, 12 * 256, 8 * 256);
+	sync_client(&f, &a);
+	assert(f.warps == 0);
+	/* Keyboard-focused surface can warp the pointer; another client cannot. */
+	tp_wire_seat_keyboard_focus(f.seat, f.surface[0]);
+	tam_pointer_warp_v1_warp(b.warp, b.surface, 5 * 256, 5 * 256);
+	sync_client(&f, &b);
+	assert(f.warps == 0);
+	tam_pointer_warp_v1_warp(a.warp, a.surface, 24 * 256 + 128, 16 * 256);
+	sync_client(&f, &a);
+	assert(f.warps == 1 && f.warp_surface == f.surface[0]);
+	assert(f.warp_x == 24.5 && f.warp_y == 16.0);
+	disconnect_client(&a);
+	disconnect_client(&b);
+	finish(&f);
+}
+
 int main(void) {
+	test_pointer_warp();
 	test_resize_hover();
 	test_focus();
 	test_errors();
