@@ -235,14 +235,26 @@ static const struct tp_hw_addon_interface buffer_addon_impl = {
 	.destroy = handle_buffer_destroy,
 };
 
+static struct tp_egl_buffer *find_buffer(struct tp_hw_renderer *renderer,
+		struct tp_hw_buffer *buffer) {
+	struct tp_hw_addon *addon = tp_hw_addon_find(&buffer->addons, renderer, &buffer_addon_impl);
+	return addon ? tp_container_of(addon, (struct tp_egl_buffer *)NULL, addon) : NULL;
+}
+
+bool tp_renderer_direct_target(struct tp_hw_renderer *renderer,
+		struct tp_hw_buffer *buffer) {
+	if (!buffer || !tp_renderer_is_ours(renderer))
+		return false;
+	struct tp_egl_buffer *tb = find_buffer(renderer, buffer);
+	return tb && tb->fbo && !tb->is_data_ptr && !tb->shadow_fbo;
+}
+
 struct tp_egl_buffer *tp_buffer_get_or_create(
 		struct tp_egl_renderer *renderer, struct tp_hw_buffer *tp_hw_buffer) {
-	struct tp_hw_addon *addon = tp_hw_addon_find(&tp_hw_buffer->addons,
-		&renderer->tp_hw_renderer, &buffer_addon_impl);
-	if (addon) {
-		return tp_container_of(addon, (struct tp_egl_buffer *)NULL, addon);
-	}
-	struct tp_egl_buffer *buffer = calloc(1, sizeof(*buffer));
+	struct tp_egl_buffer *buffer = find_buffer(&renderer->tp_hw_renderer, tp_hw_buffer);
+	if (buffer)
+		return buffer;
+	buffer = calloc(1, sizeof(*buffer));
 	if (!buffer) {
 		tam_log_error("tam egl: allocation failed");
 		return NULL;

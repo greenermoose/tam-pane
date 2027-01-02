@@ -53,6 +53,14 @@ allocator changes below are the structural work of 0.7.54.
   `WLR_PRIVATE` empty (as wlroots builds itself) so `impl` and
   `addons` fields are reachable with identical layout.
 
+## Reading rendered pixels
+
+Pixel queries and shared-memory screen captures read directly rendered
+DMA-BUFs through the EGL framebuffer. On virgl, a GBM mapping can
+succeed and still return black for the image just drawn. Shared-memory
+targets and software shadow copies already have current CPU pixels, so
+they keep the mapping path.
+
 ## Context discipline
 
 EGL current state is thread-global. Every public operation makes

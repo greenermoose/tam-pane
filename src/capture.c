@@ -5,6 +5,7 @@
 #include "tam-pane/native_scene.h"
 #include "tam-pane/wire/server.h"
 #include "tam-pane/monitor.h"
+#include "tam-pane/renderer.h"
 #include "tam-pane/scene.h"
 #include "tam-pane/scene_node.h"
 #include "tam-pane/security.h"
@@ -254,7 +255,8 @@ bool tp_capture_sample_pixel(struct tp_server *s, int32_t lx, int32_t ly,
 	void *data = NULL;
 	uint32_t fmt = 0;
 	size_t stride = 0;
-	if (tp_hw_buffer_begin_data_ptr_access(buf, TP_HW_BUFFER_DATA_PTR_ACCESS_READ,
+	if (!tp_renderer_direct_target(s->renderer, buf) &&
+	    tp_hw_buffer_begin_data_ptr_access(buf, TP_HW_BUFFER_DATA_PTR_ACCESS_READ,
 										 &data, &fmt, &stride)) {
 		const uint8_t *row = (const uint8_t *)data + (size_t)py * stride;
 		uint32_t word = 0;

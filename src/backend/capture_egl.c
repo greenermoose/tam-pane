@@ -43,7 +43,10 @@ static const void *read_shm(void *data, size_t *stride) {
 	struct tp_capture_egl_sample *s = data;
 	void *pixels;
 	uint32_t format;
-	if (tp_hw_buffer_begin_data_ptr_access(s->source, TP_HW_BUFFER_DATA_PTR_ACCESS_READ,
+	/* A GBM mapping can still contain stale guest memory after a GPU
+	 * draw. Read direct render targets through their EGL framebuffer. */
+	if (!tp_renderer_direct_target(s->renderer, s->source) &&
+	    tp_hw_buffer_begin_data_ptr_access(s->source, TP_HW_BUFFER_DATA_PTR_ACCESS_READ,
 		&pixels, &format, stride)) {
 		if (format == s->format) {
 			s->mapped = true;

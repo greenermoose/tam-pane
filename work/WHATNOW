@@ -8,6 +8,10 @@ Updated: 2027-01-02, with W224
 
 STATE
 
+  0.9.40 on dev (W224) reads direct GPU targets through EGL so screen
+  captures and pixel queries work on virgl. Both Arch VM configurations
+  pass make test.
+
   0.9.39 on dev (W224) allows one pointer placement per opening.
   Keyboard leave or two seconds after mapping ends the opportunity.
 

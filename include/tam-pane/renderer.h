@@ -43,6 +43,10 @@ bool tp_renderer_is_ours(struct tp_hw_renderer *renderer);
 /* True for our direct EGL renderer (visuals gate). */
 bool tp_renderer_is_gl2(struct tp_hw_renderer *renderer);
 
+/* Whether the last draw went straight to a DMA-BUF framebuffer. */
+bool tp_renderer_direct_target(struct tp_hw_renderer *renderer,
+	struct tp_hw_buffer *buffer);
+
 /* True for textures from our renderer. */
 bool tp_texture_is_gl2(struct tp_hw_texture *texture);
 

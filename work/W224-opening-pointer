@@ -3,6 +3,7 @@ W224 OPENING POINTER PLACEMENT
 Date: 2027-01-02
 AI harness: Codex 0.180.0
 AI model: gpt-6.3-astra
+Commits: 44c0f53 and the capture fix in this record
 Continues: W223
 Transcript: Retained privately by the author.
 
@@ -12,6 +13,8 @@ GUIDANCE
   necessary? Is it well done? Make any improvements you think are wise.
   The goal is to enable GUI programs to position the mouse pointer where
   they want in their window when they open."
+
+  Fred: "Fix the broader unrelated failures."
 
 DONE
 
@@ -25,11 +28,23 @@ DONE
   focus and rejection of repeat requests. Seat and protocol tests
   passed. A desktop program received its final tiled target.
 
+  On virgl a GBM mapping read black for a red window. Reading the
+  rendered DMA-BUF through EGL restored captures, pixel queries and
+  launch message detection. Software rendering had the right pixels
+  already. The shadow test probes GBM EGL separately before testing
+  the compositor on a display card.
+
+  Arch VM make test passed with and without a virtual GPU. The GPU
+  ran make test-capture-egl and all 26 shadow checks. Those checks
+  also passed with ASan and UBSan. The display-only adapter could
+  allocate buffers but lacked EGL and skipped the shadow test.
+
 FAILED
 
   The VM without a virtual GPU failed EGL initialization in the shadow
   test. With a virtual display the unit and wire tests passed. Headless
   pixel checks and a launch timeout also failed on unchanged 5a30880.
+  Resolved above.
 
 HANDOFF
 

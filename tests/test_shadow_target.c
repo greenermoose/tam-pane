@@ -8,7 +8,7 @@
  * So draw, register the buffer as showing it does, then draw again.
  *
  * Nothing is shown and no display control is needed. The test needs a display
- * card this user may open, and says so and passes when there is none. */
+ * card with a working GBM EGL display, and reports a skip without one. */
 #include "../src/backend/egl_internal.h"
 #include "tam-pane/allocator.h"
 #include "tam-pane/region.h"
@@ -28,13 +28,31 @@
 #define RED 0xff0000u
 #define GREEN 0x00ff00u
 
+/* A display-only adapter can allocate a scanout buffer but lack a
+ * working EGL display. Probe Mesa independently so a renderer failure
+ * on a usable card still fails the test. */
+static bool has_egl_display(int card) {
+	struct gbm_device *gbm = gbm_create_device(card);
+	if (!gbm)
+		return false;
+	EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_GBM_KHR, gbm, NULL);
+	bool ok = display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL);
+	if (ok)
+		eglTerminate(display);
+	gbm_device_destroy(gbm);
+	return ok;
+}
+
 static int open_card(void) {
 	for (int i = 0; i < 8; i++) {
 		char path[32];
 		snprintf(path, sizeof(path), "/dev/dri/card%d", i);
 		int fd = open(path, O_RDWR | O_CLOEXEC);
-		if (fd >= 0)
+		if (fd < 0)
+			continue;
+		if (has_egl_display(fd))
 			return fd;
+		close(fd);
 	}
 	return -1;
 }
@@ -113,6 +131,7 @@ static void check_drawing(int card, bool want_shadow) {
 		CHECK(fill(renderer, buffer, 0, 0, W, H, 1, 0, 1));
 		struct tp_egl_buffer *target = tp_buffer_get_or_create(egl, buffer);
 		CHECK(target && (target->shadow_fbo != 0) == want_shadow);
+		CHECK(tp_renderer_direct_target(renderer, buffer) == !want_shadow);
 		if (want_shadow) {
 			CHECK(shown(buffer, 0, 0) == RED);
 			CHECK(shown(buffer, W - 1, H - 1) == RED);
@@ -155,7 +174,7 @@ int main(void) {
 
 	int card = open_card();
 	if (card < 0) {
-		printf("test_shadow_target: skipped, no display card to open\n");
+		printf("test_shadow_target: skipped, no accessible GBM EGL display\n");
 		return 0;
 	}
 	struct tp_hw_allocator *allocator;
