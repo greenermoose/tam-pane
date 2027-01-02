@@ -207,6 +207,7 @@ struct test_client {
 	struct wl_compositor *compositor;
 	struct wl_shm *shm;
 	struct wl_seat *seat;
+	uint32_t warp_name;
 	struct wl_output *output;
 	struct wl_output *outputs[8];
 	size_t output_count;
@@ -432,6 +433,7 @@ void ih_client_window_request_frame(struct test_window *window);
 int ih_client_frame_done_count(void);
 void ih_client_surface_attach(struct wl_surface *surface, struct wl_buffer *buffer, int32_t x, int32_t y);
 void ih_client_surface_commit(struct wl_surface *surface);
+void ih_client_warp(struct test_client *, struct wl_surface *, double x, double y);
 void ih_client_surface_damage(struct wl_surface *surface, int32_t x, int32_t y, int32_t w, int32_t h);
 void ih_client_surface_damage_buffer(struct wl_surface *surface, int32_t x, int32_t y, int32_t w, int32_t h);
 void ih_client_surface_destroy(struct wl_surface *surface);

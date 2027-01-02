@@ -31,6 +31,7 @@ enum tp_wire_surface_role {
 };
 struct tp_wire_surface {
 	uint32_t guide_id;
+	int64_t warp_until_ms; /* zero after use or keyboard leave */
 	struct tp_wire_client *client;
 	uint32_t id, version, idle_inhibitors;
 	uint64_t identity;

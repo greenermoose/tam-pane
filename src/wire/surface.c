@@ -6,6 +6,7 @@
 #include "tam-pane/wire/linux-dmabuf-v1.h"
 #include "tam-pane/wire/presentation-time.h"
 #include <stdlib.h>
+#include <tam_time.h>
 #include <tam_wire_fractional_protocol.h>
 #include <tam_wire_protocol.h>
 #include <tam_wire_viewporter_protocol.h>
@@ -171,6 +172,12 @@ static void apply_update(struct tp_wire_surface *s, struct tp_wire_update *u,
 	current->state = u->state;
 	current->state.attachment = attachment + !!(u->dirty & TP_ATTACH);
 	if (u->dirty & TP_ATTACH) {
+		/* Allow the first layout and tiling configure to settle. Repainting
+		 * an existing window must never renew its opening request. */
+		if (!old && current->state.buffer)
+			s->warp_until_ms = tam_monotonic_ms() + 2000;
+		else if (!current->state.buffer)
+			s->warp_until_ms = 0;
 		if (current->committed_buffer)
 			tp_wire_buffer_unlock(old);
 		else

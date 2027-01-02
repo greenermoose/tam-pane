@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "seat_private.h"
+#include <tam_time.h>
 #include <tam_wire_guide_protocol.h>
 
 static uint64_t input_msec(void) {
@@ -271,6 +272,8 @@ static void set_keyboard_focus(struct tp_wire_seat *s, struct tp_wire_surface *s
 	bool notify_leave) {
 	if (s->keyboard_focus == surface)
 		return;
+	if (s->keyboard_focus)
+		s->keyboard_focus->warp_until_ms = 0;
 	if (notify_leave)
 		tp_seat_leave(s, keyboards(s), s->keyboard_focus, 2, false);
 	tp_wire_shell_forget_input(s->keyboard_focus, false);
@@ -646,10 +649,15 @@ static void warp_request(struct tp_wire_client *c, struct tam_wire_closure *r, v
 	}
 	struct tp_wire_seat *s = c->display->seat;
 	struct tp_wire_surface *surface = tp_wire_surface_get(c, r->args[0].o);
-	if (!s || !surface || surface->client != c || surface != s->keyboard_focus ||
-	    !s->options.warp)
+	if (!s || !surface || surface != s->keyboard_focus || !s->options.warp ||
+	    !(s->capabilities & TP_WIRE_POINTER) || s->button_count ||
+	    !surface->warp_until_ms || tam_monotonic_ms() >= surface->warp_until_ms)
 		return;
-	s->options.warp(surface, r->args[1].f / 256.0, r->args[2].f / 256.0, s->options.data);
+	/* The allowance belongs to the surface, even if the client binds
+	 * several managers. Consume it before dispatching pointer events. */
+	surface->warp_until_ms = 0;
+	s->options.warp(surface, tam_wire_fixed_to_double(r->args[1].f),
+		tam_wire_fixed_to_double(r->args[2].f), s->options.data);
 }
 
 static const struct tp_wire_handlers warp_handlers = {.request = warp_request};

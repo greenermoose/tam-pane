@@ -176,13 +176,12 @@ void tp_ns_warp_pointer(struct tp_wire_surface *surface, double x, double y, voi
 	const struct tp_wire_surface_state *st = tp_wire_surface_current(surface);
 	if (!st || x < 0 || y < 0 || x >= st->width || y >= st->height)
 		return;
-	double px = lx + x, py = ly + y, hx = 0, hy = 0;
+	double px = lx + x, py = ly + y;
 	struct tp_monitor *m = tp_monitor_at(s, px, py);
-	if (!m || pointer_hit_at(scene, px, py, &hx, &hy) != surface ||
+	if (!m || pointer_hit_at(scene, px, py, &x, &y) != surface ||
 	    !tp_cursor_warp(s->cursor, NULL, px, py))
 		return;
-	if (s->cursor)
-		s->cursor_mon = m;
+	s->cursor_mon = m;
 	tp_native_pointer_motion(s, (uint32_t)tam_monotonic_ms());
 	tp_native_pointer_frame(s);
 }

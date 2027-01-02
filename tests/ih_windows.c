@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "test_input_headless_client_private.h"
+#include "tam-pointer-warp-v1-client-protocol.h"
 
 static void layer_configure(void *data, struct zwlr_layer_surface_v1 *ls,
 		uint32_t serial, uint32_t width, uint32_t height) {
@@ -310,11 +311,21 @@ struct wl_buffer *native_pixels(struct test_client *client, int width,
 	return buffer;
 }
 
+void ih_client_warp(struct test_client *client, struct wl_surface *surface, double x, double y) {
+	assert(client->warp_name);
+	struct tam_pointer_warp_v1 *warp = wl_registry_bind(client->registry,
+		client->warp_name, &tam_pointer_warp_v1_interface, 1);
+	tam_pointer_warp_v1_warp(warp, surface, wl_fixed_from_double(x), wl_fixed_from_double(y));
+	tam_pointer_warp_v1_destroy(warp);
+}
+
 static void native_registry(void *data, struct wl_registry *registry,
 	uint32_t name, const char *interface, uint32_t version) {
 	struct test_client *client = data;
 	if (!strcmp(interface, wl_shm_interface.name))
 		client->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
+	else if (!strcmp(interface, tam_pointer_warp_v1_interface.name))
+		client->warp_name = name;
 	else if (!strcmp(interface, wl_data_device_manager_interface.name))
 		client->data_device_mgr = wl_registry_bind(registry, name, &wl_data_device_manager_interface, 3);
 	else if (!strcmp(interface, zwp_primary_selection_device_manager_v1_interface.name))

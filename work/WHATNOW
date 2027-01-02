@@ -3,10 +3,13 @@ WHATNOW
 What tam-pane is doing now and what comes next. Read this first; revise
 it at the end of every session (work/README-work).
 
-Updated: 2027-01-02, with W223
+Updated: 2027-01-02, with W224
 
 
 STATE
+
+  0.9.39 on dev (W224) allows one pointer placement per opening.
+  Keyboard leave or two seconds after mapping ends the opportunity.
 
   0.9.38 on dev (W223): implemented the privileged `tam_pointer_warp_v1`
   protocol in `src/wire/seat.c` and `tp_ns_warp_pointer()` in

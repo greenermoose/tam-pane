@@ -495,6 +495,8 @@ static void test_pointer_warp(void) {
 	connect_client(&f, &a, 9, 2);
 	connect_client(&f, &b, 9, 2);
 	assert(a.warp && b.warp);
+	struct wl_buffer *image = odd_image(&a, a.surface, 100, 100);
+	struct wl_buffer *other = odd_image(&b, b.surface, 100, 100);
 	/* Unfocused surface cannot warp the pointer. */
 	tam_pointer_warp_v1_warp(a.warp, a.surface, 12 * 256, 8 * 256);
 	sync_client(&f, &a);
@@ -508,6 +510,20 @@ static void test_pointer_warp(void) {
 	sync_client(&f, &a);
 	assert(f.warps == 1 && f.warp_surface == f.surface[0]);
 	assert(f.warp_x == 24.5 && f.warp_y == 16.0);
+	/* Redrawing cannot renew placement. Nor can regaining focus without
+	 * having used the original request. */
+	struct wl_buffer *repaint = odd_image(&a, a.surface, 120, 120);
+	tam_pointer_warp_v1_warp(a.warp, a.surface, 0, 0);
+	sync_client(&f, &a);
+	tp_wire_seat_keyboard_focus(f.seat, f.surface[1]);
+	tp_wire_seat_keyboard_focus(f.seat, NULL);
+	tp_wire_seat_keyboard_focus(f.seat, f.surface[1]);
+	tam_pointer_warp_v1_warp(b.warp, b.surface, 0, 0);
+	sync_client(&f, &b);
+	assert(f.warps == 1);
+	wl_buffer_destroy(repaint);
+	wl_buffer_destroy(other);
+	wl_buffer_destroy(image);
 	disconnect_client(&a);
 	disconnect_client(&b);
 	finish(&f);

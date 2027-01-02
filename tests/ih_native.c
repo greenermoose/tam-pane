@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "test_input_headless_private.h"
 
-void tp_ns_warp_pointer(struct tp_wire_surface *, double, double, void *);
-
 int iht_test_native_scene(struct tp_server *server, struct tp_hw_keyboard *keyboard,
 	struct tp_hw_pointer *pointer) {
 	struct test_client native = {.shm_fd = -1}, capture = {0};
@@ -345,6 +343,31 @@ int iht_test_native_public(struct tp_server *server, struct tp_hw_keyboard *keyb
 	assert(a && b && a->mon && b->mon);
 	CHECK(a->id != b->id && tp_client_by_id(server, a->id) == a);
 	assert(b->content_shown);
+	struct tp_monitor *primary = b->mon;
+	struct tp_hw_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
+	struct tp_monitor *secondary = extra ? extra->data : NULL;
+	assert(secondary);
+	assert(tp_cursor_warp(server->cursor, &pointer->base,
+		secondary->area.x + 20, secondary->area.y + 20));
+	server->cursor_mon = secondary;
+	/* Exercise the public socket, including the client's pointer events.
+	 * Only the opening keyboard surface may place the pointer, once. */
+	CHECK(client.keyboard_focus == second.surface);
+	ih_client_warp(&client, first.surface, 4, 4);
+	assert(iht_client_roundtrip(&client, server));
+	CHECK(server->cursor->x == secondary->area.x + 20);
+	ih_client_warp(&client, second.surface, 12.5, 14);
+	assert(iht_client_roundtrip(&client, server));
+	CHECK(server->cursor_mon == primary);
+	CHECK(client.pointer_focus == second.surface);
+	CHECK(client.pointer_x == 12.5 && client.pointer_y == 14);
+	CHECK(server->cursor->x == b->geom.x + 12.5 && server->cursor->y == b->geom.y + 14);
+	ih_client_warp(&client, second.surface, 3, 4);
+	assert(iht_client_roundtrip(&client, server));
+	CHECK(client.pointer_x == 12.5 && client.pointer_y == 14);
+	/* The tag visibility check below needs tag 2 to be off screen. */
+	tp_hw_output_destroy(extra);
+	assert(iht_client_roundtrip(&client, server));
 	int before_frames = ih_client_frame_done_count();
 	/* A visible surface still gets a frame for a commit without damage. */
 	ih_client_window_request_frame(&second);
@@ -376,9 +399,8 @@ int iht_test_native_public(struct tp_server *server, struct tp_hw_keyboard *keyb
 		assert(iht_client_roundtrip(&client, server));
 	CHECK(tp_client_by_id(server, id) == a);
 
-	struct tp_monitor *primary = b->mon;
-	struct tp_hw_output *extra = tp_headless_add_output(primary->output->backend, 640, 480);
-	struct tp_monitor *secondary = extra ? extra->data : NULL;
+	extra = tp_headless_add_output(primary->output->backend, 640, 480);
+	secondary = extra ? extra->data : NULL;
 	assert(secondary);
 	tp_focus(server, b);
 	assert(iht_client_roundtrip(&client, server));
@@ -433,15 +455,6 @@ int iht_test_native_public(struct tp_server *server, struct tp_hw_keyboard *keyb
 	for (int i = 0; i < 4; i++)
 		assert(iht_client_roundtrip(&client, server));
 	CHECK(iht_has_hook_event("desktop-click"));
-	/* Privileged pointer warp moves cursor from secondary onto focused b. */
-	tp_ns_warp_pointer(tp_client_wire_surface(b), 12.0, 14.0, server->native_scene);
-	assert(iht_client_roundtrip(&client, server));
-	CHECK(fabs(server->cursor->x - (b->geom.x + 12.0)) < 0.01);
-	CHECK(fabs(server->cursor->y - (b->geom.y + 14.0)) < 0.01);
-	/* Unfocused surface (a) cannot warp the pointer. */
-	tp_ns_warp_pointer(tp_client_wire_surface(a), 4.0, 4.0, server->native_scene);
-	assert(iht_client_roundtrip(&client, server));
-	CHECK(fabs(server->cursor->x - (b->geom.x + 12.0)) < 0.01);
 	destroy_layer(&panel);
 	assert(iht_client_roundtrip(&client, server));
 	assert(iht_client_roundtrip(&client, server));

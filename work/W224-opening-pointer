@@ -1,0 +1,36 @@
+W224 OPENING POINTER PLACEMENT
+
+Date: 2027-01-02
+AI harness: Codex 0.180.0
+AI model: gpt-6.3-astra
+Continues: W223
+Transcript: Retained privately by the author.
+
+GUIDANCE
+
+  Fred: "Evaluate the pointer warp code agy just added to libtam. Is it
+  necessary? Is it well done? Make any improvements you think are wise.
+  The goal is to enable GUI programs to position the mouse pointer where
+  they want in their window when they open."
+
+DONE
+
+  Restricted tam_pointer_warp_v1 per mapped surface. Two seconds
+  allows time for the initial tiling configure while limiting delayed
+  requests. Keyboard leave cancels placement. A new protocol binding
+  or another repaint cannot renew it.
+
+  In an Arch VM a Wayland client used the public socket to place the
+  pointer across monitors. Checked fractional coordinates, pointer
+  focus and rejection of repeat requests. Seat and protocol tests
+  passed. A desktop program received its final tiled target.
+
+FAILED
+
+  The VM without a virtual GPU failed EGL initialization in the shadow
+  test. With a virtual display the unit and wire tests passed. Headless
+  pixel checks and a launch timeout also failed on unchanged 5a30880.
+
+HANDOFF
+
+  Pair with tam-atom 0.6.48. No live desktop changes.

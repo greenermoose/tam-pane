@@ -223,5 +223,8 @@ unlocked. No key or other client's identity is sent.
 
 Privileged. Allows a direct same-UID, non-sandboxed client surface with
 active keyboard focus to reposition the seat pointer to surface-local
-logical coordinates inside its own visible surface. Requests on
-unfocused, hidden, locked, or out-of-bounds surfaces are ignored.
+logical coordinates inside its own visible input region. Each map allows
+one request in the first two seconds, ending sooner on keyboard leave.
+Repainting or binding another manager cannot renew the allowance.
+The compositor ignores placement while locked, dragging, holding a button
+or grabbing the pointer, and rejects points covered by another surface.
